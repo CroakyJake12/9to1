@@ -86,7 +86,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         ChatComposerCuiView? composerView = null;
         composerView = new ChatComposerCuiView(new ChatSpaceComposerSource(
             () => _controller.State, DispatchAsync, () => composerView!.Input,
-            () => _controller.CanStopActiveResponse));
+            () => _controller.CanStopActiveResponse, DeliveryRefusal, _bindings.ExplainSendRefusal,
+            () => (_mode, _coordination?.Roster?.TeamId, _coordination?.Roster?.Revision, _draftDirty)));
+        _bindings.BindDeliveryGate(DeliveryRefusal);
         _composerView = composerView;
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
         _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync));
@@ -263,6 +265,29 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     public bool TryGetItemValue(object item, string path, out object? value) => _bindings.TryGetItemValue(item, path, out value);
     public bool TrySetItemValue(object item, string path, object? value) => _bindings.TrySetItemValue(item, path, value);
 
+    private string? DeliveryRefusal()
+    {
+        var state = _controller.State;
+        if (state.IsLoading || _savingCoordination) return "Wait for the chat to finish opening or saving.";
+        if (state.IsSafetyLocked) return "This chat is locked.";
+        if (state.Composer.IsEditing) return null;
+        if (state.Composer.Tools.Any(tool => !tool.Available))
+            return "Review or remove the unavailable tools before sending.";
+        if (_mode != ChatConversationMode.SingleModel)
+        {
+            if (_draftDirty || !IsModeAlignedWithSavedRoster ||
+                _coordination is not { IsSingleModel: false } shown || shown.Conversation.Id != state.Conversation?.Id ||
+                shown.BranchId != state.Conversation?.CurrentBranchId)
+                return "Choose and save the roster before sending.";
+            if (state.Composer.IsSending) return "Wait for the team to finish before sending again.";
+            if (string.IsNullOrWhiteSpace(state.Composer.Draft) && state.Composer.Attachments.Count > 0)
+                return "Add a message so the team knows what to do with the attachment.";
+        }
+        else if (_coordination is { IsSingleModel: false }) return "Wait for Single Model to finish opening.";
+        return string.IsNullOrWhiteSpace(state.Composer.SelectedModelName)
+            ? "Choose an available model before sending." : null;
+    }
+
     public bool? IsActionAvailable(string command)
     {
         return HostedMutationAvailable() && _bindings.IsActionAvailable(command) == true;
@@ -313,7 +338,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.BranchAsync(messageId, null, token))).ConfigureAwait(false);
                 break;
             case "chat.regenerate" when parameter is Guid messageId:
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.RegenerateAsync(messageId, token))).ConfigureAwait(false);
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.RegenerateFromOriginalAsync(messageId, original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
                 break;
             case "chat.attach":
                 var paths = parameter switch
@@ -325,18 +350,41 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 foreach (var candidate in paths)
                     await original.AwaitAsync(InvokeOriginalSource(() => _controller.AddAttachmentAsync(candidate, token))).ConfigureAwait(false);
                 break;
+            case "chat.remove-tool" when parameter is ChatSpaceToolReference tool:
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.RemoveSelectedToolAsync(tool, token))).ConfigureAwait(false);
+                break;
             case "chat.remove-attachment" when parameter is Guid attachmentId:
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.RemoveAttachmentAsync(attachmentId, token))).ConfigureAwait(false);
                 break;
             case "chat.send":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.SendAsync(token))).ConfigureAwait(false);
-                break;
             case "chat.send-collaborative":
                 {
-                    var collaboration = await ResolveCollaborativeRosterAsync(parameter, token).ConfigureAwait(false);
+                    // The main composer (Enter and arrow) and the roster action have
+                    // one delivery decision. Never treat an unconfirmed team as Single.
+                    if (DeliveryRefusal() is { } reason)
+                    {
+                        _bindings.ExplainSendRefusal(reason);
+                        break;
+                    }
+                    if (command == "chat.send" &&
+                        (_controller.State.Composer.IsEditing || _mode == ChatConversationMode.SingleModel))
+                    {
+                        await original.AwaitAsync(InvokeOriginalSource(() =>
+                            _controller.SendFromOriginalAsync(original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
+                        break;
+                    }
+                    if (_controller.State.Composer.IsEditing || _mode == ChatConversationMode.SingleModel ||
+                        _coordination is not { IsSingleModel: false, Roster: not null } shown ||
+                        _activeRoster is not { } collaboration)
+                    {
+                        _bindings.ExplainSendRefusal("Choose and save the roster before sending.");
+                        break;
+                    }
+                    shown.DemandRoster(collaboration);
                     var (directed, toAll) = ResolveCollaborativeTargets(collaboration, parameter);
                     await original.AwaitAsync(InvokeOriginalSource(() =>
-                        _controller.SendCollaborativeAsync(collaboration, directed, toAll, token))).ConfigureAwait(false);
+                        _controller.SendCollaborativeFromOriginalAsync(collaboration, directed, toAll,
+                            original.RunAcceptedSourceCallback, token, shown))).ConfigureAwait(false);
                 }
                 break;
             case "chat.set-mode" when parameter is string modeKey:
@@ -346,13 +394,23 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
                 {
                     _rosterOpen = !_rosterOpen;
+                    if (!_rosterOpen) _advancedEditorOpen = false;
                     _bindings.Refresh();
                     if (_rosterOpen && (_coordination is null || _activeRoster is null) && _rosterConversationId is not null)
                         _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
                 })).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.toggle-advanced-editor":
-                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _advancedEditorOpen = !_advancedEditorOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
+                {
+                    _advancedEditorOpen = !_advancedEditorOpen;
+                    _bindings.Refresh();
+                    if (_advancedEditorOpen && _teamEditor is not null && !_work.IsRetiring)
+                    {
+                        _teamEditor.SetConversationId(_rosterConversationId);
+                        _ = _teamEditor.RefreshAsync();
+                    }
+                })).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.toggle-participant" when parameter is string participantId:
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ToggleDraftParticipant(participantId))).GetTask()).ConfigureAwait(false);
@@ -526,10 +584,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 message.AvatarVisible,
                 message.AvatarSource,
                 message.IsStreaming,
-                ProgressHistory: null,
-                StageIcon: null,
-                StageText: message.IsStreaming || message.HasProgress ? message.ProgressLabel : null,
-                Rate: null,
+                ProgressHistory: message.Progress.History,
+                StageIcon: message.Progress.Symbol,
+                StageText: message.Progress.Current ?? (message.IsStreaming || message.HasProgress ? message.ProgressLabel : null),
+                Rate: message.Progress.Rate,
                 attachments,
                 citations,
                 tools,
@@ -538,11 +596,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowEdit: isUser || message.CanEdit, CanEdit: canEdit && message.CanEdit,
                 ShowReadAloud: false, CanReadAloud: false, ReadAloudTooltip: null,
                 ShowRegenerate: isAssistant || message.CanRegenerate, CanRegenerate: canRegenerate && message.CanRegenerate,
-                ShowBranch: true, CanBranch: canBranch && !message.IsStreaming,
+                ShowBranch: isUser || isAssistant, CanBranch: canBranch && !message.IsStreaming,
                 ShowSources: false, CanSources: false,
                 ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
                 ShowForget: true, CanForget: canForget && !message.IsStreaming)
             {
+                ProgressSteps = ChatTranscriptProgressStep.From(message.Progress),
                 ScopeKey = $"team:{_bindings.Snapshot.Conversation?.Id:N}:{_bindings.Snapshot.Conversation?.CurrentBranchId:N}:{message.Id:N}:{speaker}"
             };
         }
@@ -622,8 +681,17 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         }
     }
 
-    private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args) =>
+    private void OnBindingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
         PropertyChanged?.Invoke(this, args);
+        if (_work.IsRetiring || _composerView is null) return;
+        var current = (_mode, _coordination?.Roster?.Revision, _draftDirty, _savingCoordination);
+        if (current == _composerDelivery) return;
+        _composerDelivery = current;
+        _composerView.RefreshSurface();
+    }
+
+    private (ChatConversationMode Mode, long? Revision, bool Dirty, bool Saving) _composerDelivery;
 
     private void OwnNestedOriginalSource(Action callback) =>
         InvokeOriginalSource(() => { callback(); return true; });

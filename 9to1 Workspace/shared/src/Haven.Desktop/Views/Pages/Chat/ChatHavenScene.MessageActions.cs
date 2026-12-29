@@ -43,7 +43,8 @@ internal sealed partial class ChatHavenScene
             ChatMessageAction.ReadAloud => false,
             ChatMessageAction.Regenerate => message.Role == MessageRole.Assistant && !message.IsStreaming && !_safetyLocked && !_isSending && _modelAvailable,
             ChatMessageAction.Edit or ChatMessageAction.Delete => message.Role == MessageRole.User && !_safetyLocked && !_isSending,
-            ChatMessageAction.Branch => !message.IsStreaming && !_safetyLocked && !_isSending,
+            ChatMessageAction.Branch => message.Role is MessageRole.User or MessageRole.Assistant &&
+                !message.IsStreaming && !_safetyLocked && !_isSending,
             ChatMessageAction.Sources => !message.IsStreaming,
             _ => false
         };

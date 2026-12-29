@@ -6,14 +6,16 @@
     <Action name="transcript.edit" command="chat.transcript.edit" parameter="{Binding message.Id}" />
     <Action name="transcript.read-aloud" command="chat.transcript.read-aloud" parameter="{Binding message.Id}" />
     <Action name="transcript.regenerate" command="chat.transcript.regenerate" parameter="{Binding message.Id}" />
-    <Action name="transcript.branch" command="chat.transcript.branch" parameter="{Binding message.Id}" />
+    <Action name="transcript.branch" command="chat.transcript.branch" parameter="{Binding message}" />
     <Action name="transcript.sources" command="chat.transcript.sources" parameter="{Binding message.Id}" />
     <Action name="transcript.forget" command="chat.transcript.forget" parameter="{Binding message.Id}" />
-    <Action name="transcript.delete" command="chat.transcript.delete" parameter="{Binding message.Id}" />
+    <Action name="transcript.delete" command="chat.transcript.delete" parameter="{Binding message}" />
+    <Action name="transcript.cancel-delete" command="chat.transcript.cancel-delete" parameter="{Binding message.DeleteReview}" />
+    <Action name="transcript.confirm-delete" command="chat.transcript.confirm-delete" parameter="{Binding message.DeleteReview}" />
   </Actions>
   <Container id="chat-transcript-root" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation transcript">
-    <Container id="chat-transcript-scroll" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" FollowAtEnd="True" Padding="0 8 0 0" AccessibleName="Conversation messages">
-      <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Center">
+    <Container id="chat-transcript-scroll" Type="Vertical Stack" VerticalScrolling="{Binding OwnsScroll}" HorizontalScrolling="False" FollowAtEnd="{Binding OwnsScroll}" Padding="0 8 0 0" AccessibleName="Conversation messages">
+      <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Stretch">
         <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
           <Container id="chat-message-row" Type="Vertical Stack" CellGap="8" HorizontalAlignment="Stretch" AccessibleName="{Binding message.AccessibleLabel}">
             <Container id="chat-message-identity" Type="Wrap" CellGap="0" HorizontalAlignment="{Binding message.IdentityAlignment}">
@@ -33,9 +35,9 @@
               </If>
             </Container>
 
-            <Container id="chat-message-body-stack" Type="Vertical Stack" CellGap="10" MaxWidth="{Binding message.MessageMaxWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
+            <Container id="chat-message-body-stack" Type="Vertical Stack" CellGap="0" MaxWidth="{Binding message.MessageMaxWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
               <If Condition="{Binding message.HasProgressSteps}">
-                <Container id="chat-message-progress-steps" Type="Vertical Stack" CellGap="2" Margin="0" HorizontalAlignment="Stretch" AccessibleName="Observed response stages">
+                <Container id="chat-message-progress-steps" Type="Vertical Stack" CellGap="2" Margin="0 0 0 8" HorizontalAlignment="Stretch" AccessibleName="Observed response stages">
                   <Repeat Source="{Binding message.ProgressSteps}" As="step" Key="{Binding step.Id}">
                     <Container id="chat-progress-step-row" Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
                       <If Condition="{Binding step.HasDetail}">
@@ -69,11 +71,11 @@
               </If>
 
               <If Condition="{Binding message.HasLegacyProgressHistory}">
-                <Text id="chat-message-progress-summary" Text="{Binding message.ProgressHistory}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Response status" />
+                <Text id="chat-message-progress-summary" Margin="0 0 0 8" Text="{Binding message.ProgressHistory}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Response status" />
               </If>
 
               <If Condition="{Binding message.HasStandaloneLiveStage}">
-                <Container id="chat-message-stage" Type="Horizontal Stack" CellGap="6" Padding="0 2" AccessibleName="Current response stage">
+                <Container id="chat-message-stage" Margin="0 0 0 8" Type="Horizontal Stack" CellGap="6" Padding="0 2" AccessibleName="Current response stage">
                   <If Condition="{Binding message.HasStageIcon}">
                     <Text Text="{Binding message.StageIcon}" FontSize="13" VerticalAlignment="Center" />
                   </If>
@@ -89,13 +91,17 @@
               </Container>
 
               <If Condition="{Binding message.HasGeneratedContent}">
-                <Container id="chat-message-generated" Type="Vertical Stack" CellGap="8">
+                <Container id="chat-message-generated" Margin="0 8 0 0" Type="Vertical Stack" CellGap="8">
                   <Object Type="ChatGeneratedContent" id="chat-message-generated-host" Text="{Binding message.IdText}" AccessibleName="Interactive message content" />
                 </Container>
               </If>
 
+              <If Condition="{Binding message.HasActivityStatus}">
+                <Text id="chat-message-activity-status" Margin="0 8 0 0" Text="{Binding message.ActivityStatus}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </If>
+
               <If Condition="{Binding message.HasAttachments}">
-                <Container id="chat-message-attachments" Type="Wrap" CellGap="6" AccessibleName="Attached files">
+                <Container id="chat-message-attachments" Margin="0 8 0 0" Type="Wrap" CellGap="6" AccessibleName="Attached files">
                   <Repeat Source="{Binding message.Attachments}" As="attachment" Key="{Binding attachment.Id}">
                     <Container id="chat-attachment-chip" Type="Horizontal Stack" CellGap="6" Padding="8 5" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
                       <Image Source="icon:paperclip" Width="13" Height="13" VerticalAlignment="Center" />
@@ -106,7 +112,7 @@
               </If>
 
               <If Condition="{Binding message.HasCitations}">
-                <Container id="chat-message-citations" Type="Wrap" CellGap="6" AccessibleName="Sources">
+                <Container id="chat-message-citations" Margin="0 8 0 0" Type="Wrap" CellGap="6" AccessibleName="Sources">
                   <Repeat Source="{Binding message.Citations}" As="citation" Key="{Binding citation.Number}">
                     <Container id="chat-citation-chip" Type="Grid" ColumnSizes="Auto 1fr" CellGap="6" Padding="8 5" CornerRadius="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="Left" MaxWidth="675" Tooltip="{Binding citation.Source}">
                       <Text Text="{Binding citation.NumberLabel}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
@@ -117,7 +123,7 @@
               </If>
 
               <If Condition="{Binding message.HasTools}">
-                <Container id="chat-message-activity-group" Type="Vertical Stack" CellGap="8">
+                <Container id="chat-message-activity-group" Margin="0 8 0 0" Type="Vertical Stack" CellGap="8">
                   <Container id="chat-message-activity-summary" Type="Wrap" CellGap="8">
                     <Button id="chat-message-activity-toggle" Action="transcript.toggle-activity" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="10" AccessibleName="{Binding message.ActivityAccessibleName}" Tooltip="Show or hide recorded tool results">
                       <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
@@ -204,7 +210,7 @@
                 </Button>
               </If>
               <If Condition="{Binding message.ShowDelete}">
-                <Button id="chat-action-delete" Action="transcript.delete" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="12" Interactive="{Binding message.CanDelete}" AccessibleName="Delete message" Tooltip="Delete message">
+                <Button id="chat-action-delete" Action="transcript.delete" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="12" Interactive="{Binding message.CanDelete}" AccessibleName="{Binding message.DeleteReviewLabel}" Tooltip="{Binding message.DeleteReviewLabel}">
                   <Container Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
                     <Image Source="icon:delete" Width="14" Height="14" VerticalAlignment="Center" />
                     <Text Text="Delete" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
@@ -215,6 +221,27 @@
                 <Text id="chat-message-rate" Text="{Binding message.Rate}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" Margin="6 0 0 0" VerticalAlignment="Center" />
               </If>
             </Container>
+            <If Condition="{Binding message.ReviewingDelete}">
+              <!-- At the scroll end the new line can rise under the pointer.
+                   Keep Cancel first in tab order and under the original trigger. -->
+              <Container id="chat-delete-review" Type="Grid" ColumnSizes="1fr Auto Auto" RowSizes="Auto"
+                         CellGap="8" Padding="12 8" CornerRadius="12" MaxWidth="590"
+                         Background="{Resource CuiPanelBrush}" HorizontalAlignment="Right"
+                         AccessibleName="Confirm message deletion">
+                <Text Text="Delete this message and all its versions from every branch?" FontSize="12" FontWeight="600"
+                      TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextBrush}" />
+                <Button id="chat-delete-cancel" Column="2" MinWidth="104" VerticalAlignment="Center"
+                        Action="transcript.cancel-delete" Content="Cancel"
+                        MinHeight="{Binding ActionHeight}" Padding="10 4" CornerRadius="10" BorderWidth="0"
+                        Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiTextBrush}"
+                        AccessibleName="Cancel message deletion" />
+                <Button id="chat-delete-confirm" Column="1" VerticalAlignment="Center"
+                        Action="transcript.confirm-delete" Content="Delete"
+                        MinHeight="{Binding ActionHeight}" Padding="10 4" CornerRadius="10" BorderWidth="0"
+                        Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiErrorBrush}"
+                        AccessibleName="Delete this message and all versions from every branch" />
+              </Container>
+            </If>
           </Container>
         </Repeat>
       </Container>

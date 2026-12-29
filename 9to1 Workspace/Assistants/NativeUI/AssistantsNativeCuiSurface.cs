@@ -106,8 +106,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             var configurationRegistry = CreateChromeRegistry(portraits);
             configurationRegistry.BindAuthoredControl("assistant-setup-composer", _ => SetupComposerSlot);
             var configuration = OwnScene(new CuiSceneHost(configurationRegistry)); DemandCurrent();
+            _transcript = new(_readiness, DispatchTranscriptActionAsync, createOriginalMessage: CreateOriginalMessageView,
+                embedded: true, isCurrent: () => !IsRetiring);
+            _bindings.PropertyChanged += OnTranscriptBindingChanged;
             var conversationRegistry = CreateConversationRegistry();
-            conversationRegistry.BindAuthoredControl("assistant-branch-action", _ => new CuiRowMenuButton { HighlightRow = false, RevealActionGroup = true });
             var conversation = OwnScene(new CuiSceneHost(conversationRegistry));
             _richConversationScene = conversation; DemandCurrent();
             var workRegistry = CreateChromeRegistry(portraits);
@@ -207,6 +209,10 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 if (_portraits is not null)
                     await SourceAsync(() => _portraits.PrepareAsync(_controller.Snapshot.Assistants
                         .Select(row => row.Configuration.IconResourceId).OfType<string>().Distinct().ToArray(), token));
+                DemandCurrent();
+                var transcript = await SourceAsync(() => _transcript!.InitializeAsync(token));
+                if (transcript.State != CuiSceneAvailabilityState.Ready)
+                    throw new InvalidOperationException(transcript.Message);
                 var definitions = new[] { AssistantsCuiScene.Home, AssistantsCuiScene.Configuration,
                     AssistantsCuiScene.Conversation, AssistantsCuiScene.Work, AssistantsCuiScene.LegacyMigration, AssistantsCuiScene.Memory, AssistantsCuiScene.MiniComputer, AssistantsCuiScene.Shell };
                 for (var index = 0; index < definitions.Length; index++)
@@ -1196,6 +1202,15 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
             _workspaceKeyboard?.Dispose(); _workspaceKeyboard = null;
         }).GetTask();
         await JoinAsync(retireWorkspace); ThrowFailures();
+        if (_bindings is not null) _bindings.PropertyChanged -= OnTranscriptBindingChanged;
+        if (_transcript is not null)
+        {
+            Task? transcriptClose = null;
+            try { using (EnterPhysical()) transcriptClose = _transcript.CloseAsync(); }
+            catch (Exception failure) { Add(failure); }
+            if (transcriptClose is not null) await JoinAsync(transcriptClose);
+            ThrowFailures();
+        }
         // Original child hosts settle before their containing Work/Shell trees are released.
         // A failed child keeps its actual containing native tree and custody here.
         for (var index = 0; index < _scenes.Count; index++)

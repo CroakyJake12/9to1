@@ -1,13 +1,11 @@
 using System.Text.Json;
+using Haven.Application;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
 public sealed partial class NewChatPage
 {
-    // Only durable catalogue IDs travel with a draft. Live tab content and
-    // permission decisions must never be reconstructed from draft text.
-    private sealed record DraftCatalogue(Guid? Specialist, Guid[] Instructions, Guid[] Apps, Guid[] Capabilities);
     private Guid _draftCatalogueOwner;
     private string? _draftCatalogue;
     private bool _catalogueReady;
@@ -20,7 +18,7 @@ public sealed partial class NewChatPage
         var snapshot = _taskAttachments.Snapshot();
         if (_activeAgent is null && _activeInstructions.Count == 0 && snapshot.ExplicitAppIds.Count == 0 &&
             snapshot.Capabilities.Count == 0) return null;
-        return JsonSerializer.Serialize(new DraftCatalogue(_activeAgent?.Id,
+        return JsonSerializer.Serialize(new ChatDraftCatalogue(_activeAgent?.Id,
             _activeInstructions.Select(item => item.Id).ToArray(),
             snapshot.Apps.Where(item => snapshot.ExplicitAppIds.Contains(item.Id)).Select(item => item.Id).ToArray(),
             snapshot.Capabilities.Select(item => item.Id).ToArray()));
@@ -78,11 +76,8 @@ public sealed partial class NewChatPage
         if (!_catalogueReady || !_restoreCatalogueWhenReady || _conversation.IsTemporary ||
             _draftCatalogueOwner != _conversation.Id || _draftCatalogue is not { } json) return;
         _restoreCatalogueWhenReady = false;
-        DraftCatalogue? saved = null;
-        if (json.Length <= 65536)
-            try { saved = JsonSerializer.Deserialize<DraftCatalogue>(json); }
-            catch (JsonException) { }
-        if (saved is not { Apps: not null, Instructions: not null, Capabilities: not null })
+        var saved = ChatDraftCatalogue.Read(json);
+        if (saved is null)
         {
             _scene.SetStatus("Some saved references couldn’t be read. Review your draft before sending.");
             return;

@@ -26,7 +26,15 @@ public sealed partial class ChatSpacePage
         internal bool HasConversationWork(Guid id) => owner._controller.HasConversationWork(id);
         internal bool HasUnboundDraft => owner._controller.State is { Conversation: null } state &&
             (!string.IsNullOrWhiteSpace(state.Composer.Draft) || state.Composer.Attachments.Count > 0);
+        internal bool HasUnboundAttachments => owner._controller.State is { Conversation: null, Composer.Attachments.Count: > 0 };
         internal void Notify() => Changed?.Invoke(this);
+
+        internal void ClearUnboundDraftIfMatches(string expectedDraft)
+        {
+            if (owner._controller.State is { Conversation: null, Composer.Attachments.Count: 0 } state &&
+                string.Equals(state.Composer.Draft, expectedDraft, StringComparison.Ordinal))
+                owner._controller.UpdateDraft(string.Empty);
+        }
 
         internal async Task<IReadOnlyList<Conversation>> ReadRecentAsync(CancellationToken token)
         {
@@ -58,13 +66,32 @@ public sealed partial class ChatSpacePage
             return result?.Receipt ?? throw new InvalidOperationException(result?.Refusal ?? "The Team conversation did not open.");
         }
 
-        internal async Task PrepareDepartureAsync(CancellationToken token)
+        internal async Task<ChatSpaceController.NavigationReceipt> ClearToEmptyAsync(
+            ChatSpaceController.NavigationReceipt expected, Func<CancellationToken, Task> admit, CancellationToken token)
+        {
+            ChatSpaceController.NavigationOutcome? result = null;
+            await owner.RunHostedNavigationAsync(this, async (original, linked) =>
+            {
+                async Task AdmitCurrent(CancellationToken scope)
+                {
+                    original.DemandPublication();
+                    await admit(scope).ConfigureAwait(false);
+                    original.DemandPublication();
+                }
+                result = await original.AwaitAsync(owner._controller.ClearToEmptyHostedAsync(
+                    expected, AdmitCurrent, linked)).ConfigureAwait(false);
+                original.DemandPublication();
+            }, token).ConfigureAwait(false);
+            return result?.Receipt ?? throw new InvalidOperationException(result?.Refusal ?? "The Team chat could not be cleared.");
+        }
+
+        internal async Task PrepareDepartureAsync(CancellationToken token, bool allowUnboundDraft = false)
         {
             await owner.DemandHostedActionsSettledAsync(this, token).ConfigureAwait(false);
             var before = owner._controller.State;
             var navigation = Observe();
             if (before.IsLoading) throw new InvalidOperationException("Wait for Team chat to finish opening.");
-            if (HasUnboundDraft)
+            if (HasUnboundAttachments || (!allowUnboundDraft && HasUnboundDraft))
                 throw new InvalidOperationException("Start a Team chat or clear the unsent draft before leaving this view.");
             ConversationDraftConflictException? refusal = null;
             await owner.RunHostedNavigationAsync(this, async (original, linked) =>

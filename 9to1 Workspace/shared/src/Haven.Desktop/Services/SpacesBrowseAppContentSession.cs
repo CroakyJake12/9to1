@@ -139,6 +139,20 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             lock (_gate)
             {
+                if (_publishedTeamRoute is { } team)
+                {
+                    // A retained page can already be loading the next thread.
+                    // Only expose the title after the host publishes its address.
+                    var id = team.PublishedConversationId;
+                    if (!IsPublicationCurrent || _historyOriginalActor != team.Authority.Actor ||
+                        _spacesPage?.Controller.State.Selection?.Id != team.Space.Id ||
+                        !team.Navigation.IsCurrent || _address != TeamConversationAddress(team.Space.Id, id))
+                        return "Spaces";
+                    var state = team.Page.Controller.State;
+                    if (state.IsLoading || state.Conversation?.Id != id) return "Spaces";
+                    return state.Conversation?.Title is { } title && !string.IsNullOrWhiteSpace(title)
+                        ? title : "New chat";
+                }
                 var page = _publishedChatRoute?.Page;
                 return page is { HasSavedConversationRoute: true } && !string.IsNullOrWhiteSpace(page.CurrentConversation.Title)
                     ? page.CurrentConversation.Title : "Spaces";
@@ -737,6 +751,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         _publishedResearchRoute = null;
         _publishedShoppingRoute = null;
         _routeEpoch++;
+        chat.RetireSessionActionOverride();
         if (_historyOriginalActor is { } actor)
         {
             if (_services.GetService<HomeModelOutcomes>() is { } outcomes)
@@ -1076,6 +1091,22 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
     }
 
+    private HavenOS.Apps.Spaces.Chat.ChatBranchOptionsOwner CreateOptionsOwner(
+        Func<HavenOS.Apps.Spaces.Chat.ChatBranchOptions, bool> originalPage)
+    {
+        var actor = _historyOriginalActor ?? throw new SpacesHistoryAuthorityRefusal("Reopen the original Spaces profile.");
+        return new(_services.GetRequiredService<IConversationRepository>(), actor, (target, token) => OnUiAsync(async () =>
+        {
+            bool Current() => CanUseModelControls(actor) && originalPage(target);
+            if (!Current()) throw new ConversationComposerOptionsConflictException();
+            var epoch = _routeEpoch;
+            var authority = await ReadHistoryHomeAuthorityAsync(token);
+            if (!Current() || epoch != _routeEpoch || authority.Actor != actor)
+                throw new ConversationComposerOptionsConflictException();
+            return authority.Actor;
+        }));
+    }
+
     private async Task<HistoryHomeAuthority> ReadHistoryHomeAuthorityAsync(CancellationToken token)
     {
         var actor = _historyOriginalActor
@@ -1332,6 +1363,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
             page.StorageReviewActor = _historyOriginalActor;
+            page.BindHostedOptions(CreateOptionsOwner(target => ReferenceEquals(_publishedChatRoute?.Page, page) &&
+                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)));
             page.CanReviewStorage = () =>
             {
                 lock (_gate) return IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);

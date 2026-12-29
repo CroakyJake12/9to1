@@ -67,6 +67,14 @@ public sealed class PersistedChatInputIntent
     public Conversation Conversation { get; }
     public Guid BranchId { get; }
     public IReadOnlyList<Guid> AttachmentIds { get; }
+
+    /// <summary>Optional restrictive roster revision. It never grants tool access.</summary>
+    public ChatCoordinationSnapshot? Coordination { get; init; }
+
+    // Optional for existing callers. A stale setting vetoes the original input
+    // transaction before any draft, attachment or message mutation.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ConversationComposerOptions? ExpectedComposerOptions { get; init; }
 }
 
 /// <summary>Actual first-input transaction acknowledgement; does not authorize replay,
@@ -79,7 +87,8 @@ public enum PersistedChatInputRefusal
     ScopeChanged,
     BranchChanged,
     AttachmentChanged,
-    AttachmentSharedWithAnotherBranch
+    AttachmentSharedWithAnotherBranch,
+    ComposerOptionsChanged
 }
 
 /// <summary>Expected refusal is an explicit no-write disposition, not a failed durable-write
@@ -92,6 +101,7 @@ public sealed record PersistedChatInputAdmission(PersistedChatInputReceipt? Rece
         PersistedChatInputRefusal.BranchChanged => "The selected chat branch changed. Your input was not sent.",
         PersistedChatInputRefusal.AttachmentChanged => "A submitted attachment is no longer pending on this branch. Your input was not sent.",
         PersistedChatInputRefusal.AttachmentSharedWithAnotherBranch => "A pending attachment also belongs to another saved branch draft. Your input was not sent.",
+        PersistedChatInputRefusal.ComposerOptionsChanged => "Chat options changed. Reopen the chat and review them before sending.",
         _ => throw new InvalidOperationException("No input refusal was acknowledged.")
     };
 }

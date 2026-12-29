@@ -8,7 +8,8 @@ namespace Haven.Infrastructure;
 public sealed partial class ConversationRepository
 {
     private ISqliteConnectionFactory BranchInvocationFactory => factory;
-    private sealed record AdmittedBranchInput(Guid BranchId, ChatMessage Message, Guid TurnId);
+    private sealed record AdmittedBranchInput(Guid BranchId, ChatMessage Message, Guid TurnId,
+        ChatCoordinationSnapshot? Coordination = null, Guid? FirstReplyId = null);
     private sealed record BranchMessageWriteReceipt(Guid BranchId, Guid? TurnId);
 
     public IConversationBranchInvocation BindCurrentInvocation(Guid conversationId)
@@ -55,6 +56,19 @@ public sealed partial class ConversationRepository
 
         var current = await GetCurrentBranchIdAsync(connection, transaction, actual.Id, cancellationToken).ConfigureAwait(false);
         if (current != intent.BranchId) return new(null, PersistedChatInputRefusal.BranchChanged);
+        if (intent.ExpectedComposerOptions is { } options && options != await ReadComposerOptionsAsync(
+            connection, transaction, actual.Id, intent.BranchId, cancellationToken).ConfigureAwait(false))
+            return new(null, PersistedChatInputRefusal.ComposerOptionsChanged);
+        if (intent.Coordination is { } coordination)
+        {
+            var currentRoster = await AssistantTeamStore.ReadCurrentAsync(connection, transaction, actual,
+                intent.BranchId, cancellationToken).ConfigureAwait(false);
+            coordination.DemandSameRevision(currentRoster);
+            // Single also has a revision, including a retained inactive roster.
+            // Compare it under the same writer transaction as the input itself.
+            if (!coordination.IsSingleModel && currentRoster.Roster is null)
+                throw new InvalidOperationException("The collaborative roster is no longer active.");
+        }
         if (intent.AttachmentIds.Count > 0)
         {
             var attachments = await ConversationProductionRepository.ReadConversationAttachmentsAsync(connection, transaction,
@@ -146,7 +160,7 @@ public sealed partial class ConversationRepository
         return turnId.Value;
     }
 
-    private sealed class BranchInvocation(ConversationRepository owner, Guid conversationId, Guid? requestedBranchId,
+    private sealed partial class BranchInvocation(ConversationRepository owner, Guid conversationId, Guid? requestedBranchId,
         PersistedChatInputIntent? admittedIntent = null) : IConversationAdmittedChatInputInvocation, IConversationPendingInput, IConversationBranchPromptContextSource, ITranslationVariantSink
     {
         private readonly SemaphoreSlim _operations = new(1, 1);
@@ -201,7 +215,7 @@ public sealed partial class ConversationRepository
                 _admittedInputAttempted = true;
                 var result = await owner.CommitAdmittedChatInputAsync(admittedIntent, message, cancellationToken).ConfigureAwait(false);
                 if (result.Receipt is { } accepted)
-                    Volatile.Write(ref _input, new(accepted.BranchId, accepted.Message, accepted.TurnId));
+                    Volatile.Write(ref _input, new(accepted.BranchId, accepted.Message, accepted.TurnId, admittedIntent.Coordination));
                 return result;
             }
             finally { _operations.Release(); }
@@ -241,6 +255,9 @@ public sealed partial class ConversationRepository
                 var current = (await ReadConversationsAsync(command, cancellationToken).ConfigureAwait(false)).SingleOrDefault()
                     ?? throw new InvalidOperationException("The original turn is no longer current. Ask again on the active branch.");
                 ConversationPresentationReader.DemandSameScope(conversation, current);
+                if (accepted.Coordination is { } expected)
+                    expected.DemandSameRevision(await AssistantTeamStore.ReadCurrentAsync(connection, transaction,
+                        current, accepted.BranchId, cancellationToken).ConfigureAwait(false));
                 var messages = await ReadBranchMessagesAsync(connection, transaction, ConversationId, accepted.BranchId,
                     true, cancellationToken, input.Id).ConfigureAwait(false);
                 if (messages.Count != 1 || messages[0] != input)
@@ -280,8 +297,10 @@ public sealed partial class ConversationRepository
                     cancellationToken, attachmentIds, createOnly: true, originalInput: _input).ConfigureAwait(false);
                 if (message.Role == MessageRole.Assistant)
                 {
-                    _firstReply = message;
-                    _replyCount = 1;
+                    _firstReply ??= message;
+                    _replyCount++;
+                    if (_input?.Coordination is { IsSingleModel: false } && _replyCount == 1)
+                        Volatile.Write(ref _input, _input with { FirstReplyId = message.Id });
                 }
                 if (_input is null)
                 {

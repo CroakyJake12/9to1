@@ -28,32 +28,16 @@ public sealed class HavenChatSpaceTurnExecutor(
             ? app.ReadAssistantChatIdsAsync(token)
             : throw new InvalidOperationException("The current Home profile is unavailable.");
 #endif
+    public bool RequiresOriginalSource => true;
+    internal IConversationProductionRepository? Production { get; init; }
     private readonly ChatSessionService _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
     private readonly UserPreferencesService _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
     private readonly ICapabilityRepository? _capabilities = capabilities;
     private readonly IMessageAttachmentService? _attachments = attachments;
 
-    public Task<CollaborativeConversation> ResolveRosterAsync(Conversation conversation, AssistantTeam roster,
-        CancellationToken token)
-    {
-        if (conversation.Id != roster.ConversationId || conversation.IsArchived || conversation.IsTemporary)
-            throw new InvalidOperationException("Select the current saved Chat roster.");
-#if !ANDROID
-        if (global::Avalonia.Application.Current is global::Haven.Desktop.App app)
-            return ResolveCurrentAsync(app);
-
-        async Task<CollaborativeConversation> ResolveCurrentAsync(global::Haven.Desktop.App current)
-        {
-            var catalogue = await current.ReadChatRosterAsync(token).ConfigureAwait(false);
-            var active = ChatSpaceCollaborativeRoster.Build(conversation.Id, catalogue, roster);
-            if (active is null || active.Participants.Count != roster.ParticipantIds.Count ||
-                active.CoordinationMode != roster.CoordinationMode || active.LeaderParticipantId != roster.LeaderParticipantId)
-                throw new InvalidOperationException("A selected assistant is unavailable. Choose enabled assistants for this roster.");
-            return active;
-        }
-#endif
-        throw new InvalidOperationException("A current Home Assistants catalogue is required to select a roster.");
-    }
+    public async Task<CollaborativeConversation> ResolveRosterAsync(Conversation conversation, AssistantTeam roster,
+        CancellationToken token) => (await _sessions.ResolveTeamRosterAsync(conversation, roster, token)
+            .ConfigureAwait(false)).Conversation;
 
     public async Task ExecuteAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
@@ -64,12 +48,17 @@ public sealed class HavenChatSpaceTurnExecutor(
                 { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false } &&
                 _sessions.SupportsPersistedChatInputAdmission
             ? new PersistedChatInputIntent(request.Conversation, branch, request.AttachmentIds)
+                { ExpectedComposerOptions = request.Options?.Saved }
             : null;
         if (admittedInput is not null) request = request with { AttachmentIds = admittedInput.AttachmentIds };
-        var (prompt, images) = await ResolveAttachmentsAsync(request, cancellationToken).ConfigureAwait(false);
-        var activeCapabilities = await ResolveActiveCapabilitiesAsync(request, cancellationToken).ConfigureAwait(false);
+        var originalSource = request.OriginalSource ??
+            throw new InvalidOperationException("The original send is no longer active. Reopen the conversation.");
+        var options = _preferences.GenerationOptions;
+        var files = await ResolveAttachmentsAsync(request, options, cancellationToken).ConfigureAwait(false);
+        var (available, selected) = await ResolveChatToolsAsync(request, cancellationToken).ConfigureAwait(false);
+        if (files is not null) options = files.Bind(options);
         string? originalRefusal = null;
-        var stream = _sessions.SendOnBranchAsync(
+        var stream = _sessions.SendWithCommittedInputFromOriginalAsync(
             admittedInput,
             admittedInput is null ? null : async (admission, token) =>
             {
@@ -80,27 +69,28 @@ public sealed class HavenChatSpaceTurnExecutor(
                 }
                 else originalRefusal = admission.RefusalMessage;
             },
-            branch,
+            originalSource,
             request.Conversation,
-            prompt,
+            request.Prompt,
             request.Model,
             _preferences.DefaultEffort,
-            activeCapabilities,
+            selected,
             agentName: "Haven",
             agentInstructions: BuildAgentInstructions(request),
             duoMode: request.DuoMode,
             workspaceRoot: null,
             projectContext: null,
             projectInstructions: null,
-            images: images,
+            images: files?.Images,
             cancellationToken: cancellationToken,
-            generationOptions: _preferences.GenerationOptions,
+            generationOptions: options,
             filePermission: _preferences.FilePermission,
             commandPermission: _preferences.CommandPermission,
             browserPermission: _preferences.BrowserPermission,
-            existingUserInput: request.ExistingUserInput,
-            attachmentIds: request.ExistingUserInput is null ? request.AttachmentIds : [],
-            inputAccepted: request.InputAccepted);
+            availableCapabilities: available,
+            userInputCommitted: admittedInput is null ? request.InputAccepted : null,
+            expectedBranchId: branch,
+            existingUserInput: request.ExistingUserInput);
 
         await foreach (var item in stream.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
@@ -112,35 +102,28 @@ public sealed class HavenChatSpaceTurnExecutor(
         if (originalRefusal is not null) throw new InvalidOperationException(originalRefusal);
     }
 
-    /// <summary>Collaborative turn through the canonical chat service. Participant execution,
-    /// eligible-context construction and per-message persistence stay in
-    /// <see cref="ChatSessionService.SendCollaborativeAsync"/>; this adapter only forwards the
-    /// admitted request (the backend has already rechecked membership/branch/safety/model
-    /// policy), resolves the same capability selection as an ordinary send, and applies the
-    /// user's generation preferences and tool permissions plus the request's conversation
-    /// tool grant/workspace root, so per-participant tool execution uses the identical
-    /// availability rules. No per-message progress is fabricated here: the Spaces controller
-    /// refreshes from the canonical repository after the turn, showing exactly the persisted
-    /// attributed messages.</summary>
+    /// <summary>Both composer modes use the same admitted input and progress
+    /// callbacks. Attachment text is request context, never saved as user text.</summary>
     public async Task<CollaborativeTurnOutcome> ExecuteCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
         CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(collaboration);
-        var activeCapabilities = await ResolveActiveCapabilitiesAsync(
-            request.Conversation, request.ActionMode, cancellationToken).ConfigureAwait(false);
-        return await _sessions.SendCollaborativeAsync(request.Conversation, collaboration, request.Prompt, request.Model,
-            _preferences.DefaultEffort,
-            conversationToolGrant: request.ToolGrant,
-            directedParticipantIds: request.DirectedParticipantIds,
-            directedToAllAgents: request.DirectedToAllAgents,
-            generationOptions: _preferences.GenerationOptions,
-            workspaceRoot: request.WorkspaceRoot,
-            capabilities: activeCapabilities,
-            filePermission: _preferences.FilePermission,
-            commandPermission: _preferences.CommandPermission,
-            browserPermission: _preferences.BrowserPermission,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var coordination = request.Coordination ?? throw new InvalidOperationException("Open the saved roster first.");
+        coordination.DemandRoster(collaboration);
+        var ids = Array.AsReadOnly(request.AttachmentIds.ToArray());
+        var options = _preferences.GenerationOptions;
+        var files = await ResolveAttachmentsAsync(new ChatSpaceTurnRequest(request.Conversation, request.Prompt,
+            request.Model, ids, BranchId: request.BranchId), options, cancellationToken).ConfigureAwait(false);
+        if (files is not null) options = files.Bind(options);
+        var turn = new ChatTeamTurn(coordination, ids, request.ActionMode,
+            request.EligibleModels, request.InputAccepted, progress, request.OriginalSource ??
+                throw new InvalidOperationException("The original team send is no longer active."))
+            { ExpectedComposerOptions = request.Options?.Saved };
+        return await _sessions.SendCollaborativeOnBranchAsync(turn, request.Prompt, request.Model,
+            _preferences.DefaultEffort, request.ToolGrant, request.DirectedParticipantIds, request.DirectedToAllAgents,
+            options, _preferences.FilePermission, _preferences.CommandPermission,
+            _preferences.BrowserPermission, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Supervised assignment execution through the canonical chat service, with the
@@ -190,35 +173,61 @@ public sealed class HavenChatSpaceTurnExecutor(
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<(string Prompt, IReadOnlyList<string>? Images)> ResolveAttachmentsAsync(
-        ChatSpaceTurnRequest request,
-        CancellationToken cancellationToken)
+    private async Task<ChatBranchAttachmentGuard?> ResolveAttachmentsAsync(
+        ChatSpaceTurnRequest request, GenerationOptions options, CancellationToken token)
     {
-        if (request.AttachmentIds.Count == 0)
-            return (request.Prompt, null);
-
-        if (_attachments is null)
+        if (request.AttachmentIds.Count == 0) return null;
+        if (_attachments is null || Production is null || request.BranchId is not { } branch)
             throw new InvalidOperationException("The original attachment service is unavailable for this request.");
-
-        var context = await _attachments.BuildPromptContextAsync(
-            request.Conversation.Id,
-            request.AttachmentIds,
-            options: null,
-            cancellationToken).ConfigureAwait(false);
-
-        var prompt = request.Prompt;
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(context.ExtractedText)) parts.Add(context.ExtractedText);
-        if (context.Notices.Count > 0) parts.Add("Attachment processing:\n" + string.Join("\n", context.Notices));
-        if (request.ExistingUserInput is null && parts.Count > 0) prompt += "\n\n" + string.Join("\n\n", parts);
-
-        return (prompt, context.ImageBase64.Count == 0 ? null : context.ImageBase64);
+        return await ChatBranchAttachmentGuard.CaptureAsync(_attachments, Production, request.Conversation, branch,
+            request.AttachmentIds, request.ExistingUserInput, options, token).ConfigureAwait(false);
     }
 
-    private Task<IReadOnlyCollection<ActiveCapability>> ResolveActiveCapabilitiesAsync(
-        ChatSpaceTurnRequest request,
-        CancellationToken cancellationToken) =>
-        ResolveActiveCapabilitiesAsync(request.Conversation, request.ActionMode, cancellationToken);
+    public async Task<IReadOnlyList<ChatSpaceToolReference>> ResolveDraftToolsAsync(IReadOnlyList<Guid> ids,
+        CancellationToken token)
+    {
+        var definitions = _capabilities is null ? [] :
+            await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);
+        var lookup = definitions.ToLookup(row => row.Id);
+        return Array.AsReadOnly(ids.Select(id =>
+        {
+            var matches = lookup[id].Take(2).ToArray();
+            if (matches.Length != 1) return new ChatSpaceToolReference(id, "", "Unavailable tool", false);
+            var row = matches[0];
+            var available = row.IsEnabled && row.IsAttachable && row.IsAgentUsable &&
+                (row.Platforms & HostPlatform) != 0 &&
+                row.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired;
+            return new ChatSpaceToolReference(id, row.Key, row.Name, available);
+        }).ToArray());
+    }
+
+    private async Task<(ActiveCapability[] Available, ActiveCapability[] Selected)> ResolveChatToolsAsync(
+        ChatSpaceTurnRequest request, CancellationToken token)
+    {
+        if (request.ActionMode == ChatActionMode.JustChat || request.AttachmentIds.Count != 0 ||
+            request.ExistingUserInput is not null || _capabilities is null)
+            return ([], []);
+        var references = request.CatalogueReferencesJson is { } json ? ChatDraftCatalogue.Read(json) ??
+            throw new InvalidOperationException("Review the attached tools in the original chat.") : null;
+        var ids = references?.Capabilities.ToHashSet() ?? [];
+        var definitions = await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);
+        var eligible = definitions.Where(row => row.IsEnabled && row.IsAgentUsable &&
+            row.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
+            (row.Platforms & HostPlatform) != 0 &&
+            (request.ActionMode == ChatActionMode.AllowAllActions || row.RiskClass <= CapabilityRiskClass.Low)).ToArray();
+        var selected = eligible.Where(row => row.IsAttachable && ids.Contains(row.Id)).ToArray();
+        if (selected.Length != ids.Count || selected.Select(item => item.Id).Distinct().Count() != ids.Count)
+            throw new InvalidOperationException("An attached tool is no longer available. Review the selected tools.");
+        // Product-owned clock and public search can be inferred from a direct
+        // question. A connector or plugin always requires its exact selection.
+        var available = eligible.Where(row => row.IsBuiltIn && row.Key is "current-time" or "web-search" ||
+            selected.Contains(row)).Select(ActiveCapability.FromDefinition).ToArray();
+        return (available, selected.Select(ActiveCapability.FromDefinition).ToArray());
+    }
+
+    private static CapabilityPlatform HostPlatform => OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
+        OperatingSystem.IsWindows() ? CapabilityPlatform.Windows :
+        OperatingSystem.IsLinux() ? CapabilityPlatform.Linux : CapabilityPlatform.None;
 
     private async Task<IReadOnlyCollection<ActiveCapability>> ResolveActiveCapabilitiesAsync(
         Conversation conversation,
@@ -229,10 +238,7 @@ public sealed class HavenChatSpaceTurnExecutor(
             return Array.Empty<ActiveCapability>();
 
         var definitions = await _capabilities.GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-        var platform = OperatingSystem.IsWindows() ? CapabilityPlatform.Windows
-            : OperatingSystem.IsLinux() ? CapabilityPlatform.Linux
-            : OperatingSystem.IsAndroid() ? CapabilityPlatform.Android
-            : CapabilityPlatform.None;
+        var platform = HostPlatform;
 
         var allowedRisk = actionMode switch
         {
@@ -242,7 +248,7 @@ public sealed class HavenChatSpaceTurnExecutor(
 
         var candidates = definitions
             .Where(definition => definition.IsEnabled && definition.IsAgentUsable)
-            .Where(definition => (definition.Platforms & platform) != 0 || platform == CapabilityPlatform.None)
+            .Where(definition => (definition.Platforms & platform) != 0)
             .Where(definition => allowedRisk is null || definition.RiskClass <= allowedRisk.Value)
             .Select(ActiveCapability.FromDefinition)
             .ToArray();

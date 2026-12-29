@@ -122,6 +122,8 @@ public interface IChatComposerSource
     ValueTask Send();
     ValueTask Queue() => Send();
     ValueTask Submit(bool alternate) => IsSending ? Queue() : Send();
+    // Sources may offer guidance in place of Send. This never enables the send command.
+    string? UnavailableSubmitReason => null;
     void ExplainUnavailableSubmit() { }
     ValueTask Stop();
     ValueTask Steer() => ValueTask.FromException(new NotSupportedException("This source has no canonical task steering command."));
@@ -162,6 +164,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private long _optionsGeneration;
     private ChatActionMode _draftActionMode;
     private ChatActionMode _openingActionMode;
+    private HostedOptionsPort? HostedOptions => (_source as IHostedOptionsSource)?.OptionsPort;
+    private ChatBranchOptions? _openingBranchOptions;
+    private GenerativeUiResponseMode _openingResponseMode;
+    private GenerativeUiResponseMode _draftResponseMode;
+    private string? _optionsSaveProblem;
+    private GenerativeUiResponseMode ResponseChoice => _openingBranchOptions is not null
+        ? _draftResponseMode : _source.ResponseMode;
     internal event Action<bool>? OptionsVisibilityChanged;
     private bool _optionsDismissRestoresFocus;
     private bool _emojiOpen;
@@ -196,8 +205,16 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             return actions; // Inspection is never an invented continuation.
         }
         if (!_source.IsSafetyLocked && !_source.IsSending && _source.HasSendAction)
-            actions.Add(Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
-                _source.IsEditing ? "Update the message being edited" : "Send message"));
+        {
+            // A blocked press must never turn into a send when the roster or model
+            // changes between pointer down and release. The shelf owns that identity.
+            if (_source.UnavailableSubmitReason is { } reason)
+                actions.Add(new("send-help", "composer.explain-send", "Why can’t I send?",
+                    "avares://Haven/Assets/info.svg", reason, ContextIdentity: _source.ActionIdentity));
+            else
+                actions.Add(Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
+                    _source.IsEditing ? "Update the message being edited" : "Send message"));
+        }
         // Don't put an unavailable action ahead of Stop. As soon as there is
         // a follow-up, honour the same live preference that determines Enter.
         var canStop = _source.CanStop;
@@ -286,17 +303,21 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         }
         if (path.StartsWith(responseChoice, StringComparison.Ordinal))
         {
-            value = path[responseChoice.Length..] == _source.ResponseMode.ToString();
+            value = path[responseChoice.Length..] == ResponseChoice.ToString();
             return true;
         }
         if (path.StartsWith(responseIndicator, StringComparison.Ordinal))
         {
-            value = path[responseIndicator.Length..] == _source.ResponseMode.ToString() ? "✓" : string.Empty;
+            value = path[responseIndicator.Length..] == ResponseChoice.ToString() ? "✓" : string.Empty;
             return true;
         }
         switch (path)
         {
             case "Composer.ResponseLabel": value = ResponsePresentationLabel; return true;
+            case "Composer.OptionsScope": value = _openingBranchOptions is not null ? "This branch" : "This session"; return true;
+            case "Composer.OptionsSaveNote": value = OptionsSaveNote; return true;
+            case "Composer.OptionsSaveLabel": value = _savingOptionsGeneration == _optionsGeneration
+                ? "Saving…" : _openingBranchOptions is not null ? "Save changes" : "Apply"; return true;
             case "Composer.ResponseAccessibleLabel": value = "Response presentation: " + ResponsePresentationLabel; return true;
             case "Composer.CanRefreshTaskControls": value = _source.CanRefreshTaskControls; return true;
             case "Composer.ActionShelf": value = EligibleShelfActions(); return true;
@@ -472,6 +493,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         {
             "composer.refresh-task-controls" => _source.CanRefreshTaskControls,
             "composer.submit" => _source.CanSubmit,
+            "composer.explain-send" => _source.UnavailableSubmitReason is not null,
             "composer.prefer-steer" => _source.HasSendModePreference && _source.HasSteerAction,
             "composer.prefer-queue" => _source.HasSendModePreference && _source.HasQueueAction,
             "composer.send" => !_source.IsSending && _source.HasPendingMessage && _source.CanSend,
@@ -490,9 +512,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.set-approval-policy" => CanSetApproval,
             "composer.temporary" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true,
             "composer.compact-context" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanCompactContext == true,
-            "composer.cancel-options" => _settingsOpen,
+            "composer.cancel-options" => _settingsOpen && _savingOptionsGeneration != _optionsGeneration,
             "composer.save-options" => CanSaveOptions,
-            "composer.set-action-mode" or "composer.set-response-mode" => HasCurrentOptions,
+            "composer.set-action-mode" or "composer.set-response-mode" => CanEditOptions,
             _ => true
         };
     }
@@ -520,11 +542,15 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 // A valid Enter without an available command has not invoked
                 // any owner. Keep the draft and leave shutdown unencumbered.
                 _source.ExplainUnavailableSubmit();
+                request.DeclineBeforeDispatch();
                 return ValueTask.CompletedTask;
             case "composer.prefer-steer" when IsActionAvailable(command) == true:
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Steer);
             case "composer.prefer-queue" when IsActionAvailable(command) == true:
                 return _source.SetPreferredSendMode(TaskFollowUpMode.Queue);
+            case "composer.explain-send":
+                if (_source.UnavailableSubmitReason is not null) _source.ExplainUnavailableSubmit();
+                return ValueTask.CompletedTask;
             case "composer.send" when IsActionAvailable(command) == true:
                 return _source.Send();
             case "composer.queue" when IsActionAvailable(command) == true:
@@ -570,16 +596,19 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return RunConversationOptionAsync(compact: true);
             case "composer.cancel-options":
                 return CancelOptions();
-            case "composer.set-action-mode" when HasCurrentOptions && parameter is string mode &&
+            case "composer.set-action-mode" when CanEditOptions && parameter is string mode &&
                 Enum.TryParse<ChatActionMode>(mode, out var selected) && Enum.IsDefined(selected):
                 _draftActionMode = selected;
                 Refresh();
                 return ValueTask.CompletedTask;
             case "composer.save-options" when CanSaveOptions:
-                return SaveOptionsAsync();
-            case "composer.set-response-mode" when HasCurrentOptions && parameter is string response &&
+                return SaveOptionsAsync(cancellationToken);
+            case "composer.set-response-mode" when CanEditOptions && parameter is string response &&
                 Enum.TryParse<GenerativeUiResponseMode>(response, out var selectedResponse) && Enum.IsDefined(selectedResponse):
-                return SetResponseModeAsync(response);
+                if (_openingBranchOptions is null) return SetResponseModeAsync(response);
+                _draftResponseMode = selectedResponse;
+                Refresh();
+                return ValueTask.CompletedTask;
             case "composer.invoke-chip" when parameter is string id:
                 return _source.InvokeChip(id);
             case "composer.remove-chip" when parameter is string id:
@@ -649,6 +678,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         OptionsOpenedFromPermissions = permissions;
         _optionsDismissRestoresFocus = false;
         _openingActionMode = _draftActionMode = _source.ActionMode;
+        _openingBranchOptions = HostedOptions?.Observe();
+        _openingResponseMode = _draftResponseMode = _source.ResponseMode;
+        _optionsSaveProblem = null;
         _optionsTarget = _source.ActionIdentity;
         var conversationOwner = _optionsConversationOwner = _source.ConversationActions;
         _openingApproval = null;
@@ -684,20 +716,38 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         }
     }
 
+    private bool SameOptions => _openingActionMode == _source.ActionMode &&
+        ReferenceEquals(_openingBranchOptions, HostedOptions?.Observe()) &&
+        (_openingBranchOptions is null || _openingResponseMode == _source.ResponseMode);
+
     private bool HasCurrentOptions => _settingsOpen && _source.HasSettings &&
-        Equals(_optionsTarget, _source.ActionIdentity) && _openingActionMode == _source.ActionMode;
+        Equals(_optionsTarget, _source.ActionIdentity) && SameOptions;
 
     internal void RefreshSource()
     {
         if (_settingsOpen && (!_source.HasSettings || !Equals(_optionsTarget, _source.ActionIdentity) ||
-            (_savingOptionsGeneration != _optionsGeneration && _openingActionMode != _source.ActionMode) ||
+            (_savingOptionsGeneration != _optionsGeneration && !SameOptions) ||
             (HasApprovalMenu && _openingApproval is not null && _openingApproval != _optionsConversationOwner?.Current?.ApprovalPolicy)))
             DismissOptions();
         else
             Refresh();
     }
 
-    private bool CanSaveOptions => HasCurrentOptions && _savingOptionsGeneration != _optionsGeneration && _draftActionMode != _openingActionMode;
+    private bool PendingOptions => _draftActionMode != _openingActionMode ||
+        _openingBranchOptions is not null && _draftResponseMode != _openingResponseMode;
+
+    private bool CanEditOptions => HasCurrentOptions && !HasApprovalMenu && !_source.IsSafetyLocked &&
+        _savingOptionsGeneration is null && _optionsSaveProblem is null &&
+        (_openingBranchOptions is null || !_source.IsSending);
+
+    private bool CanSaveOptions => CanEditOptions && PendingOptions;
+
+    private string OptionsSaveNote => _optionsSaveProblem ??
+        (_source.IsSafetyLocked ? "This chat is locked." :
+        _openingBranchOptions is not null && _source.IsSending ? "Wait for the response to finish." :
+        _draftActionMode == ChatActionMode.AllowAllActions ? "“All actions” lasts until you leave this chat." :
+        _openingBranchOptions is null ? "Applies to this session only." :
+        "Changes apply to this branch after you save.");
 
     internal long OptionsGeneration => _optionsGeneration;
 
@@ -716,6 +766,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _optionsDismissRestoresFocus = restoreFocus;
         _settingsOpen = false;
         _optionsTarget = null;
+        _openingBranchOptions = null;
+        _optionsSaveProblem = null;
         _optionsConversationOwner = null;
         _openingApproval = null;
         OptionsVisibilityChanged?.Invoke(false);
@@ -724,12 +776,12 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     private ValueTask CancelOptions()
     {
-        if (!_settingsOpen) return ValueTask.CompletedTask;
+        if (!_settingsOpen || _savingOptionsGeneration == _optionsGeneration) return ValueTask.CompletedTask;
         DismissOptions(restoreFocus: true);
         return _source.CloseSettings();
     }
 
-    private async ValueTask SaveOptionsAsync()
+    private async ValueTask SaveOptionsAsync(CancellationToken cancellationToken)
     {
         // Admit exactly one write on this gesture, before any focus or projection callback
         // can switch the current conversation. A late completion cannot close a newer edit.
@@ -737,7 +789,19 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _savingOptionsGeneration = generation;
         try
         {
-            await _source.SetActionMode(_draftActionMode.ToString());
+            if (_openingBranchOptions is { } target)
+            {
+                var port = HostedOptions ?? throw new ConversationComposerOptionsConflictException();
+                var problem = await port.Save(target, _draftActionMode, _draftResponseMode, cancellationToken);
+                if (!_settingsOpen || generation != _optionsGeneration) return;
+                if (problem is not null)
+                {
+                    _optionsSaveProblem = problem;
+                    return;
+                }
+            }
+            else
+                await _source.SetActionMode(_draftActionMode.ToString());
             if (_settingsOpen && generation == _optionsGeneration)
             {
                 DismissOptions(restoreFocus: true);
@@ -751,7 +815,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         }
     }
 
-    private string ResponsePresentationLabel => _source.ResponseMode switch
+    private string ResponsePresentationLabel => ResponseChoice switch
     {
         GenerativeUiResponseMode.Auto => "Automatic",
         GenerativeUiResponseMode.AlwaysVisual => "Always visual",

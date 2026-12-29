@@ -21,7 +21,8 @@ public sealed partial class ChatSpaceController
     // action controls while the real remediation continuation is still running.
     private readonly HashSet<Guid> _submittedPermissionRequests = [];
     private Task<View?>? _composerCreation;
-    private ChatSpaceThreadSettings _threadSettings = new(ChatActionMode.AllowBasicActions, GenerativeUiResponseMode.Auto);
+    private static readonly ChatSpaceThreadSettings DefaultOptions = new(ChatActionMode.AllowBasicActions, GenerativeUiResponseMode.Auto);
+    private ChatSpaceThreadSettings CurrentSettings => _state.ThreadSettings ?? DefaultOptions;
     private ChatSpaceDualModelState _dualModel = new(false, null, false, DuoMode.Solo);
     private readonly record struct View(long Version, Guid? ConversationId, Guid? BranchId);
 
@@ -46,7 +47,11 @@ public sealed partial class ChatSpaceController
         }
         StateChanged?.Invoke(next);
     }
-    private long BeginNavigation(NavigationReceipt? expected, bool create, out ChatSpaceViewState previous, out ConversationDraftWriteOwner? previousOwner)
+    private sealed record SavedDeparture(NavigationReceipt Navigation, ChatSpaceComposer Composer, ConversationDraftWriteOwner Owner);
+    private SavedDeparture? _savedDeparture;
+
+    private long BeginNavigation(NavigationReceipt? expected, bool create, out ChatSpaceViewState previous,
+        out ConversationDraftWriteOwner? previousOwner, out bool alreadySaved)
     {
         long version;
         ChatSpaceViewState next;
@@ -61,6 +66,12 @@ public sealed partial class ChatSpaceController
             if (expected is not null && previous.Conversation is null && !create &&
                 (!string.IsNullOrWhiteSpace(previous.Composer.Draft) || previous.Composer.Attachments.Count > 0))
                 throw new InvalidOperationException("Start a Team chat or clear this unsent draft before opening another chat.");
+            // Single Model may now own a newer draft on this same branch.
+            // Never replay the old Team text after an acknowledged handoff.
+            // Any new local input, navigation or owner still needs a guarded save.
+            alreadySaved = _savedDeparture is { } saved && expected == saved.Navigation &&
+                ReferenceEquals(previous.Composer, saved.Composer) && ReferenceEquals(previousOwner, saved.Owner);
+            _savedDeparture = null;
             version = ++_navigationVersion;
             _composerVersion++;
             next = previous with { IsLoading = true, Status = new("Loading Chat Space", ChatSpaceStatusTone.Progress, true),
@@ -115,10 +126,10 @@ public sealed partial class ChatSpaceController
         NavigationReceipt? expected, Func<CancellationToken, Task>? admit, CancellationToken token)
     {
         if (admit is not null) await admit(token).ConfigureAwait(false);
-        var version = BeginNavigation(expected, create, out var previous, out var previousOwner);
+        var version = BeginNavigation(expected, create, out var previous, out var previousOwner, out var alreadySaved);
         try
         {
-            if (previous.Conversation is { } current)
+            if (!alreadySaved && previous.Conversation is { } current)
                 await SaveDraftSnapshotAsync(current.Id, current.CurrentBranchId, previous.Composer, token, previousOwner).ConfigureAwait(false);
             if (admit is not null) await admit(token).ConfigureAwait(false);
             if (create)
@@ -131,7 +142,8 @@ public sealed partial class ChatSpaceController
             // Keep it in the first actual conversation instead of silently dropping it.
             var preserveInitialDraft = expected is not null && create && previous.Conversation is null &&
                 !string.IsNullOrWhiteSpace(previous.Composer.Draft);
-            await LoadAsync(conversationId, version, token, preserveComposer: preserveInitialDraft, admit: admit).ConfigureAwait(false);
+            await LoadAsync(conversationId, version, token, preserveComposer: preserveInitialDraft,
+                admit: admit, bindNewComposer: create && previous.Conversation is null).ConfigureAwait(false);
             NavigationReceipt result;
             lock (_gate)
             {
@@ -163,12 +175,12 @@ public sealed partial class ChatSpaceController
     }
     private async Task<View?> CreateForComposerAsync(CancellationToken token)
     {
-        var version = BeginNavigation(null, create: true, out _, out _);
+        var version = BeginNavigation(null, create: true, out _, out _, out _);
         try
         {
             var conversation = await _backend.CreateChatAsync(token).ConfigureAwait(false);
             lock (_gate) if (_navigationVersion != version) return null;
-            await LoadAsync(conversation.Id, version, token, preserveComposer: true).ConfigureAwait(false);
+            await LoadAsync(conversation.Id, version, token, preserveComposer: true, bindNewComposer: true).ConfigureAwait(false);
             lock (_gate) return _navigationVersion == version && _state.Conversation?.Id == conversation.Id
                 ? CurrentView() : null;
         }
@@ -176,7 +188,7 @@ public sealed partial class ChatSpaceController
         { FailNavigation(exception, version); return null; }
     }
     private async Task LoadAsync(Guid? conversationId, long version, CancellationToken token, bool preserveComposer = false,
-        Func<CancellationToken, Task>? admit = null)
+        Func<CancellationToken, Task>? admit = null, bool bindNewComposer = false)
     {
         try
         {
@@ -215,14 +227,14 @@ public sealed partial class ChatSpaceController
                         ? "Your previously selected model is no longer eligible under this Space's current policy. Choose an eligible model."
                         : "Chat Space ready");
                     next = Loaded(recent.Result, data, selected, status,
-                        safety?.State == ConversationSafetyState.Locked, prior is not null && selected is not null);
+                        safety?.State == ConversationSafetyState.Locked, prior is not null && selected is not null, bindNewComposer);
                 }
                 else
                 {
                     _modelDescriptors = [];
                     next = Loaded(recent.Result, data, null,
                         modelFailure?.Message ?? "Model inventory unavailable", safety?.State == ConversationSafetyState.Locked,
-                        modelSelectionExplicit: false);
+                        modelSelectionExplicit: false, bindNewComposer: bindNewComposer);
                 }
                 if (data is not null)
                 {
@@ -234,11 +246,7 @@ public sealed partial class ChatSpaceController
                         { SelectedModelName = next.Composer.SelectedModelName, SelectedModelIndex = next.Composer.SelectedModelIndex,
                             IsModelSelectionExplicit = next.Composer.IsModelSelectionExplicit } };
                 next = RestoreConflictedRecovery(next, data);
-                // Restore any in-progress correction for this conversation on top of the
-                // saved pre-edit draft loaded above.
-                if (data is not null && _editSessions.TryGetValue(data.Conversation.Id, out var editSession))
-                    next = next with { Composer = next.Composer with
-                        { Draft = editSession.Correction, IsEditing = true, EditingMessageId = editSession.MessageId } };
+                next = RestoreEdit(next, data);
                 Volatile.Write(ref _state, next);
             }
             StateChanged?.Invoke(next);
@@ -263,21 +271,10 @@ public sealed partial class ChatSpaceController
         _composerVersion++;
         var text = draft ?? string.Empty;
         if (state.Composer.IsEditing && state.Conversation is { } conversation
-            && _editSessions.TryGetValue(conversation.Id, out var session))
-            _editSessions[conversation.Id] = (session.MessageId, text, session.PreEditDraft);
+            && _editSessions.TryGetValue((conversation.Id, conversation.CurrentBranchId), out var session)
+            && session.Original.Id == state.Composer.EditingMessageId && session.Correction != text)
+            _editSessions[(conversation.Id, conversation.CurrentBranchId)] = session with { Correction = text };
         return state with { Composer = state.Composer with { Draft = text } };
-    });
-    public void SelectModel(string modelName) => Change(state =>
-    {
-        var index = Array.FindIndex(_modelDescriptors.ToArray(), item => item.Name.Equals(modelName, StringComparison.OrdinalIgnoreCase));
-        if (index < 0) throw new ArgumentException("Choose a model in the current governed inventory.", nameof(modelName));
-        var selected = _modelDescriptors[index].Name;
-        return state with
-        {
-            Composer = state.Composer with { SelectedModelName = selected,
-                SelectedModelIndex = index, IsModelSelectionExplicit = true },
-            Status = new($"Explicit model selected for this composer: {selected}.", ChatSpaceStatusTone.Success, true)
-        };
     });
     public Task SaveDraftAsync(CancellationToken cancellationToken = default) => SaveCurrentDraftAsync(CurrentView(), cancellationToken);
 
@@ -285,8 +282,25 @@ public sealed partial class ChatSpaceController
     /// a disposition, not a failed lifecycle original. All other failures propagate.</summary>
     public async Task<ConversationDraftConflictException?> TrySaveDraftForDepartureAsync(CancellationToken cancellationToken = default)
     {
-        try { await SaveDraftAsync(cancellationToken).ConfigureAwait(false); return null; }
+        View original;
+        SavedDeparture? candidate;
+        lock (_gate)
+        {
+            original = CurrentView();
+            _savedDeparture = null;
+            candidate = CaptureDraftOwner(original) is { } owner
+                ? new(ObserveNavigation(), _state.Composer, owner) : null;
+        }
+        try { await SaveCurrentDraftAsync(original, cancellationToken).ConfigureAwait(false); }
         catch (ConversationDraftConflictException conflict) { return conflict; }
+        lock (_gate)
+        {
+            if (candidate is not null && candidate.Navigation == ObserveNavigation() &&
+                ReferenceEquals(candidate.Composer, _state.Composer) &&
+                ReferenceEquals(candidate.Owner, CaptureDraftOwner(CurrentView())))
+                _savedDeparture = candidate;
+        }
+        return null;
     }
 
     public async Task AddAttachmentAsync(string path, CancellationToken cancellationToken = default)
@@ -417,6 +431,34 @@ public sealed partial class ChatSpaceController
             ? owner : throw new InvalidOperationException("The original composer has no admitted draft baseline. Reopen it before editing.");
     }
 
+    public async Task RemoveSelectedToolAsync(ChatSpaceToolReference expected, CancellationToken token)
+    {
+        var view = CurrentView();
+        if (_backend is not IChatSpaceDraftWriteOwner exact || !TryBeginMutation(view)) return;
+        try
+        {
+            ConversationDraftWriteOwner owner;
+            lock (_gate)
+            {
+                if (!Matches(view) || !_state.Composer.Tools.Any(tool => ReferenceEquals(expected, tool))) return;
+                owner = CaptureDraftOwner(view) ?? throw new InvalidOperationException("Reopen the original chat draft.");
+            }
+            // Persist pending edits first. Then remove only the selected ID from
+            // this owner's exact baseline, preserving other tools and attachments.
+            await SaveCurrentDraftAsync(view, token).ConfigureAwait(false);
+            var saved = await exact.RemoveSelectedToolAsync(owner, expected.Id, token).ConfigureAwait(false);
+            if (saved.Disposition != ConversationDraftWriteDisposition.Committed)
+                throw new ConversationDraftConflictException();
+            Change(state => state with
+            {
+                Composer = state.Composer with { Tools = state.Composer.Tools.Where(tool => tool.Id != expected.Id).ToArray() },
+                Status = new("Tool removed from this draft.", ChatSpaceStatusTone.Success, true)
+            }, view);
+        }
+        catch (Exception error) when (error is not OperationCanceledException) { Fail(error, view); }
+        finally { EndMutation(view); }
+    }
+
     private async Task SaveDraftSnapshotAsync(Guid conversationId, Guid? branchId, ChatSpaceComposer composer, CancellationToken token,
         ConversationDraftWriteOwner? originalOwner = null, IReadOnlyList<Guid>? removePending = null)
     {
@@ -426,7 +468,13 @@ public sealed partial class ChatSpaceController
         {
             // While editing, the saved draft remains the pre-edit unsent text;
             // freeze it NOW rather than querying a later correction session.
-            var draftText = _editSessions.TryGetValue(conversationId, out var session) ? session.PreEditDraft : composer.Draft;
+            var draftText = composer.Draft;
+            if (composer.IsEditing)
+            {
+                if (!_editSessions.TryGetValue(key, out var session) || session.Original.Id != composer.EditingMessageId)
+                    throw new ConversationDraftConflictException();
+                draftText = session.PreEditDraft;
+            }
             var owner = originalOwner ?? CaptureDraftOwner(new(0, conversationId, branchId));
             if (owner is not null && (owner.Conversation.Id != conversationId || owner.BranchId != branchId))
                 throw new InvalidOperationException("The original queued draft belongs to a different branch.");
@@ -458,22 +506,28 @@ public sealed partial class ChatSpaceController
         var recent = _backend.GetRecentChatsAsync(RecentLimit, token);
         var safety = _backend.GetSafetySnapshotAsync(id, token);
         await Task.WhenAll(data, recent, safety).ConfigureAwait(false);
+        var keep = preserveComposer && data.Result.Branches.SingleOrDefault(branch => branch.IsCurrent)?.Id == view.BranchId;
         if (_backend is IChatSpacePresentationSnapshotOwner presentation)
-            await presentation.DemandPresentationCurrentAsync(data.Result, requireDraftRevision: !preserveComposer, token).ConfigureAwait(false);
+            await presentation.DemandPresentationCurrentAsync(data.Result, requireDraftRevision: !keep, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         Change(state =>
         {
             _conversations[id] = data.Result.Conversation;
-            PublishDraftOwner(data.Result, replace: !preserveComposer);
+            PublishDraftOwner(data.Result, replace: !keep);
             var next = Loaded(recent.Result, data.Result, state.Composer.SelectedModelName, status,
                 safety.Result.State == ConversationSafetyState.Locked, state.Composer.IsModelSelectionExplicit);
-            return preserveComposer ? next with { Composer = state.Composer with { IsSending = _turns.ContainsKey(id) } } : next;
+            next = keep
+                ? next with { Composer = state.Composer with { IsSending = _turns.ContainsKey(id) } }
+                : RestoreConflictedRecovery(next, data.Result);
+            return RestoreEdit(next, data.Result);
         }, view);
     }
     private ChatSpaceViewState Loaded(IReadOnlyList<Conversation> recent, ChatSpaceConversationData? data, string? model,
-        string status, bool locked, bool modelSelectionExplicit)
+        string status, bool locked, bool modelSelectionExplicit, bool bindNewComposer = false)
     {
         var conversation = data is null ? null : ChatSpaceProjection.Project(data);
+        var threadSettings = ResolveThreadSettings(data, locked, bindNewComposer);
+        _presentedMessages = data?.PresentationSnapshot?.Messages ?? data?.Messages ?? [];
         if (conversation is not null && _avatarResolver is not null)
         {
             var messages = conversation.Messages.Select(message =>
@@ -491,22 +545,16 @@ public sealed partial class ChatSpaceController
             var savedIds = ConversationDraftWriteValue.From(data.Draft).AttachmentIds.ToHashSet();
             pending = pending.Where(item => savedIds.Contains(item.Id)).ToArray();
         }
-        var modelIndex = Array.FindIndex(_modelDescriptors.ToArray(), item => item.Name.Equals(model, StringComparison.OrdinalIgnoreCase));
+        var modelIndex = UniqueModelIndex(_modelDescriptors, model);
         var branchIndex = conversation is null ? -1 : Array.FindIndex(conversation.Branches.ToArray(), item => item.Id == conversation.CurrentBranchId);
         return new(recent.Select(item => new ChatSpaceRecentChat(item.Id, string.IsNullOrWhiteSpace(item.Title) ? "Untitled chat" : item.Title,
                 item.UpdatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture), item.UpdatedAt, item.Id == conversation?.Id)).ToArray(),
-            conversation, _modelDescriptors.Select(item => new ChatSpaceModelChoice(item.Name, item.Name,
-                $"{item.Family} · {item.ParameterSize} · {item.SizeLabel}", item.Capabilities)).ToArray(),
-            new(data?.Draft?.Content ?? string.Empty, pending, model, conversation is not null && _turns.ContainsKey(conversation.Id),
-                modelIndex, IsModelSelectionExplicit: modelSelectionExplicit),
-            new(status, ChatSpaceStatusTone.Success, true), false, _state.Revision + 1, new ChatSpaceLayout("280px 1fr", "1fr", 1, 0, null), locked, _threadSettings, _dualModel, branchIndex);
-    }
-    private static string? ResolveSelectedModel(string? explicitSelection, ChatSpaceModelInventory inventory)
-    {
-        if (!string.IsNullOrWhiteSpace(explicitSelection))
-            return inventory.Models.FirstOrDefault(item => item.Name.Equals(explicitSelection, StringComparison.OrdinalIgnoreCase))?.Name;
-        return inventory.Models.FirstOrDefault(item => item.Name.Equals(inventory.PreferredModelName, StringComparison.OrdinalIgnoreCase))?.Name
-            ?? (inventory.PreventImplicitFallback ? null : inventory.Models.FirstOrDefault()?.Name);
+            conversation, _modelDescriptors.Select(item => new ChatSpaceModelChoice(item.Name, item.Label,
+                $"{item.Family} · {item.ParameterSize} · {item.SizeLabel}", item.Capabilities)
+                { ProviderIdentity = item.ProviderIdentity }).ToArray(),
+            new(data?.Draft?.Content ?? string.Empty, pending, modelIndex >= 0 ? model : null, conversation is not null && _turns.ContainsKey(conversation.Id),
+                modelIndex, IsModelSelectionExplicit: modelSelectionExplicit) { Tools = data?.Tools ?? [] },
+            new(status, ChatSpaceStatusTone.Success, true), false, _state.Revision + 1, new ChatSpaceLayout("280px 1fr", "1fr", 1, 0, null), locked, threadSettings, _dualModel, branchIndex);
     }
     private void Fail(Exception exception, View view) => Change(state => state with
     { IsLoading = false, Status = new(exception.Message, ChatSpaceStatusTone.Error, true) }, view);

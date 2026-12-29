@@ -260,7 +260,7 @@ public static class SpaceRequestPolicyConstraints
             // true means this Space adds no restriction in that dimension; central
             // privacy, configuration and permission checks still decide admission.
             // Existing false restrictions survive, and this policy only narrows below.
-            routing = new(AllowCloud: routing?.AllowCloud != false, AllowFallback: routing?.AllowFallback != false);
+            routing = (routing ?? new()) with { AllowCloud = routing?.AllowCloud != false, AllowFallback = routing?.AllowFallback != false };
         }
         if ((policy.Model.RequiredCapabilities?.Count ?? 0) != 0 || !string.IsNullOrWhiteSpace(policy.Model.ProviderConstraint))
             routing = (routing ?? new()) with { AllowFallback = false };

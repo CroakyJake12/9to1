@@ -145,7 +145,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         }
         candidates = candidates.Where(model => required.All(model.Supports)).ToArray();
         var preferred = string.IsNullOrWhiteSpace(policy.Model.DefaultModelId)
-            ? candidates.FirstOrDefault(model => StringComparer.OrdinalIgnoreCase.Equals(model.Name, result.PreferredModelName))?.Name
+            ? candidates.FirstOrDefault(model => model.Name == result.PreferredModelName)?.Name
             : candidates.FirstOrDefault(model =>
                 StringComparer.OrdinalIgnoreCase.Equals(model.Name, policy.Model.DefaultModelId) ||
                 model.ProviderIdentity is { } identity &&
@@ -158,17 +158,26 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             : configured && candidates.Count == 0
                 ? "No currently available model satisfies this Space's effective model policy."
                 : null;
-        return new(candidates, preferred, missingConfiguredDefault || configured && candidates.Count == 0, notice);
+        // A known Home choice filtered out by this Space is not permission
+        // to start using the first unrelated provider in the list.
+        var missingHomeChoice = string.IsNullOrWhiteSpace(policy.Model.DefaultModelId) &&
+            !string.IsNullOrWhiteSpace(result.PreferredModelName) && preferred is null;
+        return new(candidates, preferred, result.PreventImplicitFallback || missingHomeChoice ||
+            missingConfiguredDefault || configured && candidates.Count == 0, notice ?? (missingHomeChoice
+                ? "The selected model is unavailable in this Space. Choose an eligible model." : result.PolicyNotice));
     }
 
     private async Task<ModelDescriptor> RequireEligibleModelAsync(ModelDescriptor selected, CancellationToken cancellationToken)
     {
         var inventory = await GetModelInventoryAsync(cancellationToken).ConfigureAwait(false);
-        return inventory.Models.SingleOrDefault(item => item.Name.Equals(selected.Name, StringComparison.Ordinal) &&
+        return RequireEligibleModel(inventory, selected);
+    }
+
+    private static ModelDescriptor RequireEligibleModel(ChatSpaceModelInventory inventory, ModelDescriptor selected) =>
+        inventory.Models.SingleOrDefault(item => item.Name.Equals(selected.Name, StringComparison.Ordinal) &&
             (selected.ProviderIdentity is null || selected.ProviderIdentity == item.ProviderIdentity))
             ?? throw new InvalidOperationException("The selected model is no longer available in the governed inventory." +
                 (inventory.PolicyNotice is null ? string.Empty : " " + inventory.PolicyNotice));
-    }
 
     private async Task RequireCurrentModelPolicyAsync(ModelDescriptor model, CancellationToken cancellationToken)
     {
@@ -203,8 +212,13 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var conversation = await RequireConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
         var snapshot = await presentationReader.ReadAsync(conversation,
             token => RequireConversationAsync(conversationId, token), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ChatSpaceToolReference> tools = [];
+        if (snapshot.Draft?.CatalogueReferencesJson is { } saved &&
+            ChatDraftCatalogue.Read(saved) is { Capabilities.Length: > 0 } catalogue)
+            tools = await turns.ResolveDraftToolsAsync(catalogue.Capabilities.Distinct().ToArray(), cancellationToken)
+                .ConfigureAwait(false);
         return new(snapshot.Conversation, snapshot.Messages, snapshot.Attachments, snapshot.Branches, snapshot.Draft)
-        { PresentationSnapshot = snapshot };
+        { PresentationSnapshot = snapshot, Tools = tools };
     }
 
     public async Task DemandPresentationCurrentAsync(ChatSpaceConversationData data, bool requireDraftRevision, CancellationToken cancellationToken)
@@ -220,8 +234,16 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
 
     public bool SupportsExactDraftWrites => production is IConversationDraftCompareExchangeRepository;
 
-    public async Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner,
+    public Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner,
         string content, IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds,
+        CancellationToken cancellationToken) =>
+        ChangeDraftAsync(owner, content, attachmentIds, removePendingAttachmentIds, null, cancellationToken);
+
+    public Task<ConversationDraftWriteReceipt> RemoveSelectedToolAsync(ConversationDraftWriteOwner owner,
+        Guid toolId, CancellationToken token) => ChangeDraftAsync(owner, "", [], [], toolId, token);
+
+    private async Task<ConversationDraftWriteReceipt> ChangeDraftAsync(ConversationDraftWriteOwner owner, string content,
+        IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, Guid? removeTool,
         CancellationToken cancellationToken)
     {
         if (production is not IConversationDraftCompareExchangeRepository exact)
@@ -235,6 +257,8 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             if (removePendingAttachmentIds.Count != 0)
                 await EnsureMayActAsync(id, "chat.remove-attachment", token).ConfigureAwait(false);
         }
+        if (removeTool is { } tool)
+            return await owner.RemoveSelectedToolAsync(exact, tool, Admit, RequireActiveSpaceAsync, cancellationToken).ConfigureAwait(false);
         return await owner.CommitAsync(exact, content, attachmentIds, null, preserveCatalogueReferences: true,
             removePendingAttachmentIds, Admit, RequireActiveSpaceAsync, cancellationToken).ConfigureAwait(false);
     }
@@ -317,6 +341,13 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             throw new InvalidOperationException("The pending attachment or its conversation branch changed before removal.");
     }
 
+    private static void DemandOriginalOptions(ChatBranchOptions? expected, ChatSpaceConversationData actual)
+    {
+        if (expected is not null && (actual.PresentationSnapshot is not { } current ||
+            current.CurrentBranch != expected.Branch || current.ComposerOptions != expected.Saved))
+            throw new ConversationComposerOptionsConflictException();
+    }
+
     private static void RequirePendingAttachment(ChatSpaceConversationData actual, Guid? branchId, Guid attachmentId)
     {
         RequireCurrentBranch(actual, branchId);
@@ -347,15 +378,28 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             throw new InvalidOperationException("A submitted attachment is no longer owned by this conversation.");
         if (request.ExistingUserInput is not null)
             throw new InvalidOperationException("Existing input is admitted only by the canonical regeneration action.");
+        if (turns.RequiresOriginalSource)
+        {
+            if (request.OriginalSource is null || request.BranchId is not { } branch)
+                throw new InvalidOperationException("This message requires its active chat window and branch.");
+            if (actual.Conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false } &&
+                !(await ReadCoordinationAsync(actual.Conversation, branch, cancellationToken).ConfigureAwait(false)).IsSingleModel)
+                throw new InvalidOperationException("The team changed. Review its roster before sending.");
+        }
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
-        await turns.ExecuteAsync(request with { Conversation = actual.Conversation, Model = model }, progress, cancellationToken).ConfigureAwait(false);
+        DemandOriginalOptions(request.Options, actual);
+        await turns.ExecuteAsync(request with
+        {
+            Conversation = actual.Conversation, Model = model,
+            CatalogueReferencesJson = actual.Draft?.BranchId == request.BranchId ? actual.Draft?.CatalogueReferencesJson : null
+        }, progress, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Collaborative (Multi-Agent/Team) turn admission mirrors <see cref="SendAsync"/>
     /// exactly — membership, current branch, safety, eligible model and Space model policy are
     /// rechecked after every await — then delegates execution to the turn executor, which owns
     /// participant execution through the canonical chat service. Collaborative turns are
-    /// text-only on this path; attachments are not part of the request contract.</summary>
+    /// bound to their exact saved roster, branch and pending attachments.</summary>
     public async Task<CollaborativeTurnOutcome> SendCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
         CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
@@ -366,13 +410,34 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
         RequireCurrentBranch(actual, request.BranchId);
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-send", cancellationToken).ConfigureAwait(false);
-        var model = await RequireEligibleModelAsync(request.Model, cancellationToken).ConfigureAwait(false);
+        var inventory = await GetModelInventoryAsync(cancellationToken).ConfigureAwait(false);
+        var model = RequireEligibleModel(inventory, request.Model);
         actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
         RequireCurrentBranch(actual, request.BranchId);
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-send", cancellationToken).ConfigureAwait(false);
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return await turns.ExecuteCollaborativeAsync(request with { Conversation = actual.Conversation, Model = model },
+        DemandOriginalOptions(request.Options, actual);
+        var expected = request.Coordination ?? throw new InvalidOperationException("Reopen the saved team before sending.");
+        var current = await ReadCoordinationAsync(actual.Conversation, expected.BranchId, cancellationToken).ConfigureAwait(false);
+        expected.DemandSameRevision(current);
+        current.DemandRoster(collaboration);
+        if (current.BranchId != request.BranchId)
+            throw new InvalidOperationException("The team and draft no longer share the same branch.");
+        // A saved tool reference is a request, never a grant. Intersect it with
+        // the caller ceiling and each role's current protected catalogue.
+        if (actual.Tools.Any(tool => !tool.Available) ||
+            !actual.Tools.SequenceEqual(request.SelectedTools))
+            throw new InvalidOperationException("The tools attached to this draft changed. Review them before sending.");
+        var grant = request.ToolGrant;
+        if (actual.Tools.Count > 0)
+            grant = actual.Tools.Where(tool => grant is null || grant.Contains(tool.Key))
+                .Select(tool => tool.Key).ToHashSet(StringComparer.Ordinal);
+        return await turns.ExecuteCollaborativeAsync(request with
+        {
+            Conversation = actual.Conversation, Model = model, Coordination = current, ToolGrant = grant,
+            EligibleModels = Array.AsReadOnly(inventory.Models.ToArray())
+        },
             collaboration, progress, cancellationToken).ConfigureAwait(false);
     }
 
@@ -397,6 +462,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-assignment", cancellationToken).ConfigureAwait(false);
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        DemandOriginalOptions(request.Options, actual);
         return await turns.ExecuteAssignmentAsync(request with { Conversation = actual.Conversation, Model = model },
             collaboration, taskId, participantId, progress, cancellationToken).ConfigureAwait(false);
     }
@@ -423,6 +489,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-procedure", cancellationToken).ConfigureAwait(false);
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        DemandOriginalOptions(request.Options, actual);
         return await turns.ExecuteProcedureAsync(request with { Conversation = actual.Conversation, Model = model },
             collaboration, graph, progress, cancellationToken).ConfigureAwait(false);
     }
@@ -490,12 +557,19 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await production.SetCurrentBranchAsync(conversationId, branchId, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task RegenerateAsync(
-        Guid conversationId,
-        Guid assistantMessageId,
-        ModelDescriptor model,
-        CancellationToken cancellationToken)
+    public Task RegenerateAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model,
+        CancellationToken cancellationToken) => RegenerateCoreAsync(conversationId, assistantMessageId, model, null, cancellationToken);
+
+    public Task RegenerateFromOriginalAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model,
+        Action<Action> originalSource, CancellationToken token) =>
+        RegenerateCoreAsync(conversationId, assistantMessageId, model,
+            originalSource ?? throw new ArgumentNullException(nameof(originalSource)), token);
+
+    private async Task RegenerateCoreAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model,
+        Action<Action>? originalSource, CancellationToken cancellationToken)
     {
+        if (turns.RequiresOriginalSource && originalSource is null)
+            throw new InvalidOperationException("Open this chat to regenerate a reply from its original message.");
         var actual = await GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
         model = await RequireEligibleModelAsync(model, cancellationToken).ConfigureAwait(false);
         await EnsureMayActAsync(conversationId, "chat.regenerate", cancellationToken).ConfigureAwait(false);
@@ -506,6 +580,8 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var assistant = messages[index];
         if (assistant.Role != MessageRole.Assistant)
             throw new InvalidOperationException("Only assistant responses can be regenerated.");
+        if (assistant.Metadata.ContainsKey("teamId"))
+            throw new InvalidOperationException("Send a fresh request to the current roster. A retry cannot reuse a different assistant’s permissions.");
         var precedingUser = messages.Take(index).LastOrDefault(item => item.Role == MessageRole.User)
             ?? throw new InvalidOperationException("The response has no preceding user message.");
         var latestAssistant = messages.LastOrDefault(item => item.Role == MessageRole.Assistant);
@@ -522,7 +598,9 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         await turns.ExecuteAsync(
             new ChatSpaceTurnRequest(admitted.Conversation, precedingUser.Content, model,
-                actual.Attachments.Where(item => item.MessageId == precedingUser.Id).Select(item => item.Id).ToArray(), BranchId: branch.Id, ExistingUserInput: precedingUser),
+                (actual.PresentationSnapshot?.VisibleAttachments() ?? actual.Attachments)
+                    .Where(item => item.MessageId == precedingUser.Id).Select(item => item.Id).ToArray(), ActionMode: ChatActionMode.JustChat, BranchId: branch.Id, ExistingUserInput: precedingUser)
+                { OriginalSource = originalSource },
             cancellationToken).ConfigureAwait(false);
     }
 

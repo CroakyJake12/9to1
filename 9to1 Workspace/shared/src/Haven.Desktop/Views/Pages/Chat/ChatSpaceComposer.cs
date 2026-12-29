@@ -10,23 +10,31 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// rather than swallowed, and unsupported commands fail honestly instead of masquerading as
 /// successful no-ops.
 /// </summary>
-internal sealed class ChatSpaceComposerSource : IChatComposerSource
+internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOptionsSource
 {
+    public HostedOptionsPort? OptionsPort { get; set; }
     private readonly Func<ChatSpaceViewState> _state;
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
     private readonly Func<IChatComposerInputPort?>? _inputPort;
     private readonly Func<bool>? _canStop;
+    private readonly Func<string?>? _deliveryRefusal;
+    private readonly Action<string>? _explain;
+    private readonly Func<object?>? _coordinationIdentity;
 
     public ChatSpaceComposerSource(
         Func<ChatSpaceViewState> state,
         Func<string, object?, CancellationToken, ValueTask> dispatch,
         Func<IChatComposerInputPort?>? inputPort = null,
-        Func<bool>? canStop = null)
+        Func<bool>? canStop = null, Func<string?>? deliveryRefusal = null,
+        Action<string>? explain = null, Func<object?>? coordinationIdentity = null)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
         _inputPort = inputPort;
         _canStop = canStop;
+        _deliveryRefusal = deliveryRefusal;
+        _explain = explain;
+        _coordinationIdentity = coordinationIdentity;
     }
 
     private ChatSpaceViewState Snapshot => _state();
@@ -43,7 +51,7 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
 
     public object? ActionIdentity
     {
-        get { var state = Snapshot; return (state.Conversation?.Id, state.Conversation?.CurrentBranchId); }
+        get { var state = Snapshot; return (state.Conversation?.Id, state.Conversation?.CurrentBranchId, _coordinationIdentity?.Invoke()); }
     }
     public string Placeholder => "Ask anything";
     public bool IsSending => Snapshot.Composer.IsSending;
@@ -53,22 +61,47 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
     public bool HasAdd => !Snapshot.IsSafetyLocked;
     public ChatActionMode ActionMode => Snapshot.ThreadSettings?.ActionMode ?? ChatActionMode.AllowBasicActions;
     public GenerativeUiResponseMode ResponseMode => Snapshot.ThreadSettings?.ResponseMode ?? GenerativeUiResponseMode.Auto;
-    public bool CanSend => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked && Snapshot.Composer.CanSend;
+    public bool CanSend => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked &&
+        (IsEditing ? !string.IsNullOrWhiteSpace(Draft) : Snapshot.Composer.CanSend) && _deliveryRefusal?.Invoke() is null;
 
-    // Enter must reach the controller even when CanSend is false solely because no model is
-    // selected: the controller owns the specific, draft-retaining explanation ("Choose an
-    // available model before sending."). Gating Enter on CanSend here made the shared view
-    // throw instead, and the CUI loader masks that message behind a generic failure line.
-    public bool CanSubmit => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked
-        && HasPendingMessage && (!IsSending || ((IChatComposerSource)this).CanQueue);
+    // The shared composer owns the refusal path. A missing model or unsaved
+    // roster is a preflight refusal, not an admitted send of the current draft.
+    public bool CanSubmit => HasPendingMessage && (IsSending ? ((IChatComposerSource)this).CanQueue : CanSend);
+    public string? UnavailableSubmitReason =>
+        _explain is not null && !Snapshot.IsLoading && !IsSafetyLocked && !IsSending &&
+        !IsEditing && HasPendingMessage ? _deliveryRefusal?.Invoke() : null;
     public bool IsEditing => Snapshot.Composer.IsEditing;
 
-    public IReadOnlyList<ChatComposerChip> Chips =>
-        Snapshot.Composer.Attachments
-            .Select(attachment => new ChatComposerChip(attachment.Id.ToString(), attachment.OriginalName, Invokable: false))
-            .ToArray();
+    private static string ToolChipId(ChatSpaceViewState state, ChatSpaceToolReference tool) =>
+        $"capability:{state.Conversation?.Id:N}:{state.Conversation?.CurrentBranchId:N}:{tool.Id:N}";
 
-    public ValueTask Send() => _dispatch("chat.send", null, CancellationToken.None);
+    public IReadOnlyList<ChatComposerChip> Chips
+    {
+        get
+        {
+            var state = Snapshot;
+            return state.Composer.Attachments.Select(attachment =>
+                    new ChatComposerChip(attachment.Id.ToString(), attachment.OriginalName, Invokable: false))
+                .Concat(state.Composer.Tools.Select(tool => new ChatComposerChip(ToolChipId(state, tool),
+                    tool.Available ? tool.Name : tool.Name + " (unavailable)", Invokable: false, IconKey: "plugin")))
+                .ToArray();
+        }
+    }
+
+    public ValueTask Send()
+    {
+        if (_deliveryRefusal?.Invoke() is { } problem)
+        {
+            _explain?.Invoke(problem);
+            return ValueTask.CompletedTask;
+        }
+        return _dispatch("chat.send", null, CancellationToken.None);
+    }
+
+    public void ExplainUnavailableSubmit()
+    {
+        if (_deliveryRefusal?.Invoke() is { } problem) _explain?.Invoke(problem);
+    }
     public ValueTask Stop() => _dispatch("chat.stop", null, CancellationToken.None);
     public ValueTask Add() => _dispatch("chat.attach", null, CancellationToken.None);
     public ValueTask OpenSettings() => ValueTask.CompletedTask;
@@ -79,6 +112,10 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
 
     public ValueTask RemoveChip(string id)
     {
+        var state = Snapshot;
+        var tool = state.Composer.Tools.FirstOrDefault(item => ToolChipId(state, item) == id);
+        if (tool is not null)
+            return _dispatch("chat.remove-tool", tool, CancellationToken.None);
         if (Guid.TryParse(id, out var attachmentId))
             return _dispatch("chat.remove-attachment", attachmentId, CancellationToken.None);
         return ValueTask.CompletedTask;

@@ -14,7 +14,8 @@ public sealed partial class AssistantsNativeCuiSurface
     private CuiControlRegistry CreateConversationRegistry()
     {
         var registry = new CuiControlRegistry();
-        registry.RegisterObjectRenderer("AssistantMessage", _ => CreateOriginalMessageView());
+        registry.RegisterObjectRenderer("AssistantTranscript", _ => _transcript ??
+            throw new InvalidOperationException("The shared transcript is unavailable."));
         return registry;
     }
 

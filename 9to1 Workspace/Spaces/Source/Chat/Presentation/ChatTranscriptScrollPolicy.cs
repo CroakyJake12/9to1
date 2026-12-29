@@ -1,6 +1,6 @@
-namespace Haven.Desktop.Views.Pages.Chat;
+namespace HavenOS.Apps.Spaces.Chat.Presentation;
 
-internal static class ChatTranscriptScrollPolicy
+public static class ChatTranscriptScrollPolicy
 {
     internal const double DefaultTailTolerance = 48d;
 

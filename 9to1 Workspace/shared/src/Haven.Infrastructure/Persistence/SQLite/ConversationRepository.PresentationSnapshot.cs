@@ -52,8 +52,11 @@ public sealed partial class ConversationRepository
             branches.Any(branch => branch.ConversationId != actual.Id) ||
             draft is not null && (draft.ConversationId != actual.Id || draft.BranchId != current.Id))
             throw new InvalidOperationException("The original branch snapshot contains an unrelated record.");
+        var options = actual is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat }
+            ? await ReadComposerOptionsAsync(connection, transaction, actual.Id, current.Id, cancellationToken).ConfigureAwait(false)
+            : null;
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new(actual, current, Array.AsReadOnly(messages.ToArray()), Array.AsReadOnly(attachments.ToArray()),
-            Array.AsReadOnly(branches.ToArray()), draft, CanonicalBranchSequence: true);
+            Array.AsReadOnly(branches.ToArray()), draft, CanonicalBranchSequence: true) { ComposerOptions = options };
     }
 }

@@ -3,7 +3,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using Haven.Core;
 
-namespace Haven.Desktop.Views.Pages.Chat;
+namespace HavenOS.Apps.Spaces.Chat.Presentation;
 
 /// <summary>
 /// Typed CUI binding and action owner for <c>UI/Chat/ChatTranscript.cui</c>.
@@ -16,6 +16,18 @@ internal sealed class ChatTranscriptBindings :
 {
     private const string ToggleProgressStepCommand = "chat.transcript.toggle-progress-step";
     private const string ToggleActivityCommand = "chat.transcript.toggle-activity";
+    private const string ReviewDelete = "chat.transcript.delete";
+    private const string CancelDelete = "chat.transcript.cancel-delete";
+    private const string ConfirmDelete = "chat.transcript.confirm-delete";
+
+    // A message ID can be visible on multiple branches. Bind consent to the
+    // exact published row and one opening of its inline confirmation.
+    private sealed class DeleteReview(IChatTranscriptRow source, ChatTranscriptMessage message)
+    {
+        public IChatTranscriptRow Source { get; } = source;
+        public ChatTranscriptMessage Message { get; } = message;
+    }
+    private DeleteReview? _deleteReview;
 
     private static readonly IReadOnlyDictionary<string, ChatTranscriptAction> ActionCommands =
         new Dictionary<string, ChatTranscriptAction>(StringComparer.Ordinal)
@@ -26,7 +38,6 @@ internal sealed class ChatTranscriptBindings :
             ["chat.transcript.regenerate"] = ChatTranscriptAction.Regenerate,
             ["chat.transcript.branch"] = ChatTranscriptAction.Branch,
             ["chat.transcript.sources"] = ChatTranscriptAction.Sources,
-            ["chat.transcript.delete"] = ChatTranscriptAction.Delete,
             ["chat.transcript.forget"] = ChatTranscriptAction.Forget
         };
 
@@ -49,19 +60,22 @@ internal sealed class ChatTranscriptBindings :
     private readonly Dictionary<string, ProgressStepItem> _stepsByToggleKey = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, DisclosureState> _activityDisclosures = [];
     private readonly HashSet<string> _expandedProgressSteps = new(StringComparer.Ordinal);
-    private HashSet<ChatTranscriptMessage> _messages = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<IChatTranscriptRow, ChatTranscriptMessage> _messages = new(ReferenceEqualityComparer.Instance);
     private HashSet<ProgressStepItem> _stepItems = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptAttachment> _attachments = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptCitation> _citations = new(ReferenceEqualityComparer.Instance);
     private HashSet<ChatTranscriptToolActivity> _activities = new(ReferenceEqualityComparer.Instance);
-    private IReadOnlyList<ChatTranscriptMessage> _published = [];
+    private IReadOnlyList<IChatTranscriptRow> _published = [];
+    private readonly bool _embedded;
     private double _contentMaxWidth = 736d;
     private double _readingInset = 108d;
     private bool _compactActions;
     private bool _retired;
 
-    internal ChatTranscriptBindings(Func<ChatTranscriptActionRequest, ValueTask> dispatch)
+    internal ChatTranscriptBindings(Func<ChatTranscriptActionRequest, ValueTask> dispatch, bool embedded = false)
     {
+        _embedded = embedded;
+        if (embedded) _readingInset = 0;
         _dispatch = dispatch ?? throw new ArgumentNullException(nameof(dispatch));
     }
 
@@ -70,7 +84,15 @@ internal sealed class ChatTranscriptBindings :
     internal void SetMessages(IReadOnlyList<ChatTranscriptMessage> messages)
     {
         if (_retired) return;
-        var nextMessages = new HashSet<ChatTranscriptMessage>(ReferenceEqualityComparer.Instance);
+        var nextMessages = new Dictionary<IChatTranscriptRow, ChatTranscriptMessage>(ReferenceEqualityComparer.Instance);
+        var rows = new List<IChatTranscriptRow>(messages.Count);
+        foreach (var message in messages)
+        {
+            var source = message.OriginalRow ?? message;
+            if (source.Id != message.Id || source.Content != message.Content || !nextMessages.TryAdd(source, message))
+                throw new InvalidOperationException("The original message does not match this transcript row.");
+            rows.Add(source);
+        }
         var nextStepItems = new HashSet<ProgressStepItem>(ReferenceEqualityComparer.Instance);
         var nextAttachments = new HashSet<ChatTranscriptAttachment>(ReferenceEqualityComparer.Instance);
         var nextCitations = new HashSet<ChatTranscriptCitation>(ReferenceEqualityComparer.Instance);
@@ -83,7 +105,6 @@ internal sealed class ChatTranscriptBindings :
         {
             nextIds.Add(message.Id);
             _byId[message.Id] = message;
-            nextMessages.Add(message);
             nextAttachments.UnionWith(message.Attachments);
             nextCitations.UnionWith(message.Citations);
             nextActivities.UnionWith(message.ToolActivities);
@@ -117,12 +138,13 @@ internal sealed class ChatTranscriptBindings :
         // their exact monotonic OccurrenceKey even across repeated titles and 128-entry rollover.
         _expandedProgressSteps.RemoveWhere(key => !_stepsByToggleKey.ContainsKey(key));
 
+        _deleteReview = null;
         _messages = nextMessages;
         _stepItems = nextStepItems;
         _attachments = nextAttachments;
         _citations = nextCitations;
         _activities = nextActivities;
-        _published = messages;
+        _published = rows.AsReadOnly();
         NotifyAll();
     }
 
@@ -151,6 +173,7 @@ internal sealed class ChatTranscriptBindings :
     {
         if (_retired) return;
         _retired = true;
+        _deleteReview = null;
         _published = [];
         _byId.Clear();
         _stepsByMessage.Clear();
@@ -169,7 +192,8 @@ internal sealed class ChatTranscriptBindings :
     {
         switch (path)
         {
-            case "Messages": value = _retired ? Array.Empty<ChatTranscriptMessage>() : _published; return true;
+            case "Messages": value = _published; return true;
+            case "OwnsScroll": value = !_embedded; return true;
             case "ContentMaxWidth": value = _contentMaxWidth; return true;
             case "ReadingInset": value = _readingInset; return true;
             case "ActionHeight": value = _compactActions ? 44d : 30d; return true;
@@ -182,7 +206,7 @@ internal sealed class ChatTranscriptBindings :
         value = null;
         if (_retired) return false;
 
-        if (item is ChatTranscriptMessage message && _messages.Contains(message))
+        if (item is IChatTranscriptRow original && _messages.TryGetValue(original, out var message))
         {
             var isUser = message.Role == MessageRole.User;
             var layout = new global::Haven.UI.ConversationMessageLayout(isUser);
@@ -216,6 +240,8 @@ internal sealed class ChatTranscriptBindings :
                 "AvatarVisible" => message.AvatarVisible && !string.IsNullOrWhiteSpace(message.AvatarSource),
                 "AvatarSource" => message.AvatarSource ?? string.Empty,
                 "Content" => message.Content,
+                "HasActivityStatus" => !string.IsNullOrWhiteSpace(message.ActivityStatus),
+                "ActivityStatus" => message.ActivityStatus ?? string.Empty,
                 "HasProgressSteps" => hasProgressSteps,
                 "ProgressSteps" => progressSteps,
                 "HasLegacyProgressHistory" => hasLegacyProgressHistory,
@@ -252,13 +278,17 @@ internal sealed class ChatTranscriptBindings :
                 "CanSources" => message.CanSources,
                 "ShowDelete" => message.ShowDelete,
                 "CanDelete" => message.CanDelete,
+                "DeleteReviewLabel" => ReferenceEquals(_deleteReview?.Source, original)
+                    ? "Dismiss deletion confirmation" : "Review message deletion",
+                "ReviewingDelete" => ReferenceEquals(_deleteReview?.Source, original),
+                "DeleteReview" => ReferenceEquals(_deleteReview?.Source, original) ? _deleteReview : null,
                 "ShowForget" => message.ShowForget,
                 "CanForget" => message.CanForget,
                 "HasRate" => !string.IsNullOrWhiteSpace(message.Rate),
                 "Rate" => message.Rate ?? string.Empty,
                 _ => null
             };
-            return value is not null;
+            return value is not null || path == "DeleteReview";
         }
 
         if (item is ProgressStepItem stepItem && _stepItems.Contains(stepItem))
@@ -331,7 +361,8 @@ internal sealed class ChatTranscriptBindings :
 
     public bool? IsActionAvailable(string command)
     {
-        if (command is ToggleProgressStepCommand or ToggleActivityCommand || ActionCommands.ContainsKey(command))
+        if (command is CancelDelete or ConfirmDelete) return !_retired && _deleteReview is not null;
+        if (command is ToggleProgressStepCommand or ToggleActivityCommand or ReviewDelete || ActionCommands.ContainsKey(command))
             return !_retired;
         return null;
     }
@@ -349,6 +380,39 @@ internal sealed class ChatTranscriptBindings :
             if (!_expandedProgressSteps.Add(toggleKey)) _expandedProgressSteps.Remove(toggleKey);
             NotifyAll();
             return ValueTask.CompletedTask;
+        }
+
+        if (command == ReviewDelete)
+        {
+            if (parameter is not IChatTranscriptRow source || !_messages.TryGetValue(source, out var row) ||
+                !IsAllowed(row, ChatTranscriptAction.Delete)) return ValueTask.CompletedTask;
+            // Keep the trigger focusable. Tab reaches Cancel, and a second
+            // press of the trigger can only dismiss the review.
+            _deleteReview = ReferenceEquals(_deleteReview?.Source, source) ? null : new(source, row);
+            NotifyAll();
+            return ValueTask.CompletedTask;
+        }
+
+        if (command is CancelDelete or ConfirmDelete)
+        {
+            if (parameter is not DeleteReview review || !ReferenceEquals(review, _deleteReview))
+                return ValueTask.CompletedTask;
+            var publication = _messages;
+            _deleteReview = null;
+            NotifyAll();
+            if (command != ConfirmDelete || cancellationToken.IsCancellationRequested || _retired ||
+                !ReferenceEquals(publication, _messages) || !_messages.TryGetValue(review.Source, out var row) ||
+                !ReferenceEquals(row, review.Message) || row.Id != review.Source.Id ||
+                row.Content != review.Source.Content || !IsAllowed(row, ChatTranscriptAction.Delete))
+                return ValueTask.CompletedTask;
+            return _dispatch(new(row.Id, ChatTranscriptAction.Delete) { OriginalRow = review.Source });
+        }
+
+        if (command == "chat.transcript.branch")
+        {
+            if (parameter is not IChatTranscriptRow source || !_messages.TryGetValue(source, out var row) ||
+                !IsAllowed(row, ChatTranscriptAction.Branch)) return ValueTask.CompletedTask;
+            return _dispatch(new(row.Id, ChatTranscriptAction.Branch) { OriginalRow = source });
         }
 
         if (parameter is not Guid messageId || !_byId.TryGetValue(messageId, out var message))

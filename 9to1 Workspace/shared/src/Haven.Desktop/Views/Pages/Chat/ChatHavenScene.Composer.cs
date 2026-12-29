@@ -10,8 +10,9 @@ internal sealed partial class ChatHavenScene
     /// remains the single authority. Action methods execute the real operation and report the
     /// admitted lifetime through the returned ValueTask.
     /// </summary>
-    internal sealed class HavenComposerSource : IChatComposerSource
+    internal sealed class HavenComposerSource : IChatComposerSource, IHostedOptionsSource
     {
+        public HostedOptionsPort? OptionsPort { get; set; }
         private readonly ChatHavenScene _scene;
         internal TranslationPicker? Translation { get; set; }
         internal IChatComposerTaskActions? TaskActions { get; set; }

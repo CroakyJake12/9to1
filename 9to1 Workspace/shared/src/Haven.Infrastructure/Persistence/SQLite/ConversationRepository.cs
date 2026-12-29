@@ -302,6 +302,9 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
         IReadOnlyList<Guid>? attachmentIds = null, bool createOnly = false, AdmittedBranchInput? originalInput = null,
         Guid? verifiedVariantParent = null)
     {
+        if (originalInput?.Coordination is { IsSingleModel: false })
+            await DemandCurrentCollaborativeTurnAsync(connection, transaction, originalInput,
+                message.ConversationId, boundBranchId, cancellationToken).ConfigureAwait(false);
         if (verifiedVariantParent.HasValue && (verifiedVariantParent == Guid.Empty || !createOnly || !requireCurrentBranch ||
             originalInput == null || boundBranchId != originalInput.BranchId || message.Role != MessageRole.Assistant ||
             originalInput.Message.ConversationId != message.ConversationId))
@@ -366,7 +369,9 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
         }
         // A validated sibling is another branch message under the same response.
         // The original turn still points to exactly one primary assistant reply.
-        var turnId = verifiedVariantParent.HasValue ? originalInput!.TurnId :
+        // The first attributed reply is the primary reply for existing branch
+        // operations. Further team replies stay siblings on that exact turn.
+        var turnId = verifiedVariantParent.HasValue || originalInput?.FirstReplyId is not null ? originalInput!.TurnId :
             await UpdateTurnsForMessageAsync(connection, transaction, branchId, message, cancellationToken, originalInput).ConfigureAwait(false);
         foreach (var attachmentId in (attachmentIds ?? []).Distinct())
         {
