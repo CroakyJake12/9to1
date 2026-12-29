@@ -1,0 +1,25 @@
+{
+  "command": [
+    "/home/jacob/.dotnet/dotnet",
+    "build",
+    "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj",
+    "-c",
+    "Release",
+    "-f",
+    "net10.0",
+    "-m:1",
+    "-p:UseSharedCompilation=false",
+    "-p:EnableWindowsTargeting=true",
+    "-p:RestoreSources=/home/jacob/.nuget/packages",
+    "-p:NuGetAudit=false",
+    "-p:RestoreIgnoreFailedSources=true"
+  ],
+  "result": "OK",
+  "exit_code": 0,
+  "signal_reason": "exited",
+  "seconds": 172.3,
+  "min_mem_available_mib": 17960,
+  "peak_process_tree_rss_mib": 830,
+  "floor_mib": 8192,
+  "evidence_note": "Compile/test evidence only. Nothing here renders, runs natively, packages or accepts anything. A guard stop means PARTIAL and NOT REUSABLE."
+}
