@@ -9,13 +9,12 @@ using CakeOS.Cui.Themes;
 namespace Haven.Desktop.HavenUI.Components;
 
 /// <summary>
-/// Shared behavioural base for every HavenUI button. The deck-defined press
-/// compression and release bounce live here so individual pages cannot invent
-/// different motion.
+/// Shared behavioural base for every HavenUI button. The active control
+/// template owns visual feedback; this base retains native touch long-press
+/// and click suppression.
 /// </summary>
 public abstract class HavenButtonBase : Button
 {
-    private readonly DispatcherTimer _bounceTimer;
     private readonly DispatcherTimer _longPressTimer;
     private Point _touchOrigin;
     private bool _suppressNextClick;
@@ -30,12 +29,6 @@ public abstract class HavenButtonBase : Button
         if (accentRole != CuiAccentRole.None)
             CuiPropertyPresentation.Set(this, "AccentRole", accentRole,
                 CuiPropertyLevel.BuiltIn, "CUI typed action role", 1);
-        _bounceTimer = new DispatcherTimer { Interval = HavenUiMotion.ButtonBounce };
-        _bounceTimer.Tick += (_, _) =>
-        {
-            _bounceTimer.Stop();
-            Classes.Set("releaseBounce", false);
-        };
         _longPressTimer = new DispatcherTimer { Interval = HavenUiMotion.TouchLongPress };
         _longPressTimer.Tick += (_, _) =>
         {
@@ -46,9 +39,7 @@ public abstract class HavenButtonBase : Button
         };
         DetachedFromVisualTree += (_, _) =>
         {
-            _bounceTimer.Stop();
             _longPressTimer.Stop();
-            Classes.Set("releaseBounce", false);
         };
     }
 
@@ -60,10 +51,6 @@ public abstract class HavenButtonBase : Button
             return;
         }
 
-        Classes.Set("releaseBounce", false);
-        Classes.Set("releaseBounce", true);
-        _bounceTimer.Stop();
-        _bounceTimer.Start();
         base.OnClick();
     }
 
