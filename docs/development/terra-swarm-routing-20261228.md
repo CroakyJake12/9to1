@@ -89,9 +89,41 @@ in this routing slice.
 
 ## Verification boundary
 
-Source only at this checkpoint. No SDK build, executable fixture, actual provider,
-model, fake tool/delegation, user profile, main/push/deploy. When parent grants,
-compile guarded and use bounded actual canonical coordinator-only observation
-(no provider or artificial reply) to prove recipient identity, rejection before
-post, cancel and actual eligible roster behavior, while clearly separating
-routing proof from genuine model execution.
+Exact source db6db83550d48e765117534455efd2c4ffda230e successfully
+compiled in guarded offline generic desktop Release on 2026-12-29 UTC
+(171.1 seconds, minimum 15,798 MiB available, 8192 MiB floor; 0 errors,
+existing WebRtcVadSharp warning). Bounded direct observation helper compile
+exit 0 (0.5 seconds). SDK released before execution.
+
+Actual production routing/roster observation on an owner-only fresh private
+profile exited 0 and recorded 14 outcomes. The callback only records actual
+issued coordinator requests and returns null, not a fake provider or reply.
+
+- Designated undirected: exact lead only; explicit worker(s) exact even with
+  legacy broadcast flag. Automatic default all, explicit worker exact.
+- Already-committed exact lead survives mode change at the commit callback;
+  immutable recipient identity and private-note/tool intersection preserved.
+- Unknown/blank/no recipients, malformed restored saved lead, and pre-cancel
+  refuse before any original message or recipient callback. Cancel after
+  actual original user event issues zero new recipient requests.
+- Actual existing user-authorized assignment admission records exact task,
+  assignee, original message and effective tool intersection; nonlead
+  assignment refused; no worker execution or fabricated completion evidence.
+- Actual AssistantTeam store save/reopen and Desktop roster adapter verify
+  exact persisted mode, role/member scope and revision. Disabled lead and
+  foreign binding refuse; no automatic downgrade/mutation. Explicit saved
+  Automatic change admits the one still-eligible member only.
+
+Durable evidence: ~/.local/state/9to1-operations/terra-swarm-routing-20261228-evidence/db6db8355/
+contains guarded build and compile receipts, actual observer source and binary,
+execution exit/stdout, synthetic roster and structured routing receipt, exact
+built assembly hashes, and checked SHA256SUMS. This is a bounded actual
+canonical contract observation, not a code-test suite; existing repository
+test sources remain byte-for-byte unchanged.
+
+No provider, model, tool run, simulated response or assignment execution,
+native UI, live profile, main edit, push or deploy. Full actual Swarm/Team UI
+mode and mention behavior, provider-run response/cancellation, leader-issued
+assignment durability and worker effect evidence remain OPEN. Later Helium
+1fce4354 changes the roster adapter lazy bridge; retain both at separate
+integration reconciliation rather than overwriting either lane.
