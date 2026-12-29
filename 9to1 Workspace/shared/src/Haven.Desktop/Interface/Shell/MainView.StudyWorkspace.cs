@@ -37,14 +37,6 @@ public sealed partial class MainView
         await RefreshNativeChatSidebarAsync();
     }
 
-    private async Task OpenStudySubjectByIdAsync(Guid subjectId)
-    {
-        var subjects = await _containers.GetByModeAsync(HavenMode.Study, CancellationToken.None);
-        var subject = subjects.FirstOrDefault(item => item.Id == subjectId && !item.IsArchived);
-        if (subject is null) return;
-        await OpenStudySubjectAsync(subject);
-    }
-
     private Task OpenStudySubjectAsync(ContainerDefinition subject)
     {
         if (!_studySubjectPages.TryGetValue(subject.Id, out var page))
@@ -117,10 +109,4 @@ public sealed partial class MainView
             string.IsNullOrWhiteSpace(conversation.Title) ? subject.Name : conversation.Title,
             HavenSurface.Study,
             conversation);
-
-    private void ForgetStudySubject(Guid subjectId)
-    {
-        if (_studySubjectPages.Remove(subjectId, out var page))
-            page.Dispose();
-    }
 }
