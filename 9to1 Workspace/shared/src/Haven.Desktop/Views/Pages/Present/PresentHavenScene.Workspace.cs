@@ -349,6 +349,7 @@ internal sealed partial class PresentHavenScene
         AdvancedPanel.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
         AdvancedPanel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
         AdvancedPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        AdvancedPanel.VerticalScrollBarEnabled = true;
         AdvancedPanel.SetValue(HavenProperties.ZIndex, 200);
         AdvancedPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         AdvancedPanel.Add(SharedInkPreviewHost);

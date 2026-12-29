@@ -97,6 +97,7 @@ internal sealed partial class PresentHavenScene : IDisposable
         InspectorPane.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px"));
         InspectorPane.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         InspectorPane.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        InspectorPane.VerticalScrollBarEnabled = true;
         BuildInspectorHeader();
         InspectorPane.Add(new HavenText("Format") { Level = TextLevel.H3 });
         RichContentText = new HavenText { Name = "Present.Slide.RichContent", Level = TextLevel.Caption };
