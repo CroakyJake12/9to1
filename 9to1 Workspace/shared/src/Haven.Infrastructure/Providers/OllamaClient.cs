@@ -74,6 +74,7 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
+        var publicChannel = true;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,19 +85,32 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
             var root = document.RootElement;
             if (root.TryGetProperty("error", out var error))
                 throw new InvalidOperationException(error.GetString() ?? "Ollama streaming error.");
+            var visibleRoot = ProviderHttp.IsPublicTextChannel(root, "assistant");
+            if (!visibleRoot) publicChannel = false;
             if (root.TryGetProperty("message", out var message))
             {
-                // Extract thinking tokens (for models like Qwen3 that support /think)
-                if (message.TryGetProperty("thinking", out var thinking) && thinking.ValueKind == JsonValueKind.String)
+                if (!visibleRoot || !ProviderHttp.IsPublicTextChannel(message, "assistant"))
+                    publicChannel = false;
+                else if (!publicChannel)
+                    // A bare continuation cannot reopen a private channel.
+                    publicChannel = root.TryGetProperty("channel", out _) || root.TryGetProperty("visibility", out _) ||
+                        message.TryGetProperty("channel", out _) || message.TryGetProperty("visibility", out _);
+
+                // An actual private frame still pins this attempt. No thinking
+                // text or encoded control marker belongs in a string stream
+                // also consumed by collaborative history and speech.
+                if (message.TryGetProperty("thinking", out var thinking) &&
+                    thinking.ValueKind == JsonValueKind.String && !thinking.ValueEquals(string.Empty))
+                    yield return string.Empty;
+                if (message.TryGetProperty("content", out var content) && content.ValueKind != JsonValueKind.Null)
                 {
-                    var thinkingChunk = thinking.GetString();
-                    if (!string.IsNullOrEmpty(thinkingChunk)) yield return "\x00T:" + thinkingChunk;
-                }
-                // Extract content tokens
-                if (message.TryGetProperty("content", out var content))
-                {
-                    var chunk = content.GetString();
-                    if (!string.IsNullOrEmpty(chunk)) yield return chunk;
+                    var chunk = PublicContent(content, publicChannel);
+                    if (chunk.Length > 0) yield return chunk;
+                    else if (!content.ValueEquals(string.Empty))
+                    {
+                        publicChannel = false;
+                        yield return string.Empty;
+                    }
                 }
             }
             if (root.TryGetProperty("done", out var done) && done.GetBoolean())
@@ -120,7 +134,21 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         }
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model);
-        return document.RootElement.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+        var root = document.RootElement;
+        var message = root.GetProperty("message");
+        return PublicContent(message.GetProperty("content"), ProviderHttp.IsPublicTextChannel(root, "assistant") &&
+            ProviderHttp.IsPublicTextChannel(message, "assistant"));
+    }
+
+    private static string PublicContent(JsonElement content, bool visible)
+    {
+        if (content.ValueKind == JsonValueKind.Null) return string.Empty;
+        if (content.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException("Ollama returned invalid message text.");
+        if (!visible) return string.Empty;
+        var text = content.GetString()!;
+        // A provider string cannot masquerade as a legacy internal control frame.
+        return text.Contains('\0') ? string.Empty : text;
     }
 
     /// <summary>
@@ -141,7 +169,9 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
             throw new InvalidOperationException(error.GetString() ?? "Ollama tool-call error.");
         CaptureUsage(document.RootElement, request.Model);
         var message = document.RootElement.GetProperty("message");
-        var content = message.TryGetProperty("content", out var contentElement) ? contentElement.GetString() ?? string.Empty : string.Empty;
+        var content = message.TryGetProperty("content", out var contentElement)
+            ? PublicContent(contentElement, ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
+                ProviderHttp.IsPublicTextChannel(message, "assistant")) : string.Empty;
         if (!message.TryGetProperty("tool_calls", out var toolCalls)) return new(content, []);
         if (toolCalls.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Ollama returned an invalid tool-call list.");
@@ -176,7 +206,7 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
             calls.Add(new OllamaToolCall(name, arguments, callId));
         }
         return new OllamaToolResponse(content, calls)
-            { HasPublicAssistantText = ProviderHttp.HasPublicText(request, message, calls.Count) };
+            { HasPublicAssistantText = content.Length > 0 && ProviderHttp.HasPublicText(request, message, calls.Count) };
     }
 
     private static void ReadToolArguments(JsonElement data, Dictionary<string, JsonElement> arguments)

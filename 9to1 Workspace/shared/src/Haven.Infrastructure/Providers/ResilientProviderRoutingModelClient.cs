@@ -260,6 +260,11 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     while (channel.Reader.TryRead(out var chunk))
                     {
                         emitted = true;
+                        // Native Ollama (including the primary route without a
+                        // catalogue descriptor) emits empty activity for private
+                        // frames. Never retry that attempt or display activity as text.
+                        if (chunk.Length == 0 && (selected.Descriptor is null ||
+                            selected.Descriptor.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase))) continue;
                         yield return chunk;
                     }
                 }
