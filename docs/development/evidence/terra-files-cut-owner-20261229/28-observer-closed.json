@@ -1,0 +1,148 @@
+{
+  "files": {
+    "startup-recovery.json": {
+      "sha256": "e2a6dd8a6e9d70ae65314ecd4d377759f38b4b27e894492c91e913bc691025cb",
+      "value": {
+        "version": 1,
+        "currentRun": {
+          "id": "0b8ace0dcc534667a003b868a2cdd9ca",
+          "startedAt": "2026-12-29T03:38:27.2891171+00:00",
+          "startupCompleted": true,
+          "cleanShutdown": false
+        },
+        "recentUncleanStarts": []
+      }
+    },
+    "browse-engine-preferences.json": {
+      "sha256": "fb44afb884c0236d9d7e495b9b5c619303ef8448724768e9e6ca999d95004fac",
+      "value": {
+        "Version": 1,
+        "DefaultEngine": "Gecko",
+        "SiteOverrides": {},
+        "TabOverrides": {},
+        "DefaultChosen": false
+      }
+    }
+  },
+  "workspace": {
+    "sha256": "9c9dfbae5420b7ee514dbc61995a84aa048816a549106a5014b284cf50e27ecb",
+    "savedAt": "2026-12-29T03:41:30.8073849+00:00",
+    "tabs": [
+      {
+        "id": "dfcba9ae-28db-4317-a332-79987a93f95d",
+        "appKey": "home",
+        "title": "Explore",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://home",
+            "ProfileId": "f1b024a1-23df-42a5-bb6a-f23b3c49c56b",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "5163bc06-09ab-4559-921f-3ef966697e13",
+        "appKey": "boards",
+        "title": "Boards",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "9to1://boards",
+            "ProfileId": "f1b024a1-23df-42a5-bb6a-f23b3c49c56b",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "48ab64fd-ed18-48a9-bc78-f82f736e265f",
+        "appKey": "files",
+        "title": "Boards \u2014 Files",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "9to1://files/store/6455178f-5329-4506-9157-63acc2bced41/folder/de42fe54-d7ab-46e1-a849-17a537570907",
+            "ProfileId": "f1b024a1-23df-42a5-bb6a-f23b3c49c56b",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "59841dfd-afad-4f51-8650-4f3429a74fb1",
+        "appKey": "home",
+        "title": "Apps",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://home/apps",
+            "ProfileId": "f1b024a1-23df-42a5-bb6a-f23b3c49c56b",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      }
+    ],
+    "windows": [
+      {
+        "orderedTabIds": [
+          "dfcba9ae-28db-4317-a332-79987a93f95d",
+          "5163bc06-09ab-4559-921f-3ef966697e13",
+          "48ab64fd-ed18-48a9-bc78-f82f736e265f",
+          "59841dfd-afad-4f51-8650-4f3429a74fb1"
+        ],
+        "selectedTabId": "59841dfd-afad-4f51-8650-4f3429a74fb1",
+        "recentlyClosedTabs": [
+          {
+            "id": "3a1e9b8d-2381-4b85-bac6-388fd76163e1",
+            "title": "Stage B Cross \u2014 Boards",
+            "address": "9to1://boards/files-edit/6455178f-5329-4506-9157-63acc2bced41/de42fe54-d7ab-46e1-a849-17a537570907/a9c830ee-9924-453c-a562-7d2be5ac49e2/817f4635-9fdd-4887-94e8-1c16861d4145/287a8270-de0c-494b-9017-dd8b199db179",
+            "profileId": "f1b024a1-23df-42a5-bb6a-f23b3c49c56b",
+            "groupId": null,
+            "index": 2,
+            "engineOverride": null,
+            "isPinned": false,
+            "closedAt": "2026-12-29T03:39:21.7464168+00:00",
+            "titleOverride": null
+          },
+          {
+            "id": "6be17716-f4d9-4340-b4d4-1679f29eb40e",
+            "title": "Stage B Local \u2014 Boards",
+            "address": "9to1://boards/files-edit/6455178f-5329-4506-9157-63acc2bced41/de42fe54-d7ab-46e1-a849-17a537570907/637037e9-6451-4b37-87f5-cdcebaf1c4d1/ea19d1ce-f50f-4647-8e0d-8cf6f88f98f2/8438bc1e-f01b-4a97-9a5f-bdd1935469fd",
+            "profileId": "f1b024a1-23df-42a5-bb6a-f23b3c49c56b",
+            "groupId": null,
+            "index": 2,
+            "engineOverride": null,
+            "isPinned": false,
+            "closedAt": "2026-12-29T03:39:40.9818099+00:00",
+            "titleOverride": null
+          },
+          {
+            "id": "e9160f3b-1d5a-48d8-8219-60c030bddcca",
+            "title": "Stage B Destination \u2014 Files",
+            "address": "9to1://files/store/6455178f-5329-4506-9157-63acc2bced41/folder/c5f9cfce-8ef3-4091-803e-bcccb71e697c",
+            "profileId": "f1b024a1-23df-42a5-bb6a-f23b3c49c56b",
+            "groupId": null,
+            "index": 4,
+            "engineOverride": null,
+            "isPinned": false,
+            "closedAt": "2026-12-29T03:41:30.7998904+00:00",
+            "titleOverride": null
+          }
+        ]
+      }
+    ]
+  },
+  "runs": {
+    "surface_runs": 0,
+    "agent_runs": 0,
+    "automation_runs": 0,
+    "training_runs": 0
+  }
+}

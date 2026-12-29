@@ -1089,7 +1089,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                     return;
                 }
             }
-            if (TryGetClipboardAction(args, out var action))
+            if (ChromiumClipboard.TryGetGesture(args, out var action))
             {
                 _suppressedKeyUps.Add(args.Key);
                 if (!args.AutoRepeat)
@@ -1121,18 +1121,6 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             if (args.Type == "keyDown") _lastKeyText = args.Text;
         }
         _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchKeyEvent", parameters, CancellationToken.None));
-    }
-
-    private static bool TryGetClipboardAction(ChromiumKeyArgs args, out ChromiumContextAction action)
-    {
-        action = default;
-        if (args.Type != "keyDown") return false;
-        if (args.Modifiers == 2 && args.Key == "c") { action = ChromiumContextAction.Copy; return true; }
-        if (args.Modifiers == 2 && args.Key == "x") { action = ChromiumContextAction.Cut; return true; }
-        if ((args.Modifiers == 2 || args.Modifiers == 10) && args.Key == "v") { action = ChromiumContextAction.Paste; return true; }
-        if (args.Modifiers == 2 && args.Key == "Insert") { action = ChromiumContextAction.Copy; return true; }
-        if (args.Modifiers == 8 && args.Key == "Insert") { action = ChromiumContextAction.Paste; return true; }
-        return false;
     }
 
     private void OnContextAction(object? sender, ChromiumContextAction action)
@@ -1196,25 +1184,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             if (!response.TryGetProperty("result", out var result) ||
                 !result.TryGetProperty("objectId", out var handle) || handle.GetString() is not { } target) return;
             id = target;
-            switch (action)
-            {
-                case ChromiumContextAction.Copy:
-                case ChromiumContextAction.Cut:
-                    var cut = action == ChromiumContextAction.Cut;
-                    var selection = ChromiumClipboard.ParseSelection(await Edit(cut ? "cut" : "copy").ConfigureAwait(false));
-                    if (selection is null || selection.Text.Length == 0 || !await Current().ConfigureAwait(false)) return;
-                    if (!await surface.TryWriteClipboardTextAsync(selection.Text, focus).ConfigureAwait(false)) return;
-                    if (cut && selection.Editable) await Edit("delete", selection.Text).ConfigureAwait(false);
-                    break;
-                case ChromiumContextAction.Paste:
-                    if (await Current().ConfigureAwait(false) &&
-                        await surface.ReadClipboardGestureAsync(plainOnly, focus).ConfigureAwait(false) is { } data)
-                        await Edit("paste", data.Text, data.Png).ConfigureAwait(false);
-                    break;
-                case ChromiumContextAction.SelectAll:
-                    await Edit("select").ConfigureAwait(false);
-                    break;
-            }
+            await ChromiumClipboard.RunOriginalGestureAsync(action, surface, focus, plainOnly, Current,
+                async cut => new ChromiumSelectionObservation(ChromiumClipboard.ParseSelection(
+                    await Edit(cut ? "cut" : "copy").ConfigureAwait(false)), false),
+                async (name, value, png) => { _ = await Edit(name, value, png).ConfigureAwait(false); })
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception error) { EmitDiagnostic("clipboard action failed action=" + action + " kind=" + error.GetType().Name); }

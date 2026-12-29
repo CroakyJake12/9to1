@@ -4,6 +4,10 @@ namespace HavenOS.Apps.Browse;
 
 internal sealed record ChromiumSelection(string Text, bool Editable);
 internal sealed record ChromiumPaste(string? Text, string? Png);
+internal readonly record struct ChromiumSelectionObservation(ChromiumSelection? Selection, bool Unavailable);
+
+// A presentation disposition, not a receipt asserting that the page accepted an edit.
+internal enum ChromiumClipboardPresentation { Skip, TargetUnavailable, SelectionUnavailable, Observe }
 
 /// <summary>Page-side selection inspection for the host clipboard bridge. Headless
 /// Chromium and Firefox have no system clipboard bridge, so explicit user copy/cut/paste gestures
@@ -13,6 +17,69 @@ internal sealed record ChromiumPaste(string? Text, string? Png);
 internal static class ChromiumClipboard
 {
     internal const int MaxTextCharacters = 500_000;
+
+    // Both engines start the same explicit native keyboard gesture. Their own
+    // input queues still order it with the original tab's actual key events.
+    internal static bool TryGetGesture(ChromiumKeyArgs args, out ChromiumContextAction action)
+    {
+        action = default;
+        if (args.Type != "keyDown") return false;
+        if (args.Modifiers == 2 && args.Key == "c") { action = ChromiumContextAction.Copy; return true; }
+        if (args.Modifiers == 2 && args.Key == "x") { action = ChromiumContextAction.Cut; return true; }
+        if ((args.Modifiers == 2 || args.Modifiers == 10) && args.Key == "v") { action = ChromiumContextAction.Paste; return true; }
+        if (args.Modifiers == 2 && args.Key == "Insert") { action = ChromiumContextAction.Copy; return true; }
+        if (args.Modifiers == 8 && args.Key == "Insert") { action = ChromiumContextAction.Paste; return true; }
+        return false;
+    }
+
+    // Called only inside the original engine's retained native gesture, after it
+    // resolves its precise document node. No queue, handle, transport or clipboard
+    // capability is created here. The supplied current check observes the actual
+    // surface focus epoch and document generation; the original engine also checks
+    // before executing an edit against its own retained node. The page function
+    // below rechecks the accessible frame/node and current selection on each edit.
+    internal static async Task<ChromiumClipboardPresentation> RunOriginalGestureAsync(
+        ChromiumContextAction action, ChromiumEngineSurface surface, long focus, bool plainOnly,
+        Func<Task<bool>> current,
+        Func<bool, Task<ChromiumSelectionObservation>> readSelection,
+        Func<string, string?, string?, Task> edit)
+    {
+        if (!await current().ConfigureAwait(false)) return ChromiumClipboardPresentation.TargetUnavailable;
+        switch (action)
+        {
+            case ChromiumContextAction.Copy:
+            case ChromiumContextAction.Cut:
+                var cut = action == ChromiumContextAction.Cut;
+                var observation = await readSelection(cut).ConfigureAwait(false);
+                if (observation.Unavailable || !await current().ConfigureAwait(false))
+                    return ChromiumClipboardPresentation.SelectionUnavailable;
+                if (observation.Selection is not { } selection || selection.Text.Length is 0 or > MaxTextCharacters)
+                    return ChromiumClipboardPresentation.Skip;
+
+                // Only successful publication to the real, still-focused OS clipboard
+                // permits a later deletion. The edit function also compares the exact
+                // selected text, so a changed selection/node cannot become a cut.
+                var copied = await surface.TryWriteClipboardTextAsync(selection.Text, focus).ConfigureAwait(false);
+                if (copied && cut && selection.Editable && await current().ConfigureAwait(false))
+                    await edit("delete", selection.Text, null).ConfigureAwait(false);
+                return ChromiumClipboardPresentation.Observe;
+
+            case ChromiumContextAction.Paste:
+                var data = await surface.ReadClipboardGestureAsync(plainOnly, focus).ConfigureAwait(false);
+                // The host read can await a transfer or regenerate image bytes. Recheck
+                // the original generation/focus before any payload goes to the page.
+                if (data is not null && await current().ConfigureAwait(false))
+                    await edit("paste", data.Text, data.Png).ConfigureAwait(false);
+                return ChromiumClipboardPresentation.Observe;
+
+            case ChromiumContextAction.SelectAll:
+                await edit("select", null, null).ConfigureAwait(false);
+                return ChromiumClipboardPresentation.Observe;
+
+            default:
+                return ChromiumClipboardPresentation.Skip;
+        }
+    }
 
     // Resolve focus inside open shadow trees and accessible subframes. A
     // cross-origin child is never read or substituted with its parent.
@@ -145,9 +212,17 @@ internal static class ChromiumClipboard
         if (response.ValueKind != JsonValueKind.Object ||
             !response.TryGetProperty("result", out var remote) ||
             remote.ValueKind != JsonValueKind.Object ||
-            !remote.TryGetProperty("value", out var value) ||
-            value.ValueKind != JsonValueKind.Object)
+            !remote.TryGetProperty("value", out var value))
             return null;
+        return ParseSelectionValue(value);
+    }
+
+    // CDP returns the object directly; BiDi transports the same object as a JSON
+    // string. Only an actual bounded selected string and exact boolean editability
+    // can be used by the common gesture; no other page-provided data is accepted.
+    internal static ChromiumSelection? ParseSelectionValue(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object) return null;
         var text = value.TryGetProperty("text", out var textElement) && textElement.ValueKind == JsonValueKind.String
             ? textElement.GetString()
             : null;

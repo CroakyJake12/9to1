@@ -28,7 +28,7 @@ public sealed partial class FilesNativeBrowserSurface
         or "9to1.Files.Tab.OpenFolder" or "9to1.Files.Tab.Select" or "9to1.Files.Tab.Close"
         or "9to1.Files.Tab.Next" or "9to1.Files.Tab.Previous";
 
-    private bool CanChangeFolderTabs => Available && _boundStoreId is { } store && store != Guid.Empty
+    private bool CanChangeFolderTabs => !_havenOwnsTabs && Available && _boundStoreId is { } store && store != Guid.Empty
         && _activeFolderTab is not null && _pendingMutation is null && string.IsNullOrWhiteSpace(_editName.Text);
 
     private bool FolderTabActionAvailable(string command) => command switch
@@ -44,6 +44,7 @@ public sealed partial class FilesNativeBrowserSurface
 
     private bool TryGetFolderTabsValue(string path, out object? value)
     {
+        if (_havenOwnsTabs) { value = null; return false; }
         value = path switch
         {
             "FolderTabs" => OriginalAlive() ? _folderTabs.ToArray() : Array.Empty<FolderTab>(),
@@ -61,7 +62,7 @@ public sealed partial class FilesNativeBrowserSurface
     private bool TryGetFolderTabItemValue(object item, string path, out object? value)
     {
         value = null;
-        if (!OriginalAlive() || item is not FolderTab tab || !_folderTabs.Any(row => ReferenceEquals(row, tab))) return false;
+        if (_havenOwnsTabs || !OriginalAlive() || item is not FolderTab tab || !_folderTabs.Any(row => ReferenceEquals(row, tab))) return false;
         var active = ReferenceEquals(tab, _activeFolderTab);
         var title = active ? _page?.FolderTitle ?? CurrentFolderTitle() : TabLocation(tab.State).Title;
         value = path switch
@@ -124,11 +125,12 @@ public sealed partial class FilesNativeBrowserSurface
         _query = state.Query; _search.Text = state.SearchText; _sort.SelectedIndex = state.SortIndex;
     }
 
-    // Deliberately local to the focused Files item list. Editors and the embedded
-    // browser retain their own Ctrl+T/W/Tab handling everywhere else.
+    // Only an alternate standalone Files owner may retain these old local shortcuts.
+    // A Haven-owned Files view leaves the real routed event unhandled; the existing
+    // shell dispatches its configured New/Close/Next/Previous tab commands.
     private string? GetOwnedFolderTabShortcut(KeyEventArgs args)
     {
-        if (!_items.IsKeyboardFocusWithin || !IsKeyboardFocusWithin) return null;
+        if (_havenOwnsTabs || !_items.IsKeyboardFocusWithin || !IsKeyboardFocusWithin) return null;
         var command = args.Key switch
         {
             Key.T when args.KeyModifiers == KeyModifiers.Control => "9to1.Files.Tab.New",

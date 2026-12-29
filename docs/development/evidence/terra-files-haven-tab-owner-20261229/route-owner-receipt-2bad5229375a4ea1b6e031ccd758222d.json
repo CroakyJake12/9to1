@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "captureId": "2bad5229375a4ea1b6e031ccd758222d",
+  "timestamp": "2026-12-29T03:13:18.5476705+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "e06e11b0-0650-40cf-b541-38bab59d0bdc"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "Files",
+    "appKey": "files",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.FilesBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "e06e11b0-0650-40cf-b541-38bab59d0bdc"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.FilesBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "e06e11b0-0650-40cf-b541-38bab59d0bdc"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "HavenOS.Files.NativeUI.FilesNativeBrowserSurface",
+      "assembly": "HavenOS.Files.NativeUI, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "c0f4eb32-1741-4292-aa51-69513ec61e2b"
+    },
+    "directChildOwner": {
+      "type": "CakeOS.Cui.Runtime.CuiSceneHost",
+      "assembly": "CakeOS.Cui.Runtime, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "a477b75f-188a-405d-9051-8ab81f823b9a"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "HavenOS.Files.NativeUI.FilesNativeBrowserSurface",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "HavenOS.Files.NativeUI.UI.FilesBrowser.cui",
+              "assembly": "HavenOS.Files.NativeUI, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "c0f4eb32-1741-4292-aa51-69513ec61e2b",
+              "sha256": "157B8BF496BE094CD13CF3F12EA1A5F5AC3885FBF1E393586384F75CF5A50783",
+              "size": 63206
+            }
+          }
+        },
+        {
+          "dispatcher": null,
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "HavenOS.Files.NativeUI.UI.FilesDetailsRow.cui",
+              "assembly": "HavenOS.Files.NativeUI, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "c0f4eb32-1741-4292-aa51-69513ec61e2b",
+              "sha256": "F9E816D6E3B7FDB79B9A187002B453D18C26D4811344053F5EF8C3DA4A52553D",
+              "size": 1815
+            }
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": null
+  }
+}

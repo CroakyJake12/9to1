@@ -21,6 +21,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     ICuiBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly FilesNativeBrowserService _browser;
+    // Immutable presentation ownership from the trusted host. This is not an access grant.
+    private readonly bool _havenOwnsTabs;
     private readonly Func<string, Control, Avalonia.Media.IImage?>? _documentArtwork;
     private readonly FilesCompatibilityPackageOpenCoordinator? _packages;
     private readonly AuthenticatedResourceActor _originalActor;
@@ -45,7 +47,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private static readonly TimeSpan CutLifetime = TimeSpan.FromMinutes(15);
     private readonly DispatcherTimer _cutExpiry = new() { Interval = CutLifetime };
     private sealed record MoveSource(FilesNativeBrowserPage Page, HostedItemMetadata Item, DateTimeOffset ExpiresAt);
+    // Only the alternate (non-Haven) tab owner retains this legacy local intent.
     private MoveSource? _moveSource;
+    private bool _havenCutSubscribed;
+    // Source-only presentation witness for a committed move notification. It
+    // never participates in Paste admission or is a second cut authority.
+    private FilesNativeBrowserService.HavenCutIntent? _lastOwnedHavenCut;
     private sealed record LocalRenameDraft(FilesNativeBrowserPage Page, HostedItemMetadata Item);
     private LocalRenameDraft? _localRenameDraft;
     private string? _nameWarning;
@@ -109,7 +116,77 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         _cutExpiry.Start();
     }
 
-    private string ClipboardLabel => _moveSource is not { } cut ? "" :
+    private FilesNativeBrowserService.HavenCutIntent? ObservedHavenCut =>
+        _havenOwnsTabs && OriginalAlive() && !InDrive && _page is { } page
+            ? _browser.ObserveHavenCut(page, _originalActor) : null;
+
+    private bool HasDisplayedCut => _havenOwnsTabs ? ObservedHavenCut is not null : _moveSource is not null;
+
+    private bool HasOwnedCut => _havenOwnsTabs
+        ? _browser.HasHavenCutSource(_mutationSession, _originalActor, _lifetime.Token) : _moveSource is not null;
+
+    private FilesNativeBrowserService.HavenCutIntent? HavenCutExpiryObservation =>
+        ObservedHavenCut ?? (_havenOwnsTabs ? _browser.ObserveHavenCutSource(_mutationSession, _originalActor, _lifetime.Token) : null);
+
+    private void RefreshHavenCutExpiry()
+    {
+        _cutExpiry.Stop();
+        if (HavenCutExpiryObservation is not { IsExpired: false } cut) return;
+        var remaining = cut.ExpiresAt - DateTimeOffset.UtcNow;
+        if (remaining <= TimeSpan.Zero) return;
+        _cutExpiry.Interval = remaining < CutLifetime ? remaining : CutLifetime;
+        _cutExpiry.Start();
+    }
+
+    private void ObserveHavenCutChanges()
+    {
+        // No actor/item data traverses this event. Rebind only on this exact view's
+        // UI thread and within its already-retained native lifetime.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_havenCutSubscribed || !OriginalAlive()) return;
+            RunOriginalNativeMutation(() =>
+            {
+                if (_lastOwnedHavenCut is { } previous &&
+                    !ReferenceEquals(_browser.ObserveHavenCutSource(_mutationSession, _originalActor, _lifetime.Token), previous))
+                {
+                    if (!_busy && _pendingMutation is null && !InDrive)
+                        _status = _page is { } page &&
+                            _browser.HasCommittedHavenCutFromPage(previous, page, _originalActor, _mutationSession, _lifetime.Token)
+                            ? "Item moved in Files. Refresh this folder to see its current contents."
+                            : previous.IsExpired ? "Cut expired. Select and cut the item again."
+                            : "The original cut selection is no longer pending.";
+                    _lastOwnedHavenCut = null;
+                }
+                Changed();
+            });
+        });
+    }
+
+    private void SubscribeHavenCutChanges()
+    {
+        if (!_havenOwnsTabs || _havenCutSubscribed) return;
+        _browser.HavenCutChanged += ObserveHavenCutChanges;
+        _havenCutSubscribed = true;
+    }
+
+    private void RetireHavenCutView()
+    {
+        if (!_havenOwnsTabs) return;
+        if (_havenCutSubscribed)
+        {
+            _browser.HavenCutChanged -= ObserveHavenCutChanges;
+            _havenCutSubscribed = false;
+        }
+        _cutExpiry.Stop();
+        _lastOwnedHavenCut = null;
+        _browser.RetireHavenCutView(_mutationSession, _originalActor, _lifetime.Token);
+    }
+
+    private string ClipboardLabel => _havenOwnsTabs
+        ? ObservedHavenCut is { } shared && _page is { } sharedPage
+            ? _browser.DescribeHavenCut(shared, sharedPage, _originalActor) : ""
+        : _moveSource is not { } cut ? "" :
         cut.ExpiresAt <= DateTimeOffset.UtcNow ? "Cut expired. Select and cut the item again." :
         _page is not { } page ? "Cut kept. Refresh Files before pasting." :
         page.StoreID != cut.Page.StoreID ? "This location cannot receive the cut item." :
@@ -159,7 +236,20 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         Func<string, CancellationToken, Task>? presentCreateFolderReview, IFilesNativeStackOpenHost? stacks,
         IFilesNativeArtifactOpenHost? artifacts, Func<string, Control, Avalonia.Media.IImage?>? documentArtwork,
         IOAuthBrowserLauncher? driveBrowserLauncher)
+        : this(browser, packages, originalActor, readiness, hostLifetime, interfaceTheme,
+            boards, presentCreateFolderReview, stacks, artifacts, documentArtwork, driveBrowserLauncher,
+            havenOwnsTabs: false) { }
+
+    // The outer native Haven tab owns navigation between distinct Files views.
+    // Keep both existing standalone constructors and their behaviour unchanged.
+    public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
+        AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
+        CuiThemePreferenceContext? interfaceTheme, IFilesNativeBoardOpenHost? boards,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview, IFilesNativeStackOpenHost? stacks,
+        IFilesNativeArtifactOpenHost? artifacts, Func<string, Control, Avalonia.Media.IImage?>? documentArtwork,
+        IOAuthBrowserLauncher? driveBrowserLauncher, bool havenOwnsTabs)
     {
+        _havenOwnsTabs = havenOwnsTabs;
         _driveBrowserLauncher = driveBrowserLauncher;
         _documentArtwork = documentArtwork;
         _browser = browser; _packages = packages; _originalActor = originalActor; _readiness = readiness;
@@ -268,7 +358,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         _cutExpiry.Tick += (_, _) =>
         {
             _cutExpiry.Stop();
-            if (OriginalAlive()) RunOriginalNativeMutation(Changed);
+            if (!OriginalAlive()) return;
+            if (_havenOwnsTabs && HavenCutExpiryObservation is { IsExpired: true } expired)
+                _browser.ExpireHavenCut(expired);
+            RunOriginalNativeMutation(Changed);
         };
         KeyDown += async (_, args) =>
         {
@@ -330,6 +423,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             await RequireReadyAsync(linked.Token);
             await RequireOriginalOwnerAsync(current, linked.Token);
             _boundStoreId = page.StoreID; _page = page; _originalPageCurrent = current;
+            SubscribeHavenCutChanges();
             ApplyDisplayedNameSort();
             RequireOriginalAlive(linked.Token);
             Content = _scene;
@@ -522,7 +616,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
              ? CanOpenBoardSelection
              : CanOpenTextSelection || selected.Kind == HostedItemKind.File && _packages is not null &&
                  Path.GetExtension(selected.Name).ToLowerInvariant() is ".exe" or ".msi" or ".apk"));
-    public bool? IsActionAvailable(string command) => command == "9to1.Files.Name.Create"
+    public bool? IsActionAvailable(string command) => _havenOwnsTabs && IsFolderTabCommand(command) ? false
+        : command == "9to1.Files.Name.Create"
         ? _nameEditorVisible && IsActionAvailable(RequestedCreation) == true
         : IsPresentationCommand(command) ? PresentationActionAvailable(command)
         : IsDriveCommand(command) ? DriveActionAvailable(command)
@@ -690,10 +785,17 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.Purge" => Available && _pendingMutation is null && _page is { } purgePage
             && _items.SelectedItem is HostedItemMetadata purgeRow && _browser.CanPurgeNativeSelection(purgePage, purgeRow),
         "9to1.Files.ChooseMove" => Available && _pendingMutation is null && _page is { } movePage
-            && _items.SelectedItem is HostedItemMetadata moveRow && _browser.CanMoveNativeSelection(movePage, moveRow),
-        "9to1.Files.Move" => Available && _pendingMutation is null && _moveSource is { } source
-            && source.ExpiresAt > DateTimeOffset.UtcNow && _page is { } destination && _browser.CanPrepareNativeMove(source.Page, source.Item, destination),
-        "9to1.Files.CancelMove" => Available && _pendingMutation is null && _moveSource is not null,
+            && _items.SelectedItem is HostedItemMetadata moveRow && (_havenOwnsTabs
+                ? _browser.CanCaptureHavenCut(movePage, moveRow, _originalActor)
+                : _browser.CanMoveNativeSelection(movePage, moveRow)),
+        "9to1.Files.Move" => Available && _pendingMutation is null && _page is { } destination && (_havenOwnsTabs
+            ? ObservedHavenCut is { } cut && _browser.CanPasteHavenCut(cut, destination, _originalActor)
+            : _moveSource is { } source && source.ExpiresAt > DateTimeOffset.UtcNow &&
+                _browser.CanPrepareNativeMove(source.Page, source.Item, destination)),
+        "9to1.Files.CancelMove" => Available && _pendingMutation is null && (_havenOwnsTabs
+            ? _page is { } clearPage && ObservedHavenCut is { } clearCut &&
+                _browser.CanClearHavenCut(clearCut, clearPage, _originalActor)
+            : _moveSource is not null),
         "9to1.Files.TechnicalDetails" => Available && _page is { } detailsPage
             && _items.SelectedItem is HostedItemMetadata detailsRow && detailsPage.Items.Any(item => ReferenceEquals(item, detailsRow)),
         "9to1.Files.Properties" => Available && _page is { } propertiesPage
@@ -706,6 +808,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        // A former nested-tab action cannot start an operation in a Haven-owned view,
+        // including while an existing provider or modal state is displayed.
+        if (_havenOwnsTabs && IsFolderTabCommand(command))
+        { Dispatcher.UIThread.VerifyAccess(); cancellationToken.ThrowIfCancellationRequested(); return ValueTask.CompletedTask; }
         if (command == "9to1.Files.Name.Create")
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -933,6 +1039,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         var originalName = _editName.Text ?? "";
         var originalRename = _localRenameDraft;
         var originalMove = _moveSource;
+        var originalHavenCut = ObservedHavenCut;
         string? completedMessage = null;
         var applyInlineFolder = false;
         var renameCommitted = false;
@@ -1000,17 +1107,52 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             { _detailsVisible = true; _showTechnicalDetails = false; return; }
             if (command == "9to1.Files.ChooseMove")
             {
-                SetCutSource(new(originalPage!, originalSelection!, DateTimeOffset.UtcNow + CutLifetime));
+                if (_havenOwnsTabs)
+                {
+                    var candidate = await _browser.CaptureHavenCutAsync(originalPage!, originalSelection!,
+                        _originalActor, _mutationSession, _lifetime.Token, OriginalAlive, linked.Token);
+                    RequireRetainedPage();
+                    if (candidate is null || !_browser.PublishHavenCut(candidate))
+                    { _status = "Files changed or a move is already being reviewed. Choose the current item again."; return; }
+                    _lastOwnedHavenCut = candidate;
+                }
+                else SetCutSource(new(originalPage!, originalSelection!, DateTimeOffset.UtcNow + CutLifetime));
                 _status = $"Cut ‘{originalSelection!.Name}’. It remains in the original folder until a move is confirmed.";
                 return;
             }
             if (command == "9to1.Files.CancelMove")
-            { SetCutSource(null); _status = "Cut cleared. The item remains in its original folder."; return; }
+            {
+                if (_havenOwnsTabs)
+                {
+                    if (originalHavenCut is null || originalPage is null ||
+                        !_browser.ClearHavenCut(originalHavenCut, originalPage, _originalActor))
+                    { _status = "The cut item changed or is already being reviewed. Inspect the original move."; return; }
+                }
+                else SetCutSource(null);
+                _status = "Cut cleared. The item remains in its original folder."; return;
+            }
             if (command == "9to1.Files.Move")
             {
-                _pendingMutation = await _browser.PrepareNativeMoveAsync(originalMove!.Page, originalMove.Item,
-                    originalPage!, _originalActor, OriginalAlive, _mutationSession, linked.Token);
-                RequireRetainedPage();
+                if (_havenOwnsTabs)
+                {
+                    if (originalHavenCut is null || originalPage is null)
+                    { _status = "The original cut is unavailable. Choose the source item again."; return; }
+                    var preparation = await _browser.PrepareHavenCutMoveAsync(originalHavenCut, originalPage,
+                        _originalActor, _mutationSession, _lifetime.Token,
+                        () => OriginalAlive() && ReferenceEquals(Volatile.Read(ref _page), originalPage), linked.Token);
+                    // Retain the exact issued review before checking UI publication or
+                    // cancellation, so the real close can retire it after its work drains.
+                    _pendingMutation = preparation.Mutation;
+                    RequireRetainedPage();
+                    if (_pendingMutation is null)
+                    { _status = preparation.Refusal ?? "The original cut or destination changed."; return; }
+                }
+                else
+                {
+                    _pendingMutation = await _browser.PrepareNativeMoveAsync(originalMove!.Page, originalMove.Item,
+                        originalPage!, _originalActor, OriginalAlive, _mutationSession, linked.Token);
+                    RequireRetainedPage();
+                }
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
                     : _pendingMutation.Approval.State == HomePermissionRequestState.PendingApproval
                         ? "Review this move in Home, then choose Apply." : _pendingMutation.Approval.Message;
@@ -1141,12 +1283,27 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             }
             if (command == "9to1.Files.Apply" || applyInlineFolder)
             {
+                if (_havenOwnsTabs && _pendingMutation is { } cutReview && _browser.IsHavenCutMove(cutReview) &&
+                    !_browser.IsHavenCutMoveCurrent(cutReview, _mutationSession, _lifetime.Token))
+                {
+                    // Source or exact destination/generation retired before execution.
+                    // Retire only this unclaimed review; a previously claimed result
+                    // remains protected by the original owner and cannot be replayed.
+                    _browser.RetireNativeMutationReview(cutReview);
+                    _pendingMutation = null;
+                    _status = "The original cut or destination changed. No move was admitted."; return;
+                }
                 var outcome = await _browser.ApplyNativeMutationAsync(_pendingMutation!, linked.Token);
                 // A successful apply intentionally consumes the rename draft (and may
                 // refresh the selection/text), so the pre-review draft identity check
                 // must not run after the commit: it previously threw after a committed
                 // rename and dumped the user at an unavailable location.
                 RequireRetainedPage(afterApply: true); _status = outcome.Message;
+                if (_havenOwnsTabs && outcome.RefusedBeforeAdmission)
+                {
+                    _browser.RetireNativeMutationReview(_pendingMutation!);
+                    _pendingMutation = null; return;
+                }
                 if (outcome.AwaitingHomeReview)
                 {
                     if (applyInlineFolder)
@@ -1161,7 +1318,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 }
                 // A refused provider outcome or a successful unrelated action
                 // must not consume the previously captured cut item.
-                if (ReferenceEquals(_moveSource, originalMove) && originalMove is { } cut &&
+                if (!_havenOwnsTabs && ReferenceEquals(_moveSource, originalMove) && originalMove is { } cut &&
                     outcome.Operation is { IsSuccess: true, Value: { Operation: "Move", State: FilesOperationState.Committed } committed } &&
                     committed.ItemId == cut.Item.Id)
                 {
@@ -1343,7 +1500,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (!skipRenameChecks && command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
                 !string.Equals(_editName.Text, originalName, StringComparison.Ordinal)))
                 throw new InvalidOperationException("The original Files rename draft changed before review.");
-            if (!moveCommitted && command == "9to1.Files.Move" && (!ReferenceEquals(_moveSource, originalMove) ||
+            // The Haven-owned intent and destination reservation are checked by the
+            // same native Files service through prepare, Home claim and commit fence.
+            if (!_havenOwnsTabs && !moveCommitted && command == "9to1.Files.Move" && (!ReferenceEquals(_moveSource, originalMove) ||
                 originalMove is null || originalMove.ExpiresAt <= DateTimeOffset.UtcNow))
                 throw new InvalidOperationException("The original Files cut item changed or expired.");
         }
@@ -1421,7 +1580,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         RetireFileItemPresentation();
         RetireUnrepresentedDetailsRows();
         _query = ""; _search.Text = ""; _localRenameDraft = null; _editName.Text = "";
-        if (!preserveCut) SetCutSource(null);
+        if (_havenOwnsTabs)
+        {
+            // A local presentation/refused read cannot clear another live source's
+            // intent. Actual retirement revokes only this view's own source.
+            if (!OriginalAlive()) RetireHavenCutView();
+        }
+        else if (!preserveCut) SetCutSource(null);
         _showTechnicalDetails = false;
         if (_closing || _disposed || _lifetime.IsCancellationRequested)
         { _history.Clear(); _history.Add((null, "Files", false)); _historyIndex = 0; }
@@ -1480,7 +1645,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         // Refused-state withdrawal remains observable after retirement. A live publication
         // rechecks its original lifetime after each synchronous native notification.
         var publishing = OriginalAlive();
-        if (publishing && _page is not null && _boundStoreId is not null)
+        if (_havenOwnsTabs && publishing) RefreshHavenCutExpiry();
+        if (!_havenOwnsTabs && publishing && _page is not null && _boundStoreId is not null)
         {
             if (_activeFolderTab is null) InitializeFolderTabs();
             _folderTabsOwnerCurrent = _originalPageCurrent;
@@ -1597,6 +1763,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         try { await OnUiAsync(() => { Content = null; foreach (var loader in _detailsRowLoaders.Keys.ToArray()) loader.Dispose(); _detailsRowLoaders.Clear(); _detailsRowItems.Clear(); }); } catch (Exception error) { Add(failures, error); }
         foreach (var original in originalTasks)
             try { await original; } catch (Exception error) { Add(failures, error); }
+        if (_havenOwnsTabs && _pendingMutation is { } moveReview && _browser.IsHavenCutMove(moveReview))
+            try { _browser.RetireHavenMoveAfterClose(moveReview, _mutationSession, _lifetime.Token); }
+            catch (Exception error) { Add(failures, error); }
         lock (_originalTasksSync)
             foreach (var error in _originalFailures) Add(failures, error);
         // The scene/semaphore/lifetime are disposed only after original operations settle.

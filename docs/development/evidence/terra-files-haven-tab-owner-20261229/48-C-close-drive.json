@@ -1,0 +1,97 @@
+{
+  "sha256": "a526836e234260019eeeb354afe0f5b44defeca11f30226f88f3dc27c47851b0",
+  "storeId": "112442b9-e89a-4577-a987-c064da672c5f",
+  "items": [
+    {
+      "id": "93869912-6af7-4a04-9660-52be715e23a7",
+      "name": "Boards",
+      "parentId": null,
+      "currentRevisionId": "8df2216b-9efa-41a6-91db-edbade984c9d",
+      "contentHash": null,
+      "kind": 1,
+      "sizeBytes": null,
+      "deleted": false
+    },
+    {
+      "id": "e83f9b30-9cd1-434f-bc99-7c850c37ea45",
+      "name": "Stage A Destination",
+      "parentId": "93869912-6af7-4a04-9660-52be715e23a7",
+      "currentRevisionId": "705f6724-084a-44c7-9a6b-8b4be2aca272",
+      "contentHash": null,
+      "kind": 1,
+      "sizeBytes": null,
+      "deleted": false
+    },
+    {
+      "id": "adb15a04-a396-4cd2-a4ba-7539298dd68b",
+      "name": "Stage A Move.9to1board",
+      "parentId": "e83f9b30-9cd1-434f-bc99-7c850c37ea45",
+      "currentRevisionId": "694fe8bf-a781-47ed-ad42-c6766bac7499",
+      "contentHash": "F98D0542944EE1D4423106A6F7FBFC32AE749A80E7D2BDF10F0DB71DAE8E3987",
+      "kind": 0,
+      "sizeBytes": 4436,
+      "deleted": false
+    }
+  ],
+  "operations": [
+    {
+      "id": "636b9a6f-77a8-410c-85dc-e76394a614df",
+      "itemId": "93869912-6af7-4a04-9660-52be715e23a7",
+      "sourceParentId": null,
+      "destinationParentId": null,
+      "operation": "CreateFolder",
+      "baseRevisionId": null,
+      "resultRevisionId": "8df2216b-9efa-41a6-91db-edbade984c9d",
+      "state": 2,
+      "sequence": 7
+    },
+    {
+      "id": "8e7a0c18-4a45-4e88-aad2-75e64648700d",
+      "itemId": "e83f9b30-9cd1-434f-bc99-7c850c37ea45",
+      "sourceParentId": null,
+      "destinationParentId": "93869912-6af7-4a04-9660-52be715e23a7",
+      "operation": "CreateFolder",
+      "baseRevisionId": null,
+      "resultRevisionId": "705f6724-084a-44c7-9a6b-8b4be2aca272",
+      "state": 2,
+      "sequence": 12
+    },
+    {
+      "id": "60b00553-f0aa-44d5-94c8-00201ef73aa6",
+      "itemId": "adb15a04-a396-4cd2-a4ba-7539298dd68b",
+      "sourceParentId": "93869912-6af7-4a04-9660-52be715e23a7",
+      "destinationParentId": "e83f9b30-9cd1-434f-bc99-7c850c37ea45",
+      "operation": "Move",
+      "baseRevisionId": "f206941e-9af3-4ae7-88c2-04dec8dacf3b",
+      "resultRevisionId": "694fe8bf-a781-47ed-ad42-c6766bac7499",
+      "state": 2,
+      "sequence": 13
+    }
+  ],
+  "revisions": [
+    {
+      "id": "312aee54-744f-41fb-85bd-94470c30323a",
+      "itemId": "adb15a04-a396-4cd2-a4ba-7539298dd68b",
+      "parentRevisionId": null,
+      "contentHash": "08AA8D099FCBCDA411764BC27A0EE8D2ABFD15D94C94830B207BE298E80AB71C",
+      "sizeBytes": 4404,
+      "isCurrent": false
+    },
+    {
+      "id": "f206941e-9af3-4ae7-88c2-04dec8dacf3b",
+      "itemId": "adb15a04-a396-4cd2-a4ba-7539298dd68b",
+      "parentRevisionId": "312aee54-744f-41fb-85bd-94470c30323a",
+      "contentHash": "F98D0542944EE1D4423106A6F7FBFC32AE749A80E7D2BDF10F0DB71DAE8E3987",
+      "sizeBytes": 4436,
+      "isCurrent": false
+    },
+    {
+      "id": "694fe8bf-a781-47ed-ad42-c6766bac7499",
+      "itemId": "adb15a04-a396-4cd2-a4ba-7539298dd68b",
+      "parentRevisionId": "f206941e-9af3-4ae7-88c2-04dec8dacf3b",
+      "contentHash": "F98D0542944EE1D4423106A6F7FBFC32AE749A80E7D2BDF10F0DB71DAE8E3987",
+      "sizeBytes": 4436,
+      "isCurrent": true
+    }
+  ]
+}

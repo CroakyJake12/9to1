@@ -9,7 +9,12 @@ using HavenOS.Home.PermissionsTrustNotifications;
 namespace HavenOS.Files.NativeHost;
 
 public sealed record FilesNativeBrowserMutationOutcome(FilesResult<FilesOperation>? Operation,
-    bool AwaitingHomeReview, bool AuditRecorded, string Message);
+    bool AwaitingHomeReview, bool AuditRecorded, string Message)
+{
+    // Used only by the owning cut reservation's typed, pre-capability no-effect
+    // check. Not a provider receipt, audit, ordinary exception or approval.
+    public bool RefusedBeforeAdmission { get; internal init; }
+}
 
 // Correctable errors from the name field, before review and before any effect.
 public sealed class FilesNameException(string message) : ArgumentException(message);
@@ -191,6 +196,7 @@ public sealed partial class FilesNativeBrowserService
         internal readonly FilesNativeBrowserPage Page;
         internal readonly FilesNativeBrowserPage? DestinationPage;
         internal readonly string? DestinationName;
+        internal HavenMoveReservation? HavenCutMove;
         internal string? DeviceParent { get; init; }
         internal FilesOriginalArtifactFile.DeviceMove? DeviceMove { get; init; }
         internal readonly AuthenticatedResourceActor Actor;
@@ -273,6 +279,10 @@ public sealed partial class FilesNativeBrowserService
                 throw new InvalidOperationException("The original execution must settle before review retirement.");
             sameOriginal.Retired = true; // No execution was acquired. This is not a Home approval or terminal audit.
         }
+        // Release only this exact unclaimed cut reservation. Refusing a review
+        // is not a committed move, nor does it consume the original cut.
+        if (sameOriginal.HavenCutMove is { } cut)
+            ReleaseHavenReservation(cut, committed: false, uncertain: false);
     }
 
     public Task<PreparedMutation> PrepareNativeMutationAsync(FilesNativeBrowserPage samePage,
@@ -927,7 +937,9 @@ public sealed partial class FilesNativeBrowserService
             if (sameOriginal.Retired || sameOriginal.Capability is not null || sameOriginal.ReviewAttempts++ >= 32)
                 throw new InvalidOperationException("Inspect the original operation; another effect admission is unavailable.");
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var actual = sameOriginal.ActualApply = ApplyAfterPublicationAsync(start.Task, sameOriginal, token);
+            var actual = sameOriginal.ActualApply = sameOriginal.HavenCutMove is not null
+                ? ApplyHavenMoveAndSettleAsync(start.Task, sameOriginal, token)
+                : ApplyAfterPublicationAsync(start.Task, sameOriginal, token);
             start.SetResult(); return actual;
         }
     }

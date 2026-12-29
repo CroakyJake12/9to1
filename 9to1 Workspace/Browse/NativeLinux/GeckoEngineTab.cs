@@ -847,7 +847,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         if (args.Type == "keyDown")
         {
             if (args.AutoRepeat && _suppressedKeyUps.Contains(args.Key)) return;
-            if (TryGetClipboardAction(args, out var action))
+            if (ChromiumClipboard.TryGetGesture(args, out var action))
             {
                 _suppressedKeyUps.Add(args.Key);
                 if (!args.AutoRepeat) QueueClipboard(action, args.Modifiers == 10);
@@ -896,18 +896,6 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 InputSettled();
             }, keys: next));
         }
-    }
-
-    private static bool TryGetClipboardAction(ChromiumKeyArgs args, out ChromiumContextAction action)
-    {
-        action = default;
-        if (args.Type != "keyDown") return false;
-        if (args.Modifiers == 2 && args.Key == "c") { action = ChromiumContextAction.Copy; return true; }
-        if (args.Modifiers == 2 && args.Key == "x") { action = ChromiumContextAction.Cut; return true; }
-        if ((args.Modifiers == 2 || args.Modifiers == 10) && args.Key == "v") { action = ChromiumContextAction.Paste; return true; }
-        if (args.Modifiers == 2 && args.Key == "Insert") { action = ChromiumContextAction.Copy; return true; }
-        if (args.Modifiers == 8 && args.Key == "Insert") { action = ChromiumContextAction.Paste; return true; }
-        return false;
     }
 
     internal void OnText(object? sender, ChromiumTextArgs args)
@@ -1020,47 +1008,39 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         if (target is null) { EmitDiagnostic("Firefox clipboard has no focused element."); return; }
         try
         {
-            if (!await Focused().ConfigureAwait(false))
-            {
-                EmitDiagnostic("Firefox clipboard target unavailable.");
-                return;
-            }
             const string edit = "function(...args) {return JSON.stringify((" + ChromiumClipboard.EditFunction +
                 ").apply(this.node, args));}";
-            switch (action)
+            async Task<ChromiumSelectionObservation> ReadSelection(bool cut)
             {
-                case ChromiumContextAction.Copy:
-                case ChromiumContextAction.Cut:
-                    var cut = action == ChromiumContextAction.Cut;
-                    var json = await CallNodeAsync(target, edit, cut ? "cut" : "copy").ConfigureAwait(false);
-                    if (string.IsNullOrEmpty(json) || !await Focused().ConfigureAwait(false))
-                    {
-                        EmitDiagnostic("Firefox clipboard selection unavailable.");
-                        return;
-                    }
-                    using (var doc = JsonDocument.Parse(json))
-                    {
-                        var value = doc.RootElement;
-                        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("text", out var payload) ||
-                            payload.GetString() is not { Length: > 0 and <= ChromiumClipboard.MaxTextCharacters } text) return;
-                        var copied = await _surface.TryWriteClipboardTextAsync(text, focus).ConfigureAwait(false);
-                        if (cut && copied && value.TryGetProperty("editable", out var editable) &&
-                            editable.ValueKind == JsonValueKind.True && await Focused().ConfigureAwait(false))
-                            await CallNodeAsync(target, edit, "delete", text).ConfigureAwait(false);
-                    }
-                    break;
-                case ChromiumContextAction.Paste:
-                    var data = await _surface.ReadClipboardGestureAsync(plainOnly, focus).ConfigureAwait(false);
-                    if (data != null && await Focused().ConfigureAwait(false))
-                    {
-                        var result = await CallNodeAsync(target, edit, "paste", data.Text ?? "", data.Png ?? "").ConfigureAwait(false);
-                        if (result != "true") EmitDiagnostic(result == null ? "Firefox rejected paste." : "Firefox paste was not applied.");
-                    }
-                    break;
-                case ChromiumContextAction.SelectAll:
-                    await CallNodeAsync(target, edit, "select").ConfigureAwait(false);
-                    break;
+                if (!await Focused().ConfigureAwait(false)) return new(null, true);
+                var json = await CallNodeAsync(target, edit, cut ? "cut" : "copy").ConfigureAwait(false);
+                if (string.IsNullOrEmpty(json) || !await Focused().ConfigureAwait(false)) return new(null, true);
+                using var document = JsonDocument.Parse(json);
+                return new(ChromiumClipboard.ParseSelectionValue(document.RootElement), false);
             }
+            async Task Edit(string name, string? value, string? png)
+            {
+                // Keep the original BiDi realm/handle and exact focus, and the
+                // original argument shape for select, delete and paste.
+                if (!await Focused().ConfigureAwait(false)) return;
+                var result = name switch
+                {
+                    "paste" => await CallNodeAsync(target, edit, name, value ?? "", png ?? "").ConfigureAwait(false),
+                    "delete" => await CallNodeAsync(target, edit, name, value ?? "").ConfigureAwait(false),
+                    "select" => await CallNodeAsync(target, edit, name).ConfigureAwait(false),
+                    _ => throw new ArgumentOutOfRangeException(nameof(name))
+                };
+                if (name == "paste" && result != "true")
+                    EmitDiagnostic(result == null ? "Firefox rejected paste." : "Firefox paste was not applied.");
+            }
+
+            var presentation = await ChromiumClipboard.RunOriginalGestureAsync(action, _surface, focus, plainOnly,
+                Focused, ReadSelection, Edit).ConfigureAwait(false);
+            if (presentation == ChromiumClipboardPresentation.TargetUnavailable)
+                EmitDiagnostic("Firefox clipboard target unavailable.");
+            else if (presentation == ChromiumClipboardPresentation.SelectionUnavailable)
+                EmitDiagnostic("Firefox clipboard selection unavailable.");
+            if (presentation != ChromiumClipboardPresentation.Observe) return;
         }
         finally { await ReleaseClipboardTargetAsync(target).ConfigureAwait(false); }
         RequestCapture();

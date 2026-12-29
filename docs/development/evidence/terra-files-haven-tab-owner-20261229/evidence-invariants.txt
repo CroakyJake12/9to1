@@ -1,0 +1,7 @@
+Actual owner: Haven.Desktop.Services.FilesBrowseAppContentSession route-owner-receipt-2bad5229375a4ea1b6e031ccd758222d.json
+Actual owner: Haven.Desktop.Services.FilesBrowseAppContentSession route-owner-receipt-6e994976e4dd4aab9426eca2c1dfb090.json
+Actual owner: Haven.Desktop.Services.BoardsWritableRichDocumentBrowseAppContentSession route-owner-receipt-cbeb04399f1f4a778c550826723118bc.json
+Actual owner: Haven.Desktop.Services.FilesBrowseAppContentSession route-owner-receipt-0343176b0a80443f8c446294de7a2c8c.json
+Actual owner: Haven.Desktop.Services.FilesBrowseAppContentSession route-owner-receipt-7ed2abf3c7e44b6eb5d0e3d0014ff769.json
+Actual owner: Haven.Desktop.Services.BoardsWritableRichDocumentBrowseAppContentSession route-owner-receipt-78282cda5d7348e7bbaab41b52c69695.json
+PASS: exact outer count/IDs and both Files-focused cycle directions, same ID history parent/destination; whole drive SHA unchanged decline; one matching committed Move and immutable Board bytes/identity, six outer IDs and exact native app routes/selection cold; two clean normal closes, zero run counters.

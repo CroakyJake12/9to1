@@ -33,7 +33,7 @@ internal sealed class FilesBrowseAppContentFactory : IBrowseAppContentFactory
             originalAppLifetime, tab, interfaceTheme,
             boardHost is null ? null : (browser, actor) => boardHost(request, browser, actor), presentCreateFolderReview,
             stackHost is null ? null : (browser, actor) => stackHost(request, browser, actor),
-            artifactHost?.Invoke(request)), originalHostLifetime);
+            artifactHost?.Invoke(request), havenOwnsTabs: true), originalHostLifetime);
     }
 
     internal static FilesBrowseAppContentFactory BindOriginal(IServiceProvider originalProvider,
@@ -45,7 +45,8 @@ internal sealed class FilesBrowseAppContentFactory : IBrowseAppContentFactory
         DemandLifetimes(originalConnectionLifetime, originalHostLifetime);
         return new((request, tab) => NativeFilesDesktopRoute.BindOriginal(originalProvider, originalStartup,
             originalConnectionLifetime, tab, interfaceTheme,
-            boardHost is null ? null : (browser, actor) => boardHost(request, browser, actor)), originalHostLifetime);
+            boardHost is null ? null : (browser, actor) => boardHost(request, browser, actor),
+            havenOwnsTabs: true), originalHostLifetime);
     }
 
     private static void DemandLifetimes(CancellationToken connection, CancellationToken host)

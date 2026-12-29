@@ -1,0 +1,168 @@
+{
+  "files": {
+    "startup-recovery.json": {
+      "sha256": "32332076c31559764dc30d9475f20a0165e98dbb532d8c8a6a0d57f675fd7bf2",
+      "value": {
+        "version": 1,
+        "currentRun": {
+          "id": "23abd9985fea4ff7b8899e9c431ef7d3",
+          "startedAt": "2026-12-29T03:13:32.1123636+00:00",
+          "startupCompleted": true,
+          "cleanShutdown": false
+        },
+        "recentUncleanStarts": []
+      }
+    },
+    "browse-engine-preferences.json": {
+      "sha256": "fb44afb884c0236d9d7e495b9b5c619303ef8448724768e9e6ca999d95004fac",
+      "value": {
+        "Version": 1,
+        "DefaultEngine": "Gecko",
+        "SiteOverrides": {},
+        "TabOverrides": {},
+        "DefaultChosen": false
+      }
+    }
+  },
+  "workspace": {
+    "sha256": "7f3940291350b0b44adc42fefd22380141f23635a9f288d315de91c079cdfc2d",
+    "savedAt": "2026-12-29T03:13:34.8856936+00:00",
+    "tabs": [
+      {
+        "id": "402ff61a-df0e-4e4e-8f58-7df5db8a7cf8",
+        "appKey": "home",
+        "title": "Explore",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://home",
+            "ProfileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "b30748d0-005e-4a0b-8e40-21e9da0928b1",
+        "appKey": "boards",
+        "title": "Boards",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "9to1://boards",
+            "ProfileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "27539426-2d61-48f2-b94d-fb3b6c924e31",
+        "appKey": "files",
+        "title": "Stage A Destination \u2014 Files",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "9to1://files/store/112442b9-e89a-4577-a987-c064da672c5f/folder/e83f9b30-9cd1-434f-bc99-7c850c37ea45",
+            "ProfileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "f07a4e60-ff5e-4b61-a344-18052bede41e",
+        "appKey": "home",
+        "title": "Apps",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "browse://home/apps",
+            "ProfileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "46671088-4bb0-4ce3-b173-736583f89123",
+        "appKey": "boards",
+        "title": "Stage A Move \u2014 Boards",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "9to1://boards/files-edit/112442b9-e89a-4577-a987-c064da672c5f/e83f9b30-9cd1-434f-bc99-7c850c37ea45/adb15a04-a396-4cd2-a4ba-7539298dd68b/694fe8bf-a781-47ed-ad42-c6766bac7499/bb193da2-2ac3-4923-90db-0b0020316bd2",
+            "ProfileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      },
+      {
+        "id": "bb1a762e-6ff2-4a1e-ac24-6662018af343",
+        "appKey": "files",
+        "title": "Boards \u2014 Files",
+        "state": {
+          "9to1.AppContent": {
+            "Version": 1,
+            "Address": "9to1://files/store/112442b9-e89a-4577-a987-c064da672c5f/folder/93869912-6af7-4a04-9660-52be715e23a7",
+            "ProfileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "TitleOverride": null,
+            "RestoreOnRequest": false
+          }
+        },
+        "navigation": null
+      }
+    ],
+    "windows": [
+      {
+        "orderedTabIds": [
+          "402ff61a-df0e-4e4e-8f58-7df5db8a7cf8",
+          "b30748d0-005e-4a0b-8e40-21e9da0928b1",
+          "27539426-2d61-48f2-b94d-fb3b6c924e31",
+          "f07a4e60-ff5e-4b61-a344-18052bede41e",
+          "46671088-4bb0-4ce3-b173-736583f89123",
+          "bb1a762e-6ff2-4a1e-ac24-6662018af343"
+        ],
+        "selectedTabId": "27539426-2d61-48f2-b94d-fb3b6c924e31",
+        "recentlyClosedTabs": [
+          {
+            "id": "9041f8c9-f87b-4d29-aded-9588c2dd6323",
+            "title": "Stage A Move \u2014 Boards",
+            "address": "9to1://boards/files-edit/112442b9-e89a-4577-a987-c064da672c5f/93869912-6af7-4a04-9660-52be715e23a7/adb15a04-a396-4cd2-a4ba-7539298dd68b/f206941e-9af3-4ae7-88c2-04dec8dacf3b/bb193da2-2ac3-4923-90db-0b0020316bd2",
+            "profileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "groupId": null,
+            "index": 2,
+            "engineOverride": null,
+            "isPinned": false,
+            "closedAt": "2026-12-29T03:09:25.8359103+00:00",
+            "titleOverride": null
+          },
+          {
+            "id": "e6d69cca-890f-40d4-b8eb-b0cceeb5b0ad",
+            "title": "Files",
+            "address": "9to1://files/store/112442b9-e89a-4577-a987-c064da672c5f",
+            "profileId": "793221e8-ee71-4a57-bafc-7c203582b1a4",
+            "groupId": null,
+            "index": 4,
+            "engineOverride": null,
+            "isPinned": false,
+            "closedAt": "2026-12-29T03:10:57.234008+00:00",
+            "titleOverride": null
+          }
+        ]
+      }
+    ]
+  },
+  "runs": {
+    "surface_runs": 0,
+    "agent_runs": 0,
+    "automation_runs": 0,
+    "training_runs": 0
+  }
+}

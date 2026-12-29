@@ -26,6 +26,7 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
     private readonly HomeLocalProfileIdentity _profiles;
     private readonly IAuthenticatedResourceActorSource _actors;
     private readonly FilesNativeBrowserService _browser;
+    private readonly bool _havenOwnsTabs;
     private readonly FilesCompatibilityPackageOpenCoordinator? _packages;
     private readonly OriginalReadiness _readiness;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
@@ -48,9 +49,10 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
         Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost,
         Func<string, CancellationToken, Task>? presentCreateFolderReview = null,
         Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost = null,
-        IFilesNativeArtifactOpenHost? artifacts = null)
+        IFilesNativeArtifactOpenHost? artifacts = null, bool havenOwnsTabs = false)
     {
         _originalProvider = provider; _originalStartup = startup;
+        _havenOwnsTabs = havenOwnsTabs;
         _interfaceTheme = interfaceTheme;
         _boardHost = boardHost;
         _stackHost = stackHost;
@@ -88,7 +90,8 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
     internal static NativeFilesDesktopRoute BindOriginal(IServiceProvider originalHomeProvider,
         IHomeNativeStartupSession originalWindowsStartup, CancellationToken originalConnectionLifetime,
         CancellationToken originalWindowLifetime, CuiThemePreferenceContext? interfaceTheme = null,
-        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null)
+        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null,
+        bool havenOwnsTabs = false)
     {
         ArgumentNullException.ThrowIfNull(originalHomeProvider);
         ArgumentNullException.ThrowIfNull(originalWindowsStartup);
@@ -99,7 +102,7 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
         if (!originalConnectionLifetime.CanBeCanceled || !originalWindowLifetime.CanBeCanceled)
             throw new UnauthorizedAccessException("Retain the original native connection and window lifetimes.");
         return new(originalHomeProvider, originalWindowsStartup, originalConnectionLifetime,
-            originalWindowLifetime, interfaceTheme, boardHost);
+            originalWindowLifetime, interfaceTheme, boardHost, havenOwnsTabs: havenOwnsTabs);
     }
 
     // This separate factory is called only by the trusted owning App over its actual
@@ -110,13 +113,13 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
         Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null,
         Func<string, CancellationToken, Task>? presentCreateFolderReview = null,
         Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost = null,
-        IFilesNativeArtifactOpenHost? artifacts = null)
+        IFilesNativeArtifactOpenHost? artifacts = null, bool havenOwnsTabs = false)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalHomeProvider, sameHome);
         originalAppLifetime.ThrowIfCancellationRequested(); originalWindowLifetime.ThrowIfCancellationRequested();
         if (!originalAppLifetime.CanBeCanceled || !originalWindowLifetime.CanBeCanceled)
             throw new ArgumentException("Retain the actual App and native window work lifetimes.");
-        return new(originalHomeProvider, sameHome, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost, presentCreateFolderReview, stackHost, artifacts);
+        return new(originalHomeProvider, sameHome, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost, presentCreateFolderReview, stackHost, artifacts, havenOwnsTabs);
     }
 
     private NativeFilesDesktopRoute(IServiceProvider provider, HomeNativeWindowsComposition sameHome,
@@ -125,8 +128,8 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
         Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost,
         Func<string, CancellationToken, Task>? presentCreateFolderReview,
         Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost,
-        IFilesNativeArtifactOpenHost? artifacts)
-        : this(provider, (IHomeNativeStartupSession)null!, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost, presentCreateFolderReview, stackHost, artifacts)
+        IFilesNativeArtifactOpenHost? artifacts, bool havenOwnsTabs)
+        : this(provider, (IHomeNativeStartupSession)null!, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost, presentCreateFolderReview, stackHost, artifacts, havenOwnsTabs)
     {
         // No installed startup is fabricated. Only the distinct same-process branch
         // below can read this route's real process-owned Home runtime.
@@ -219,7 +222,7 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
                 interfaceTheme: _interfaceTheme, boards: _boardHost?.Invoke(_browser, actor),
                 presentCreateFolderReview: _presentCreateFolderReview, stacks: _stackHost?.Invoke(_browser, actor),
                 artifacts: _artifacts, documentArtwork: DocumentArtwork,
-                driveBrowserLauncher: OriginalDriveBrowserLauncher());
+                driveBrowserLauncher: OriginalDriveBrowserLauncher(), havenOwnsTabs: _havenOwnsTabs);
             await candidate.InitializeAsync(token.Token);
             await RequireReadyAsync(token.Token);
             await candidate.RevalidateOriginalOwnerAsync(token.Token);
