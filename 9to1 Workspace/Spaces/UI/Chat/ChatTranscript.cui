@@ -9,7 +9,9 @@
     <Action name="transcript.branch" command="chat.transcript.branch" parameter="{Binding message}" />
     <Action name="transcript.sources" command="chat.transcript.sources" parameter="{Binding message.Id}" />
     <Action name="transcript.forget" command="chat.transcript.forget" parameter="{Binding message.Id}" />
-    <Action name="transcript.delete" command="chat.transcript.delete" parameter="{Binding message.Id}" />
+    <Action name="transcript.delete" command="chat.transcript.delete" parameter="{Binding message}" />
+    <Action name="transcript.cancel-delete" command="chat.transcript.cancel-delete" parameter="{Binding message.DeleteReview}" />
+    <Action name="transcript.confirm-delete" command="chat.transcript.confirm-delete" parameter="{Binding message.DeleteReview}" />
   </Actions>
   <Container id="chat-transcript-root" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation transcript">
     <Container id="chat-transcript-scroll" Type="Vertical Stack" VerticalScrolling="{Binding OwnsScroll}" HorizontalScrolling="False" FollowAtEnd="{Binding OwnsScroll}" Padding="0 8 0 0" AccessibleName="Conversation messages">
@@ -208,7 +210,7 @@
                 </Button>
               </If>
               <If Condition="{Binding message.ShowDelete}">
-                <Button id="chat-action-delete" Action="transcript.delete" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="12" Interactive="{Binding message.CanDelete}" AccessibleName="Delete message" Tooltip="Delete message">
+                <Button id="chat-action-delete" Action="transcript.delete" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="12" Interactive="{Binding message.CanDelete}" AccessibleName="Review message deletion" Tooltip="Delete message…">
                   <Container Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
                     <Image Source="icon:delete" Width="14" Height="14" VerticalAlignment="Center" />
                     <Text Text="Delete" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
@@ -219,6 +221,22 @@
                 <Text id="chat-message-rate" Text="{Binding message.Rate}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" Margin="6 0 0 0" VerticalAlignment="Center" />
               </If>
             </Container>
+            <If Condition="{Binding message.ReviewingDelete}">
+              <Container id="chat-delete-review" Type="Wrap" CellGap="8" Padding="12 8" CornerRadius="12"
+                         Background="{Resource CuiPanelBrush}" HorizontalAlignment="{Binding message.ActionAlignment}"
+                         AccessibleName="Confirm message deletion">
+                <Text Text="Delete this message and all its versions from every branch?" FontSize="12" FontWeight="600"
+                      TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextBrush}" />
+                <Button id="chat-delete-cancel" Action="transcript.cancel-delete" Content="Cancel"
+                        MinHeight="{Binding ActionHeight}" Padding="10 4" CornerRadius="10" BorderWidth="0"
+                        Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiTextBrush}"
+                        AccessibleName="Cancel message deletion" />
+                <Button id="chat-delete-confirm" Action="transcript.confirm-delete" Content="Delete"
+                        MinHeight="{Binding ActionHeight}" Padding="10 4" CornerRadius="10" BorderWidth="0"
+                        Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiErrorBrush}"
+                        AccessibleName="Delete this message and all versions from every branch" />
+              </Container>
+            </If>
           </Container>
         </Repeat>
       </Container>

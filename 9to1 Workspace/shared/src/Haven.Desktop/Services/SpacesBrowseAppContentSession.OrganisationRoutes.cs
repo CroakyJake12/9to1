@@ -299,7 +299,10 @@ internal sealed partial class SpacesBrowseAppContentSession
                 epoch = _routeEpoch;
             }
             await page.ActivateAsync(token);
-            if (!created && conversationId is { } switchTarget && route.Navigation.Observe().ConversationId != switchTarget)
+            // Retained pages must reread the original conversation. Ordinary Chat
+            // can change text, attachments, tools or branch without changing ID.
+            // Use the same admitted navigation read as an explicit history open.
+            if (!created && conversationId is { } switchTarget)
             {
                 var transition = await NavigateTeamChatOnUiAsync(route, switchTarget, null, token, expectedEpoch: epoch);
                 DemandExactTeamTransition(transition, route, selected, finalAuthority, confirmed, switchTarget);

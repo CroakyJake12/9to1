@@ -139,6 +139,20 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             lock (_gate)
             {
+                if (_publishedTeamRoute is { } team)
+                {
+                    // A retained page can already be loading the next thread.
+                    // Only expose the title after the host publishes its address.
+                    var id = team.PublishedConversationId;
+                    if (!IsPublicationCurrent || _historyOriginalActor != team.Authority.Actor ||
+                        _spacesPage?.Controller.State.Selection?.Id != team.Space.Id ||
+                        !team.Navigation.IsCurrent || _address != TeamConversationAddress(team.Space.Id, id))
+                        return "Spaces";
+                    var state = team.Page.Controller.State;
+                    if (state.IsLoading || state.Conversation?.Id != id) return "Spaces";
+                    return state.Conversation?.Title is { } title && !string.IsNullOrWhiteSpace(title)
+                        ? title : "New chat";
+                }
                 var page = _publishedChatRoute?.Page;
                 return page is { HasSavedConversationRoute: true } && !string.IsNullOrWhiteSpace(page.CurrentConversation.Title)
                     ? page.CurrentConversation.Title : "Spaces";
