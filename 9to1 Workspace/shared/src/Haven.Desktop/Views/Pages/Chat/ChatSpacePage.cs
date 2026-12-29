@@ -199,8 +199,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
         {
             original.DemandPublication();
-            _bindings.Refresh();
             SyncModeAndRosterState(_controller.State);
+            _bindings.Refresh();
             RefreshTranscript();
             _composerView.RefreshSurface();
             RefreshCurrentNavigation();
@@ -224,8 +224,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (!IsCurrent(generation)) return;
-                    _bindings.Refresh();
                     SyncModeAndRosterState(state);
+                    _bindings.Refresh();
                     RefreshTranscript();
                     _composerView.RefreshSurface();
                     RefreshCurrentNavigation();

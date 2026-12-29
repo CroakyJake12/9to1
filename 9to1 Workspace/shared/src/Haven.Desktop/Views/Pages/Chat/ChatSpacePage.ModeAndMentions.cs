@@ -96,7 +96,7 @@ public sealed partial class ChatSpacePage
     private RosterMemberItem? _leaderMember;
     private IReadOnlyList<MentionSuggestionItem> _mentionSuggestions = [];
     private HashSet<RosterMemberItem> _memberRefs = new(ReferenceEqualityComparer.Instance);
-    private HashSet<MentionSuggestionItem> _mentionRefs = new(ReferenceEqualityComparer.Instance);
+    private HashSet<MentionSuggestionItem> _mentionRefs = new();
     private int _selectedMentionIndex;
     private string? _dismissedMentionDraft;
     private string? _modeNotice;
@@ -266,15 +266,19 @@ public sealed partial class ChatSpacePage
             string.Equals(p.ParticipantId, _activeRoster.LeaderParticipantId, StringComparison.Ordinal)
                 ? "Lead"
                 : p.Role)).ToArray();
+        if (_mentionSuggestions.SequenceEqual(next))
+            return;
         _mentionSuggestions = next;
-        _mentionRefs = new(next, ReferenceEqualityComparer.Instance);
+        _mentionRefs = new(next);
         if (_selectedMentionIndex >= next.Length) _selectedMentionIndex = 0;
     }
 
     private void ClearMentionSuggestions()
     {
+        if (_mentionSuggestions.Count == 0 && _mentionRefs.Count == 0)
+            return;
         _mentionSuggestions = [];
-        _mentionRefs = new(ReferenceEqualityComparer.Instance);
+        _mentionRefs = new();
         _selectedMentionIndex = 0;
     }
 
@@ -481,7 +485,7 @@ public sealed partial class ChatSpacePage
             var isSelected = _mentionSuggestions.Count > 0 &&
                              _selectedMentionIndex >= 0 &&
                              _selectedMentionIndex < _mentionSuggestions.Count &&
-                             ReferenceEquals(_mentionSuggestions[_selectedMentionIndex], mention);
+                             string.Equals(_mentionSuggestions[_selectedMentionIndex].Id, mention.Id, StringComparison.Ordinal);
             object? value = path switch
             {
                 "Id" => mention.Id,
