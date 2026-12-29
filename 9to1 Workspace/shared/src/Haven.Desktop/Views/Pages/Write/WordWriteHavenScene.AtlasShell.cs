@@ -23,6 +23,7 @@ internal sealed partial class WordWriteHavenScene
     /// <summary>Host-imposed read-only (embedded placement). Independent of the Edit/Suggest/View mode.</summary>
     internal void SetHostReadOnly(bool readOnly)
     {
+        if (_hostReadOnly != readOnly) checked { ++_headerFooterAdmissionEpoch; }
         _hostReadOnly = readOnly;
         ApplySurfaceReadOnly();
     }
@@ -58,6 +59,7 @@ internal sealed partial class WordWriteHavenScene
             return;
         }
 
+        checked { ++_headerFooterAdmissionEpoch; }
         _editMode = mode;
         // Keep the editor's own mode semantics (Mutate refuses outside Edit) in step
         // with the visible segment; the surface gate above remains as defence in depth.

@@ -175,7 +175,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     {
         if (_editor is null) return false;
         BuildLayout();
-        if (input.ClickCount >= 2 && TryHeaderFooterAt(input.LocalPosition, out var headerSectionId, out var isHeader))
+        if (!_readOnly && input.ClickCount >= 2 && TryHeaderFooterAt(input.LocalPosition, out var headerSectionId, out var isHeader))
         {
             HeaderFooterEditRequested?.Invoke(headerSectionId, isHeader);
             return true;
