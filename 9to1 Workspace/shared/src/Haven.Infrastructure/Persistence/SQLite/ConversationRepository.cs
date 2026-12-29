@@ -541,19 +541,11 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Performs ensure current branch core asynchronously so I/O does not block the caller's thread.
-    /// </summary>
-    private static async Task<Guid> EnsureCurrentBranchCoreAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        Guid conversationId,
-        CancellationToken cancellationToken)
+    // The existing recovery path can map unbranched history after this
+    // insertion. A create-only first input must never adopt that history.
+    private static async Task InsertRootBranchAsync(SqliteConnection connection, SqliteTransaction transaction,
+        Guid conversationId, Guid branchId, CancellationToken cancellationToken)
     {
-        if (await GetCurrentBranchIdAsync(connection, transaction, conversationId, cancellationToken).ConfigureAwait(false) is { } existing)
-            return existing;
-
-        var branchId = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow.ToString("O");
         await using (var branch = connection.CreateCommand())
         {
@@ -567,6 +559,22 @@ public sealed partial class ConversationRepository(ISqliteConnectionFactory fact
             branch.Parameters.AddWithValue("$now", now);
             await branch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Performs ensure current branch core asynchronously so I/O does not block the caller's thread.
+    /// </summary>
+    private static async Task<Guid> EnsureCurrentBranchCoreAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        if (await GetCurrentBranchIdAsync(connection, transaction, conversationId, cancellationToken).ConfigureAwait(false) is { } existing)
+            return existing;
+
+        var branchId = Guid.NewGuid();
+        await InsertRootBranchAsync(connection, transaction, conversationId, branchId, cancellationToken).ConfigureAwait(false);
         await using (var mapExisting = connection.CreateCommand())
         {
             mapExisting.Transaction = transaction;

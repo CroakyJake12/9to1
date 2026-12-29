@@ -75,6 +75,44 @@ public sealed class PersistedChatInputIntent
     // transaction before any draft, attachment or message mutation.
     [System.Text.Json.Serialization.JsonIgnore]
     public ConversationComposerOptions? ExpectedComposerOptions { get; init; }
+
+    // A proposed root is a reservation only. Neither IDs nor a deserialized
+    // intent can turn an existing conversation into a create-only operation.
+    private IChatCoordinationStore? FirstStore { get; init; }
+    private int _claimedFirstInput;
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal ChatMessage? ReservedFirstMessage { get; private init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CreatesChat => ReservedFirstMessage is not null;
+
+    internal static PersistedChatInputIntent ReserveFirstMessage(IConversationAdmittedChatInputRepository repository,
+        Conversation original, ChatMessage user)
+    {
+        if (repository is not IConversationCreateOnlyRepository ||
+            repository is not IConversationCoordinationSource { Coordination: { } store } ||
+            original is not { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false,
+                IsPinned: false, IsArchived: false, ParentConversationId: null, CompactedAt: null,
+                ContainerId: null, LessonId: null } || original.SpaceId != SpaceRegistry.ChatSpaceId ||
+            original.Id == Guid.Empty || original.CreatedAt == default || original.UpdatedAt < original.CreatedAt ||
+            string.IsNullOrWhiteSpace(original.Title) ||
+            user is not { Role: MessageRole.User, IsCompacted: false, AgentName: null, ModelName: null, MetadataJson: null } ||
+            user.ConversationId != original.Id || user.Id == Guid.Empty || user.CreatedAt == default ||
+            string.IsNullOrWhiteSpace(user.Content))
+            throw new InvalidOperationException("A new, unbound ordinary Chat and its original first message are required.");
+
+        var branch = Guid.NewGuid();
+        return new(original, branch, [])
+        {
+            FirstStore = store, ReservedFirstMessage = user,
+            ExpectedComposerOptions = ConversationComposerOptions.Initial(original.Id, branch)
+        };
+    }
+
+    // The tracked repository forwards the very same input and coordination
+    // owner. Consume the reservation just once, even across separate handles.
+    public bool TryClaimFirstMessage(IChatCoordinationStore store, ChatMessage user) =>
+        CreatesChat && ReferenceEquals(store, FirstStore) && ReferenceEquals(user, ReservedFirstMessage) &&
+        Interlocked.CompareExchange(ref _claimedFirstInput, 1, 0) == 0;
 }
 
 /// <summary>Actual first-input transaction acknowledgement; does not authorize replay,
