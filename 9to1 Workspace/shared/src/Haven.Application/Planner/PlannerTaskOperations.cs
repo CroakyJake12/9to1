@@ -30,7 +30,13 @@ public sealed record PlannerTaskDraft(Guid CollectionId, Guid? ParentTaskId, str
 /// completion workflow in the same transaction rather than two independent writes.</summary>
 public sealed record PlannerTaskMutation(PlannerTaskTarget? Expected, PlannerCollection Destination,
     PlannerTask Candidate, PlannerTaskListPolicy ListPolicy, bool CompleteAfterSave,
-    PlannerTask? ExpectedParent = null);
+    PlannerTask? ExpectedParent = null)
+{
+    // Explicit captured completion instant (used when no edit precedes the
+    // completion). Keep the public positional constructor and existing editor
+    // behavior intact. The repository refuses unrelated candidate changes.
+    public DateTimeOffset? CompletionAt { get; init; }
+}
 public sealed record PlannerTaskRemoval(PlannerTaskTarget Expected, PlannerTaskListPolicy ListPolicy,
     PlannerTaskChildDeletion ChildPolicy);
 
@@ -54,7 +60,12 @@ public static class PlannerTaskOperations
 
     public static Task<PlannerTask> SaveAsync(IPlannerRepository repository, PlannerTaskTarget? expected,
         PlannerCollection destination, PlannerTaskDraft draft, PlannerTaskListPolicy listPolicy,
-        CancellationToken token, PlannerTask? expectedParent = null)
+        CancellationToken token, PlannerTask? expectedParent = null) =>
+        SaveAtAsync(repository, expected, destination, draft, listPolicy, DateTimeOffset.UtcNow, token, expectedParent);
+
+    internal static Task<PlannerTask> SaveAtAsync(IPlannerRepository repository, PlannerTaskTarget? expected,
+        PlannerCollection destination, PlannerTaskDraft draft, PlannerTaskListPolicy listPolicy,
+        DateTimeOffset now, CancellationToken token, PlannerTask? expectedParent = null)
     {
         token.ThrowIfCancellationRequested();
         if (destination.Id == Guid.Empty || draft.CollectionId != destination.Id)
@@ -64,7 +75,6 @@ public static class PlannerTaskOperations
         var original = expected?.Task;
         if (original is not null && expected!.Collection.Id != original.CollectionId)
             throw new InvalidOperationException("The selected task list changed.");
-        var now = DateTimeOffset.UtcNow;
         var complete = draft.Status == PlannerTaskStatus.Completed && original?.Status != PlannerTaskStatus.Completed;
         var candidate = new PlannerTask(original?.Id ?? Guid.NewGuid(), destination.Id, draft.ParentTaskId,
             draft.Title.Trim(), draft.Notes, draft.Priority,
@@ -74,6 +84,35 @@ public static class PlannerTaskOperations
             draft.SortOrder, original?.CreatedAt ?? now, now, draft.TimeZoneId);
         return DemandAtomic(repository).CommitTaskMutationAsync(
             new(expected, destination, candidate, listPolicy, complete, expectedParent), token);
+    }
+
+    // Study linkage/deadline edits retain the complete captured task (including
+    // fields that are not exposed in Study). Existing identity, list, status and
+    // completion history cannot change through this metadata operation.
+    internal static Task<PlannerTask> ReviseCapturedAsync(IPlannerRepository repository,
+        PlannerTaskTarget expected, PlannerTask candidate, PlannerTaskListPolicy policy, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var previous = expected.Task;
+        if (candidate.Id != previous.Id || candidate.CollectionId != previous.CollectionId ||
+            candidate.Status != previous.Status || candidate.CompletedAt != previous.CompletedAt ||
+            candidate.CreatedAt != previous.CreatedAt || expected.Collection.Id != previous.CollectionId)
+            throw new InvalidOperationException("That task metadata edit no longer has a valid target.");
+        return DemandAtomic(repository).CommitTaskMutationAsync(
+            new(expected, expected.Collection, candidate, policy, false), token);
+    }
+
+    // An explicit completion (without a preceding edit) uses the same repository
+    // transaction and occurrence-history algorithm, with the caller's original
+    // clock. A replay must not upsert a new revision before the history check.
+    internal static Task<PlannerTask> CompleteAtAsync(IPlannerRepository repository,
+        PlannerTaskTarget expected, DateTimeOffset completedAt, PlannerTaskListPolicy policy, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var complete = expected.Task.Status != PlannerTaskStatus.Completed;
+        return DemandAtomic(repository).CommitTaskMutationAsync(
+            new(expected, expected.Collection, expected.Task, policy, complete)
+            { CompletionAt = complete ? completedAt : null }, token);
     }
 
     public static Task<PlannerTask> SetStatusAsync(IPlannerRepository repository, PlannerTaskTarget expected,

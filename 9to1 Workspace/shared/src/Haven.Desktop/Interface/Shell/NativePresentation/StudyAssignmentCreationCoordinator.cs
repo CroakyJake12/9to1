@@ -77,9 +77,13 @@ internal sealed class StudyAssignmentCreationCoordinator
 
         try
         {
+            var captured = StudyPlanningCapture.Demand(_studyPlanner);
             var lessonsTask = _containers.GetLessonsAsync(subjectId, CancellationToken.None);
             var assignmentsTask = _studyPlanner.GetAssignmentsAsync(subjectId, includeCompleted: true, CancellationToken.None);
-            await Task.WhenAll(lessonsTask, assignmentsTask);
+            var listsTask = captured.ReadActiveListsAsync(CancellationToken.None);
+            await Task.WhenAll(lessonsTask, assignmentsTask, listsTask);
+            StudyPlanningCapture.DemandSubject(_sidebar, subjectId);
+            var displayed = StudyPlanningCapture.ActiveOptions(listsTask.Result);
 
             var lessonOptions = new List<StudyAssignmentLessonOption>
             {
@@ -92,8 +96,8 @@ internal sealed class StudyAssignmentCreationCoordinator
                     item.Id,
                     string.IsNullOrWhiteSpace(item.TopicGroup) ? item.Name : $"{item.TopicGroup} · {item.Name}")));
 
-            var collectionId = assignmentsTask.Result.FirstOrDefault()?.Task.CollectionId ?? PlannerDefaults.CollegeCollectionId;
-            ShowAssignmentModal(_sidebar.Scene.Root, lessonOptions, collectionId, subjectId, TimeZoneInfo.Local.Id);
+            ShowAssignmentModal(_sidebar.Scene.Root, lessonOptions, captured, displayed, assignmentsTask.Result, subjectId,
+                TimeZoneInfo.Local.Id);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {
@@ -104,7 +108,9 @@ internal sealed class StudyAssignmentCreationCoordinator
     private void ShowAssignmentModal(
         Page root,
         IReadOnlyList<StudyAssignmentLessonOption> lessons,
-        Guid collectionId,
+        IStudyPlannerCapturedOperations captured,
+        PlannerCollection[] displayed,
+        IReadOnlyList<PlannerStudyAssignment> assignments,
         Guid subjectId,
         string timeZoneId)
     {
@@ -147,6 +153,9 @@ internal sealed class StudyAssignmentCreationCoordinator
         lesson.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         lesson.Accessibility.AccessibleName = "Assignment lesson";
         card.Add(lesson);
+        card.Add(new HavenText { Content = "Active Plan list", Level = TextLevel.Paragraph });
+        var destination = StudyPlanningCapture.DestinationSelector("AssignmentPlanList", displayed, assignments);
+        card.Add(destination);
 
         var title = Field("AssignmentTitle", "Assignment title", string.Empty);
         var notes = Field("AssignmentNotes", "Notes (optional)", string.Empty);
@@ -176,8 +185,16 @@ internal sealed class StudyAssignmentCreationCoordinator
 
         var submit = new HavenButton { Name = "ConfirmStudyAssignment", Content = "Add to Study + Plan", Variant = ButtonVariant.Primary };
         submit.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        var cancel = new HavenButton { Name = "CancelStudyAssignment", Content = "Cancel", Variant = ButtonVariant.Ghost };
+        cancel.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        var submitting = false;
         submit.Invoked += async (_, _) =>
         {
+            if (submitting || !ReferenceEquals(overlay.Parent, root)) return;
+            submitting = true;
+            submit.SetValue(HavenProperties.Enabled, false);
+            cancel.SetValue(HavenProperties.Enabled, false);
+            submit.Content = "Saving assignment…";
             try
             {
                 if (string.IsNullOrWhiteSpace(title.Text))
@@ -189,10 +206,12 @@ internal sealed class StudyAssignmentCreationCoordinator
                 var selectedPriority = priority.SelectedIndex >= 0 && priority.SelectedIndex < Priorities.Length
                     ? Priorities[priority.SelectedIndex]
                     : PlannerPriority.None;
+                StudyPlanningCapture.DemandSubject(_sidebar, subjectId);
+                var selectedList = StudyPlanningCapture.Selected(destination, displayed);
                 var draft = new StudyPlanAssignmentDraft(
                     subjectId,
                     selectedLesson,
-                    collectionId,
+                    selectedList.Id,
                     title.Text.Trim(),
                     notes.Text.Trim(),
                     ParsePlannerTime(deadline.Text, timeZoneId),
@@ -202,7 +221,8 @@ internal sealed class StudyAssignmentCreationCoordinator
                     StartsAt: null,
                     TimeZoneId: timeZoneId);
 
-                var created = await _studyPlanner.CreateAsync(draft, DateTimeOffset.Now, CancellationToken.None);
+                var created = await captured.CreateCapturedAsync(draft, selectedList, DateTimeOffset.Now,
+                    CancellationToken.None);
                 _sidebar.Scene.SetStatus($"Added {created.Task.Title} to Study and Plan.");
                 await _refresh();
                 if (ReferenceEquals(overlay.Parent, root)) root.Remove(overlay);
@@ -212,14 +232,22 @@ internal sealed class StudyAssignmentCreationCoordinator
                 validation.Content = exception.Message;
                 validation.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             }
+            finally
+            {
+                submitting = false;
+                if (ReferenceEquals(overlay.Parent, root))
+                {
+                    submit.Content = "Add to Study + Plan";
+                    submit.SetValue(HavenProperties.Enabled, true);
+                    cancel.SetValue(HavenProperties.Enabled, true);
+                }
+            }
         };
         card.Add(submit);
 
-        var cancel = new HavenButton { Name = "CancelStudyAssignment", Content = "Cancel", Variant = ButtonVariant.Ghost };
-        cancel.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         cancel.Invoked += (_, _) =>
         {
-            if (ReferenceEquals(overlay.Parent, root)) root.Remove(overlay);
+            if (!submitting && ReferenceEquals(overlay.Parent, root)) root.Remove(overlay);
         };
         card.Add(cancel);
 

@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "captureId": "ae9f31e5309f4cc184e35c84afcb1e09",
+  "timestamp": "2026-12-29T00:09:24.072052+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "f157e01e-186b-4a97-8c06-64e3f6377179"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "Plan",
+    "appKey": "plan",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.ModelWorkspaceAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "f157e01e-186b-4a97-8c06-64e3f6377179"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.OriginalWorkspaceTab",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "f157e01e-186b-4a97-8c06-64e3f6377179"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Haven.Desktop.Services.LocalWorkspaceContent",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "f157e01e-186b-4a97-8c06-64e3f6377179"
+    },
+    "directChildOwner": {
+      "type": "Haven.Desktop.Views.Pages.Plan.PlannerWorkspace",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "f157e01e-186b-4a97-8c06-64e3f6377179"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Plan.PlannerWorkspace",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "Haven.Desktop.Planner.cui",
+              "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "f157e01e-186b-4a97-8c06-64e3f6377179",
+              "sha256": "25F4F2290824E4F737E9F07F87EA72AD12D1117A998249E07720B2E636A342A6",
+              "size": 43091
+            }
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": null
+  }
+}

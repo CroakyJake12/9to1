@@ -1,0 +1,142 @@
+{
+  "receipts": [
+    {
+      "passed": "actual app-created Study subjects/lessons and exact eligible Planner lists"
+    },
+    {
+      "passed": "fresh synthetic profile has no existing task"
+    },
+    {
+      "refused": "foreign subject lesson",
+      "actual": "The Study lesson does not belong to the selected subject."
+    },
+    {
+      "passed": "created one linked assignment preserving exact supplied timestamps and fields"
+    },
+    {
+      "refused": "stale rendered assignment",
+      "actual": "This task changed or was removed. Refresh before editing it again."
+    },
+    {
+      "passed": "stale task refusal had no write"
+    },
+    {
+      "refused": "newer collection name/revision",
+      "actual": "The task list changed or is no longer available. Refresh before editing."
+    },
+    {
+      "passed": "stale list refusal had no write"
+    },
+    {
+      "refused": "captured list archived since open",
+      "actual": "Choose a current active Plan list. Refresh Study before saving."
+    },
+    {
+      "refused": "ABI id-only archived destination",
+      "actual": "Choose a current active Plan list. Refresh Study before saving."
+    },
+    {
+      "passed": "archived list excluded from new assignments"
+    },
+    {
+      "passed": "revision shares actual free-window and preserves independent deadline/work time"
+    },
+    {
+      "passed": "exact supplied single completion timestamp/history owner"
+    },
+    {
+      "passed": "repeat completed task no-op"
+    },
+    {
+      "passed": "relink exact task preserves unrelated user/system tags"
+    },
+    {
+      "passed": "single exact recurring occurrence advances due/work/reminder once"
+    },
+    {
+      "refused": "stale captured recurring occurrence",
+      "actual": "This task changed or was removed. Refresh before editing it again."
+    },
+    {
+      "passed": "same completion-clock replay after later due change does not rewrite or advance task"
+    },
+    {
+      "passed": "unlink changes only reserved relationship and supplied update clock, retains task/recurrence"
+    },
+    {
+      "passed": "Study actual assignment projection shows exactly same persisted task IDs, foreign subject empty"
+    },
+    {
+      "passed": "only four expected task records created, no refusals or relink duplicates"
+    }
+  ],
+  "subjectA": "a0bf33eb-015c-4537-8382-df3e4d3f3ac9",
+  "subjectB": "372369ba-8cc2-4719-8b12-0add273c0794",
+  "lessonA": "a4ce8405-72b9-462a-a484-6227ec170fb8",
+  "list": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+  "archivedList": "3c8af43d-728e-427a-826c-202e01ad4031",
+  "completed": {
+    "Id": "0e542592-5ef0-4d96-ba50-1e61154c7665",
+    "CollectionId": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+    "ParentTaskId": null,
+    "Title": "Study assignment fixture",
+    "Notes": "Original assignment note",
+    "Priority": 3,
+    "Status": 3,
+    "TagsJson": "[\u0022haven:study:assignment\u0022,\u0022haven:study:subject:a0bf33eb015c45378382df3e4d3f3ac9\u0022,\u0022haven:study:lesson:a4ce840572b9462aa4846227ec170fb8\u0022]",
+    "EstimatedMinutes": 30,
+    "StartsAt": null,
+    "DueAt": "2026-12-29T19:00:00+00:00",
+    "RecurrenceRule": null,
+    "ReminderAt": "2026-12-29T17:45:00+00:00",
+    "CompletedAt": "2026-12-29T08:15:00+00:00",
+    "SortOrder": 0,
+    "CreatedAt": "2026-12-29T08:00:00+00:00",
+    "UpdatedAt": "2026-12-29T08:15:00+00:00",
+    "TimeZoneId": "Europe/London"
+  },
+  "revision": {
+    "Id": "425109b2-8d61-4303-85f6-5e60ab8b8113",
+    "CollectionId": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+    "ParentTaskId": null,
+    "Title": "Study scheduled revision fixture",
+    "Notes": "Revision note",
+    "Priority": 0,
+    "Status": 1,
+    "TagsJson": "[\u0022haven:study:assignment\u0022,\u0022haven:study:subject:a0bf33eb015c45378382df3e4d3f3ac9\u0022,\u0022haven:study:lesson:a4ce840572b9462aa4846227ec170fb8\u0022]",
+    "EstimatedMinutes": 60,
+    "StartsAt": "2026-12-29T10:00:00+00:00",
+    "DueAt": "2026-12-29T20:00:00+00:00",
+    "RecurrenceRule": null,
+    "ReminderAt": null,
+    "CompletedAt": null,
+    "SortOrder": 0,
+    "CreatedAt": "2026-12-29T08:09:00+00:00",
+    "UpdatedAt": "2026-12-29T08:09:00+00:00",
+    "TimeZoneId": "Europe/London"
+  },
+  "blocker": "04ec6b7b-df11-481c-b155-f3ec57c7ccc4",
+  "recurring": {
+    "Id": "cc5fa37b-ec06-4d90-9c6b-f4817a624800",
+    "CollectionId": "79b402b6-4808-4daf-b9bd-723a34602bf2",
+    "ParentTaskId": null,
+    "Title": "Study recurring linked fixture",
+    "Notes": "Recurring original note",
+    "Priority": 0,
+    "Status": 1,
+    "TagsJson": "[\u0022fixture-user\u0022,\u0022haven:fixture:retained\u0022]",
+    "EstimatedMinutes": 45,
+    "StartsAt": "2026-12-30T12:00:00+00:00",
+    "DueAt": "2026-12-30T13:15:00+00:00",
+    "RecurrenceRule": "FREQ=DAILY",
+    "ReminderAt": "2026-12-30T12:30:00+00:00",
+    "CompletedAt": null,
+    "SortOrder": 0,
+    "CreatedAt": "2026-12-29T00:10:34.9443904+00:00",
+    "UpdatedAt": "2026-12-29T08:30:00+00:00",
+    "TimeZoneId": "Europe/London"
+  },
+  "completionAt": "2026-12-29T08:15:00+00:00",
+  "recurringAt": "2026-12-29T08:21:00+00:00",
+  "occurrenceDue": "2026-12-29T13:00:00+00:00"
+}
