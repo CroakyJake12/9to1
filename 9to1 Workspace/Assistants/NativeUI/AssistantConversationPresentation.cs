@@ -29,7 +29,7 @@ public sealed partial class AssistantConversationPresentation
         if (!ReferenceEquals(target, _target) || _progressMessage is not { } id ||
             !_messageIndices.TryGetValue(id, out var index)) return false;
         var row = _messages[index];
-        var next = end ? default : _progress?.Read(row.Content) ?? row.Progress;
+        var next = end ? default : _progress?.Read(row.Id, row.Content) ?? row.Progress;
         if (end) { _progress = null; _progressMessage = null; }
         if (row.Progress == next) return false;
         Upsert(row with { Progress = next });
@@ -110,7 +110,7 @@ public sealed partial class AssistantConversationPresentation
         };
         if (replacement is null) return false;
         if (id == _progressMessage && _progress != null)
-            replacement = replacement with { Progress = _progress.Read(replacement.Content) };
+            replacement = replacement with { Progress = _progress.Read(id, replacement.Content) };
         Upsert(replacement); return true;
     }
 

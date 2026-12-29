@@ -541,7 +541,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     private void RefreshTranscript()
     {
-        var messages = _bindings.Snapshot.Conversation?.Messages ?? [];
+        var displayed = _bindings.Snapshot.Conversation;
+        var messages = displayed?.Messages ?? [];
         var canCopy = IsActionAvailable("chat.copy") == true;
         var canEdit = IsActionAvailable("chat.edit") == true;
         var canBranch = IsActionAvailable("chat.branch") == true;
@@ -575,6 +576,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     activity.Detail,
                     activity.Succeeded,
                     activity.HasDeferredInvocations)).ToArray();
+            // The original producer assigns one reply ID per participant.
+            // A displayed name cannot identify a participant or a branch.
+            var scope = isAssistant && displayed is { CurrentBranchId: { } branch } &&
+                displayed.Id != Guid.Empty && branch != Guid.Empty && message.Id != Guid.Empty
+                ? $"team:{displayed.Id:N}:{branch:N}:{message.Id:N}" : null;
             projected[i] = new ChatTranscriptMessage(
                 message.Id,
                 message.Role,
@@ -601,8 +607,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
                 ShowForget: true, CanForget: canForget && !message.IsStreaming)
             {
-                ProgressSteps = ChatTranscriptProgressStep.From(message.Progress),
-                ScopeKey = $"team:{_bindings.Snapshot.Conversation?.Id:N}:{_bindings.Snapshot.Conversation?.CurrentBranchId:N}:{message.Id:N}:{speaker}"
+                ProgressSteps = scope is null ? [] : ChatTranscriptProgressStep.From(message.Progress),
+                ScopeKey = scope
             };
         }
         _transcriptView.SetMessages(projected);
