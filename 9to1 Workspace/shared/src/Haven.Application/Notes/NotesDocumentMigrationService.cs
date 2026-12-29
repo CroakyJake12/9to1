@@ -31,10 +31,17 @@ public interface INotesDocumentMigrator
     NotesMigrationResult Migrate(NotesDocument document, int sourceSchemaVersion);
 }
 
+/// <summary>Optional native-file input for a caller-owned, readable stream. The actual
+/// selected source stays with its caller; this capability neither opens a path nor writes it.</summary>
+public interface INotesNativeStreamDocumentMigrator
+{
+    Task<NotesMigrationResult> ReadAndMigrateAsync(Stream source, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Represents notes document migrator and keeps its related state and behavior together.
 /// </summary>
-public sealed class NotesDocumentMigrator : INotesDocumentMigrator
+public sealed class NotesDocumentMigrator : INotesDocumentMigrator, INotesNativeStreamDocumentMigrator
 {
     /// <summary>
     /// Stores maximum native document bytes locally so this component can preserve the dependency, cache, or state between member calls.
@@ -69,6 +76,21 @@ public sealed class NotesDocumentMigrator : INotesDocumentMigrator
             FileShare.Read,
             64 * 1024,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await ReadAndMigrateCoreAsync(stream, cancellationToken).ConfigureAwait(false);
+    }
+
+    async Task<NotesMigrationResult> INotesNativeStreamDocumentMigrator.ReadAndMigrateAsync(Stream source, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!source.CanRead) throw new ArgumentException("The selected native Notes stream is not readable.", nameof(source));
+        // Read-time bound, not a provider-reported Length: SAF streams need not seek.
+        // This view never owns, closes, rewinds or changes the selected source.
+        using var bounded = new BoundedNativeReadStream(source);
+        return await ReadAndMigrateCoreAsync(bounded, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<NotesMigrationResult> ReadAndMigrateCoreAsync(Stream stream, CancellationToken cancellationToken)
+    {
         var node = await JsonNode.ParseAsync(
             stream,
             new JsonNodeOptions { PropertyNameCaseInsensitive = true },
@@ -104,6 +126,49 @@ public sealed class NotesDocumentMigrator : INotesDocumentMigrator
                        ?? throw new InvalidDataException("The native Notes file could not be read.");
         var result = Migrate(document, ReadOriginalSchemaVersion(root, changes));
         return result with { Changes = changes.Concat(result.Changes).Distinct(StringComparer.Ordinal).ToArray() };
+    }
+
+    // Stream the original parser's bytes once (including its EOF probe). A valid file
+    // at the exact limit is accepted; one additional byte is refused before parsing it.
+    private sealed class BoundedNativeReadStream(Stream source) : Stream
+    {
+        private long _read;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private int Limit(int requested) => (int)Math.Min(requested, MaximumNativeDocumentBytes - _read + 1);
+        private int Account(int received, int requested)
+        {
+            if (received < 0 || received > requested) throw new IOException("The selected native Notes stream returned an invalid read length.");
+            _read += received;
+            if (_read > MaximumNativeDocumentBytes || received == 0 && _read == 0 && requested != 0)
+                throw new InvalidDataException("Native Notes files must be between 1 byte and 256 MB.");
+            return received;
+        }
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.IsEmpty) return 0;
+            var requested = Limit(buffer.Length);
+            return Account(source.Read(buffer[..requested]), requested);
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (buffer.IsEmpty) return 0;
+            var requested = Limit(buffer.Length);
+            var received = await source.ReadAsync(buffer[..requested], cancellationToken).ConfigureAwait(false);
+            return Account(received, requested);
+        }
     }
 
     /// <summary>

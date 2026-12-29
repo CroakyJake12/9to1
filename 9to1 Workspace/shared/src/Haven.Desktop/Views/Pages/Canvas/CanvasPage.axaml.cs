@@ -26,6 +26,8 @@ public sealed partial class CanvasPage : UserControl, IDisposable
     private bool _busy;
     private bool _dirty;
     private bool _disposed;
+    private long _editGeneration;
+    private CancellationTokenSource? _pickerLifetime;
 
     public CanvasPage(HavenEventBus bus, INotesRepository repository, INotesImportExportService formats, UserPreferencesService preferences)
     {
@@ -53,20 +55,90 @@ public sealed partial class CanvasPage : UserControl, IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; } catch (Exception ex) { _route.SetStatus("Couldn’t save this canvas: " + ex.Message); return false; } finally { Interlocked.Exchange(ref _saveRunning, 0); }
     }
 
-    internal async Task<bool> ImportFromPathAsync(string path, CancellationToken cancellationToken = default)
+    internal Task<bool> ImportFromPathAsync(string path, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path); if (Document is not null && _dirty && !await SaveAsync("Autosave before import", cancellationToken)) return false;
-        try { var imported = await _formats.ImportAsync(path, cancellationToken); if (!CanvasDocumentModel.IsCanvasDocument(imported)) { _route.SetStatus("That file is a Notes document, but it is not a 9to1 Canvas board."); return false; } var save = await _repository.SaveAsync(imported, "Imported Canvas board", cancellationToken); imported.Version = save.Version; await RefreshDocumentsAsync(cancellationToken); SetDocument(imported, IndexOf(imported.Id)); _route.SetStatus("Imported " + Path.GetFileName(path)); return true; } catch (Exception ex) when (ex is not OperationCanceledException) { _route.SetStatus("Couldn’t import this canvas: " + ex.Message); return false; }
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return ImportDocumentAsync(token => _formats.ImportAsync(path, token), Path.GetFileName(path), cancellationToken);
+    }
+
+    // Path and selected-stream imports use the SAME existing Notes import and verified
+    // repository publication. The chooser grants no authority beyond its selected file.
+    private async Task<bool> ImportDocumentAsync(Func<CancellationToken, Task<NotesDocument>> read,
+        string sourceName, CancellationToken token, Func<bool>? pickerCurrent = null)
+    {
+        var original = Document;
+        var generation = _editGeneration;
+        var expectedVersion = original?.Version;
+        bool OwnerCurrent() => !_disposed && (pickerCurrent?.Invoke() ?? true) && ReferenceEquals(Document, original);
+        bool EditorCurrent() => OwnerCurrent() && original?.Version == expectedVersion &&
+            _editGeneration == generation && !_dirty && Volatile.Read(ref _saveRunning) == 0;
+        bool RefuseChanged()
+        {
+            if (OwnerCurrent()) _route.SetStatus("This canvas changed during import. Save it and choose the file again.");
+            return false;
+        }
+        var committed = false;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!OwnerCurrent()) return false;
+            // The old editor's existing save is not a read of the selected file. Let its
+            // admitted receipt settle normally even if this picker is retired meanwhile.
+            if (original is not null && _dirty && !await SaveAsync("Autosave before import",
+                    pickerCurrent is null ? token : CancellationToken.None)) return false;
+            expectedVersion = original?.Version;
+            if (OwnerCurrent() && _editGeneration != generation)
+            {
+                // An edit arrived while the pre-import save was awaiting its actual receipt.
+                // Keep the current draft dirty; never switch away from it on that receipt.
+                _dirty = true;
+                return RefuseChanged();
+            }
+            token.ThrowIfCancellationRequested();
+            if (!EditorCurrent()) return RefuseChanged();
+            var imported = await read(token);
+            token.ThrowIfCancellationRequested();
+            if (!EditorCurrent()) return RefuseChanged();
+            if (!CanvasDocumentModel.IsCanvasDocument(imported))
+            { _route.SetStatus("That file is a Notes document, but it is not a 9to1 Canvas board."); return false; }
+            var save = await _repository.SaveAsync(imported, "Imported Canvas board", token);
+            if (save.DocumentId != imported.Id || save.Version < 1)
+                throw new IOException("The original Notes owner returned an unconfirmed copy identity; inspect the library before retrying.");
+            committed = true; // Do not mistake a later detached view or failed refresh for a refused write.
+            imported.Version = save.Version;
+            if (token.IsCancellationRequested || !EditorCurrent())
+            {
+                if (OwnerCurrent()) _route.SetStatus("Imported a new local Canvas. Your current canvas changed; open the copy from the library.");
+                return true;
+            }
+            await RefreshDocumentsAsync(token, EditorCurrent);
+            if (!EditorCurrent())
+            {
+                if (OwnerCurrent()) _route.SetStatus("Imported a new local Canvas. Your current canvas changed; open the copy from the library.");
+                return true;
+            }
+            SetDocument(imported, IndexOf(imported.Id));
+            _route.SetStatus(save.PostCommitWarning is null ? "Imported " + sourceName : "Imported " + sourceName + " · " + save.PostCommitWarning);
+            return true;
+        }
+        catch (OperationCanceledException) when (committed) { return true; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            if (OwnerCurrent()) _route.SetStatus(committed
+                ? "The Canvas copy was saved, but could not be opened. Refresh the library: " + ex.Message
+                : "Couldn’t import this canvas: " + ex.Message);
+            return committed;
+        }
     }
 
     internal async Task<bool> ExportToPathAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path); if (Document is null) return false; if (_dirty && !await SaveAsync("Save before export", cancellationToken)) return false;
-        try { SyncBoardReference(); await _formats.ExportAsync(Document, path, cancellationToken); _route.SetStatus("Exported native Canvas board · " + Path.GetFileName(path)); return true; } catch (Exception ex) when (ex is not OperationCanceledException) { _route.SetStatus("Couldn’t export this canvas: " + ex.Message); return false; }
+        try { cancellationToken.ThrowIfCancellationRequested(); SyncBoardReference(); await _formats.ExportAsync(Document, path, cancellationToken); _route.SetStatus("Exported native Canvas board · " + Path.GetFileName(path)); return true; } catch (Exception ex) when (ex is not OperationCanceledException) { _route.SetStatus("Couldn’t export this canvas: " + ex.Message); return false; }
     }
 
     private async void OnLoaded(object? sender, RoutedEventArgs e) => await InitializeAsync();
-    private async void OnDetachedFromVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e) { _autosaveTimer.Stop(); ReleaseInteractionForPersistence(); if (_dirty) await SaveAsync("Autosave on leaving Canvas"); }
+    private async void OnDetachedFromVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e) { _pickerLifetime?.Cancel(); _autosaveTimer.Stop(); ReleaseInteractionForPersistence(); if (_dirty) await SaveAsync("Autosave on leaving Canvas"); }
     private async void OnAutosaveTick(object? sender, EventArgs e) { if (!_disposed && _dirty && !_busy) await SaveAsync("Autosave"); }
     private async void OnNewRequested(object? sender, EventArgs e) => await RunBusyAsync(() => CreateDocumentAsync(CancellationToken.None), "create a canvas");
     private async void OnPreviousRequested(object? sender, EventArgs e) => await RunBusyAsync(() => MoveAsync(-1), "open the previous canvas");
@@ -98,17 +170,118 @@ public sealed partial class CanvasPage : UserControl, IDisposable
     private async Task MoveAsync(int offset) { if (_documents.Count <= 1) return; var next = (_documentIndex + offset + _documents.Count) % _documents.Count; await OpenDocumentAtAsync(next, CancellationToken.None, true); }
     private async Task OpenDocumentAtAsync(int index, CancellationToken cancellationToken, bool saveBeforeSwitch) { if (_documents.Count == 0) return; if (saveBeforeSwitch && _dirty && !await SaveAsync("Autosave before switching canvas", cancellationToken)) return; index = Math.Clamp(index, 0, _documents.Count - 1); var loaded = await _repository.LoadAsync(_documents[index].Id, cancellationToken); if (loaded is null || !CanvasDocumentModel.IsCanvasDocument(loaded)) { await RefreshDocumentsAsync(cancellationToken); _route.SetStatus("That local Canvas board no longer exists."); return; } SetDocument(loaded, index); _route.SetStatus(loaded.Recovery.HasUnsavedRecovery ? "Recovered the last valid local Canvas version. Review it, then save to confirm recovery." : "Saved locally · autosave is on"); }
     private void SetDocument(NotesDocument document, int index) => SetRecoveryDocument(document, index);
-    private async Task RefreshDocumentsAsync(CancellationToken cancellationToken) { var summaries = await _repository.ListAsync(cancellationToken); var canvases = new List<NotesDocumentSummary>(); foreach (var summary in summaries) { var document = await _repository.LoadAsync(summary.Id, cancellationToken); if (CanvasDocumentModel.IsCanvasDocument(document)) canvases.Add(summary); } _documents = canvases; }
+    private async Task RefreshDocumentsAsync(CancellationToken cancellationToken, Func<bool>? publish = null) { var summaries = await _repository.ListAsync(cancellationToken); var canvases = new List<NotesDocumentSummary>(); foreach (var summary in summaries) { var document = await _repository.LoadAsync(summary.Id, cancellationToken); if (CanvasDocumentModel.IsCanvasDocument(document)) canvases.Add(summary); } if (publish?.Invoke() ?? true) _documents = canvases; }
     private int IndexOf(Guid id) { for (var i = 0; i < _documents.Count; i++) if (_documents[i].Id == id) return i; return 0; }
     private void SyncBoardReference() { if (Document is not null && _controller is not null) CanvasDocumentModel.ReplaceBoard(Document, _controller.Board, _boardIndex); }
-    private void MarkDirty() { if (Document is null) return; Document.UpdatedAt = DateTimeOffset.UtcNow; _dirty = true; _route.SetStatus("Unsaved Canvas changes · autosave is on"); }
+    private void MarkDirty() { if (Document is null) return; ++_editGeneration; Document.UpdatedAt = DateTimeOffset.UtcNow; _dirty = true; _route.SetStatus("Unsaved Canvas changes · autosave is on"); }
     private void RefreshScene() { if (Document is null || _controller is null) return; SyncBoardReference(); _route.SetControllerDocument(Document, _controller, _documentIndex, _documents.Count, _controller.History.CanUndo, _controller.History.CanRedo); RefreshRecoveryChrome(); }
     private void SetBusy(bool busy) { _busy = busy; _route.SetBusy(busy); _route.SetRecoveryBusy(busy); }
-    private async Task RunBusyAsync(Func<Task> action, string description) { if (_busy || _disposed) return; SetBusy(true); try { await action(); } catch (Exception ex) { _route.SetStatus($"Couldn’t {description}: {ex.Message}"); } finally { SetBusy(false); } }
+    private async Task RunBusyAsync(Func<Task> action, string description) { if (_busy || _disposed) return; SetBusy(true); try { await action(); } catch (Exception ex) { if (!_disposed) _route.SetStatus($"Couldn’t {description}: {ex.Message}"); } finally { if (!_disposed) SetBusy(false); } }
 
-    private async Task PickImportAsync() { var top = TopLevel.GetTopLevel(this); if (top?.StorageProvider is null) { _route.SetStatus("Import isn’t available from this platform surface."); return; } var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Import 9to1 Canvas board", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType("9to1 Canvas") { Patterns = ["*.haven-notes.json", "*.json"] }] }); var file = files.FirstOrDefault(); if (file is null) return; var local = file.TryGetLocalPath(); if (!string.IsNullOrWhiteSpace(local)) await ImportFromPathAsync(local); else _route.SetStatus("Canvas import currently requires a local file path on this platform."); }
-    private async Task PickExportAsync() { if (Document is null) return; var top = TopLevel.GetTopLevel(this); if (top?.StorageProvider is null) { _route.SetStatus("Export isn’t available from this platform surface."); return; } var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Export 9to1 Canvas board", SuggestedFileName = Sanitize(Document.Title) + NativeExtension, DefaultExtension = "json", FileTypeChoices = [new FilePickerFileType("9to1 Canvas") { Patterns = ["*.haven-notes.json"] }], ShowOverwritePrompt = true }); if (file is null) return; var local = file.TryGetLocalPath(); if (!string.IsNullOrWhiteSpace(local)) await ExportToPathAsync(local); else _route.SetStatus("Canvas export currently requires a local file path on this platform."); }
+    private bool IsPickerCurrent(CancellationTokenSource picker, TopLevel top, NotesDocument? original) =>
+        !_disposed && !picker.IsCancellationRequested && ReferenceEquals(_pickerLifetime, picker) &&
+        ReferenceEquals(TopLevel.GetTopLevel(this), top) && ReferenceEquals(Document, original);
+
+    private async Task PickImportAsync()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top is null || top.StorageProvider is not { CanOpen: true } storage)
+        { _route.SetStatus("Import isn’t available from this platform surface."); return; }
+        if (_pickerLifetime is not null) return;
+        using var picker = new CancellationTokenSource();
+        _pickerLifetime = picker;
+        var original = Document;
+        bool Current() => IsPickerCurrent(picker, top, original);
+        IReadOnlyList<IStorageFile> files = [];
+        bool? previousSceneEnabled = null;
+        try
+        {
+            files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import 9to1 Canvas board", AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("9to1 Canvas") { Patterns = ["*.haven-notes.json", "*.json"] }]
+            });
+            if (!Current() || files.Count == 0) return;
+            if (files.Count != 1) { _route.SetStatus("Choose one native Canvas JSON file."); return; }
+            var file = files[0];
+            var name = file.Name;
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 1024 || name.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0 ||
+                !name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            { _route.SetStatus("Choose a native Canvas JSON file."); return; }
+            var local = file.TryGetLocalPath();
+            Func<CancellationToken, Task<NotesDocument>> read;
+            if (!string.IsNullOrWhiteSpace(local)) read = token => _formats.ImportAsync(local, token);
+            else if (_formats is INotesNativeStreamImportService native)
+                read = async token =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    await using var source = await file.OpenReadAsync();
+                    token.ThrowIfCancellationRequested();
+                    if (!Current()) throw new OperationCanceledException("The original Canvas picker is no longer current.");
+                    return await native.ImportNativeAsync(source, name, token);
+                };
+            else
+            { _route.SetStatus("The original Notes import owner does not support this selected file stream."); return; }
+            // The original busy toolbar alone does not block pointer drawing on the old
+            // native surface. Release its existing retained gesture before the dirty save,
+            // then prevent new editor input until this actual selected-file operation settles.
+            ReleaseInteractionForPersistence();
+            previousSceneEnabled = Scene.IsEnabled;
+            Scene.IsEnabled = false;
+            await ImportDocumentAsync(read, name, picker.Token, Current);
+        }
+        catch (OperationCanceledException) when (!Current()) { }
+        finally
+        {
+            EndPicker(picker, previousSceneEnabled);
+            foreach (var file in files) file.Dispose();
+        }
+    }
+
+    private void EndPicker(CancellationTokenSource picker, bool? previousSceneEnabled)
+    {
+        if (!ReferenceEquals(_pickerLifetime, picker)) return;
+        _pickerLifetime = null;
+        if (!_disposed && previousSceneEnabled is { } enabled) Scene.IsEnabled = enabled;
+    }
+
+    private async Task PickExportAsync()
+    {
+        if (Document is not { } original) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top is null || top.StorageProvider is not { CanSave: true } storage)
+        { _route.SetStatus("Export isn’t available from this platform surface."); return; }
+        if (_pickerLifetime is not null) return;
+        using var picker = new CancellationTokenSource();
+        _pickerLifetime = picker;
+        bool Current() => IsPickerCurrent(picker, top, original);
+        bool? previousSceneEnabled = null;
+        try
+        {
+            using var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export 9to1 Canvas board", SuggestedFileName = Sanitize(original.Title) + NativeExtension,
+                DefaultExtension = "json", FileTypeChoices = [new FilePickerFileType("9to1 Canvas") { Patterns = ["*.haven-notes.json"] }],
+                ShowOverwritePrompt = true
+            });
+            if (file is null || !Current()) return;
+            var local = file.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(local))
+            {
+                // The generic storage file supplies no create-only or atomic replacement
+                // receipt; on Android its output stream truncates on open. Never open it.
+                _route.SetStatus("This destination cannot guarantee a safe native Canvas export. Choose a local file path; no document bytes were written here.");
+                return;
+            }
+            ReleaseInteractionForPersistence();
+            previousSceneEnabled = Scene.IsEnabled;
+            Scene.IsEnabled = false;
+            await ExportToPathAsync(local, picker.Token);
+        }
+        catch (OperationCanceledException) when (!Current()) { }
+        finally { EndPicker(picker, previousSceneEnabled); }
+    }
     private static string Sanitize(string title) { var value = string.IsNullOrWhiteSpace(title) ? "Untitled canvas" : title.Trim(); foreach (var invalid in Path.GetInvalidFileNameChars()) value = value.Replace(invalid, '_'); return value; }
 
-    public void Dispose() { if (_disposed) return; ReleaseInteractionForPersistence(); _disposed = true; _autosaveTimer.Stop(); _autosaveTimer.Tick -= OnAutosaveTick; Loaded -= OnLoaded; DetachedFromVisualTree -= OnDetachedFromVisualTree; UnwireRecovery(); _route.Dispose(); }
+    public void Dispose() { if (_disposed) return; _pickerLifetime?.Cancel(); ReleaseInteractionForPersistence(); _disposed = true; _autosaveTimer.Stop(); _autosaveTimer.Tick -= OnAutosaveTick; Loaded -= OnLoaded; DetachedFromVisualTree -= OnDetachedFromVisualTree; UnwireRecovery(); _route.Dispose(); }
 }

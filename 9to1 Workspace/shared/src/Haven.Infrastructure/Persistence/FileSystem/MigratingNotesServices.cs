@@ -276,7 +276,7 @@ public sealed class MigratingNotesImportExportService(
     NotesImportExportService inner,
     INotesDocumentMigrator migrator,
     INotesDocumentValidator validator,
-    IProductionDiagnostics diagnostics) : INotesImportExportService
+    IProductionDiagnostics diagnostics) : INotesImportExportService, INotesNativeStreamImportService
 {
     /// <summary>
     /// Gets or updates import extensions, the bindable or domain state represented by this property.
@@ -297,6 +297,24 @@ public sealed class MigratingNotesImportExportService(
             return await inner.ImportAsync(sourcePath, cancellationToken).ConfigureAwait(false);
 
         var result = await migrator.ReadAndMigrateAsync(sourcePath, cancellationToken).ConfigureAwait(false);
+        return await FinishNativeImportAsync(result, sourcePath, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<NotesDocument> ImportNativeAsync(Stream source, string sourceName, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (string.IsNullOrWhiteSpace(sourceName) || sourceName.Length > 1024 ||
+            sourceName.IndexOfAny(new[] { '/', '\\', '\0' }) >= 0 || EffectiveExtension(sourceName) is not (".haven-notes.json" or ".json"))
+            throw new InvalidDataException("Choose a native Notes JSON file, not a path or a different format.");
+        if (migrator is not INotesNativeStreamDocumentMigrator native)
+            throw new NotSupportedException("The original Notes migrator cannot import a selected file stream.");
+        var result = await native.ReadAndMigrateAsync(source, cancellationToken).ConfigureAwait(false);
+        return await FinishNativeImportAsync(result, sourceName, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<NotesDocument> FinishNativeImportAsync(NotesMigrationResult result, string sourcePath,
+        CancellationToken cancellationToken)
+    {
         var document = result.Document;
         var now = DateTimeOffset.UtcNow;
         document.Id = Guid.NewGuid();
