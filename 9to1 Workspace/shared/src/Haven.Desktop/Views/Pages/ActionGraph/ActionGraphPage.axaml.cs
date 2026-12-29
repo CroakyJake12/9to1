@@ -484,6 +484,25 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
         var card = NewCard("ActionGraph.Remediation.Card");
         card.SetValue(HavenProperties.BorderColor,
             request.State is RemediationState.Completed or RemediationState.Cancelled ? "Border" : "Warning");
+        // UserChoice history is observation only, never a credential, approval,
+        // settings or generic retry action. Do not render arbitrary old question
+        // content or claim a saved row can reconstruct its in-memory original.
+        if (request.Type == RemediationType.UserChoice || request.UserChoiceOrigin is not null)
+        {
+            var questionState = request.State switch
+            {
+                RemediationState.Completed when request.Type == RemediationType.UserChoice && request.UserChoiceOrigin is not null => "Answer received",
+                RemediationState.Cancelled => "Question closed",
+                RemediationState.Expired => "Question expired",
+                RemediationState.Failed => "Question unavailable",
+                _ => "Saved question"
+            };
+            card.Add(Caption(questionState));
+            card.Add(BodyText("Only the exact live original Chat can accept an answer. This saved record is read-only and does not authorize a new action or provider follow-up.",
+                "ActionGraph.Remediation.QuestionHistory"));
+            section.Add(card);
+            return;
+        }
         var heading = request.State switch
         {
             RemediationState.Suspended => "Action paused",

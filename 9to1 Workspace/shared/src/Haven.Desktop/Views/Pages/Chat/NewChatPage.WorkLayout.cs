@@ -178,7 +178,7 @@ public sealed partial class NewChatPage
             control.IsEffectivelyVisible && control.Layout is StackPanel { Orientation: Avalonia.Layout.Orientation.Vertical } &&
             (authoredBody is not null ? control.Name == authoredBody :
                 control.GetVisualDescendants().OfType<CuiContainerControl>().Any(item =>
-                    item.Name == "permission-card" && item.IsEffectivelyVisible)));
+                    (item.Name is "permission-card" or "question-card") && item.IsEffectivelyVisible)));
         if (body?.Layout is not StackPanel stack) return owner.DesiredSize.Height;
         var cells = stack.Children.Where(cell => cell.IsVisible).ToArray();
         var desired = cells.Sum(cell => cell.DesiredSize.Height)

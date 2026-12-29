@@ -1,30 +1,43 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
-/// <summary>The single real native inline permission card, mounted by either Chat owner.
-/// It owns only presentation/action admission; it never approves, resumes or grants access.</summary>
+/// <summary>The single real native inline interaction card, mounted by either Chat owner.
+/// Optional questions use the same scene owner, separate typed bindings and no permission action.</summary>
 internal sealed class ChatPermissionCardCuiView : ContentControl
 {
     private readonly CuiSceneHost _host = new();
-    private readonly ChatPermissionCardBindings _bindings;
+    private readonly ChatInlineInteractionCardBindings _bindings;
+    private readonly ICuiActionDispatcher _dispatcher;
     private readonly CuiThemePreferenceContext? _theme;
     private readonly object _gate = new();
     private Task<CuiSceneAvailability>? _show;
+    private QuestionSceneObservation? _questionScene;
     private Task? _close;
     private volatile bool _closing;
 
     internal ChatPermissionCardCuiView(ChatPermissionCardBindings bindings, CuiThemePreferenceContext? theme = null)
+        : this(bindings, null, theme) { }
+
+    // Existing ordinary/Team callers keep the permission-only overload. A future
+    // actual hosted ordinary question source may supply the separate optional binding.
+    internal ChatPermissionCardCuiView(ChatPermissionCardBindings bindings, ChatQuestionCardBindings? questions,
+        CuiThemePreferenceContext? theme)
     {
-        _bindings = bindings ?? throw new ArgumentNullException(nameof(bindings));
+        _bindings = new(bindings, questions);
+        // Keep the original direct dispatcher on both currently shipped owners;
+        // the composite dispatcher is used only by a future explicit question source.
+        _dispatcher = questions is null ? bindings : _bindings;
         _theme = theme;
         Content = _host;
         AutomationProperties.SetAutomationId(this, "ChatPermissionCardCuiView");
-        AutomationProperties.SetName(this, "Inline Chat permission");
+        AutomationProperties.SetName(this, questions is null ? "Inline Chat permission" : "Inline Chat interaction");
         IsVisible = false;
     }
 
@@ -34,8 +47,8 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         {
             if (_closing) throw new ObjectDisposedException(nameof(ChatPermissionCardCuiView));
             return _show ??= _host.ShowAsync(new CuiNativeScene(
-                "chat.permission-card", "Permission", "Chat", ChatPermissionCardCuiDocument.Load(),
-                _bindings, _bindings, ChatSpacePage.ImmediateReadinessInstance)
+                "chat.permission-card", _bindings.HasQuestionSource ? "Chat interaction" : "Permission", "Chat", ChatPermissionCardCuiDocument.Load(),
+                _bindings, _dispatcher, ChatSpacePage.ImmediateReadinessInstance)
             { ThemePreference = _theme, IsPublicationCurrent = () => !_closing }, token);
         }
     }
@@ -45,6 +58,33 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         Dispatcher.UIThread.VerifyAccess();
         _bindings.Refresh();
         IsVisible = !_closing && _bindings.HasCurrent;
+    }
+
+    /// <summary>Physical native scene observation only. The actual page/host source
+    /// must separately retain the original visible route, tab visit, send and actor.
+    /// A host that has not supplied a question source cannot issue this observation.</summary>
+    internal sealed class QuestionSceneObservation(ChatPermissionCardCuiView owner, Task<CuiSceneAvailability> show)
+    {
+        internal ChatPermissionCardCuiView Owner { get; } = owner;
+        internal Task<CuiSceneAvailability> Show { get; } = show;
+    }
+
+    internal QuestionSceneObservation? CaptureReadyQuestionScene()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            if (_closing || !_bindings.CanHostQuestion || _show is not { IsCompletedSuccessfully: true } show ||
+                show.Result.State != CuiSceneAvailabilityState.Ready || !this.IsAttachedToVisualTree() ||
+                !ReferenceEquals(Content, _host) || _host.Content is null) return null;
+            return _questionScene ??= new(this, show);
+        }
+    }
+
+    internal bool IsReadyQuestionScene(QuestionSceneObservation observed)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return ReferenceEquals(observed.Owner, this) && ReferenceEquals(observed, CaptureReadyQuestionScene());
     }
 
     internal Task CaptureOriginalActionSettlement()
@@ -65,6 +105,7 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         {
             if (_close is not null) return _close;
             _closing = true;
+            _questionScene = null;
             _bindings.Retire();
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _close = CloseOriginalAsync(start.Task);

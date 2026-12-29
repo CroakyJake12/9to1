@@ -4,10 +4,14 @@
     <Action name="AllowConversation" command="permission.allow-conversation" parameter="{Binding permission.AllowConversationIntent}" />
     <Action name="AlwaysAllow" command="permission.always-allow" parameter="{Binding permission.AlwaysAllowIntent}" />
     <Action name="Cancel" command="permission.cancel" parameter="{Binding permission.CancelIntent}" />
+    <Action name="QuestionChoose" command="question.choose" parameter="{Binding choice.Intent}" />
+    <Action name="QuestionWrite" command="question.write" parameter="{Binding question.ChooseWrittenIntent}" />
+    <Action name="QuestionSubmit" command="question.submit" parameter="{Binding submit.Intent}" />
+    <Action name="QuestionCancel" command="question.cancel" parameter="{Binding question.CancelIntent}" />
   </Actions>
-  <Page id="permission-card-root" AccessibleName="Permission required for the next tool action">
+  <Page id="permission-card-root" AccessibleName="Inline Chat interaction">
     <Container Type="Vertical Stack" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-               IsVisible="{Binding PermissionCardVisible}">
+               IsVisible="{Binding InlineCardVisible}">
       <!-- The exact issued row is retired, not repurposed, when the request/owner changes. -->
       <Repeat id="permission-publication" Source="{Binding PermissionCard.Rows}" As="permission" Key="{Binding permission.Key}">
         <Container id="permission-card" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="12"
@@ -19,6 +23,46 @@
             <Button id="permission-allow-conversation" action="AllowConversation" IsVisible="{Binding permission.AllowConversationVisible}" Content="Allow for this conversation" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
             <Button id="permission-always-allow" action="AlwaysAllow" IsVisible="{Binding permission.AlwaysAllowVisible}" Content="Always allow" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
             <Button id="permission-cancel" action="Cancel" IsVisible="{Binding permission.CancelVisible}" Content="Cancel" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+          </Container>
+        </Container>
+      </Repeat>
+      <!-- Separate local question state; no permission action or composer submit. -->
+      <Repeat id="question-publication" Source="{Binding QuestionCard.Rows}" As="question" Key="{Binding question.Key}" IsVisible="{Binding QuestionCardVisible}">
+        <Container id="question-card" Type="Vertical Stack" CellGap="12" Padding="16" CornerRadius="12" MaxWidth="560"
+                   Background="{Resource CuiPanelBrush}" AccessibleName="Inline conversation question">
+          <Text Text="Question" FontWeight="750" FontSize="15" />
+          <!-- Bound the reading/choice/input body, not the explicit decision footer. -->
+          <Container id="question-body" Type="Vertical Stack" CellGap="8" MaxHeight="300" VerticalScrolling="True" HorizontalScrolling="False">
+            <Text Text="{Binding question.Question}" FontWeight="650" TextWrapping="Wrap" />
+            <Repeat id="question-options" Source="{Binding question.Options}" As="choice" Key="{Binding choice.Key}" Panel="Vertical Stack">
+              <Button id="question-option" Action="QuestionChoose" Selected="{Binding choice.Selected}" SelectionRole="Navigation"
+                      Interactive="{Binding choice.CanEdit}" MinHeight="34" Padding="12 8" CornerRadius="12"
+                      HorizontalAlignment="Stretch" AccessibleName="{Binding choice.Label}">
+                <Container id="question-option-content" Type="Vertical Stack" IsHitTestVisible="False">
+                  <Text Text="{Binding choice.Label}" TextWrapping="Wrap" />
+                </Container>
+              </Button>
+            </Repeat>
+            <Button id="question-write" Action="QuestionWrite" Content="Write an answer" Selected="{Binding question.WrittenSelected}"
+                    SelectionRole="Navigation" IsVisible="{Binding question.CanChooseWritten}" Interactive="{Binding question.CanEdit}"
+                    MinHeight="34" Padding="12 8" CornerRadius="12" HorizontalAlignment="Stretch" />
+            <Container id="question-written" Type="Vertical Stack" CellGap="4" IsVisible="{Binding question.WrittenVisible}">
+              <Text Text="{Binding question.Notice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Input id="question-written-answer" Type="Text" Value="{Binding question.WrittenText, Mode=TwoWay}" Multiline="True"
+                     TextWrapping="Wrap" MinHeight="64" MaxHeight="120" Interactive="{Binding question.CanEdit}"
+                     AccessibleName="Written answer" PlaceholderText="Your answer" />
+              <Text Text="{Binding question.WrittenHint}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"
+                    IsVisible="{Binding question.InvalidWritten}" />
+            </Container>
+          </Container>
+          <Text Text="{Binding question.Status}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding question.HasStatus}" Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Wrap" CellGap="8">
+            <!-- Changing an edit replaces this immutable submit row only. A stale
+                 native button must not resolve the next written answer/selection. -->
+            <Repeat id="question-submit-publication" Source="{Binding question.SubmitRows}" As="submit" Key="{Binding submit.Key}">
+              <Button id="question-submit" Action="QuestionSubmit" Content="Submit answer" AccentRole="Primary" Interactive="{Binding submit.CanSubmit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
+            </Repeat>
+            <Button id="question-cancel" Action="QuestionCancel" Content="Cancel question" Interactive="{Binding question.CanEdit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
           </Container>
         </Container>
       </Repeat>
