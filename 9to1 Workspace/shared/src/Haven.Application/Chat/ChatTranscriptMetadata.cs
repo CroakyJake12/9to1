@@ -104,17 +104,18 @@ public sealed class ChatAssistantUpdates
     }
 
     // Called only after the original typed batch and effective route are validated.
-    // Return true for duplicates too, so they cannot fall through to the final text.
+    // True consumes an explicitly declared update. Only a different 'next'
+    // publishes a new note. A rejected note must never become final Markdown.
     internal bool TryAppend(OllamaToolResponse response, out ChatAssistantUpdates next)
     {
         next = this;
         if (!response.HasPublicAssistantText || response.ExecutionContext is not null ||
             response.EffectiveModel is null || response.ToolCalls.Count == 0 ||
-            response.Content is not { } text || text.Length > Prefix.Length + MaximumLength ||
-            !text.StartsWith(Prefix, StringComparison.Ordinal))
+            response.Content is not { } text || !text.StartsWith(Prefix, StringComparison.Ordinal))
             return false;
+        if (text.Length > Prefix.Length + MaximumLength) return true;
         var line = text[Prefix.Length..];
-        if (!SafeLine(line)) return false;
+        if (!SafeLine(line)) return true;
         if (_entry.Lines.Length < MaximumLines && !_entry.Lines.Contains(line, StringComparer.OrdinalIgnoreCase))
             next = new(_entry with { Lines = [.. _entry.Lines, line] });
         return true;
