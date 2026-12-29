@@ -236,7 +236,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 await chrome.AddRuntimeAsync(tab.Id, tab.Title, address!, tab.Privacy, tab.Group, cancellationToken,
                     string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId, restoring: true,
                     isPinned: tab.IsPinned == true, titleOverride: tab.TitleOverride,
-                    deferInitialization: deferBackgroundRestoration).ConfigureAwait(false);
+                    deferInitialization: deferBackgroundRestoration,
+                    boardPageRestoreHint: tabSessionPersistence is not null ? tab.BoardPageRestoreHint : null).ConfigureAwait(false);
             }
 
             if (internalContentFactory is not null && !chrome._tabs.Any(tab => tab.IsHome))
@@ -1141,7 +1142,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         bool isPinned = false,
         string? titleOverride = null,
         bool deferInitialization = false,
-        OriginalPopupAdmission? originalPopup = null)
+        OriginalPopupAdmission? originalPopup = null,
+        BoardPageRestoreHint? boardPageRestoreHint = null)
     {
         using var transition = AdmitContentTransition();
         address = AppContentRouteMigration.Canonicalize(address);
@@ -1150,6 +1152,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         var tab = new TabRuntime(id, title, address, privacy, group, session,
             address.WebUri is { } web ? _enginePolicy.Resolve(web, id) : _enginePolicy.DefaultEngine, profileId ?? _homeProfileId)
             { IsPinned = isPinned, TitleOverride = NormalizeTabTitleOverride(titleOverride) };
+        if (_tabSessionPersistence is not null && privacy == BrowserTabPrivacy.Standard &&
+            boardPageRestoreHint is { } hint && hint.Matches(tab.Id, tab.ProfileId, address))
+            tab.BoardPageRestoreHint = hint;
         lock (_nativeSourceGate)
         {
             if (originalPopup is not null)
@@ -1470,6 +1475,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.IsHome ? HomeAddress.Value : tab.Address.Value, tab.Privacy, tab.Group, capturedAt)
             {
                 ProfileId = tab.ProfileId, IsPinned = tab.IsPinned, TitleOverride = tab.TitleOverride,
+                BoardPageRestoreHint = _tabSessionPersistence is not null && tab.BoardPageRestoreHint is { } hint &&
+                    hint.Matches(tab.Id, tab.ProfileId, tab.Address) ? hint : null,
                 RestoreOnRequest = !tab.IsHome && (tab.RestoreInProgress ||
                     (!tab.IsDeferredRestore && tab.EngineState is BrowseEngineState.Crashed or BrowseEngineState.Unsupported))
             }).ToArray();
@@ -1794,6 +1801,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         public Guid Id { get; } = id;
         private string _pageTitle = title;
         public string? TitleOverride { get; set; }
+        public BoardPageRestoreHint? BoardPageRestoreHint { get; set; }
         public string Title { get => TitleOverride ?? _pageTitle; set => _pageTitle = value; }
         public AppContentAddress Address { get; set; } = address;
         public string ProfileId { get; } = profileId;

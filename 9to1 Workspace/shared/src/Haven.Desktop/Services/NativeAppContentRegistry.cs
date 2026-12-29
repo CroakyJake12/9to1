@@ -176,7 +176,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         && string.Equals(app.Key, binding.AppKey, StringComparison.OrdinalIgnoreCase)
         && HavenAppRoutePolicy.Resolve(app).Kind == binding.RouteKind;
 
-    private sealed partial class RegisteredSession : IBrowseNativeAppContentSession, IBrowseAppContentClosePreparationParticipant, IBrowseAppUnavailableStatus, IBrowseOriginalStacksFilePublication
+    private sealed partial class RegisteredSession : IBrowseNativeAppContentSession, IBrowseAppContentClosePreparationParticipant, IBrowseAppUnavailableStatus, IBrowseOriginalStacksFilePublication,
+        IBrowseBoardPageRestoreSource
     {
         private readonly NativeAppContentRegistry _registry;
         private readonly BrowseAppContentRequest _request;
@@ -207,6 +208,18 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 if (_inner is { IsPublicationCurrent: true } inner)
                 { var address = inner.Address; if (IsOwnedAddress(address)) return address; }
                 return _request.Address;
+            }
+        }
+        public BoardPageRestoreHint? BoardPageRestoreHint
+        {
+            get
+            {
+                if (_request.Privacy != BrowserTabPrivacy.Standard ||
+                    !IsPublicationCurrent || _inner is not { } inner ||
+                    inner is not IBrowseBoardPageRestoreSource source) return null;
+                var hint = WithinOriginal(() => source.BoardPageRestoreHint);
+                return ReferenceEquals(inner, _inner) && IsPublicationCurrent && hint is not null &&
+                    hint.Matches(_request.TabId, _request.ProfileId, inner.Address) ? hint : null;
             }
         }
         public string Title => IsPublicationCurrent ? _inner!.Title : _title;

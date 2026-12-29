@@ -5,7 +5,18 @@ namespace HavenOS.Apps.Browse;
 
 /// <summary>Requested presentation identity. These values never authenticate a caller.</summary>
 public sealed record BrowseAppContentRequest(Guid TabId, AppContentAddress Address,
-    string ProfileId, BrowserTabPrivacy Privacy);
+    string ProfileId, BrowserTabPrivacy Privacy)
+{
+    /// <summary>Optional navigation metadata only, subject to the original owner's fresh admission.</summary>
+    public BoardPageRestoreHint? BoardPageRestoreHint { get; init; }
+}
+
+/// <summary>Thread-neutral immutable observation from the exact current Board owner, never a
+/// new document read/write or an authority grant. Other native owners do not supply a hint.</summary>
+public interface IBrowseBoardPageRestoreSource
+{
+    BoardPageRestoreHint? BoardPageRestoreHint { get; }
+}
 
 /// <summary>
 /// The composition owner closes over the genuine shared services and authenticated

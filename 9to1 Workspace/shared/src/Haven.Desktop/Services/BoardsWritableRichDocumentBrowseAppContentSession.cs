@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Apps.Boards.App;
+using CakeOS.Apps.Boards.Contract;
 using System.ComponentModel;
 using Haven.Application;
 using Haven.Core;
@@ -11,7 +12,7 @@ namespace Haven.Desktop.Services;
 /// <summary>An editable rich Boards surface whose only persistence action is the selected
 /// Home Files revision callback. The exact file lease remains alive through tab retirement.</summary>
 internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrowseNativeAppContentSession, IOriginalTabTransientPresentationOwner,
-    IBrowseAppContentClosePreparationParticipant
+    IBrowseAppContentClosePreparationParticipant, IBrowseBoardPageRestoreSource
 {
     private OriginalTabTransientPresentation? _transientPresentation;
     public OriginalTabTransientPresentation TransientPresentation => _transientPresentation
@@ -26,6 +27,11 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
     private NativeHomeFilesBoardWriteLease? _lease;
     private readonly Func<CancellationToken, Task<NativeHomeFilesBoardWriteLease>>? _restoreLease;
     private BoardsWritablePresentation? _presentation;
+    // UI-affine exact committed membership; the published hint is an immutable
+    // thread-neutral metadata observation, never a detached draft or file capability.
+    private Guid _navigationRevision;
+    private IReadOnlySet<string> _committedNavigationPages = new HashSet<string>(StringComparer.Ordinal);
+    private volatile BoardPageRestoreHint? _boardPageRestoreHint;
     private Task? _initialization, _close;
     private Task<IBrowseAppContentClosePreparation?>? _preparationTask;
     private ClosePreparation? _prepared;
@@ -97,6 +103,15 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         ? BoardsBrowseAppContentAddress.ForLocalDocument(_localDocumentId)
         : _published && _lease is { } lease
         ? _address.ForRestoration(lease.DocumentId, lease.RevisionId) : _request.Address;
+    public BoardPageRestoreHint? BoardPageRestoreHint
+    {
+        get
+        {
+            var hint = _boardPageRestoreHint;
+            return IsPublicationCurrent && hint is not null &&
+                hint.Matches(_request.TabId, _request.ProfileId, Address) ? hint : null;
+        }
+    }
     public string Title => _title;
     internal bool HasPendingBoardEdits => _presentation?.HasUnsavedChanges == true;
 
@@ -247,10 +262,27 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
                     throw new InvalidDataException("The writable Boards presentation changed the canonical document identity.");
                 var current = await presentation.GetCurrentDocumentAsync(linked.Token).ConfigureAwait(true);
                 _title = FormatTitle(current.RichNotes?.Title);
+                // Fresh Home admission and the exact document/revision are already checked.
+                // A hint is never passed to the lease factory or used to select storage.
+                var canonical = _address.ForRestoration(lease.DocumentId, lease.RevisionId);
+                _navigationRevision = lease.RevisionId;
+                _committedNavigationPages = BoardsNavigationRestore.CommittedPageIds(current);
+                var hint = _request.BoardPageRestoreHint;
+                var restorePage = _request.Privacy == BrowserTabPrivacy.Standard &&
+                    _address.ReadToken is null && _request.Address == canonical && hint is not null &&
+                    hint.Matches(_request.TabId, _request.ProfileId, canonical) &&
+                    _committedNavigationPages.Contains(hint.PageId) ? hint.PageId : null;
+                BoardsNavigationRestore.Restore(presentation.ViewModel, restorePage);
                 presentation.ViewModel.PropertyChanged += OnViewModelPropertyChanged;
                 _transientPresentation = new OriginalTabTransientPresentation();
                 _transientPresentation.BindOriginal(presentation.Content);
                 _presentation = presentation;
+                presentation.ViewModel.SelectionChanged += OnBoardNavigationChanged;
+                presentation.ViewModel.NavRebuildRequested += OnBoardNavigationChanged;
+                // Undo/redo can reselect the page through the existing rebuild signal.
+                // The immutable hint comparison below suppresses block/caret/keystroke writes.
+                presentation.ViewModel.RebuildRequested += OnBoardNavigationChanged;
+                RefreshBoardPageHint(presentation, lease);
                 _published = true;
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
             }
@@ -382,18 +414,77 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         string expectedRevision, ReadOnlyMemory<byte> document, CancellationToken token)
     {
         var lease = _lease ?? throw new InvalidOperationException("The current Home Files write lease is missing.");
+        // The presentation already validated these transfer bytes. Project only the candidate's
+        // navigation identities before crossing the commit boundary; lease.Bytes remains the
+        // initial read buffer and must not be mistaken for the newly committed revision.
+        var candidate = HavenBoardDocumentCodec.Deserialize(document);
+        var candidatePages = BoardsNavigationRestore.CommittedPageIds(candidate);
+        var previousRevision = lease.RevisionId;
         var result = await lease.SaveAsync(sourceId, expectedRevision, document, token).ConfigureAwait(false);
         if (result.Committed) RegisteredSave?.Invoke();
         if (result.Committed && !_closing && _published)
         {
             var dispatch = Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (!_closing && _published)
+                if (!_closing && _published && ReferenceEquals(_lease, lease) && _presentation is { } original)
+                {
+                    if (!result.Conflict && candidate.DocumentId == lease.DocumentId &&
+                        StringComparer.Ordinal.Equals(sourceId, lease.SourceId) &&
+                        StringComparer.Ordinal.Equals(expectedRevision, previousRevision.ToString("D")) &&
+                        StringComparer.Ordinal.Equals(expectedRevision, original.SourceRevision) &&
+                        Guid.TryParseExact(result.NewRevision, "D", out var revision) && revision != Guid.Empty &&
+                        revision != previousRevision && lease.RevisionId == revision &&
+                        StringComparer.Ordinal.Equals(result.NewRevision, revision.ToString("D")))
+                    {
+                        _navigationRevision = revision;
+                        _committedNavigationPages = candidatePages;
+                        RefreshBoardPageHint(original, lease);
+                    }
+                    else _boardPageRestoreHint = null;
                     CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
+                }
             }).GetTask();
             await dispatch.ConfigureAwait(false);
         }
         return result;
+    }
+
+    private bool RefreshBoardPageHint(BoardsWritablePresentation presentation, NativeHomeFilesBoardWriteLease lease)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        BoardPageRestoreHint? next = null;
+        if (_request.Privacy == BrowserTabPrivacy.Standard && lease.IsOpen &&
+            ReferenceEquals(_lease, lease) && ReferenceEquals(_presentation, presentation) &&
+            _navigationRevision != Guid.Empty && _navigationRevision == lease.RevisionId &&
+            lease.DocumentId != Guid.Empty && StringComparer.Ordinal.Equals(_request.ProfileId, lease.ProfileId) &&
+            StringComparer.Ordinal.Equals(presentation.SourceId, lease.SourceId) &&
+            BoardsNavigationRestore.SelectedPage(presentation.ViewModel) is { } page &&
+            _committedNavigationPages.Contains(page))
+        {
+            var canonical = _address.ForRestoration(lease.DocumentId, _navigationRevision);
+            var candidate = new BoardPageRestoreHint(_request.TabId, lease.DocumentId, _navigationRevision,
+                _request.ProfileId, canonical.Value, page);
+            if (candidate.Matches(_request.TabId, _request.ProfileId, canonical)) next = candidate;
+        }
+        if (_boardPageRestoreHint == next) return false;
+        _boardPageRestoreHint = next;
+        return true;
+    }
+
+    private void OnBoardNavigationChanged()
+    {
+        var presentation = _presentation;
+        var lease = _lease;
+        if (presentation is null || lease is null) return;
+        void Observe()
+        {
+            if (!IsPublicationCurrent || !ReferenceEquals(_presentation, presentation) ||
+                !ReferenceEquals(_lease, lease)) return;
+            if (RefreshBoardPageHint(presentation, lease))
+                CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Observe();
+        else Dispatcher.UIThread.Post(Observe);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
@@ -675,7 +766,14 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
         var presentation = _presentation;
         if (presentation is not null)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { presentation.Content.AttachedToVisualTree -= LandingShown; }).GetTask().ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                presentation.Content.AttachedToVisualTree -= LandingShown;
+                presentation.ViewModel.SelectionChanged -= OnBoardNavigationChanged;
+                presentation.ViewModel.NavRebuildRequested -= OnBoardNavigationChanged;
+                presentation.ViewModel.RebuildRequested -= OnBoardNavigationChanged;
+                _boardPageRestoreHint = null;
+            }).GetTask().ConfigureAwait(false);
             presentation.ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             Task dispose;
             if (Dispatcher.UIThread.CheckAccess()) dispose = presentation.DisposeAsync().AsTask();
