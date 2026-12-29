@@ -120,6 +120,7 @@ internal sealed class BoardsApp : Application
     private bool _closeAccepted;
     private IDisposable? _closeInteractionRestriction;
     private readonly List<Task> _menuActionTasks = [];
+    private readonly BoardPropertiesPresenter _boardProperties = new();
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -240,6 +241,7 @@ internal sealed class BoardsApp : Application
         viewModel.FileMenuRequested -= PostFileMenu;
         viewModel.OverflowRequested -= PostOverflowMenu;
         viewModel.BoardPropertiesRequested -= ShowProperties;
+        _boardProperties.Close();
         viewModel.CloseWindowRequested -= RequestWindowClose;
         viewModel.ThemeToggleRequested -= PostThemeToggle;
         viewModel.PickFileAsync = null;
@@ -880,37 +882,14 @@ internal sealed class BoardsApp : Application
 
     private void ShowProperties()
     {
-        if (_window is null || _viewModel is null)
-            return;
-        var owner = _window;
-        var viewModel = _viewModel;
-        Post(() => _ = ObserveMenuActionAsync(async () =>
+        if (_window is not { } owner || _viewModel is not { } viewModel) return;
+        bool Current() => ReferenceEquals(_window, owner) && ReferenceEquals(_viewModel, viewModel) &&
+            viewModel.CanEdit && viewModel.HasOpenBoard;
+        Post(() =>
         {
-            var (title, fileName, path, size) = viewModel.BoardInfo();
-            var dialog = new Window
-            {
-                Title = "Board properties",
-                Width = 440,
-                Height = 320,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            };
-            var properties = new CuiViewModel();
-            properties.Set("Title", string.IsNullOrEmpty(title) ? "—" : title);
-            properties.Set("File", string.IsNullOrEmpty(fileName) ? "—" : fileName);
-            properties.Set("Location", string.IsNullOrEmpty(path) ? "—" : path);
-            properties.Set("Size", BlockRenderer.FormatBytes(size));
-            properties.On("CloseProperties", _ => dialog.Close());
-            using var loader = BoardsCuiDocuments.CreateLoader();
-            loader.SetBindingContext(properties); loader.SetActionDispatcher(properties);
-            var (content, diagnostics) = loader.TryLoad(
-                BoardsCuiDocuments.Load(BoardsCuiDocuments.BoardPropertiesSourceName));
-            if (content is null)
-                throw new InvalidOperationException("The canonical board properties view could not load: " + string.Join("; ", diagnostics));
-            loader.WireBindings(content);
-            dialog.Content = content;
-            await dialog.ShowDialog(owner);
-            await loader.WhenActionsIdleAsync();
-        }));
+            if (Current()) _ = ObserveMenuActionAsync(() => _boardProperties.ShowAsync(owner,
+                BoardPropertiesSnapshot.Local(viewModel), Current));
+        });
     }
 
     private void PostStyleEditor()

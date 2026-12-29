@@ -172,6 +172,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         Set("CanRemoveIcon", false);
         Set("SectionIconSuggestionModel", string.Empty);
         RefreshEmbeddedPageLinkState();
+        RetireTrashPresentation();
         RefreshHomeBoardCreationAvailability();
         void StatusChanged(object? sender, string status)
         {
@@ -275,8 +276,13 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     public void SetLanding(bool show)
     {
         Interlocked.Increment(ref _insertionOperationEpoch);
-        if (show) CancelInsertionPreview();
+        if (show)
+        {
+            CancelInsertionPreview();
+            RetireTrashPresentation();
+        }
         Set("IsLanding", show);
+        RefreshBoardMutationAvailability();
         Set("ShowEditor", !show);
         UpdateWindowLayout();
         if (show) Set("LandingSearchQuery", _landingSearchQuery);
@@ -473,7 +479,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     /// no current board, so the save commands must not present as available (owner report 31 October 2026:
     /// they were only reachable at all from the File menu once a board was open).</summary>
     public bool CanSaveBoard => CanEdit && HasOpenBoard;
-    public bool CanRenameBoard => CanEdit && HasOpenBoard && IsEditMode;
+    public bool CanRenameBoard => !_headerPresentationDetached && CanEdit && HasOpenBoard && IsEditMode;
     /// <summary>The Board's identity icon follows the same availability as its name: part of the Board's
     /// identity, editable while a Board is open in Edit mode.</summary>
     public bool CanSetBoardIcon => CanRenameBoard;
@@ -541,8 +547,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         Set("BoardRenameVisible", false);
         Set("AdaptivePropertiesVisible", false);
         Set("BoardMenuTitle", "Boards");
-        Set("CanRenameBoard", false);
-        Set("CanSetBoardIcon", false);
+        RetireTrashPresentation();
+        RefreshBoardMutationAvailability();
         Set("HasRecoveryActions", _homeBoardCreationHost is { } recovery &&
             (recovery.CanRetryOpenCreatedBoard || recovery.CanRetryCreationSettlement ||
              recovery.CanInspectUnknownCreation || recovery.CanOpenRecordedBoard));
@@ -987,7 +993,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
                 OverflowRequested?.Invoke();
                 break;
             case "BoardProperties":
-                BoardPropertiesRequested?.Invoke();
+                if (OpenBoardPropertiesAsync is { } showProperties) await showProperties(cancellationToken);
+                else BoardPropertiesRequested?.Invoke();
                 break;
             case "CloseWindow":
                 CloseWindowRequested?.Invoke();
@@ -1263,17 +1270,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         Set("CanSwitchBoard", CanSwitchBoard);
         Set("CanCreateBoard", CanCreateBoard);
         Set("CanSaveBoard", CanSaveBoard);
-        Set("CanRenameBoard", CanRenameBoard);
-        Set("CanSetBoardIcon", CanSetBoardIcon);
-        Set("CanOpenTrash", CanOpenBoardMenu);
-        Set("CanOpenTrash", CanOpenBoardMenu);
-        Set("IsTrashPanelOpen", false);
-        Set("HasTrashEntries", false);
-        Set("HasNoTrashEntries", true);
-        Set("TrashEntries", Array.Empty<RichBoardTrashEntry>());
-        Set("IsTrashConfirmOpen", false);
-        Set("TrashConfirmTitle", string.Empty);
-        Set("TrashConfirmImpact", string.Empty);
+        RefreshBoardMutationAvailability();
         Set("CanSaveAs", CanSaveAs);
         Set("CanRetryHomeBoardOpen", !_homeCreationOperationInProgress && _homeBoardCreationHost?.CanRetryOpenCreatedBoard == true);
         Set("CanRetryBoardCreationSettlement", !_homeCreationOperationInProgress && _homeBoardCreationHost?.CanRetryCreationSettlement == true);
@@ -1304,7 +1301,14 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (!enabled) CloseSectionIconPicker();
         _isEditMode = enabled;
         Interlocked.Increment(ref _insertionOperationEpoch);
-        if (!enabled) CancelInsertionPreview();
+        if (!enabled)
+        {
+            CancelInsertionPreview();
+            // These are projections and an unaccepted confirmation, not a separate document draft.
+            // Already admitted operations remain in the session's ordinary save/undo lifetime.
+            RetireTrashPresentation();
+        }
+        RefreshBoardMutationAvailability();
         if (enabled)
         {
             _viewInkOverrides.Clear();
@@ -1630,6 +1634,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     {
         if (_attachedRoot is not null) _attachedRoot.SizeChanged -= OnWindowSizeChanged;
         _attachedRoot = root;
+        _headerPresentationDetached = false;
+        RefreshBoardMutationAvailability();
         root.SizeChanged += OnWindowSizeChanged;
         UpdateWindowLayout();
         _textRangeDetached = false;
@@ -1693,6 +1699,10 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         ReleaseToolbar();
         Interlocked.Increment(ref _insertionOperationEpoch);
         CancelInsertionPreview();
+        _headerPresentationDetached = true;
+        RetireTrashPresentation();
+        if (_iconPickerBoardTarget) CloseSectionIconPicker();
+        RefreshBoardMutationAvailability();
         if (_attachedRoot is { } closingRoot)
         {
             closingRoot.SizeChanged -= OnWindowSizeChanged;
@@ -2554,6 +2564,9 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
 
     /// <summary>Raised when the overflow menu should open (host builds it).</summary>
     public event Action? OverflowRequested;
+
+    /// <summary>The embedded writable owner retains the actual modal action; standalone keeps its existing event adapter.</summary>
+    internal Func<CancellationToken, Task>? OpenBoardPropertiesAsync { get; set; }
 
     /// <summary>Host displays metadata for the current canonical document.</summary>
     public event Action? BoardPropertiesRequested;

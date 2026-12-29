@@ -429,7 +429,7 @@
             <Text ID="TrashConfirmImpact" Row="1" Text="{Binding TrashConfirmImpact}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="What would move to the Trash" />
             <Container Row="2" Type="Horizontal Stack" CellGap="8" HorizontalAlignment="Right">
               <Button ID="TrashConfirmCancel" Content="Cancel" Action="CancelTrashConfirm" AccessibleName="Cancel moving the page to the Trash" Padding="12 8" CornerRadius="10" />
-              <Button ID="TrashConfirmMove" Content="Move to Trash" Action="ConfirmMovePageToTrash" AccessibleName="Confirm moving the page to the Trash" Padding="12 8" CornerRadius="10" FontWeight="SemiBold" />
+              <Button ID="TrashConfirmMove" Content="Move to Trash" Action="ConfirmMovePageToTrash" IsEnabled="{Binding CanConfirmTrashMove}" Interactive="{Binding CanConfirmTrashMove}" AccessibleName="Confirm moving the page to the Trash" Padding="12 8" CornerRadius="10" FontWeight="SemiBold" />
             </Container>
             <Text Row="3" Text="Nothing is destroyed. Restore is offered from the Board menu's Trash." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
@@ -459,7 +459,7 @@
                         <Text Text="{Binding entry.SectionTitle}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
                         <Text Text="{Binding entry.TrashedLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="When it was moved to the Trash" />
                       </Container>
-                      <Button Content="Restore" Action="RestoreTrashedPage" AccessibleName="Restore this page from the Trash" Padding="12 6" CornerRadius="10" IsEnabled="{Binding CanEdit}" Interactive="{Binding CanEdit}" />
+                      <Button Content="Restore" Action="RestoreTrashedPage" AccessibleName="Restore this page from the Trash" Padding="12 6" CornerRadius="10" IsEnabled="{Binding CanRestoreTrashedPage}" Interactive="{Binding CanRestoreTrashedPage}" />
                     </Container>
                   </Repeat>
                 </Container>

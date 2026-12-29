@@ -72,9 +72,26 @@ public sealed partial class BoardsViewModel
         Set("CanChangeSnap", CanChangeSnap);
     }
 
+    private bool _headerPresentationDetached;
+
+    private void PublishHeaderAvailability(string property, bool available)
+    {
+        // Status and document refreshes also reach this owner during typing; don't wake unchanged menus.
+        if (!Equals(Get(property), available)) Set(property, available);
+    }
+
+    private void RefreshBoardMutationAvailability()
+    {
+        // The name and identity icon have one authority, and both are authored CUI bindings.
+        // Republish together whenever the header's mode or document lifetime changes.
+        PublishHeaderAvailability("CanRenameBoard", CanRenameBoard);
+        PublishHeaderAvailability("CanSetBoardIcon", CanSetBoardIcon);
+        RefreshTrashAvailability();
+    }
+
     private void RefreshHistoryAvailability()
     {
-        Set("CanRenameBoard", CanRenameBoard);
+        RefreshBoardMutationAvailability();
         Set("CanUndo", HasOpenBoard && CanEdit && IsEditMode && _session.CanUndo);
         Set("CanRedo", HasOpenBoard && CanEdit && IsEditMode && _session.CanRedo);
     }

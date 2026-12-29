@@ -67,6 +67,8 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     private readonly CuiThemePreferenceContext? _themeContext;
     private readonly BoardsEmbeddedArtifactSurface _embeddedArtifacts;
     private readonly byte[] _initialDocumentBytes;
+    private readonly BoardPropertiesPresenter _boardProperties = new();
+    private long _committedSourceSize = -1;
     private BoardsPresentationRenderQueue? _renderQueue;
     private BoardsEmbeddedSurfaceLifecycle? _surfaceLifecycle;
     private readonly Guid _documentId;
@@ -210,13 +212,16 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
             if (newRevision is null)
                 throw new InvalidDataException("The external source did not confirm a new board revision.");
             expectedRevision = newRevision;
-            host!._sourceRevision = newRevision;
-            host!.LastSaveReceipt = receipt;
+            var confirmedHost = host ?? throw new InvalidOperationException("The exact writable Board presentation is absent.");
+            Interlocked.Exchange(ref confirmedHost._committedSourceSize, bytes.Length);
+            confirmedHost._sourceRevision = newRevision;
+            confirmedHost.LastSaveReceipt = receipt;
             return true;
         }).ConfigureAwait(false);
 
         host = await CreatePresentationAsync(parsed, sourceId, expectedRevision, session, ct,
             embeddedArtifactHost, standaloneChrome, homeBoardCreationHost, sectionIconGenerationHost).ConfigureAwait(false);
+        Interlocked.Exchange(ref host._committedSourceSize, verifiedDocument.Length);
         return host;
     }
 
@@ -460,8 +465,26 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         ViewModel.NavRebuildRequested += QueueRender;
         ViewModel.SelectionChanged += QueueRender;
         ViewModel.ToolbarChanged += RefreshToolbar;
+        ViewModel.OpenBoardPropertiesAsync = ShowBoardPropertiesAsync;
         _surfaceLifecycle = new BoardsEmbeddedSurfaceLifecycle(root, ViewModel, QueueRender);
         if (_themeContext is not null) _themeContext.Changed += OnOwnerThemeChanged;
+    }
+
+    private Task ShowBoardPropertiesAsync(CancellationToken cancellationToken)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed || !ViewModel.CanEdit || !ViewModel.HasOpenBoard || ViewModel.IsLanding ||
+            !Content.IsEffectivelyVisible || TopLevel.GetTopLevel(Content) is not Window owner)
+            throw new InvalidOperationException("The original Board properties presentation is unavailable.");
+        var committedSize = Interlocked.Read(ref _committedSourceSize);
+        var snapshot = _localDocument ? BoardPropertiesSnapshot.Local(ViewModel) :
+            new BoardPropertiesSnapshot(ViewModel.Session.Document.Title, string.Empty, "Managed source", committedSize >= 0 ? committedSize : null);
+        // A Files-managed source intentionally grants bytes/saving, not arbitrary OS path metadata.
+        // Report the actual acknowledged source size, not a guessed physical name/path or draft length.
+        return _boardProperties.ShowAsync(owner, snapshot,
+            () => !_disposed && ViewModel.CanEdit && ViewModel.HasOpenBoard && !ViewModel.IsLanding &&
+                  Content.IsEffectivelyVisible && ReferenceEquals(TopLevel.GetTopLevel(Content), owner),
+            _themeContext, cancellationToken);
     }
 
     private void OnOwnerThemeChanged(object? sender, EventArgs args)
@@ -525,10 +548,12 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         ViewModel.NavRebuildRequested -= QueueRender;
         ViewModel.SelectionChanged -= QueueRender;
         ViewModel.ToolbarChanged -= RefreshToolbar;
+        ViewModel.OpenBoardPropertiesAsync = null;
         _renderQueue?.Dispose();
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             ViewModel.PickFileAsync = null;
+            _boardProperties.Close();
             _surfaceLifecycle?.Dispose();
         });
         await (_surfaceLifecycle?.DrainAsync() ?? Task.CompletedTask).ConfigureAwait(false);

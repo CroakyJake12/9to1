@@ -100,6 +100,64 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
     public string Title => _title;
     internal bool HasPendingBoardEdits => _presentation?.HasUnsavedChanges == true;
 
+    /// <summary>Only this exact already admitted owner may project its original request to its current
+    /// published identity. A prepared Files token is intentionally never reused as a durable address.
+    /// This supplies an origin for a separate Home create review, not a new file capability.</summary>
+    internal AppContentAddress? CaptureBoardCreationAddress(BrowseAppContentRequest issued)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!ReferenceEquals(_request, issued) || issued.Privacy != BrowserTabPrivacy.Standard ||
+            !IsPublicationCurrent || _presentation is not { } presentation) return null;
+        if (_localDocuments is not null)
+        {
+            // Generic Boards Home deliberately owns no original document; local Board tabs retain their
+            // exact published local identity. Neither path may acquire a Files creation capability here.
+            if (_localDocumentId == Guid.Empty)
+                return _address is { DocumentId: null, IsFilesDocument: false, IsLocalDocument: false } &&
+                       Address == issued.Address ? Address : null;
+            return _address.IsLocalDocument && _address.DocumentId == _localDocumentId &&
+                   Address == BoardsBrowseAppContentAddress.ForLocalDocument(_localDocumentId) ? Address : null;
+        }
+        if (_lease is not { IsOpen: true } lease || !_address.IsFilesDocument || !_address.Writable ||
+            lease.StoreId != _address.StoreId || lease.ParentFolderId != _address.ParentFolderId ||
+            lease.FileId != _address.FileId || lease.DocumentId == Guid.Empty ||
+            (_address.DocumentId is { } expectedDocument && expectedDocument != lease.DocumentId) ||
+            !StringComparer.Ordinal.Equals(issued.ProfileId, lease.ProfileId) ||
+            !StringComparer.Ordinal.Equals(presentation.SourceId, lease.SourceId)) return null;
+        var revision = lease.RevisionId;
+        // Saving advances the original lease only on a committed receipt. Wait for the editor's same
+        // receipt before allowing a new origin; a caller-supplied revision is never trusted.
+        if (revision == Guid.Empty || !StringComparer.Ordinal.Equals(presentation.SourceRevision, revision.ToString("D")))
+            return null;
+        var canonical = _address.ForRestoration(lease.DocumentId, revision);
+        return Address == canonical ? canonical : null;
+    }
+
+    /// <summary>Recheck the already admitted read/write lease's current Home authority before a separate
+    /// creation may offer its own destination review. No new byte read, grant or write is acquired.</summary>
+    internal async Task<bool> DemandCapturedBoardCreationAddressAsync(BrowseAppContentRequest issued,
+        AppContentAddress canonical, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (CaptureBoardCreationAddress(issued) != canonical) return false;
+        var lease = _lease;
+        if (lease is not null)
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+            try { await lease.DemandCurrentAsync(linked.Token); }
+            catch (Exception failure) when (failure is UnauthorizedAccessException or IOException or InvalidOperationException)
+            {
+                // This is only a pre-claim authority check, never a failed or uncertain create. Keep its
+                // terminal refusal joinable without retaining a faulted operation as a phantom write.
+                System.Diagnostics.Trace.TraceWarning("Original Board creation authority was refused: {0}", failure.Message);
+                return false;
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested) { return false; }
+            if (!ReferenceEquals(_lease, lease)) return false;
+        }
+        return !token.IsCancellationRequested && CaptureBoardCreationAddress(issued) == canonical;
+    }
+
     internal (string Document, string Page, string Text)? ActiveChartHost
     {
         get

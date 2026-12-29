@@ -28,6 +28,7 @@ public static class NavBuilder
         private RichBoardDocument? _document;
         private bool _released;
         private readonly List<CuiControlLoader> _rowLoaders = [];
+        private readonly List<(Button Anchor, ContextMenu Menu)> _editMenus = [];
         internal string? RenderKey;
         internal Control? ActiveRenameView;
         internal HashSet<string> CollapsedSections { get; } = new(StringComparer.Ordinal);
@@ -66,10 +67,32 @@ public static class NavBuilder
             ReferenceEquals(_session, vm.Session) && ReferenceEquals(_document, vm.Session.Document);
 
         internal bool IsCurrent(BoardsViewModel vm, long epoch) => epoch == Epoch && IsOwner(vm);
+        // Navigation remains available to a viewing/read-only board. Only actual mutating row
+        // affordances use this stricter presentation predicate; domain commands retain their guards.
+        internal bool CanMutate(BoardsViewModel vm, long epoch, RenameTarget target) =>
+            IsCurrent(vm, epoch) && vm.CanEdit && vm.IsEditMode && TargetExists(vm, target);
+
         internal void Track(CuiControlLoader loader) => _rowLoaders.Add(loader);
+        internal void AttachEditMenu(Button anchor, ContextMenu menu, Func<bool> canMutate)
+        {
+            if (!canMutate()) return;
+            // Recheck on the real native context request, including keyboard context menus, rather
+            // than exposing a still-mounted row's edit commands while a mode change is queued.
+            menu.Opening += (_, args) => { if (!canMutate()) args.Cancel = true; };
+            _editMenus.Add((anchor, menu));
+            anchor.ContextMenu = menu;
+        }
         private void RetireRows()
         {
             RenderKey = null;
+            // The native menus are attached to compiled row controls by this host, not by the
+            // authored document loader. Retire their publication with the same row epoch.
+            foreach (var (anchor, menu) in _editMenus)
+            {
+                if (menu.IsOpen) menu.Close();
+                if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null;
+            }
+            _editMenus.Clear();
             foreach (var loader in _rowLoaders) loader.Dispose();
             _rowLoaders.Clear();
         }
@@ -85,11 +108,11 @@ public static class NavBuilder
 
         internal bool KeepRename(StackPanel host, BoardsViewModel vm) => ActiveRename is { } target &&
             ActiveRenameView is { } view && host.Children.Contains(view) &&
-            vm.CanEdit && vm.IsEditMode && TargetExists(vm, target);
+            CanMutate(vm, Epoch, target);
 
         internal void RequestRename(BoardsViewModel vm, long epoch, RenameTarget target)
         {
-            if (!IsCurrent(vm, epoch) || !vm.CanEdit || !vm.IsEditMode || !TargetExists(vm, target)) return;
+            if (!CanMutate(vm, epoch, target)) return;
             PendingRename = target;
             vm.RequestNavRebuild();
         }
@@ -240,6 +263,8 @@ public static class NavBuilder
         NavigationOwner owner, long epoch, BoardsViewModel vm, RichBoardSection section, bool collapsed)
     {
         bool Current() => owner.IsCurrent(vm, epoch);
+        var target = new RenameTarget(true, section.Id, null);
+        bool CanMutate() => owner.CanMutate(vm, epoch, target);
         Control sectionIcon;
         if (BoardsCuiIconResolver.TryCreateIdentityIcon(section.IconKey, section.IconEmoji,
                 section.IconColor, 20, "Section icon") is { } sectionEmoji)
@@ -281,7 +306,7 @@ public static class NavBuilder
             sectionIcon = image;
         }
         sectionIcon = ActivatableIcon(sectionIcon, "Choose section icon",
-            () => { if (Current()) vm.OpenSectionIconPicker(section.Id); }, vm.CanEdit && vm.IsEditMode);
+            () => { if (CanMutate()) vm.OpenSectionIconPicker(section.Id); }, CanMutate());
         var mount = NavCuiRows.LoadSection(section, collapsed, sectionIcon);
         owner.Track(mount.Loader);
         var title = mount.Title;
@@ -293,26 +318,26 @@ public static class NavBuilder
             vm.RequestNavRebuild();
         };
         title.Click += (_, _) => { if (Current()) vm.SelectSection(section.Id); };
-        void Rename() => owner.RequestRename(vm, epoch, new RenameTarget(true, section.Id, null));
+        void Rename() => owner.RequestRename(vm, epoch, target);
         title.DoubleTapped += (_, _) => Rename();
         title.KeyDown += (_, e) =>
         {
-            if (vm.CanEdit && vm.IsEditMode && Current() && e.Key == Key.F2)
+            if (e.Key == Key.F2 && CanMutate())
             {
                 Rename();
                 e.Handled = true;
             }
         };
-        if (vm.CanEdit && vm.IsEditMode)
+        if (CanMutate())
         {
             var menu = new ContextMenu();
-            AddMenuItem(menu, "Rename", Rename, Current);
-            AddMenuItem(menu, "Icon and color…", () => vm.OpenSectionIconPicker(section.Id), Current);
-            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicateSectionAsync(section.Id), Current);
-            AddMenuItem(menu, "Move up", async () => await vm.MoveSectionAsync(section.Id, -1), Current);
-            AddMenuItem(menu, "Move down", async () => await vm.MoveSectionAsync(section.Id, 1), Current);
-            AddMenuItem(menu, "Delete", async () => await vm.DeleteSectionAsync(section.Id), Current);
-            title.ContextMenu = menu;
+            AddMenuItem(menu, "Rename", Rename, CanMutate);
+            AddMenuItem(menu, "Icon and color…", () => vm.OpenSectionIconPicker(section.Id), CanMutate);
+            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicateSectionAsync(section.Id), CanMutate);
+            AddMenuItem(menu, "Move up", async () => await vm.MoveSectionAsync(section.Id, -1), CanMutate);
+            AddMenuItem(menu, "Move down", async () => await vm.MoveSectionAsync(section.Id, 1), CanMutate);
+            AddMenuItem(menu, "Delete", async () => await vm.DeleteSectionAsync(section.Id), CanMutate);
+            owner.AttachEditMenu(title, menu, CanMutate);
         }
         return mount.Root;
     }
@@ -322,6 +347,8 @@ public static class NavBuilder
         int depth, bool hasChildren, bool collapsed)
     {
         bool Current() => owner.IsCurrent(vm, epoch);
+        var target = new RenameTarget(false, section.Id, page.Id);
+        bool CanMutate() => owner.CanMutate(vm, epoch, target);
         var selected = vm.SelectedPageId == page.Id && vm.SelectedSectionId == section.Id;
         // UX27-BOARD-012 requires "an actual page/section icon" in every tree row. Until the page icon field
         // existed this row could only ever draw the one generic mark; it now draws whatever the owner chose,
@@ -345,7 +372,7 @@ public static class NavBuilder
         }
         ToolTip.SetTip(pageIcon, page.Title);
         pageIcon = ActivatableIcon(pageIcon, "Choose page icon",
-            () => { if (Current()) vm.OpenPageIconPicker(section.Id, page.Id); }, vm.CanEdit && vm.IsEditMode);
+            () => { if (CanMutate()) vm.OpenPageIconPicker(section.Id, page.Id); }, CanMutate());
         var mount = NavCuiRows.LoadPage(page, depth, hasChildren, collapsed, selected, pageIcon);
         owner.Track(mount.Loader);
         var button = mount.Title;
@@ -363,35 +390,35 @@ public static class NavBuilder
             selected ? BoardsTheme.CardBrush : Brushes.Transparent,
             CuiPropertyLevel.Instance, "Boards page row surface");
         button.Click += (_, _) => { if (Current()) vm.SelectPage(section.Id, page.Id); };
-        void Rename() => owner.RequestRename(vm, epoch, new RenameTarget(false, section.Id, page.Id));
+        void Rename() => owner.RequestRename(vm, epoch, target);
         button.DoubleTapped += (_, _) => Rename();
         button.KeyDown += (_, e) =>
         {
-            if (vm.CanEdit && vm.IsEditMode && Current() && e.Key == Key.F2)
+            if (e.Key == Key.F2 && CanMutate())
             {
                 Rename();
                 e.Handled = true;
             }
         };
-        if (vm.CanEdit)
+        if (CanMutate())
         {
             var menu = new ContextMenu();
-            AddMenuItem(menu, "Rename", Rename, Current);
-            AddMenuItem(menu, "Icon and color…", () => vm.OpenPageIconPicker(section.Id, page.Id), Current);
-            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicatePageAsync(section.Id, page.Id), Current);
-            AddMenuItem(menu, "Move up", async () => await vm.MovePageAsync(section.Id, page.Id, -1), Current);
-            AddMenuItem(menu, "Move down", async () => await vm.MovePageAsync(section.Id, page.Id, 1), Current);
+            AddMenuItem(menu, "Rename", Rename, CanMutate);
+            AddMenuItem(menu, "Icon and color…", () => vm.OpenPageIconPicker(section.Id, page.Id), CanMutate);
+            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicatePageAsync(section.Id, page.Id), CanMutate);
+            AddMenuItem(menu, "Move up", async () => await vm.MovePageAsync(section.Id, page.Id, -1), CanMutate);
+            AddMenuItem(menu, "Move down", async () => await vm.MovePageAsync(section.Id, page.Id, 1), CanMutate);
             // Hard delete is replaced by the recoverable route. Two destructive-sounding rows in the same
             // menu invite the wrong click, and UX27-BOARD-015 describes the recoverable one; the impact
             // confirmation is raised by the view model before anything leaves navigation.
-            AddMenuItem(menu, "Move to Trash…", () => vm.PromptMovePageToTrashAsync(section.Id, page.Id), Current);
-            AddMenuItem(menu, "Add subpage", async () => await vm.AddSubpageAsync(section.Id, page.Id), Current);
+            AddMenuItem(menu, "Move to Trash…", () => vm.PromptMovePageToTrashAsync(section.Id, page.Id), CanMutate);
+            AddMenuItem(menu, "Add subpage", async () => await vm.AddSubpageAsync(section.Id, page.Id), CanMutate);
             if (page.ParentPageId is not null)
-                AddMenuItem(menu, "Move to section root", async () => await vm.SetPageParentAsync(section.Id, page.Id, null), Current);
+                AddMenuItem(menu, "Move to section root", async () => await vm.SetPageParentAsync(section.Id, page.Id, null), CanMutate);
             var pageIndex = section.Pages.IndexOf(page);
             if (pageIndex > 0)
-                AddMenuItem(menu, "Nest under previous page", async () => await vm.SetPageParentAsync(section.Id, page.Id, section.Pages[pageIndex - 1].Id), Current);
-            button.ContextMenu = menu;
+                AddMenuItem(menu, "Nest under previous page", async () => await vm.SetPageParentAsync(section.Id, page.Id, section.Pages[pageIndex - 1].Id), CanMutate);
+            owner.AttachEditMenu(button, menu, CanMutate);
         }
         return mount.Root;
     }
@@ -400,7 +427,7 @@ public static class NavBuilder
     {
         var target = owner.PendingRename;
         owner.PendingRename = null;
-        if (target is null || !vm.CanEdit || !vm.IsEditMode || !owner.TargetExists(vm, target)) return;
+        if (target is null || !owner.CanMutate(vm, epoch, target)) return;
         var (isSection, sectionId, pageId) = target;
         string current = isSection
             ? vm.Session.Document.Sections.FirstOrDefault(s => s.Id == sectionId)?.Title ?? string.Empty
@@ -419,7 +446,7 @@ public static class NavBuilder
             // Enter, Escape, focus loss and stale callbacks can only settle this exact host-owned
             // draft once; a render or a different board cannot transfer its edit authority.
             if (!owner.FinishRename(vm, epoch, target)) return;
-            if (save && vm.CanEdit && vm.IsEditMode && owner.TargetExists(vm, target))
+            if (save && owner.CanMutate(vm, epoch, target))
             {
                 try
                 {

@@ -1480,14 +1480,47 @@ public sealed partial class App
         private Task<BoardsHomeBoardCreationResult> CreateAndOpenBoardAsync(BrowseAppContentRequest origin,
             BoardsHomeBoardCreationRequest request, CancellationToken token)
         {
-            Dispatcher.UIThread.VerifyAccess(); DemandCurrent();
+            var creating = request.Operation == BoardsHomeBoardCreationOperation.Create;
+            var issuedOrigin = origin; // only this original registered request can revalidate the current Board owner
             var isBoards = origin.Address.Namespace == AppContentNamespace.NativeApp && origin.Address.Authority == "boards";
             var isBoardsLibrary = origin.Address.Namespace == AppContentNamespace.Browse && origin.Address.Authority == "home" &&
                 origin.Address.ResourceSegments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal);
-            var current = _chrome?.ObserveOriginalAppContent(origin.TabId);
-            if ((!isBoards && !isBoardsLibrary) || origin.Privacy != BrowserTabPrivacy.Standard || origin.ProfileId != _actor?.ProfileId ||
-                current is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } || current.Address != origin.Address)
-                throw new UnauthorizedAccessException("Create a board only from its actual current standard Home tab.");
+            // A new action that is refused here has never acquired a destination or crossed the Files
+            // create claim. Return its known no-create outcome; do not quarantine it as unknown.
+            Task<BoardsHomeBoardCreationResult> RefuseOrigin()
+            {
+                const string message = "Create a board only from its actual current standard Home tab.";
+                if (!creating) throw new UnauthorizedAccessException(message); // retained recovery remains retained
+                return Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit,
+                    "OriginalBoardCreateOriginChanged", message));
+            }
+            try { Dispatcher.UIThread.VerifyAccess(); DemandCurrent(); }
+            catch (Exception failure) when (creating && failure is InvalidOperationException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Trace.TraceWarning("Board create refused before admission: {0}", failure.Message);
+                return RefuseOrigin();
+            }
+            if (creating && token.IsCancellationRequested)
+                return Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CancelledBeforeCreate,
+                    "BoardCreateCancelled", "No Board was created."));
+            if ((!isBoards && !isBoardsLibrary) || origin.Privacy != BrowserTabPrivacy.Standard || origin.ProfileId != _actor?.ProfileId)
+                return RefuseOrigin();
+            if (_chrome is null || !_chrome.TryObserveOriginalAppContent(origin.TabId, out var current) ||
+                current is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } admittedOrigin) return RefuseOrigin();
+            if (isBoards)
+            {
+                // Registry proves the issued request object is the exact current registered writable
+                // Board owner. It returns only that owner's current lease-backed canonical address,
+                // so stripping a prepared token/advancing a committed revision is not an authority change.
+                var canonical = NativeAppContentRegistry.CaptureOriginalBoardCreationAddress(admittedOrigin, origin);
+                if (canonical is null) return RefuseOrigin();
+                origin = origin with { Address = canonical };
+            }
+            // Preserve the existing exact checks for the current canonical Board or Home Library.
+            if (admittedOrigin.Address != origin.Address) return RefuseOrigin();
+            bool OriginStillCurrent() => IsCurrent && _chrome is not null &&
+                _chrome.TryObserveOriginalAppContent(origin.TabId, out var observed) && ReferenceEquals(observed, admittedOrigin) &&
+                admittedOrigin.IsPublicationCurrent && admittedOrigin.Address == origin.Address && origin.ProfileId == _actor?.ProfileId;
             // Owner model, corrected 29 October: automatic provisioning of Documents/9to1 removes the
             // Files *connect* requirement, but it does NOT cancel destination selection when creating a
             // board. Create still presents the destination surface hosted in the Boards window, the owner
@@ -1500,7 +1533,6 @@ public sealed partial class App
                     ? OpenRetainedLocalBoardAsync(origin, retainedLocal, token)
                     : Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CreatedOpenFailed,
                         "LocalDraftRetained", "Retry opening the saved board first."));
-            var creating = request.Operation == BoardsHomeBoardCreationOperation.Create;
             if (creating && request.ValidatedDraft.IsEmpty)
                 return Task.FromResult(new BoardsHomeBoardCreationResult(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit,
                     "BoardDraftRequired", "This board could not be created. Try again."));
@@ -1532,8 +1564,39 @@ public sealed partial class App
                 async Task<BoardsHomeBoardCreationResult> Run()
                 {
                     await begin.Task;
+                    if (creating && token.IsCancellationRequested)
+                        return new(BoardsHomeBoardCreationOutcome.CancelledBeforeCreate, "BoardCreateCancelled", "No Board was created.");
+                    if (!OriginStillCurrent()) return await RefuseOrigin();
+                    if (isBoards)
+                    {
+                        bool admitted;
+                        try { admitted = await NativeAppContentRegistry.DemandOriginalBoardCreationAddressAsync(
+                            admittedOrigin, issuedOrigin, origin.Address, token); }
+                        catch (Exception failure) when (creating && failure is IOException or InvalidOperationException or UnauthorizedAccessException)
+                        {
+                            state.UnknownFailure = failure;
+                            return await RefuseOrigin();
+                        }
+                        if (creating && token.IsCancellationRequested)
+                            return new(BoardsHomeBoardCreationOutcome.CancelledBeforeCreate, "BoardCreateCancelled", "No Board was created.");
+                        if (!admitted) return await RefuseOrigin();
+                    }
+                    if (!OriginStillCurrent()) return await RefuseOrigin();
                     if (BoardsCreateRouting.OffersDestinationSelection(request.Operation, BoardsDestinationSelectionAvailable()))
-                        state.BoardsFolder = await BoardsWorkspaceFolders.ResolveAppDirectoryAsync(_services, "boards", token);
+                    {
+                        // This is workspace provisioning, before a Board create is dispatched. A known
+                        // cancellation/refusal here must not create a phantom uncertain Board receipt.
+                        try { state.BoardsFolder = await BoardsWorkspaceFolders.ResolveAppDirectoryAsync(_services, "boards", token); }
+                        catch (OperationCanceledException) when (creating && token.IsCancellationRequested)
+                        { return new(BoardsHomeBoardCreationOutcome.CancelledBeforeCreate, "BoardCreateCancelled", "No Board was created."); }
+                        catch (Exception failure) when (creating && failure is IOException or UnauthorizedAccessException or InvalidOperationException)
+                        {
+                            state.UnknownFailure = failure;
+                            return new(BoardsHomeBoardCreationOutcome.CreateFailedBeforeCommit, "BoardDestinationUnavailable",
+                                "The Board destination could not be opened. No Board was created.");
+                        }
+                    }
+                    if (!OriginStillCurrent()) return await RefuseOrigin();
                     if (Haven.Desktop.Services.BoardsCreateRouting.FallsBackToRecoverableDraft(request.Operation, state.BoardsFolder))
                     {
                         // No reachable boards folder: the board is still created, as a recoverable draft
@@ -1541,7 +1604,7 @@ public sealed partial class App
                         // never gated on Files setup, and the surface states where the board really is.
                         return await CreateAndOpenLocalBoardAsync(origin, request.ValidatedDraft, token);
                     }
-                    return await CreateAndOpenBoardCoreAsync(origin, request, state, token);
+                    return await CreateAndOpenBoardCoreAsync(origin, request, state, admittedOrigin, token);
                 }
             }
         }
@@ -1553,7 +1616,8 @@ public sealed partial class App
             _services.GetService<HavenOS.Files.NativeHost.NativeFilesWorkspaceService>() is not null;
 
         private async Task<BoardsHomeBoardCreationResult> CreateAndOpenBoardCoreAsync(BrowseAppContentRequest origin,
-            BoardsHomeBoardCreationRequest request, BoardCreationState state, CancellationToken token)
+            BoardsHomeBoardCreationRequest request, BoardCreationState state, IBrowseAppContentSession admittedOrigin,
+            CancellationToken token)
         {
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _appLifetime, _windowLifetime);
             var caller = lifetime.Token;
@@ -1566,7 +1630,7 @@ public sealed partial class App
                     state.Page ??= state.Source.CreateBoardFolderPickerPage(token => AdmitHomeAsync(origin, token), theme.Context);
                     var originalSession = _chrome?.ObserveOriginalAppContent(origin.TabId);
                     if (originalSession is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } native ||
-                        originalSession.Address != origin.Address)
+                        !ReferenceEquals(originalSession, admittedOrigin) || originalSession.Address != origin.Address)
                         throw new UnauthorizedAccessException("The originating tab no longer owns Board creation.");
                     // Bind the stable container before transient admission; never reparent an
                     // already mounted app view or replace its OriginalNativeView identity.
@@ -1586,6 +1650,12 @@ public sealed partial class App
                     state.DisplayName = state.Page.SelectedBoardCreateDisplayName
                         ?? throw new InvalidOperationException("The original Board picker did not retain its accepted file name.");
                     caller.ThrowIfCancellationRequested();
+                    // A destination decision cannot outlive its exact original tab/source, even when a
+                    // replacement tab coincidentally publishes the same canonical address.
+                    if (!ReferenceEquals(_chrome?.ObserveOriginalAppContent(origin.TabId), admittedOrigin) ||
+                        !admittedOrigin.IsPublicationCurrent || admittedOrigin.Address != origin.Address ||
+                        origin.ProfileId != _actor?.ProfileId)
+                        throw new UnauthorizedAccessException("The originating Board tab changed before creation.");
                     var namedDraft = BoardsViewModel.NameNewBoardDraft(request.ValidatedDraft, state.DisplayName);
                     state.CreateDispatched = true;
                     try

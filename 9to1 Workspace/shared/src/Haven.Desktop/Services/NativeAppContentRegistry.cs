@@ -90,6 +90,15 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         Guid tabId, string profileId, AppContentAddress admitted) =>
         session is RegisteredSession owner && owner.PublishedWritableBoard(tabId, profileId, admitted);
 
+    internal static AppContentAddress? CaptureOriginalBoardCreationAddress(IBrowseAppContentSession? session,
+        BrowseAppContentRequest issued) => session is RegisteredSession owner
+            ? owner.CaptureOriginalBoardCreationAddress(issued) : null;
+
+    internal static Task<bool> DemandOriginalBoardCreationAddressAsync(IBrowseAppContentSession session,
+        BrowseAppContentRequest issued, AppContentAddress canonical, CancellationToken token) =>
+        session is RegisteredSession owner ? owner.DemandOriginalBoardCreationAddressAsync(issued, canonical, token) :
+        Task.FromResult(false);
+
     internal static IOriginalChatModelTarget? CaptureOriginalChatModelTarget(
         IBrowseAppContentSession originalSession, Guid tabId, string profileId)
     {
@@ -267,6 +276,39 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                     !IsExactOwnerCurrent(board, WithinOriginal(() => board.Address))) return null;
                 return WithinOriginal(() => board.ActiveChartHost);
             }
+        }
+
+        internal AppContentAddress? CaptureOriginalBoardCreationAddress(BrowseAppContentRequest issued)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            lock (_gate)
+            {
+                // The factory receives this same original request object, not an interchangeable URI
+                // or a reconstructed request from another session in the same tab/profile.
+                if (!ReferenceEquals(_request, issued) || !MatchesOriginalProfile(issued.TabId, issued.ProfileId) ||
+                    _request.Privacy != BrowserTabPrivacy.Standard ||
+                    _inner is not BoardsWritableRichDocumentBrowseAppContentSession board) return null;
+                var address = WithinOriginal(() => board.CaptureBoardCreationAddress(issued));
+                return address is not null && IsExactOwnerCurrent(board, address) ? address : null;
+            }
+        }
+
+        internal async Task<bool> DemandOriginalBoardCreationAddressAsync(BrowseAppContentRequest issued,
+            AppContentAddress canonical, CancellationToken token)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
+            if (CaptureOriginalBoardCreationAddress(issued) != canonical) return false;
+            Task<bool> actual;
+            lock (_gate)
+            {
+                if (_inner is not BoardsWritableRichDocumentBrowseAppContentSession board ||
+                    !ReferenceEquals(_request, issued) || !IsExactOwnerCurrent(board, canonical)) return false;
+                actual = WithinOriginal(() => board.DemandCapturedBoardCreationAddressAsync(issued, canonical, token));
+                _ = Retain(actual);
+            }
+            return await actual && CaptureOriginalBoardCreationAddress(issued) == canonical;
         }
 
         internal bool PublishedWritableBoard(Guid tabId, string profileId, AppContentAddress admitted)
