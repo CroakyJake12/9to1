@@ -351,7 +351,11 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         if (request.ExistingUserInput is not null)
             throw new InvalidOperationException("Existing input is admitted only by the canonical regeneration action.");
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
-        await turns.ExecuteAsync(request with { Conversation = actual.Conversation, Model = model }, progress, cancellationToken).ConfigureAwait(false);
+        await turns.ExecuteAsync(request with
+        {
+            Conversation = actual.Conversation, Model = model,
+            CatalogueReferencesJson = actual.Draft?.BranchId == request.BranchId ? actual.Draft?.CatalogueReferencesJson : null
+        }, progress, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Collaborative (Multi-Agent/Team) turn admission mirrors <see cref="SendAsync"/>
@@ -504,12 +508,19 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await production.SetCurrentBranchAsync(conversationId, branchId, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task RegenerateAsync(
-        Guid conversationId,
-        Guid assistantMessageId,
-        ModelDescriptor model,
-        CancellationToken cancellationToken)
+    public Task RegenerateAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model,
+        CancellationToken cancellationToken) => RegenerateCoreAsync(conversationId, assistantMessageId, model, null, cancellationToken);
+
+    public Task RegenerateFromOriginalAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model,
+        Action<Action> originalSource, CancellationToken token) =>
+        RegenerateCoreAsync(conversationId, assistantMessageId, model,
+            originalSource ?? throw new ArgumentNullException(nameof(originalSource)), token);
+
+    private async Task RegenerateCoreAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model,
+        Action<Action>? originalSource, CancellationToken cancellationToken)
     {
+        if (turns.RequiresOriginalSource && originalSource is null)
+            throw new InvalidOperationException("Open this chat to regenerate a reply from its original message.");
         var actual = await GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
         model = await RequireEligibleModelAsync(model, cancellationToken).ConfigureAwait(false);
         await EnsureMayActAsync(conversationId, "chat.regenerate", cancellationToken).ConfigureAwait(false);
@@ -520,6 +531,8 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var assistant = messages[index];
         if (assistant.Role != MessageRole.Assistant)
             throw new InvalidOperationException("Only assistant responses can be regenerated.");
+        if (assistant.Metadata.ContainsKey("teamId"))
+            throw new InvalidOperationException("Send a fresh request to the current roster. A retry cannot reuse a different assistant’s permissions.");
         var precedingUser = messages.Take(index).LastOrDefault(item => item.Role == MessageRole.User)
             ?? throw new InvalidOperationException("The response has no preceding user message.");
         var latestAssistant = messages.LastOrDefault(item => item.Role == MessageRole.Assistant);
@@ -536,7 +549,9 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         await turns.ExecuteAsync(
             new ChatSpaceTurnRequest(admitted.Conversation, precedingUser.Content, model,
-                actual.Attachments.Where(item => item.MessageId == precedingUser.Id).Select(item => item.Id).ToArray(), BranchId: branch.Id, ExistingUserInput: precedingUser),
+                (actual.PresentationSnapshot?.VisibleAttachments() ?? actual.Attachments)
+                    .Where(item => item.MessageId == precedingUser.Id).Select(item => item.Id).ToArray(), ActionMode: ChatActionMode.JustChat, BranchId: branch.Id, ExistingUserInput: precedingUser)
+                { OriginalSource = originalSource },
             cancellationToken).ConfigureAwait(false);
     }
 

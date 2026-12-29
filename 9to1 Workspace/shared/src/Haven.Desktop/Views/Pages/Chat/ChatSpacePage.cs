@@ -313,7 +313,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.BranchAsync(messageId, null, token))).ConfigureAwait(false);
                 break;
             case "chat.regenerate" when parameter is Guid messageId:
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.RegenerateAsync(messageId, token))).ConfigureAwait(false);
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.RegenerateFromOriginalAsync(messageId, original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
                 break;
             case "chat.attach":
                 var paths = parameter switch
@@ -329,14 +329,15 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.RemoveAttachmentAsync(attachmentId, token))).ConfigureAwait(false);
                 break;
             case "chat.send":
-                await original.AwaitAsync(InvokeOriginalSource(() => _controller.SendAsync(token))).ConfigureAwait(false);
+                await original.AwaitAsync(InvokeOriginalSource(() => _controller.SendFromOriginalAsync(original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
                 break;
             case "chat.send-collaborative":
                 {
                     var collaboration = await ResolveCollaborativeRosterAsync(parameter, token).ConfigureAwait(false);
                     var (directed, toAll) = ResolveCollaborativeTargets(collaboration, parameter);
                     await original.AwaitAsync(InvokeOriginalSource(() =>
-                        _controller.SendCollaborativeAsync(collaboration, directed, toAll, token))).ConfigureAwait(false);
+                        _controller.SendCollaborativeFromOriginalAsync(collaboration, directed, toAll,
+                            original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
                 }
                 break;
             case "chat.set-mode" when parameter is string modeKey:

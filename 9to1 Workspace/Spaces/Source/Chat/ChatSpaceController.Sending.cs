@@ -28,13 +28,26 @@ public sealed partial class ChatSpaceController
     private sealed class InlineProgress(Action<ChatStreamEvent> report) : IProgress<ChatStreamEvent>
     { public void Report(ChatStreamEvent value) => report(value); }
 
-    public Task SendAsync(CancellationToken cancellationToken = default) => SubmitAsync(null, cancellationToken);
+    public Task SendAsync(CancellationToken cancellationToken = default) => SubmitAsync(null, cancellationToken, null);
+
+    public Task SendFromOriginalAsync(Action<Action> originalSource, CancellationToken token) =>
+        SubmitAsync(null, token, originalSource ?? throw new ArgumentNullException(nameof(originalSource)));
 
     /// <summary>Capture routing before clearing the draft. Ordinary and team turns
     /// share the same input, attachment, stop, permission and recovery path.</summary>
-    public async Task<CollaborativeTurnOutcome?> SendCollaborativeAsync(CollaborativeConversation collaboration,
+    public Task<CollaborativeTurnOutcome?> SendCollaborativeAsync(CollaborativeConversation collaboration,
         IEnumerable<string>? directedParticipantIds = null, bool directedToAllAgents = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SubmitTeamAsync(collaboration, directedParticipantIds, directedToAllAgents, null, cancellationToken);
+
+    public Task<CollaborativeTurnOutcome?> SendCollaborativeFromOriginalAsync(CollaborativeConversation collaboration,
+        IEnumerable<string>? directedParticipantIds, bool directedToAllAgents, Action<Action> originalSource,
+        CancellationToken token) => SubmitTeamAsync(collaboration, directedParticipantIds, directedToAllAgents,
+            originalSource ?? throw new ArgumentNullException(nameof(originalSource)), token);
+
+    private async Task<CollaborativeTurnOutcome?> SubmitTeamAsync(CollaborativeConversation collaboration,
+        IEnumerable<string>? directedParticipantIds, bool directedToAllAgents, Action<Action>? originalSource,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(collaboration);
         if (State.Composer.IsEditing)
@@ -43,11 +56,11 @@ public sealed partial class ChatSpaceController
         var coordination = await ReadCoordinationAsync(cancellationToken).ConfigureAwait(false);
         coordination.DemandRoster(collaboration);
         var team = new TeamSubmission(collaboration, coordination, recipients, directedToAllAgents);
-        await SubmitAsync(team, cancellationToken).ConfigureAwait(false);
+        await SubmitAsync(team, cancellationToken, originalSource).ConfigureAwait(false);
         return team.Outcome;
     }
 
-    private async Task SubmitAsync(TeamSubmission? team, CancellationToken cancellationToken)
+    private async Task SubmitAsync(TeamSubmission? team, CancellationToken cancellationToken, Action<Action>? originalSource)
     {
         if (State.Composer.IsEditing && State.Composer.EditingMessageId is { } editId)
         {
@@ -93,7 +106,9 @@ public sealed partial class ChatSpaceController
                     Status = new(start ? "Sending message" : "Message queued for this conversation", ChatSpaceStatusTone.Progress, true) };
             }, view);
             if (submission is null || queue is null) return;
-            if (start) await RunQueueAsync(queue, submission.Request.Conversation.Id, cancellationToken).ConfigureAwait(false);
+            // Only the original drain survives for every queued item. Never retain a
+            // callback from a later queueing gesture which has already returned.
+            if (start) await RunQueueAsync(queue, submission.Request.Conversation.Id, cancellationToken, originalSource).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); }
     }
@@ -325,7 +340,7 @@ public sealed partial class ChatSpaceController
         }
     }
 
-    private async Task RunQueueAsync(TurnQueue queue, Guid conversationId, CancellationToken token)
+    private async Task RunQueueAsync(TurnQueue queue, Guid conversationId, CancellationToken token, Action<Action>? originalSource)
     {
         while (true)
         {
@@ -353,7 +368,7 @@ public sealed partial class ChatSpaceController
                 if (stopRequested) activeCancellation.Cancel();
                 // A queued operation must not erase text composed after its admission.
                 await SaveCurrentDraftAsync(item.View, operationToken).ConfigureAwait(false);
-                var originalRequest = item.Request with { InputAccepted = (message, _) =>
+                var originalRequest = item.Request with { OriginalSource = originalSource, InputAccepted = (message, _) =>
                 {
                     if (message.ConversationId != conversationId || message.Role != MessageRole.User)
                         throw new InvalidOperationException("The accepted input does not belong to this submitted conversation.");
@@ -376,7 +391,7 @@ public sealed partial class ChatSpaceController
                         // Only the current authenticated roster can resolve inherited permissions.
                         ActionMode: originalRequest.ActionMode)
                     {
-                        Coordination = team.Coordination, AttachmentIds = originalRequest.AttachmentIds,
+                        OriginalSource = originalSource, Coordination = team.Coordination, AttachmentIds = originalRequest.AttachmentIds,
                         InputAccepted = originalRequest.InputAccepted
                     };
                     team.Outcome = await _backend.SendCollaborativeAsync(request, team.Roster, progress,
@@ -560,16 +575,24 @@ public sealed partial class ChatSpaceController
                 if (message.ConversationId != conversation.Id) return state;
                 overlay[message.Id] = new(message.Id, message.Role, message.Content,
                     message.Role == MessageRole.User ? "You" : message.AgentName ?? "Haven",
-                    message.CreatedAt.LocalDateTime.ToString("g"), message.ModelName, [], [], [], message.Role == MessageRole.Assistant);
+                    message.CreatedAt.LocalDateTime.ToString("g"), message.ModelName, [], [],
+                    ChatTranscriptMetadata.ReadToolActivities(message), message.Role == MessageRole.Assistant)
+                {
+                    Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
+                };
             }
             else if (value.Kind == ChatStreamEventKind.AssistantStarted && value.MessageId is { } started)
                 overlay[started] = new(started, MessageRole.Assistant, string.Empty, value.Agent ?? "Haven", "Now", value.Model,
-                    [], [], [], false, IsStreaming: true, ProgressLabel: "Preparing response…");
+                    [], [], [], false, IsStreaming: true, ProgressLabel: "Preparing response…")
+                { Progress = value.DisplayProgress?.Read(string.Empty) ?? default };
             else if (value.MessageId is { } id && overlay.TryGetValue(id, out var current))
                 overlay[id] = value.Kind switch
                 {
                     ChatStreamEventKind.AssistantDelta => current with { Content = current.Content + value.Delta, ProgressLabel = "Writing response…" },
-                    ChatStreamEventKind.ThinkingDelta => current with { Thinking = (current.Thinking ?? string.Empty) + value.Thinking, ProgressLabel = "Reasoning…" },
+                    // Only the producer’s public stage belongs in the transcript.
+                    ChatStreamEventKind.ThinkingDelta => current with { ProgressLabel = "Thinking…" },
+                    ChatStreamEventKind.StageChanged when value.DisplayProgress is { } clock =>
+                        current with { Progress = clock.Read(current.Content) },
                     ChatStreamEventKind.ToolActivity when value.ToolActivity is { } activity => current with
                         { ToolActivities = ChatTranscriptMetadata.MergeToolActivity(current.ToolActivities, activity), ProgressLabel = activity.Title },
                     _ => current

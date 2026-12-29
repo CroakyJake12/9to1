@@ -8,7 +8,7 @@ public sealed partial class ChatSessionService
 {
     private async Task<WorkspaceToolResult> DelegateAsync(TeamExecution team, CollaborativeToolContext context,
         MemberRoute lead, CollaborativeRunRequest request, ProviderModelDescriptor actual, OllamaToolCall call,
-        Guid operationId, Guid replyId, CancellationToken token)
+        Guid operationId, Guid replyId, ChatExecutionTracker execution, CancellationToken token)
     {
         var watch = Stopwatch.StartNew();
         var id = Guid.NewGuid();
@@ -45,7 +45,11 @@ public sealed partial class ChatSessionService
         {
             permit = await policies.AcquireForDispatchAsync(source.Conversation, call, ToolRuntimeKind.Assignment,
                 operationId, id, disclosure, token,
-                permission => team.Turn.Progress!.Report(ChatStreamEvent.PermissionRequired(replyId, permission)), true)
+                permission =>
+                {
+                    execution.Update(ChatExecutionStage.WaitingForApproval);
+                    team.Turn.Progress!.Report(ChatStreamEvent.PermissionRequired(replyId, permission));
+                }, true)
                 .ConfigureAwait(false);
         }
         finally { team.ApprovalGate.Release(); }
@@ -58,6 +62,7 @@ public sealed partial class ChatSessionService
             await policies.ValidateAsync(source.Conversation, call, permit, lifetime).ConfigureAwait(false);
             await safety.EnsureMayActAsync(source.Conversation.Id, "chat.team.assign", lifetime).ConfigureAwait(false);
 
+            execution.Update(ChatExecutionStage.RunningTool);
             var authorization = new ChatAssignment(source, team.Input.Id, approvalId, call.Id, actual, lead.Profile.DenId,
                 request.ParticipantId, lead.Profile.Revision, workerId, worker.Profile.Revision, $"{identity.ProviderId}:{identity.ModelId}");
             var journal = (IChatAssignmentJournal)team.Branch;
@@ -96,7 +101,10 @@ public sealed partial class ChatSessionService
             // settlement must not be overwritten by a second terminal transition.
             await journal.SettleAssignmentAsync(authorization, outcome.State, evidence, lifetime).ConfigureAwait(false);
             return outcome.State == CollaborativeAssignmentState.Completed && workerReply is not null
-                ? Result(true, workerName + " replied.", workerReply.Content)
+                ? Result(true, workerName + " replied.", JsonSerializer.Serialize(new
+                {
+                    worker = workerId, task_id = authorization.TaskId, reply = workerReply.Content
+                }))
                 : Result(false, workerName + " declined.", outcome.Reason ?? "The assignment did not complete.");
         }
     }

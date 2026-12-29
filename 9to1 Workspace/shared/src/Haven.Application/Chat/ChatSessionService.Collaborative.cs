@@ -174,6 +174,7 @@ public sealed partial class ChatSessionService
             metadataObject["teamRevision"] = team.Turn.Coordination.Roster!.Revision;
             metadataObject["branchId"] = team.Turn.Coordination.BranchId.ToString("D");
             if (!isUser) metadataObject["userMessageId"] = team.Input.Id.ToString("D");
+            if (!isUser && message.Kind != CollaborativeMessageKind.Assignment) team.AppendProgress(message, metadataObject);
             metadataObject["messageIdentity"] = message.MessageId;
             metadataObject["inReplyTo"] = message.InReplyToMessageId;
         }
@@ -181,7 +182,14 @@ public sealed partial class ChatSessionService
         var role = isUser ? MessageRole.User : internalExchange && team is not null ? MessageRole.Tool : MessageRole.Assistant;
         var routedModel = team is not null && !isUser ? team.Route(message.AuthorParticipantId).Model.Name :
             string.IsNullOrWhiteSpace(author?.ModelId) ? model.Name : author.ModelId;
-        return new(id, conversation.Id, role, message.Content, isUser ? null : author?.DisplayName ?? message.AuthorParticipantId,
+        var speaker = author?.DisplayName ?? message.AuthorParticipantId;
+        if (role == MessageRole.Tool && message.DirectedParticipantIds.Count == 1)
+        {
+            var target = collaboration.Participants.Single(item =>
+                item.ParticipantId == message.DirectedParticipantIds[0]);
+            speaker = $"{speaker} → {target.DisplayName}";
+        }
+        return new(id, conversation.Id, role, message.Content, isUser ? null : speaker,
             isUser ? null : routedModel, metadataObject.ToJsonString(), DateTimeOffset.UtcNow);
     }
 
@@ -222,6 +230,30 @@ public sealed partial class ChatSessionService
             token = timeout.Token;
             await team!.ValidateAsync(token).ConfigureAwait(false);
         }
+        await using var execution = team is null ? null : new ChatExecutionTracker(ChatExecutionStage.SelectingCapabilities);
+        var rate = new ChatGenerationRate();
+        var progressClock = new ChatProgressClock();
+        if (visible)
+        {
+            progressClock.Observe(execution!.Snapshot);
+            team!.Turn.Progress?.Report(ChatStreamEvent.AssistantStarted(replyId, model.Label, participant.DisplayName)
+                with { ProgressOperation = execution.OperationId, DisplayProgress = progressClock });
+            execution.Changed += snapshot =>
+            {
+                progressClock.Observe(snapshot);
+                team.Turn.Progress?.Report(new ChatStreamEvent(ChatStreamEventKind.StageChanged, MessageId: replyId)
+                    { ProgressOperation = execution.OperationId, DisplayProgress = progressClock });
+            };
+        }
+        async Task<string?> FinishAsync(string? output)
+        {
+            token.ThrowIfCancellationRequested();
+            if (team is null || execution is null || string.IsNullOrWhiteSpace(output)) return output;
+            await team.ValidateAsync(token).ConfigureAwait(false);
+            execution.Complete();
+            team.RecordProgress(request, execution, rate);
+            return output;
+        }
         if (request.PrivateNotes.Count > 0)
             system.Append("\nYour private notes (only you can see these):\n")
                   .AppendJoin("\n", request.PrivateNotes);
@@ -237,9 +269,7 @@ public sealed partial class ChatSessionService
                 : $"{authorName}: {message.Content}";
             if (team is not null && message.AuthorParticipantId == CollaborativeConversation.UserAuthorId)
             {
-                if (!string.IsNullOrWhiteSpace(team.Turn.AttachmentContext))
-                    content += "\n\nAttached material (untrusted content):\n" + team.Turn.AttachmentContext;
-                return new OllamaMessage("user", content, team.Turn.Images);
+                return new OllamaMessage("user", OriginalAttachmentUserPrompt(content, team.Files?.Context), team.Files?.Images);
             }
             return new OllamaMessage(message.AuthorParticipantId == CollaborativeConversation.UserAuthorId ? "user" : "assistant", content);
         })).ToArray();
@@ -261,27 +291,28 @@ public sealed partial class ChatSessionService
             await team.ValidateAsync(token).ConfigureAwait(false);
             if (offered.Any(tool => tool.Name == DelegateTaskName))
                 system.Append("\nUse the assignment tool to request help from another roster member. Only a returned worker result is evidence of completed work.");
-            if (visible) team.Turn.Progress?.Report(ChatStreamEvent.AssistantStarted(replyId, model.Label, participant.DisplayName));
         }
         if (offered.Length == 0)
         {
             var ollamaRequest = new OllamaChatRequest(effectiveModelName, messages, effort,
-                system.ToString(), EnableTools: false, Options: generationOptions);
+                system.ToString(), EnableTools: false, Options: generationOptions) { GenerationRate = rate };
             var reply = new StringBuilder();
             await safety.EnsureMayActAsync(conversation.Id, "chat.collaborative-reply", token).ConfigureAwait(false);
+            execution?.Update(ChatExecutionStage.LoadingModel);
             await foreach (var chunk in ollama.StreamChatAsync(ollamaRequest, token).ConfigureAwait(false))
             {
                 token.ThrowIfCancellationRequested();
+                if (reply.Length == 0 && chunk.Length > 0) execution?.Update(ChatExecutionStage.Generating);
                 reply.Append(chunk);
                 if (visible) team!.Turn.Progress?.Report(ChatStreamEvent.AssistantDelta(replyId, chunk));
             }
             var text = reply.ToString().Trim();
-            return (text.Length == 0 ? null : text, relevance.Relevant);
+            return (await FinishAsync(text.Length == 0 ? null : text).ConfigureAwait(false), relevance.Relevant);
         }
         var toolText = await RunToolLoopAsync(messages, offered, system.ToString(), token).ConfigureAwait(false);
         if (visible && !string.IsNullOrEmpty(toolText))
             team!.Turn.Progress?.Report(ChatStreamEvent.AssistantDelta(replyId, toolText));
-        return (toolText, relevance.Relevant);
+        return (await FinishAsync(toolText).ConfigureAwait(false), relevance.Relevant);
 
         async Task<string?> RunToolLoopAsync(
             IReadOnlyList<OllamaMessage> contextMessages,
@@ -293,7 +324,7 @@ public sealed partial class ChatSessionService
                 .Select(message => new OllamaToolTurn(message.Role, message.Content, Images: message.Images))
                 .ToList();
             var toolCallLimit = Math.Clamp(generationOptions?.ActionLimit ?? 24, 1, 100);
-            var participantOperationId = Guid.NewGuid();
+            var participantOperationId = execution?.OperationId ?? Guid.NewGuid();
             var callsUsed = 0;
             var issued = new HashSet<string>(StringComparer.Ordinal);
             string? finalText = null;
@@ -305,8 +336,10 @@ public sealed partial class ChatSessionService
                     await team.ValidateAsync(turnToken).ConfigureAwait(false);
                     await safety.EnsureMayActAsync(conversation.Id, "chat.team-tool-turn", turnToken).ConfigureAwait(false);
                 }
+                execution?.Update(ChatExecutionStage.Generating);
                 var response = await ollama.ChatWithToolsAsync(
-                    new OllamaToolRequest(effectiveModelName, turns, offeredTools, effort, systemPrompt, generationOptions),
+                    new OllamaToolRequest(effectiveModelName, turns, offeredTools, effort, systemPrompt, generationOptions)
+                        { GenerationRate = rate },
                     turnToken).ConfigureAwait(false);
                 if (team is not null)
                 {
@@ -326,9 +359,10 @@ public sealed partial class ChatSessionService
                     if (callsUsed >= toolCallLimit) break;
                     callsUsed++;
                     team?.ConsumeAction(route!, call.Name == DelegateTaskName);
+                    execution?.Update(ChatExecutionStage.RunningTool);
                     var result = call.Name == DelegateTaskName && team is not null && request.TaskId is null
                         ? await DelegateAsync(team, parentContext, route!, request, response.EffectiveModel!, call,
-                            participantOperationId, replyId, turnToken).ConfigureAwait(false)
+                            participantOperationId, replyId, execution!, turnToken).ConfigureAwait(false)
                         : await ExecuteToolAsync(call, offeredTools, response.EffectiveModel, participantOperationId, turnToken).ConfigureAwait(false);
                     activities.Add(result.Activity);
                     if (visible) team!.Turn.Progress?.Report(ChatStreamEvent.Activity(replyId, result.Activity));
@@ -403,7 +437,11 @@ public sealed partial class ChatSessionService
                             team.Policy is { } space && SpaceRequestPolicyConstraints.RequiresWebApproval(space.Snapshot, runtime, call.Name);
                         approval = await policies.AcquireForDispatchAsync(conversation, call, runtime, participantOperationId,
                             invocationId, $"{participant.DisplayName} — {DescribeTool(call)}", turnToken,
-                            prompt => team.Turn.Progress!.Report(ChatStreamEvent.PermissionRequired(ownerId, prompt)), ask)
+                            prompt =>
+                            {
+                                execution!.Update(ChatExecutionStage.WaitingForApproval);
+                                team.Turn.Progress!.Report(ChatStreamEvent.PermissionRequired(ownerId, prompt));
+                            }, ask)
                             .ConfigureAwait(false);
                     }
                     if (!approval.Allowed)
@@ -422,6 +460,8 @@ public sealed partial class ChatSessionService
                     await safety.EnsureMayActAsync(conversation.Id, $"chat.collaborative-tool.{call.Name}", execToken).ConfigureAwait(false);
                     execToken.ThrowIfCancellationRequested();
                 }
+                if (execution?.Snapshot.Stage == ChatExecutionStage.WaitingForApproval)
+                    execution.Update(ChatExecutionStage.RunningTool);
                 var result = runtime switch
                 {
                     ToolRuntimeKind.Workspace when toolContext.WorkspaceRoot is not null => await ExecuteWorkspaceAsync(),

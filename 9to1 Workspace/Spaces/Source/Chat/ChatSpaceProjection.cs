@@ -33,7 +33,7 @@ public static class ChatSpaceProjection
                 attachments.GetValueOrDefault(message.Id, []),
                 ReadCitations(message),
                 ReadToolActivities(message),
-                message.Role == MessageRole.Assistant,
+                message.Role == MessageRole.Assistant && !IsTeamReply(message),
                 null,
                 false,
                 ReadResponseProgressLabel(message),
@@ -57,6 +57,12 @@ public static class ChatSpaceProjection
     // the ordinary native Chat presentation.
     public static IReadOnlyList<ToolActivity> ReadToolActivities(ChatMessage message) =>
         ChatTranscriptMetadata.ReadToolActivities(message);
+
+    private static bool IsTeamReply(ChatMessage message)
+    {
+        try { return message.Metadata.ContainsKey("teamId"); }
+        catch (JsonException) { return true; }
+    }
 
     private static string? ReadResponseProgressLabel(ChatMessage message)
     {

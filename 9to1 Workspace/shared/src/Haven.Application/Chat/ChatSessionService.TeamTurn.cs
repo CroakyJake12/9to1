@@ -44,11 +44,13 @@ public sealed partial class ChatSessionService
             modelPermissions is null || _chatCapabilities is null || remediations is null)
             throw new InvalidOperationException("The current host cannot verify this team and its tool permissions.");
         var recipients = directedParticipantIds?.ToArray();
-        var meshPermitted = options.RequestedRoutingConstraints?.AllowMesh;
         var grant = conversationToolGrant?.ToFrozenSet(StringComparer.Ordinal);
         var intent = new PersistedChatInputIntent(conversation, expected.BranchId, turn.AttachmentIds) { Coordination = expected };
-        turn = turn with { AttachmentIds = intent.AttachmentIds, Images = turn.Images?.ToArray(),
-            EligibleModels = turn.EligibleModels.ToArray() };
+        turn = turn with { AttachmentIds = intent.AttachmentIds, EligibleModels = turn.EligibleModels.ToArray() };
+        if (intent.AttachmentIds.Count > 0 && options.OriginalPrivateContext is not ChatBranchAttachmentGuard)
+            throw new InvalidOperationException("The attachment selection is no longer live.");
+        (options.OriginalPrivateContext as ChatBranchAttachmentGuard)?.DemandInput(conversation, expected.BranchId,
+            intent.AttachmentIds, null);
         await safety.EnsureMayActAsync(conversation.Id, "chat.team-admission", token).ConfigureAwait(false);
         expected.DemandSameRevision(await owner.ReadCoordinationAsync(conversation, expected.BranchId, token).ConfigureAwait(false));
         var actionMode = turn.AttachmentIds.Count != 0 || RuntimeSafetyState.IsSafeMode ? ChatActionMode.JustChat : turn.ActionMode;
@@ -61,7 +63,9 @@ public sealed partial class ChatSessionService
         await using var branch = inputs.BindAdmittedChatInput(intent);
         if (branch is not IConversationPendingInput || branch is not IChatAssignmentJournal)
             throw new InvalidOperationException("This conversation cannot retain the original team execution.");
+        ArgumentNullException.ThrowIfNull(turn.OriginalSource);
         var sources = new CloudflareOriginalTaskLedger();
+        sources.BindOriginalCallerCallback(turn.OriginalSource);
         return await sources.RunToOriginalSettlementAsync(async () =>
         {
             var policy = await CaptureOriginalSpacePolicyAsync(conversation, options, null, null, token, sources)
@@ -73,8 +77,6 @@ public sealed partial class ChatSessionService
                 if (policy.Snapshot.CapturedContext is not null || policy.Snapshot.UserMessageGraph is not null)
                     throw new InvalidOperationException("This Space requires a reviewed context or message graph. Use Single Model for this message.");
             }
-            if (meshPermitted == false)
-                options = options with { RequestedRoutingConstraints = (options.RequestedRoutingConstraints ?? new()) with { AllowMesh = false } };
             if (policy?.Snapshot.Policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Agent) == true)
                 throw new InvalidOperationException("This Space does not allow agent conversations.");
             using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch);
@@ -166,11 +168,25 @@ public sealed partial class ChatSessionService
     {
         internal ChatTeamTurn Turn => turn;
         internal ChatTeamRoster Roster => roster;
+        internal ChatBranchAttachmentGuard? Files => options.OriginalPrivateContext as ChatBranchAttachmentGuard;
         internal OriginalSpacePolicyBinding? Policy => policy;
         internal IConversationAdmittedChatInputInvocation Branch => branch;
         internal ChatMessage Input => _input ?? throw new InvalidOperationException("The team input has not been committed.");
         internal IReadOnlyList<ChatMessage> History { get; private set; } = [];
         internal SemaphoreSlim ApprovalGate { get; } = new(1, 1);
+        private readonly ConcurrentDictionary<(string Participant, string? Task), (ChatStageDuration[] Stages, double? Rate)> _measurements = new();
+
+        internal void RecordProgress(CollaborativeRunRequest request, ChatExecutionTracker execution, ChatGenerationRate rate) =>
+            _measurements[(request.ParticipantId, request.TaskId)] =
+                (ChatStageDuration.Capture(execution.Snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond);
+
+        internal void AppendProgress(CollaborativeMessage message, System.Text.Json.Nodes.JsonObject metadata)
+        {
+            if (!_measurements.TryRemove((message.AuthorParticipantId, message.TaskId), out var observation)) return;
+            metadata["stages"] = JsonSerializer.SerializeToNode(observation.Stages);
+            if (observation.Rate is > 0) metadata["tokensPerSecond"] = observation.Rate.Value;
+        }
+
         private readonly ConcurrentDictionary<string, Guid> _replyIds = new(StringComparer.Ordinal);
         private ChatMessage? _input;
         private int _actions;
@@ -209,7 +225,7 @@ public sealed partial class ChatSessionService
                 throw new InvalidOperationException("Resolve an exact provider and model for each assistant.");
             if (!string.IsNullOrWhiteSpace(profile.ProviderId) && identity.ProviderId != profile.ProviderId)
                 throw new InvalidOperationException("The assistant requires a different provider from the selected model.");
-            if (!model.Supports(ToolCapability.Text) || turn.Images is { Count: > 0 } && !model.Supports(ToolCapability.Vision))
+            if (!model.Supports(ToolCapability.Text) || Files?.Images is { Count: > 0 } && !model.Supports(ToolCapability.Vision))
                 throw new InvalidOperationException("The assistant’s model cannot read this message or its images.");
             if (policy is not null) SpaceRequestPolicyConstraints.ValidateModel(policy.Snapshot, model);
             var original = options.RequestedRoutingConstraints ?? new();
@@ -267,6 +283,7 @@ public sealed partial class ChatSessionService
                     receipt.TurnId == Guid.Empty || !turn.AttachmentIds.SequenceEqual(receipt.AttachmentIds))
                     throw new InvalidOperationException("The saved team input did not match the submitted message.");
                 _input = message;
+                Files?.Accept(message);
                 if (turn.InputAccepted is not null) await turn.InputAccepted(message, token).ConfigureAwait(false);
                 turn.Progress?.Report(ChatStreamEvent.User(message));
                 // Prior visible transcript only. Private notes and worker-to-worker

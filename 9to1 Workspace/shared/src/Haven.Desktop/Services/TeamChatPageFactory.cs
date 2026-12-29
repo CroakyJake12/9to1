@@ -55,7 +55,8 @@ internal static class TeamChatPageFactory
         var attachments = services.GetRequiredService<IMessageAttachmentService>();
         var models = new HavenChatSpaceModelCatalog(modelClient, preferences);
         var turns = new HavenChatSpaceTurnExecutor(sessions, preferences,
-            capabilities: services.GetService<ICapabilityRepository>(), attachments: attachments);
+            capabilities: services.GetService<ICapabilityRepository>(), attachments: attachments)
+            { Production = production };
         var backend = context is null
             ? new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety)
             : new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety,

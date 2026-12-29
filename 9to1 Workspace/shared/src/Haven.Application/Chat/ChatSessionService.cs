@@ -775,6 +775,16 @@ public sealed partial class ChatSessionService(
         if (ordinaryOriginal is not null && conversation.SpaceId is not null &&
             generationOptions?.RequestedRoutingConstraints is null)
             throw new InvalidOperationException("This original source requires explicit constrained routing before provider discovery.");
+        var localFiles = generationOptions?.OriginalPrivateContext as ChatBranchAttachmentGuard;
+        if (localFiles is not null)
+        {
+            if (ordinaryOriginal is null || ollama is not IOriginalPrivateContextModelClient ||
+                originalSpacePolicy?.Snapshot.CapturedContext is not null || UsesOriginalAttachmentInput(generationOptions) ||
+                generationOptions?.RequestedRoutingConstraints is not { AllowCloud: false, AllowFallback: false, AllowMesh: false })
+                throw new UnauthorizedAccessException("This model cannot use the attached files under the current policy.");
+            localFiles.DemandInput(conversation, expectedBranchId,
+                admittedInput?.AttachmentIds ?? localFiles.Context.Attachments.Select(row => row.Id).ToArray(), existingUserInput);
+        }
         var appReferences = generationOptions?.OriginalPrivateContext as ChatAppReferenceGuard;
         if (appReferences is not null)
         {
@@ -898,7 +908,7 @@ public sealed partial class ChatSessionService(
         var originalAttachmentContext = UsesOriginalAttachmentInput(generationOptions)
             ? await ReadOriginalAttachmentInputAsync(generationOptions, originalAttachmentRequest,
                 await ProviderContextAsync(null).ConfigureAwait(false), ordinaryOriginal, originalCustody, cancellationToken).ConfigureAwait(false)
-            : null;
+            : localFiles?.Context;
         var originalWirePrompt = OriginalAttachmentUserPrompt(prompt, originalAttachmentContext);
 
         var promptActionId = Guid.NewGuid();
@@ -1038,6 +1048,7 @@ public sealed partial class ChatSessionService(
                 // completed task or a post-stream association.
                 RecordOriginalAttachmentAcceptance(originalAttachmentRequest, userMessage, actualWrite, actualWrite);
                 conversation = accepted.Conversation;
+                localFiles?.Accept(userMessage);
                 await inputAdmission!(disposition, cancellationToken).ConfigureAwait(false);
                 yield return ChatStreamEvent.User(userMessage);
             }
@@ -3330,4 +3341,4 @@ public sealed record ChatStreamEvent(
 /// <summary>
 /// Lists the supported chat stream event kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed }
+public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed, StageChanged }

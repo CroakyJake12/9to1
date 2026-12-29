@@ -59,7 +59,13 @@ public sealed partial class ChatSpaceController
         catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); }
         finally { EndMutation(view); }
     }
-    public async Task RegenerateAsync(Guid assistantMessageId, CancellationToken cancellationToken = default)
+    public Task RegenerateAsync(Guid assistantMessageId, CancellationToken cancellationToken = default) =>
+        RegenerateCoreAsync(assistantMessageId, null, cancellationToken);
+
+    public Task RegenerateFromOriginalAsync(Guid assistantMessageId, Action<Action> originalSource, CancellationToken token) =>
+        RegenerateCoreAsync(assistantMessageId, originalSource ?? throw new ArgumentNullException(nameof(originalSource)), token);
+
+    private async Task RegenerateCoreAsync(Guid assistantMessageId, Action<Action>? originalSource, CancellationToken cancellationToken)
     {
         var view = CurrentView();
         ModelDescriptor? model;
@@ -73,7 +79,10 @@ public sealed partial class ChatSpaceController
         try
         {
             Change(state => state with { Composer = state.Composer with { IsSending = true }, Status = new("Regenerating response", ChatSpaceStatusTone.Progress, true) }, view);
-            await _backend.RegenerateAsync(view.ConversationId!.Value, assistantMessageId, model, cancellationToken).ConfigureAwait(false);
+            if (originalSource is not null)
+                await _backend.RegenerateFromOriginalAsync(view.ConversationId!.Value, assistantMessageId, model,
+                    originalSource, cancellationToken).ConfigureAwait(false);
+            else await _backend.RegenerateAsync(view.ConversationId!.Value, assistantMessageId, model, cancellationToken).ConfigureAwait(false);
             await RefreshAsync(view, "Response regenerated", cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); }

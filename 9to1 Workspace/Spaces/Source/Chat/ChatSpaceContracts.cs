@@ -169,7 +169,12 @@ public sealed record ChatSpaceTurnRequest(
     Guid? BranchId = null,
     ChatMessage? ExistingUserInput = null,
     Func<ChatMessage, CancellationToken, Task>? InputAccepted = null,
-    Action<ChatStreamEvent>? OnStreamEvent = null);
+    Action<ChatStreamEvent>? OnStreamEvent = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Action<Action>? OriginalSource { get; init; }
+    public string? CatalogueReferencesJson { get; init; }
+}
 
 /// <summary>A Multi-Agent/Team turn on the canonical conversation. Participants and routing
 /// live in <see cref="CollaborativeConversation"/> (Haven.Application); this request carries
@@ -189,6 +194,8 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
     string? WorkspaceRoot = null,
     ChatActionMode ActionMode = ChatActionMode.AllowBasicActions)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Action<Action>? OriginalSource { get; init; }
     public ChatCoordinationSnapshot? Coordination { get; init; }
     public IReadOnlyList<ModelDescriptor> EligibleModels { get; init; } = [];
     public IReadOnlyList<Guid> AttachmentIds { get; init; } = [];
@@ -201,6 +208,7 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
 /// </summary>
 public interface IChatSpaceTurnExecutor
 {
+    bool RequiresOriginalSource => false;
     Task ExecuteAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken);
 
     /// <summary>Executes one collaborative (Multi-Agent/Team) text turn through the canonical
@@ -279,6 +287,9 @@ public interface IChatSpaceBackend
     Task<ConversationBranch> CreateBranchAsync(Guid conversationId, Guid messageId, string? name, CancellationToken cancellationToken);
     Task SwitchBranchAsync(Guid conversationId, Guid branchId, CancellationToken cancellationToken);
     Task RegenerateAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model, CancellationToken cancellationToken);
+    Task RegenerateFromOriginalAsync(Guid conversationId, Guid assistantMessageId, ModelDescriptor model,
+        Action<Action> originalSource, CancellationToken token) =>
+        throw new NotSupportedException("This host cannot bind regeneration to the active conversation.");
 
     // Governed safety state
     Task<ConversationSafetySnapshot> GetSafetySnapshotAsync(Guid conversationId, CancellationToken cancellationToken);
