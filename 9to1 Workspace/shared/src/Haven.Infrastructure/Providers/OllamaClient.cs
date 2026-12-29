@@ -135,42 +135,69 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
             throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {detail}", null, response.StatusCode);
         }
 
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         if (document.RootElement.TryGetProperty("error", out var error))
             throw new InvalidOperationException(error.GetString() ?? "Ollama tool-call error.");
         CaptureUsage(document.RootElement, request.Model);
         var message = document.RootElement.GetProperty("message");
         var content = message.TryGetProperty("content", out var contentElement) ? contentElement.GetString() ?? string.Empty : string.Empty;
+        if (!message.TryGetProperty("tool_calls", out var toolCalls)) return new(content, []);
+        if (toolCalls.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Ollama returned an invalid tool-call list.");
+
+        // Verify every member before publishing the batch. Native calls may omit an
+        // ID, but the application must see every ID the provider actually issued.
         var calls = new List<OllamaToolCall>();
-        if (message.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind == JsonValueKind.Array)
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in toolCalls.EnumerateArray())
         {
-            foreach (var item in toolCalls.EnumerateArray())
+            if (item.ValueKind != JsonValueKind.Object ||
+                (item.TryGetProperty("type", out var type) &&
+                    (type.ValueKind != JsonValueKind.String || type.GetString() != "function")) ||
+                !item.TryGetProperty("function", out var function) || function.ValueKind != JsonValueKind.Object ||
+                !function.TryGetProperty("name", out var nameElement) || nameElement.ValueKind != JsonValueKind.String ||
+                nameElement.GetString() is not { Length: > 0 } name || name.Trim() != name || name.Any(char.IsControl))
+                throw new InvalidDataException("Ollama returned a malformed function call.");
+
+            string? callId = null;
+            if (item.TryGetProperty("id", out var id))
             {
-                if (!item.TryGetProperty("function", out var function)) continue;
-                var name = function.TryGetProperty("name", out var nameElement) ? nameElement.GetString() ?? string.Empty : string.Empty;
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                var arguments = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
-                if (function.TryGetProperty("arguments", out var argumentElement))
-                {
-                    if (argumentElement.ValueKind == JsonValueKind.Object)
-                    {
-                        foreach (var property in argumentElement.EnumerateObject()) arguments[property.Name] = property.Value.Clone();
-                    }
-                    else if (argumentElement.ValueKind == JsonValueKind.String)
-                    {
-                        try
-                        {
-                            using var argumentDocument = JsonDocument.Parse(argumentElement.GetString() ?? "{}");
-                            if (argumentDocument.RootElement.ValueKind == JsonValueKind.Object)
-                                foreach (var property in argumentDocument.RootElement.EnumerateObject()) arguments[property.Name] = property.Value.Clone();
-                        }
-                        catch (JsonException) { }
-                    }
-                }
-                calls.Add(new OllamaToolCall(name, arguments));
+                if (id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 and <= 512 } value ||
+                    value.Trim() != value || value.Any(char.IsControl) || !ids.Add(value))
+                    throw new InvalidDataException("Ollama returned an invalid or repeated tool-call identifier.");
+                callId = value;
             }
+            var arguments = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+            if (function.TryGetProperty("arguments", out var data))
+                ReadToolArguments(data, arguments);
+            else if (request.Tools.Where(tool => tool.Name == name).ToArray() is not [{ Required.Count: 0 }])
+                throw new InvalidDataException("Ollama omitted the function arguments.");
+            calls.Add(new OllamaToolCall(name, arguments, callId));
         }
         return new OllamaToolResponse(content, calls);
+    }
+
+    private static void ReadToolArguments(JsonElement data, Dictionary<string, JsonElement> arguments)
+    {
+        // Both native objects and serialized objects occur. An unreadable value
+        // must never become a valid zero-argument invocation.
+        try
+        {
+            using var parsed = data.ValueKind == JsonValueKind.String
+                ? JsonDocument.Parse(data.GetString()!, new JsonDocumentOptions { AllowDuplicateProperties = false })
+                : null;
+            var value = parsed?.RootElement ?? data;
+            if (value.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Ollama returned non-object tool arguments.");
+            foreach (var property in value.EnumerateObject())
+                if (!arguments.TryAdd(property.Name, property.Value.Clone()))
+                    throw new InvalidDataException("Ollama returned duplicate tool arguments.");
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("Ollama returned malformed tool arguments.");
+        }
     }
 
     /// <summary>
