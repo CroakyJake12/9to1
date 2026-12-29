@@ -40,6 +40,55 @@ internal static class ProviderHttp
         message.EnumerateObject().Count(field => field.NameEquals("role") || field.NameEquals("content") ||
             field.NameEquals("tool_calls")) == 3;
 
+    // Filter the provider's structured display channel only. A separate
+    // reasoning field is never text, even when the same message has an answer.
+    internal static bool IsPublicTextChannel(JsonElement node, string role, bool part = false, bool requireType = false)
+    {
+        if (node.ValueKind != JsonValueKind.Object) return false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in node.EnumerateObject())
+        {
+            var key = field.Name.Trim().Replace("_", "").Replace("-", "").ToLowerInvariant();
+            if (!seen.Add(key)) return false;
+            // A misspelt discriminator must not opt an otherwise untyped
+            // block into the public channel.
+            if ((key is "type" or "role" or "channel" or "visibility") && !field.NameEquals(key)) return false;
+            var value = field.Value;
+            switch (key)
+            {
+                case "role":
+                    if (value.ValueKind != JsonValueKind.String || !value.ValueEquals(role)) return false;
+                    break;
+                case "channel":
+                case "visibility":
+                    if (value.ValueKind != JsonValueKind.String || value.GetString() is not ("final" or "public")) return false;
+                    break;
+                case "type":
+                    if (value.ValueKind != JsonValueKind.String ||
+                        value.GetString() is not ("text" or "output_text") && (part || !value.ValueEquals("message"))) return false;
+                    break;
+                case "reasoningcontent" or "reasoning" or "thinking" when !part &&
+                    value.ValueKind is JsonValueKind.String or JsonValueKind.Null:
+                    // Some chat-completion messages carry this separate sibling.
+                    break;
+                case "thought": case "isthought": case "thinking": case "isthinking":
+                case "reasoningcontent": case "reasoning": case "isreasoning": case "analysis": case "isanalysis":
+                case "hidden": case "ishidden": case "private": case "isprivate":
+                case "internal": case "isinternal": case "redacted": case "isredacted":
+                    if (value.ValueKind != JsonValueKind.False) return false;
+                    break;
+                case "public": case "ispublic": case "visible": case "isvisible":
+                    if (value.ValueKind != JsonValueKind.True) return false;
+                    break;
+                case "functioncall": case "functionresponse": case "toolcalls": case "toolresult":
+                case "inlinedata": case "filedata": case "executablecode": case "codeexecutionresult":
+                    if (part) return false;
+                    break;
+            }
+        }
+        return !requireType || seen.Contains("type");
+    }
+
     /// <summary>
     /// Performs require enabled asynchronously so I/O does not block the caller's thread.
     /// </summary>
@@ -233,6 +282,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
+        var publicChannel = true;
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
@@ -242,8 +292,22 @@ public abstract class OpenAiCompatibleModelProviderBase(
             using var document = JsonDocument.Parse(payload);
             CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
             if (!document.RootElement.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) continue;
-            var delta = choices[0].GetProperty("delta");
-            if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text)
+            var choice = choices[0];
+            if (!ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") ||
+                !ProviderHttp.IsPublicTextChannel(choice, "assistant") ||
+                !choice.TryGetProperty("delta", out var delta) || !ProviderHttp.IsPublicTextChannel(delta, "assistant"))
+            {
+                publicChannel = false;
+                continue;
+            }
+            // Role/channel can be sent once for a series of deltas. A bare
+            // continuation after a private channel must not become public text.
+            if (!publicChannel)
+                publicChannel = document.RootElement.TryGetProperty("channel", out _) ||
+                    choice.TryGetProperty("channel", out _) || delta.TryGetProperty("channel", out _) ||
+                    delta.TryGetProperty("visibility", out _);
+            if (publicChannel && delta.TryGetProperty("content", out var content) &&
+                content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text)
                 yield return text;
         }
     }
@@ -259,7 +323,9 @@ public abstract class OpenAiCompatibleModelProviderBase(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
-        return ReadContent(document.RootElement.GetProperty("choices")[0].GetProperty("message"));
+        var choice = document.RootElement.GetProperty("choices")[0];
+        return ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
+            ProviderHttp.IsPublicTextChannel(choice, "assistant") ? ReadContent(choice.GetProperty("message")) : string.Empty;
     }
 
     /// <summary>
@@ -273,7 +339,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
-        var message = document.RootElement.GetProperty("choices")[0].GetProperty("message");
+        var choice = document.RootElement.GetProperty("choices")[0];
+        var message = choice.GetProperty("message");
         var calls = new List<OllamaToolCall>();
         if (message.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind == JsonValueKind.Array)
         {
@@ -303,9 +370,11 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 calls.Add(new OllamaToolCall(name, ParseToolArguments(function, name), callId));
             }
         }
-        return new(ReadContent(message), calls)
+        var answer = ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
+            ProviderHttp.IsPublicTextChannel(choice, "assistant") ? ReadContent(message) : string.Empty;
+        return new(answer, calls)
         {
-            HasPublicAssistantText = ProviderHttp.HasPublicText(request, message, calls.Count) &&
+            HasPublicAssistantText = answer.Length > 0 && ProviderHttp.HasPublicText(request, message, calls.Count) &&
                 document.RootElement.GetProperty("choices").GetArrayLength() == 1
         };
     }
@@ -529,10 +598,14 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// </summary>
     private static string ReadContent(JsonElement message)
     {
-        if (!message.TryGetProperty("content", out var content)) return string.Empty;
+        if (!ProviderHttp.IsPublicTextChannel(message, "assistant") ||
+            !message.TryGetProperty("content", out var content)) return string.Empty;
         if (content.ValueKind == JsonValueKind.String) return content.GetString() ?? string.Empty;
         if (content.ValueKind != JsonValueKind.Array) return string.Empty;
-        return string.Concat(content.EnumerateArray().Where(item => item.TryGetProperty("text", out _)).Select(item => item.GetProperty("text").GetString()));
+        return string.Concat(content.EnumerateArray()
+            .Where(item => ProviderHttp.IsPublicTextChannel(item, "assistant", part: true, requireType: true) &&
+                item.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
+            .Select(item => item.GetProperty("text").GetString()));
     }
 
     private readonly object _catalogueGate = new();
