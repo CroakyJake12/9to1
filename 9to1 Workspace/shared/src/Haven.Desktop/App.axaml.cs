@@ -137,6 +137,10 @@ public sealed partial class App : Avalonia.Application
         ConfigureOriginalAutomationLibraryReadRegistrations(collection);
         AddNativeCakeAccountServices(collection);
         ConfigureOriginalNativeHomeApprovalServices(collection);
+        collection.AddSingleton<WorkspaceMeshAccess>();
+        collection.AddSingleton<IMeshResourceMergeOwner, WorkspaceSelectorMeshOwner>();
+        collection.AddSingleton<IMeshResourceMergeOwner, WorkspaceChatMeshOwner>();
+        collection.AddSingleton<IMeshResourceMergeOwner, WorkspaceFileMeshOwner>();
 #endif
         _services = collection.BuildServiceProvider(new ServiceProviderOptions
         {

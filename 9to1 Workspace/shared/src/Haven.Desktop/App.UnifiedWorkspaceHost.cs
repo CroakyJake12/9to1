@@ -463,6 +463,7 @@ public sealed partial class App
                 if (initialSpacesStore.Actor != _actor) throw new UnauthorizedAccessException("The current Home profile changed during setup.");
                 currentToken.ThrowIfCancellationRequested();
                 DemandCurrent();
+                _services.GetRequiredService<WorkspaceMeshAccess>().Bind(_home, initialSpacesStore, _windowLifetime, _appLifetime);
             }
             var coordinator = _services.GetRequiredService<WorkspaceSessionCoordinator>();
             await Track(_services.GetRequiredService<KeybindingService>().LoadAsync(currentToken));
