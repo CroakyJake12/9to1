@@ -1,0 +1,9 @@
+Native private acceptance observation (not a unit/integration/code test suite).
+Source aa3529de675990f36c6f058974800b2ceb3cc3cf; tree 12e868d9fb3c8aaaf76c07e60b018aceaf9f8249.
+Artifact manifest SHA c393e4547ee15c78fbb4fceb391922795665c6024cad4af6ae11fe2f4c4b7943, all885 verified before each launch and after normal exits.
+Haven.dll SHA e3646ceaf21b0eb77fb4a6ad1529ca8a428b7ec1bf18f62a84ac69fc8961c90f MVID13843465-96c7-4cb1-be8a-3a62b5ff202c.
+Haven.UI.dll SHA af5e6480815c14ab5840ef58e344463a8acf62391a106c5941d2834205935ae2 MVIDf997649c-48ed-4ab6-9a6b-a2cdd8aa31d2.
+Author and cold process gates verified actual executable, pid/uid, private DISPLAY :29356, synthetic private HOME/XDG/HAVEN_DATA_DIR, model root, empty CUDA/HIP and private Xvfb, actual owned visible window PID, before any input. en_GB locale. Two app process exits 0 (sessions 87076,88292) and own private Xvfb exit0 (session41252). No force.
+Real fresh author deck created entirely in native app. Real private X11 clipboard with synthetic seed, actual Ctrl+V, actual keyboard selection/backspace/undo/redo and caret reveal, pointer wheel, click/home insertion/undo/redo, wrapped shaped selection, window reflow, true slide change, ordinary close, cold reopen and private native playback. No model/provider/test runner/main/live display or live profile.
+Closed current/previous raw records observed; exact author and cold readback byte equality; exact one marker on line12 and every original code point (including decomposed accents) retained. No duplicate deck, slide, note or unintended text.
+No claim touch drag autoscroll or IME composition, no claim newly exercised generic opt-out input controls or all applications. Whole Present still open separate prior shared WorkChat expanded footer P1 and minimum export body P2. Presenter minimum note scroll is compact P2 (three visible lines), all lines accessible.

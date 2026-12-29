@@ -3,7 +3,6 @@ using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
-using Haven.Core;
 using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Home;
@@ -91,41 +90,36 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
         ["Id"] = id, ["Name"] = ProviderName(id), ["State"] = state, ["Detail"] = detail
     };
 
-    private static Dictionary<string, object?> Describe(string id, ProviderConfiguration? configuration)
+    private static Dictionary<string, object?> Describe(DesktopCloudModels.ConnectionOverview configuration)
     {
-        if (configuration is null || configuration.Id != id)
-            return Row(id, "Unavailable", "No connection metadata was returned.");
-        // ReadAsync has already refused another connectedProfile at the
-        // authenticated owner. A legacy row without that marker must not disclose
-        // its endpoint/model or be presented as this actor's saved connection.
-        if (!configuration.Metadata.TryGetValue("connectedProfile", out var profile) ||
-            string.IsNullOrWhiteSpace(profile))
-            return configuration.IsEnabled
-                ? Row(id, "Legacy", "Use the existing service connections panel to manage this connection.")
-                : Row(id, "Not connected", "No connection is saved for this profile.");
+        var id = configuration.Id;
+        switch (configuration.State)
+        {
+            case DesktopCloudModels.ConnectionOverviewState.Missing:
+                return Row(id, "Unavailable", "No connection metadata was returned.");
+            case DesktopCloudModels.ConnectionOverviewState.Unavailable:
+                return Row(id, "Unavailable", "Connection metadata is unavailable for this profile.");
+            case DesktopCloudModels.ConnectionOverviewState.Legacy:
+                return Row(id, "Legacy", "Use the existing service connections panel to manage this connection.");
+            case DesktopCloudModels.ConnectionOverviewState.NotConnected:
+                return Row(id, "Not connected", "No connection is saved for this profile.");
+            case DesktopCloudModels.ConnectionOverviewState.Configured:
+            case DesktopCloudModels.ConnectionOverviewState.Disabled:
+                break;
+            default:
+                throw new InvalidDataException("The original saved connection state is invalid.");
+        }
 
         var lines = new List<string>();
-        // Reuse the existing provider-specific URL validator for metadata
-        // projection. Never display credentials/query/host aliases from
-        // malformed historic settings.
-        try
-        {
-            if (DesktopCloudModels.BaseUrl(id, configuration.Endpoint) == configuration.Endpoint &&
-                !HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(configuration.Endpoint))
-                lines.Add(configuration.Endpoint);
-        }
-        catch (ArgumentException) { }
-        if (configuration.Metadata.TryGetValue("specifiedModel", out var model) &&
-            model is { Length: > 0 and <= 256 } && !model.Any(char.IsControl) &&
-            !HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(model))
-            lines.Add("Configured model ID: " + model);
-        if (configuration.Metadata.TryGetValue("contextBudget", out var budget) &&
-            int.TryParse(budget, out var tokens) && tokens > 0)
+        if (configuration.Endpoint is { } endpoint) lines.Add(endpoint);
+        if (configuration.ModelId is { } model) lines.Add("Configured model ID: " + model);
+        if (configuration.ContextBudget is { } tokens)
             lines.Add("Configured context budget: " + tokens.ToString("N0") + " tokens");
-        lines.Add(configuration.IsEnabled
+        var enabled = configuration.State == DesktopCloudModels.ConnectionOverviewState.Configured;
+        lines.Add(enabled
             ? "Saved as enabled. Endpoint health, credential validity and inference readiness are not checked here."
             : "Saved as disabled. No endpoint check was performed.");
-        return Row(id, configuration.IsEnabled ? "Configured" : "Disabled", string.Join("\n", lines));
+        return Row(id, enabled ? "Configured" : "Disabled", string.Join("\n", lines));
     }
 
     private async Task RefreshAsync()
@@ -157,25 +151,9 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
                 if (!Current()) return;
                 entered = true;
                 _bindings.Set("ConnectionRows", Array.Empty<Dictionary<string, object?>>());
-                var rows = new List<Dictionary<string, object?>>();
-                foreach (var id in DesktopCloudModels.Ids)
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (!Current()) return;
-                    try
-                    {
-                        // Metadata only. This API never retrieves a secret or
-                        // enumerates/probes the registered provider endpoint.
-                        var saved = await _owner.ReadAsync(id, token);
-                        if (!Current()) return;
-                        rows.Add(Describe(id, saved));
-                    }
-                    catch (UnauthorizedAccessException)
-                    {
-                        if (!Current()) return;
-                        rows.Add(Row(id, "Unavailable", "Connection metadata is unavailable for this profile."));
-                    }
-                }
+                // The actual owner admits the full original actor and observes
+                // one coherent typed store revision. No raw row reaches this UI.
+                var overview = await _owner.ReadConnectionsOverviewAsync(token);
                 if (!Current()) return;
                 // Re-admit through the same Home settings request before
                 // exposing metadata read while the actor/route might change.
@@ -185,7 +163,20 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
                     return;
                 }
                 if (!Current()) return;
-                _bindings.Set("ConnectionRows", rows.ToArray());
+                switch (overview.Availability)
+                {
+                    case DesktopCloudModels.ConnectionOverviewAvailability.ActorChanged:
+                        Message("Reopen Settings for the current profile.");
+                        return;
+                    case DesktopCloudModels.ConnectionOverviewAvailability.UnsupportedStore:
+                        Message("The configured store cannot supply one coherent saved connection metadata snapshot. Use the existing service connections panel.");
+                        return;
+                    case DesktopCloudModels.ConnectionOverviewAvailability.Ready:
+                        break;
+                    default:
+                        throw new InvalidDataException("The original connection metadata disposition is invalid.");
+                }
+                _bindings.Set("ConnectionRows", overview.Rows.Select(Describe).ToArray());
                 Message("Saved metadata only. No model provider requests were sent.");
             }, original.Token));
             if (!entered && Current()) Message("The current workspace did not admit this connection metadata read.");
