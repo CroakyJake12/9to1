@@ -9,6 +9,11 @@ using Haven.Desktop.Views.Pages.Tasks;
 using HavenOS.Apps.Dev;
 using HavenOS.Apps.Spaces.Development;
 using HavenOS.Apps.Spaces.Tasks;
+#if !ANDROID
+using Haven.Infrastructure;
+using HavenOS.Home.Core;
+using Microsoft.Extensions.DependencyInjection;
+#endif
 
 namespace Haven.Desktop.Views.Shell;
 
@@ -66,11 +71,19 @@ public sealed partial class MainView
             if (existing is not null) { SelectedTab = existing; return; }
             DemandCanonicalPageAcquisition();
             var page = new SpaceTasksDashboardPage(routes.Source, routes.Canonical, actualSpace.Id,
-                observation => OpenOriginalCanonicalTaskAsync(observation),
-                routes.Canonical.HasAttemptAuthority ? instruction => OpenOriginalExplicitTaskAsync(instruction) : null,
-                () => OpenOriginalExplicitTaskAsync(null), _preferences,
+                observation => OpenOriginalCanonicalTaskAsync(observation), null, null, _preferences,
                 observation => OpenOriginalAuthorizedTaskAsync(observation));
             RetainOriginalCanonicalPage(page); // Before any tab/property/activation callback.
+#if !ANDROID
+            // The originating dashboard's actual registered Space is a fixed
+            // creation witness, including when its list displays All Tasks.
+            // The current selection and authority are re-observed on invocation.
+            if (actualSpace.Kind == SpaceKind.Tasks && routes.Canonical.HasAttemptAuthority &&
+                _originalTeamChatHost is { } host && ReferenceEquals(host.Registry, _spaceRegistry) &&
+                !host.AppLifetime.IsCancellationRequested && !host.WindowLifetime.IsCancellationRequested)
+                page.BindOriginalScopedNewWork((dashboard, intent) =>
+                    OpenOriginalExplicitTaskAsync(routes, actualSpace, dashboard, intent));
+#endif
             original.DemandPublication();
             AddOrSelectTab(key, "9to1 Tasks", page, true, HavenSurface.Tasks, forceNewTab: true);
             // ApplySelectedTab owns the one actual ActivateAsync; never activate twice.
@@ -266,31 +279,274 @@ public sealed partial class MainView
             });
         });
 
-    private Task OpenOriginalExplicitTaskAsync(string? instruction) =>
-        _originalShellWork.RunAsync(async original =>
+#if !ANDROID
+    private Task<string?> OpenOriginalExplicitTaskAsync(CanonicalSpaceRoutes routes, SpaceDefinition observedSpace,
+        SpaceTasksDashboardPage dashboard, SpaceTasksDashboardPage.OriginalNewWorkIntent intent) =>
+        _originalShellWork.RunAsync<string?>(async original =>
         {
             original.BindPublicationGuard(() => !IsDisposed);
-            NewChatPage? capturedPage = null;
-            await PublishOriginalCanonicalTabAsync(original, () =>
-            {
-                DemandCanonicalPageAcquisition();
-                var page = CreateNewChatPage();
-                capturedPage = page;
-                RetainOriginalCanonicalPage(page);
-                original.DemandPublication(); page.ConfigureTaskMode(); original.DemandPublication();
-            });
-            // All later callbacks operate on the SAME captured page, not mutable CurrentPage.
-            var page = capturedPage ?? throw new InvalidOperationException("No original explicit task page was acquired.");
-            await ConfigureOriginalCanonicalTaskCatalogueAsync(original, page);
-            await PublishOriginalCanonicalTabAsync(original, () =>
-            {
-                AddOrSelectTab("task-run-" + Guid.NewGuid().ToString("N")[..8], "Run Task",
-                    page, true, HavenSurface.Tasks, forceNewTab: true);
-                original.DemandPublication(); ApplyShellVisualState(); original.DemandPublication();
-                if (instruction is null) page.FocusComposer();
-                else page.Submit(instruction); // Explicit NEW work; actual Page/Chat own its canonical iterator.
-            });
+            // Dashboard work can resume off the UI thread after its own busy
+            // publication. Join both the real UI dispatch and the actual shell
+            // operation it acquires, with no inferred CurrentChat target.
+            var dispatch = AcquireOriginalShellSynchronous(original, () =>
+                Dispatcher.UIThread.InvokeAsync<Task<string?>>(() =>
+                    AcquireOriginalShellSynchronous(original, () =>
+                        OpenOriginalExplicitTaskOnUiAsync(original, routes, observedSpace, dashboard, intent))).GetTask());
+            return await original.AwaitAsync(await original.AwaitAsync(dispatch));
         });
+
+    private async Task<string?> OpenOriginalExplicitTaskOnUiAsync(DesktopOriginalWorkLifetime.Original original,
+        CanonicalSpaceRoutes routes, SpaceDefinition observedSpace, SpaceTasksDashboardPage dashboard,
+        SpaceTasksDashboardPage.OriginalNewWorkIntent intent)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        const string unavailable = "The selected Tasks Space or authenticated task owner is unavailable or changed. Check Home, then close and reopen this Tasks dashboard before trying again.";
+        const string acknowledged = "A new task draft save was acknowledged in the selected Space, but its workspace or authority changed. The instruction was not handed off. Check the existing Tasks Space before creating another task.";
+        const string uncertain = "The new task draft could not be confirmed. No automatic instruction was handed off. Check the existing Tasks Space before trying again.";
+        // Reuse the actual primary Windows composition already bound for
+        // native Space routes. This is not Team Chat admission, a global DI
+        // fallback, a fabricated actor or a second task authority.
+        if (_originalTeamChatHost is not { } host || !IsOriginalTeamChatHomeCurrent(host) ||
+            observedSpace.Kind != SpaceKind.Tasks || observedSpace.Id == Guid.Empty || observedSpace.IsArchived ||
+            SelectedTab is not { } sourceTab ||
+            host.Provider.GetService<HostLocalTaskActorSource>() is not { } actorSource ||
+            host.Provider.GetService<TaskRunPermissionAuthority>() is not { } authority)
+            return unavailable;
+        var edition = _edition;
+        original.BindPublicationGuard(() => !IsDisposed && !host.AppLifetime.IsCancellationRequested &&
+            !host.WindowLifetime.IsCancellationRequested);
+        using var linked = original.CreateOwnedLinkedScope(host.AppLifetime, host.WindowLifetime);
+        var token = linked.Token;
+
+        bool CompositionCurrent()
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            return original.IsPublicationCurrent && !IsSplitView && _edition == edition &&
+                IsOriginalTeamChatHomeCurrent(host) && ReferenceEquals(_canonicalSpaceRoutes, routes) &&
+                ReferenceEquals(_spaceRegistry, host.Registry) && host.Registry.HasOriginalSettingsStore(_versionedSettings) &&
+                ReferenceEquals(host.Provider.GetService<SpaceRegistry>(), host.Registry) &&
+                ReferenceEquals(host.Provider.GetService<IConversationRepository>(), _conversations) &&
+                ReferenceEquals(host.Provider.GetService<UserPreferencesService>(), _preferences) &&
+                ReferenceEquals(host.Provider.GetService<TaskExecutionCoordinator>(), routes.Canonical) &&
+                ReferenceEquals(host.Provider.GetService<HostLocalTaskActorSource>(), actorSource) &&
+                ReferenceEquals(host.Provider.GetService<TaskRunPermissionAuthority>(), authority) &&
+                routes.Canonical.HasAttemptAuthority && routes.Canonical.HasOriginalAdmissionAuthority(authority);
+        }
+
+        bool SourceCurrent() => CompositionCurrent() && ReferenceEquals(SelectedTab, sourceTab) &&
+            ReferenceEquals(sourceTab.Page, dashboard) && ReferenceEquals(CurrentPage, dashboard) &&
+            ReferenceEquals(PageContent?.Content, dashboard) && OpenTabs.Contains(sourceTab) &&
+            dashboard.IsCurrentOriginalNewWorkIntent(intent);
+
+        bool SameSpace(SpaceDefinition? space) => space is { IsArchived: false, Kind: SpaceKind.Tasks } &&
+            space.Id == observedSpace.Id && space.IsBuiltIn == observedSpace.IsBuiltIn &&
+            space.Revision == observedSpace.Revision;
+
+        var homeRevision = host.Home.Runtime.Current.Revision;
+        AuthenticatedResourceActor? admittedHomeActor = null, admittedTaskActor = null;
+        CuiSceneAvailability? readiness = null;
+        void OwnSource(Action action) => AcquireOriginalShellSynchronous(original, () => { action(); return true; });
+        void RetainSource(Task actual) => _ = original.AwaitAsync(actual);
+        static bool ValidLocalActor(AuthenticatedResourceActor? actor) => actor is not null &&
+            actor.AccountId is null && actor.OrganisationId is null &&
+            !string.IsNullOrWhiteSpace(actor.ActorId) && !string.IsNullOrWhiteSpace(actor.ProfileId) &&
+            !string.IsNullOrWhiteSpace(actor.AuthenticationRevision);
+
+        async Task<AuthenticatedResourceActor?> ReadHomeActorAsync(Func<bool> current)
+        {
+            if (!current() || host.Home.Runtime.Current.Revision != homeRevision) return null;
+            var stored = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Home.StateStore.ReadAsync(token)));
+            if (!stored.IsSuccess || stored.State is null)
+                throw new InvalidDataException("The original Home profile state is unavailable; preserve it for recovery.");
+            // Like the existing primary native Space route, never create a
+            // missing local identity merely to open a new Task workspace.
+            if (!current() || stored.State.Records.Count(row => row.RecordId == "home.local-profile") != 1)
+                return null;
+            var actor = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Home.Profiles.GetCurrentAsync(OwnSource, RetainSource, token).AsTask()));
+            if (!ValidLocalActor(actor) || !current()) return null;
+            var allowed = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Home.Profiles.CheckAsync(stored.State, actor!, HomeStateCommitPhase.Publication,
+                    OwnSource, RetainSource, token).AsTask()));
+            return allowed && current() && host.Home.Runtime.Current.Revision == homeRevision ? actor : null;
+        }
+
+        bool ReadyNow() => CompositionCurrent() && readiness is not null &&
+            host.Home.Runtime.Current.Revision == homeRevision &&
+            WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(host.Provider, host.Home, readiness).State
+                == CuiSceneAvailabilityState.Ready;
+
+        async Task<bool> SameTaskActorAtBoundaryAsync(Func<bool> current, AuthenticatedResourceActor expected)
+        {
+            if (!current()) return false;
+            // The configured HostLocalTaskActorSource performs its actual OS
+            // token/profile read synchronously. Preserve that exact observation;
+            // an unexpectedly deferred source is joined but cannot authorize
+            // an automatic post-mount composer handoff across an input gap.
+            var actual = AcquireOriginalShellSynchronous(original, () => actorSource.GetCurrentAsync(token).AsTask());
+            var synchronous = actual.IsCompletedSuccessfully;
+            var actor = await original.AwaitAsync(actual);
+            return synchronous && current() && actor == expected;
+        }
+
+        async Task<bool> RevalidateAsync(Func<bool> current)
+        {
+            if (!current() || !SameSpace(await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Registry.ReadExistingAsync(observedSpace.Id, token)))) || !current())
+                return false;
+            var homeActor = await ReadHomeActorAsync(current);
+            if (homeActor is null || admittedHomeActor is not null && homeActor != admittedHomeActor) return false;
+            // Observe the SAME authority's actually configured Task actor.
+            // Home and Task identities are different independent domains.
+            var observed = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => routes.Canonical.ObserveOriginalTaskActorWithinSourceAsync(OwnSource, RetainSource, token)));
+            if (!current() || !observed.IsConfigured || !ValidLocalActor(observed.Actor) ||
+                !routes.Canonical.IsIssuedOriginalTaskActorObservation(observed, actorSource) ||
+                admittedTaskActor is not null && observed.Actor != admittedTaskActor)
+                return false;
+            if (readiness is null)
+            {
+                readiness = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => WindowsHomeSameProcessRuntimeObservation.CheckAsync(host.Provider, host.Home,
+                        host.AppLifetime, host.WindowLifetime, OwnSource, original.DemandPublication, token)));
+            }
+            if (!current() || readiness is not { State: CuiSceneAvailabilityState.Ready } ||
+                await ReadHomeActorAsync(current) != homeActor || !current()) return false;
+            var confirmed = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Registry.ReadExistingAsync(observedSpace.Id, token)));
+            if (!current() || !SameSpace(confirmed) ||
+                !await SameTaskActorAtBoundaryAsync(current, observed.Actor!) || !ReadyNow()) return false;
+            admittedHomeActor ??= homeActor;
+            admittedTaskActor ??= observed.Actor;
+            return true;
+        }
+
+        string Refuse(string message)
+        {
+            // Once the original dashboard is withdrawn, its own generation
+            // cannot legitimately publish a refusal into a replacement view.
+            if (!IsDisposed && (message != unavailable || !SourceCurrent()))
+                _notifications.Show("Task workspace", message, ToastKind.Warning, TimeSpan.FromSeconds(8));
+            return message;
+        }
+
+        if (!await RevalidateAsync(SourceCurrent)) return Refuse(unavailable);
+        NewChatPage? page = null;
+        bool publicationAttempted = false, assignmentAttempted = false, assignmentAcknowledged = false,
+            handoffAttempted = false;
+        try
+        {
+            if (!SourceCurrent() || !ReadyNow()) return Refuse(unavailable);
+            DemandCanonicalPageAcquisition();
+            page = AcquireOriginalShellSynchronous(original, CreateNewChatPage);
+            RetainOriginalCanonicalPage(page); // Capture the actual acquired owner before its later work.
+            await original.AwaitAsync(AcquireOriginalShellSynchronous(original, page.JoinAdmittedOriginalWorkAsync));
+            if (!SourceCurrent()) return Refuse(unavailable);
+            page.ConfigureTaskMode(); // Same fresh in-memory Tasks target as the canonical Spaces host.
+            var fresh = page.CurrentConversation;
+            if (fresh.Id == Guid.Empty || fresh.Mode != HavenMode.Tasks || fresh.Kind != ConversationKind.Task ||
+                fresh.SpaceId is not null || fresh.ContainerId is not null || fresh.IsArchived || fresh.IsTemporary || page.HasStarted)
+                return Refuse(unavailable);
+            using var opening = _nativeOrganisationSessions?.TryBeginOriginalConversationOpening(fresh.Id);
+            if (opening is null) return Refuse(unavailable);
+            await original.AwaitAsync(ConfigureOriginalCanonicalTaskCatalogueAsync(original, page));
+            if (!SourceCurrent() || page.CurrentConversation != fresh || page.HasStarted) return Refuse(unavailable);
+            // An existing row cannot become the fresh task's assignment target
+            // even on an unexpected identity collision. This is an observation,
+            // not a new cross-store CAS or a replacement repository.
+            if (await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => _conversations.GetAsync(fresh.Id, token))) is not null ||
+                !await RevalidateAsync(SourceCurrent) || page.CurrentConversation != fresh || page.HasStarted ||
+                !SourceCurrent() || !ReadyNow()) return Refuse(unavailable);
+
+            // The user's actual Blank/Delegate action already requested a new
+            // conversation. Exactly the established generic ConfigureTaskMode
+            // -> AssignSpace owner persists that fresh row once and only in
+            // this Space. No extra Fresh/flush, unassigned save or default fallback.
+            assignmentAttempted = true;
+            await original.AwaitAsync(AcquireOriginalShellSynchronous(original, () => page.AssignSpaceAsync(observedSpace.Id)));
+            assignmentAcknowledged = true;
+            var assigned = page.CurrentConversation;
+            bool AssignedCurrent() => page.CanRestoreWorkspace && page.CurrentConversation == assigned &&
+                assigned.Id == fresh.Id && assigned.SpaceId == observedSpace.Id && assigned.Mode == HavenMode.Tasks &&
+                assigned.Kind == ConversationKind.Task && assigned.ContainerId is null &&
+                !assigned.IsArchived && !assigned.IsTemporary && !page.HasStarted && !page.IsSending &&
+                !page.HasWorkDraft && page.PendingComposerAttachments.Count == 0;
+
+            async Task<bool> ReadAssignedAsync(Func<bool> current)
+            {
+                if (!current() || !AssignedCurrent()) return false;
+                var saved = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => _conversations.GetAsync(assigned.Id, token)));
+                return current() && AssignedCurrent() && saved == assigned;
+            }
+
+            if (!await ReadAssignedAsync(SourceCurrent) || !await RevalidateAsync(SourceCurrent) ||
+                !SourceCurrent() || !AssignedCurrent() || !ReadyNow()) return Refuse(acknowledged);
+
+            // We are still on the actual UI continuation after the final fresh
+            // scope/authority read. No intervening dispatch before this mount.
+            var key = "task-run-" + fresh.Id.ToString("N");
+            var originalTarget = page.CaptureOriginalShellConversationTarget();
+            if (originalTarget is null || OpenTabs.Any(tab => tab.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                return Refuse(acknowledged); // No replacement of an unrelated tab.
+            original.DemandPublication();
+            publicationAttempted = true;
+            AcquireOriginalShellSynchronous(original, () =>
+            {
+                AddOrSelectTab(key, "Run Task", page, true, HavenSurface.Tasks, forceNewTab: true);
+                ApplyShellVisualState();
+                return true;
+            });
+            var mounted = CaptureShellConversation();
+            if (mounted is not { New: { } destination } || !ReferenceEquals(destination, page) ||
+                mounted.Tab.Key != key || !Equals(mounted.NewTarget, originalTarget)) return Refuse(acknowledged);
+            bool DestinationCurrent() => CompositionCurrent() && IsCurrentShellConversation(mounted) &&
+                OpenTabs.Contains(mounted.Tab) && AssignedCurrent();
+
+            if (intent.Instruction is null)
+            {
+                if (!DestinationCurrent() || !ReadyNow()) return Refuse(acknowledged);
+                page.FocusComposer(); // Blank CTA is not execution.
+                return null;
+            }
+
+            // The complete fresh row/Space/Home/issued Task-actor revalidation
+            // immediately preceded this synchronous mount. Native callbacks
+            // can reenter, so confirm the actual mounted original target and
+            // the SAME actual OS Task actor again, with no asynchronous input
+            // gap before the handoff. A delayed actor read is joined/refused.
+            if (admittedTaskActor is null || !await SameTaskActorAtBoundaryAsync(DestinationCurrent, admittedTaskActor) ||
+                !DestinationCurrent() || !ReadyNow()) return Refuse(acknowledged);
+            original.DemandPublication();
+            handoffAttempted = true;
+            await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => page.SubmitOriginalInstructionAsync(intent.Instruction)));
+            return null; // Actual composer handoff, not provider/task completion.
+        }
+        catch
+        {
+            // A real fault is still retained by the existing lifetime. Never
+            // classify an ambiguous storage exception as no-write or retry it.
+            if (handoffAttempted)
+                Refuse("The explicit instruction handoff could not be confirmed. No retry was attempted; inspect the existing task workspace.");
+            else if (assignmentAcknowledged) Refuse(acknowledged);
+            else if (assignmentAttempted) Refuse(uncertain);
+            throw;
+        }
+        finally
+        {
+            if (page is not null && !publicationAttempted)
+            {
+                // Retire only an actually unpublished native control. Never
+                // auto-delete an acknowledged (or ambiguous) saved task row;
+                // a partially published owner stays in the original shell cohort.
+                await original.AwaitAsync(AcquireOriginalShellSynchronous(original, page.CloseAndDrainAsync));
+            }
+        }
+    }
+#endif
 
     private async Task ConfigureOriginalCanonicalTaskCatalogueAsync(DesktopOriginalWorkLifetime.Original original, NewChatPage page)
     {
