@@ -20,15 +20,18 @@ public static partial class OriginalLocalTaskConsole
             var source = selected ?? throw new InvalidOperationException("No original Strata provider was captured.");
             var configurations = Resolve<IProviderConfigurationStore>(original);
             var endpoint = new Uri(explicitTarget).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/";
-            var requested = new ProviderConfiguration(source.Id, source.Kind, source.DisplayName, endpoint,
-                IsEnabled: true, IsLocal: true, AllowCloudFallback: false,
-                Metadata: new Dictionary<string, string>(), UpdatedAt: DateTimeOffset.UtcNow);
-            await Acquire(original, () => configurations.UpsertAsync(requested, token)).ConfigureAwait(false);
-            var actual = await Acquire(original, () => configurations.GetAsync(source.Id, token)).ConfigureAwait(false);
+            if (configurations is not IProviderConfigurationMutations mutations)
+                throw new InvalidOperationException("The original provider configuration cannot save an exact revision.");
+            var expected = await Acquire(original, () => mutations.ReadSnapshotAsync(source.Id, token)).ConfigureAwait(false);
+            var saved = await Acquire(original, () => mutations.ConfigureLocalAsync(expected,
+                new LocalProviderConfigurationPatch(endpoint), token)).ConfigureAwait(false);
+            var readback = await Acquire(original, () => mutations.ReadSnapshotAsync(source.Id, token)).ConfigureAwait(false);
+            var actual = readback.Configuration;
             Scope(original, () =>
             {
-                if (!ReferenceEquals(registry.GetRequired(source.Id), source) || actual is null || actual.Id != source.Id ||
-                    actual.Kind != source.Kind || actual.Endpoint != endpoint || !actual.IsEnabled || !actual.IsLocal || actual.AllowCloudFallback)
+                if (!ReferenceEquals(registry.GetRequired(source.Id), source) || readback.Revision != saved.Revision
+                    || actual is null || actual.Id != source.Id || actual.Kind != source.Kind || actual.Endpoint != endpoint
+                    || !actual.IsEnabled || !actual.IsLocal || actual.AllowCloudFallback)
                     throw new InvalidOperationException("The actual loopback configuration readback changed.");
                 Write(new { providerMetadataConfigured = true, configuration = actual,
                     note = "Existing server connection configured only; no model loaded. Use strata-probe explicitly, then models strata-local and select its actual observed key. File/tool work still requires the canonical Task permissions." });
@@ -53,18 +56,20 @@ public static partial class OriginalLocalTaskConsole
                     throw new InvalidOperationException("The SAME maintained local llama.cpp provider is required for this explicit metadata configuration.");
             });
             var endpoint = target.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/";
-            var requested = new ProviderConfiguration(source.Id, source.Kind, "Local llama.cpp", endpoint,
-                IsEnabled: true, IsLocal: true, AllowCloudFallback: false,
-                Metadata: new Dictionary<string, string>(), UpdatedAt: DateTimeOffset.UtcNow);
-            await Acquire(original, () => configurations.UpsertAsync(requested, token)).ConfigureAwait(false);
-            var acknowledged = await Acquire(original, () => configurations.GetAsync(source.Id, token)).ConfigureAwait(false);
+            if (configurations is not IProviderConfigurationMutations mutations)
+                throw new InvalidOperationException("The original provider configuration cannot save an exact revision.");
+            var expected = await Acquire(original, () => mutations.ReadSnapshotAsync(source.Id, token)).ConfigureAwait(false);
+            var saved = await Acquire(original, () => mutations.ConfigureLocalAsync(expected,
+                new LocalProviderConfigurationPatch(endpoint), token)).ConfigureAwait(false);
+            var readback = await Acquire(original, () => mutations.ReadSnapshotAsync(source.Id, token)).ConfigureAwait(false);
+            var acknowledged = readback.Configuration;
             Scope(original, () =>
             {
                 if (!ReferenceEquals(registry.GetRequired(source.Id), source)
-                    || acknowledged is null || acknowledged.Id != requested.Id || acknowledged.Kind != requested.Kind
-                    || acknowledged.DisplayName != requested.DisplayName || acknowledged.Endpoint != endpoint
-                    || !acknowledged.IsEnabled || !acknowledged.IsLocal || acknowledged.AllowCloudFallback
-                    || acknowledged.Metadata.Count != 0)
+                    || readback.Revision != saved.Revision
+                    || acknowledged is null || acknowledged.Id != source.Id || acknowledged.Kind != source.Kind
+                    || acknowledged.Endpoint != endpoint || !acknowledged.IsEnabled || !acknowledged.IsLocal
+                    || acknowledged.AllowCloudFallback)
                     throw new InvalidOperationException("The actual enabled/local provider metadata readback changed.");
                 Write(new { providerMetadataConfigured = true, configuration = acknowledged,
                     note = "Configuration readback only. The logical URI is not contacted by the AF_UNIX provider; actual peer, executable/model checksum, capabilities and request authority remain required." });
