@@ -1027,7 +1027,7 @@ public sealed partial class FilesNativeBrowserSurface
             ? DrivePageGrantCurrent && _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
             : CanBeginLocalRename(),
         "9to1.Files.Sidebar" => Bounds.Width > 520,
-        "9to1.Files.ItemActions" => _page is not null && (HasCurrentSelection || _moveSource is not null),
+        "9to1.Files.ItemActions" => _page is not null && (HasCurrentSelection || HasDisplayedCut),
         "9to1.Files.Locations" or "9to1.Files.Providers" => _page is not null,
         "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" =>
             _page?.Organisation is not null && _pendingMutation is null,
@@ -1249,7 +1249,7 @@ public sealed partial class FilesNativeBrowserSurface
             "RenameAccessibleName" => InDrive ? "Rename the selected Google Drive item" : "Review renaming the selected item in Home",
             "TrashAccessibleName" => InDrive ? "Move the selected Google Drive item to recoverable Trash" : "Review moving the selected item to recoverable Trash in Home",
             "RestoreAccessibleName" => InDrive ? "Restore the selected item from Google Drive Trash" : "Review restoring the selected deleted item to its original folder in Home",
-            "CutVisible" => _moveSource is not null && _pendingMutation is null,
+            "CutVisible" => HasDisplayedCut && _pendingMutation is null,
             "ReviewVisible" => _pendingMutation is not null && !_busy,
             "InTrash" => _page?.IsTrash == true,
             "InFolder" => _page?.IsTrash != true,

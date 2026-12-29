@@ -23,7 +23,7 @@ public sealed partial class FilesNativeBrowserSurface
     {
         Dispatcher.UIThread.VerifyAccess();
         lock (_originalTasksSync)
-            return _initialized && OriginalAlive() && !_busy && _pendingMutation is null && _moveSource is null
+            return _initialized && OriginalAlive() && !_busy && _pendingMutation is null && !HasOwnedCut
                 && string.IsNullOrWhiteSpace(_editName.Text) && _originalTasks.All(actual => actual.IsCompleted);
     }
 
@@ -38,7 +38,7 @@ public sealed partial class FilesNativeBrowserSurface
             throw new ArgumentException("Retain the canonical Files store and folder identities.");
         if (!_initialized || _page is null || _boundStoreId != expectedStoreId)
             throw new UnauthorizedAccessException("This location belongs to a different original Files store.");
-        if (_busy || _pendingMutation is not null || _moveSource is not null || !string.IsNullOrWhiteSpace(_editName.Text))
+        if (_busy || _pendingMutation is not null || HasOwnedCut || !string.IsNullOrWhiteSpace(_editName.Text))
             throw new InvalidOperationException("Finish the current Files change before opening another location.");
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
@@ -88,7 +88,7 @@ public sealed partial class FilesNativeBrowserSurface
         if (store == Guid.Empty || parent == Guid.Empty || file == Guid.Empty || revision == Guid.Empty)
             throw new ArgumentException("Retain the actual Files store, parent, file and immutable revision.");
         RequireOriginalAlive(token);
-        if (_busy || _pendingMutation is not null || _moveSource is not null || !string.IsNullOrWhiteSpace(_editName.Text))
+        if (_busy || _pendingMutation is not null || HasOwnedCut || !string.IsNullOrWhiteSpace(_editName.Text))
             throw new InvalidOperationException("Finish the current Files change before restoring a preview.");
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         var originals = new CloudflareOriginalTaskLedger(); originals.BindOriginalOwner(this);
