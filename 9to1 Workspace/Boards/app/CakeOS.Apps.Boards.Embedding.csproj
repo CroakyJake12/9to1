@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <Compile Remove="Program.cs" />
+    <!-- The opt-in donor comparison is owned only by the standalone executable. -->
+    <Compile Remove="AppFlowyBoardStageOneSurface.cs" />
   </ItemGroup>
 
   <ItemGroup>
