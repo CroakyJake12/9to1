@@ -37,7 +37,12 @@ internal sealed record ChatSceneMessage(
     bool IsStreaming,
     ChatResponseProgress Progress,
     IReadOnlyList<ToolActivity>? ToolActivities = null,
-    string? ModelName = null);
+    string? ModelName = null)
+{
+    // A label can change when the catalogue arrives. Only the original
+    // conversation, displayed branch and message identify the progress row.
+    internal (Guid Conversation, Guid? Branch, long Generation)? ProgressOwner { get; init; }
+}
 
 /// <summary>
 /// One persisted conversation context row projected into the collapsible Context card.
@@ -983,7 +988,13 @@ internal sealed partial class ChatHavenScene : IDisposable
                     activity.Detail,
                     activity.Succeeded,
                     activity.HasDeferredInvocations)).ToArray();
-            var progressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress) : [];
+            // For a temporary or unbound view, close the disclosure when its
+            // actual presentation changes. Never infer a branch from a label.
+            var scope = message.ProgressOwner is { } owner
+                ? owner.Branch is { } branch
+                    ? $"ordinary:{owner.Conversation:N}:{branch:N}:{id:N}"
+                    : $"ordinary:{owner.Conversation:N}:view:{owner.Generation}:{id:N}"
+                : null;
             var hasGenerated = _generatedHosts.ContainsKey(id);
             projected.Add(new ChatTranscriptMessage(
                 id,
@@ -1011,8 +1022,8 @@ internal sealed partial class ChatHavenScene : IDisposable
                 ShowDelete: message.Role == MessageRole.User, CanDelete: CanRequestMessageAction(id, ChatMessageAction.Delete),
                 ShowForget: false, CanForget: false)
             {
-                ScopeKey = $"ordinary:{id:N}:{speaker}",
-                ProgressSteps = progressSteps
+                ScopeKey = scope,
+                ProgressSteps = scope is null ? [] : ChatTranscriptProgressStep.From(message.Progress)
             });
         }
         TranscriptView.SetMessages(projected);

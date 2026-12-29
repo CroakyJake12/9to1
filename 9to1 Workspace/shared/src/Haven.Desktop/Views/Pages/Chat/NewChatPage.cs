@@ -3023,7 +3023,25 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _streamingMessages.Contains(message.Id),
             progress,
             ChatTranscriptMetadata.ReadToolActivities(message),
-            MessageModelLabel(message.ModelName));
+            MessageModelLabel(message.ModelName))
+        {
+            ProgressOwner = progress.Steps is { Count: > 0 } ? DisplayedProgressOwner(message) : null
+        };
+    }
+
+    private (Guid Conversation, Guid? Branch, long Generation)? DisplayedProgressOwner(ChatMessage message)
+    {
+        if (message.Role != MessageRole.Assistant || message.Id == Guid.Empty ||
+            message.ConversationId == Guid.Empty || message.ConversationId != _conversation.Id) return null;
+        var generation = _originalPresentationGeneration;
+        if (!UsesSharedPersistedChatSnapshot(_conversation) || _unpublishedFreshChat.ContainsKey(message.ConversationId))
+            return (message.ConversationId, null, generation);
+
+        // Use only the branch already published for this page. A missing
+        // receipt leaves the public summary visible without a reusable toggle.
+        lock (_originalDraftGate)
+            return _originalDraftBranches.TryGetValue(message.ConversationId, out var branch) && branch != Guid.Empty
+                ? (message.ConversationId, branch, generation) : null;
     }
 
     private string? MessageModelLabel(string? name)

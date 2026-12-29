@@ -41,7 +41,7 @@
                   <Repeat Source="{Binding message.ProgressSteps}" As="step" Key="{Binding step.Id}">
                     <Container id="chat-progress-step-row" Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
                       <If Condition="{Binding step.HasDetail}">
-                        <Button id="chat-progress-step-toggle" Action="transcript.toggle-progress-step" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="0 2" CornerRadius="6" HorizontalAlignment="Left" AccessibleName="{Binding step.AccessibleName}" Tooltip="Show or hide stage details">
+                        <Button id="chat-progress-step-toggle" Action="transcript.toggle-progress-step" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="0 2" CornerRadius="6" HorizontalAlignment="Left" AccessibleName="{Binding step.AccessibleName}">
                           <Container id="chat-progress-step-toggle-row" Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
                             <Image id="chat-progress-step-chevron" Source="{Binding step.ChevronIcon}" Width="12" Height="12" VerticalAlignment="Center" />
                             <If Condition="{Binding step.HasIcon}">
