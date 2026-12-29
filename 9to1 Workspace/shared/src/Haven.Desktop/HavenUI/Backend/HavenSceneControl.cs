@@ -118,6 +118,23 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     public event Action<Input>? InputSubmitted;
     public event Action? PointerPressedOutside;
 
+    // Optional host demand notification. In fixed-size scenes the native
+    // child's intrinsic measure invalidation need not change this surface's
+    // own DesiredSize. A host which measures intrinsic content (Work Chat)
+    // can observe that independent invalidation without polling arranged
+    // bounds. No subscriber means the ordinary layout contract is unchanged.
+    internal event Action? NativeMeasureDemandInvalidated;
+    private int _nativeLayoutPassDepth;
+
+    protected override void OnMeasureInvalidated()
+    {
+        base.OnMeasureInvalidated();
+        // Do not republish the surface's own probe/arrangement invalidations.
+        // Actual native-visibility transitions below have their own receipt.
+        if (_nativeLayoutPassDepth == 0)
+            NativeMeasureDemandInvalidated?.Invoke();
+    }
+
     // Per-instance reconciliation counters (DEBUG-style evidence; internal for tests).
     internal long DiagApplyClassesRuns { get; private set; }
     internal long DiagSubscriptionReconciles { get; private set; }
@@ -194,6 +211,14 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (NativeMeasureDemandInvalidated is null) return MeasureScene(availableSize);
+        _nativeLayoutPassDepth++;
+        try { return MeasureScene(availableSize); }
+        finally { _nativeLayoutPassDepth--; }
+    }
+
+    private Size MeasureScene(Size availableSize)
+    {
         DiagMeasurePasses++;
         if (_root is null) return default;
         _interfaceFontFamily = HavenUiFont.Resolve(HavenUiFont.DefaultFamily, this);
@@ -235,6 +260,14 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private Size _lastLayoutViewport = new(double.NaN, double.NaN);
 
     protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (NativeMeasureDemandInvalidated is null) return ArrangeScene(finalSize);
+        _nativeLayoutPassDepth++;
+        try { return ArrangeScene(finalSize); }
+        finally { _nativeLayoutPassDepth--; }
+    }
+
+    private Size ArrangeScene(Size finalSize)
     {
         // Skip only if the CURRENT retained arrangement used this viewport.
         // An intermediate arrange can replace the measured geometry; comparing
@@ -1700,12 +1733,18 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
 
     private void ArrangeNativeControls()
     {
+        var demandChanged = false;
         foreach (var (element, control) in _nativeControls)
         {
             var visible = IsNativeHostEffectivelyVisible(element);
+            demandChanged |= control.IsVisible != visible;
             control.IsVisible = visible;
             if (visible) control.Arrange(Rect(element.Bounds));
         }
+        // Native controls are initially hidden until the first genuine
+        // arrangement. Their measured demand can change from zero even if
+        // the retained scene still reports its imposed viewport size.
+        if (demandChanged) NativeMeasureDemandInvalidated?.Invoke();
     }
 
     internal bool IsNativeControlSource(object? source)

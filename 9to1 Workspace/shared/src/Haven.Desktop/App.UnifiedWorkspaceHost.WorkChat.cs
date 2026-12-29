@@ -517,6 +517,7 @@ public sealed partial class App
                 // Clear the captured Work route before the existing original
                 // close/drain owns retirement of the composer and its popup.
                 page.UnbindWorkOptionsWorkspace();
+                page.UnbindWorkMeasureBudget();
                 _slot.Content = null;
                 page.WorkContext = null;
                 page.ConversationStateChanged -= ChatChanged;

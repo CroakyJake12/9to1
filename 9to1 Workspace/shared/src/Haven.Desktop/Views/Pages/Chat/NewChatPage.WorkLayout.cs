@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using Haven.UI;
@@ -16,6 +17,8 @@ public sealed partial class NewChatPage
     // controls remain mounted. Ordinary Spaces Chat measures as before.
     private HContainer? _workFooter, _workWorkspace, _workConversationBody;
     private (double Width, double Height, double Preferred, double TranscriptFloor)? _workMeasureBudget;
+    private bool _workMeasureSubscribed, _workMeasureInProgress, _workMeasureQueued;
+    private long _workMeasureGeneration;
 
     internal void ConfigureWorkComposer(string placeholder)
     {
@@ -31,13 +34,56 @@ public sealed partial class NewChatPage
         if (!double.IsFinite(width) || width <= 0 || !double.IsFinite(height) || height <= 0 ||
             !double.IsFinite(preferred) || preferred <= 0 || !double.IsFinite(transcriptFloor) || transcriptFloor <= 0)
             return;
+        if (!_workMeasureSubscribed)
+        {
+            _workMeasureSubscribed = true;
+            _workMeasureGeneration++;
+            Scene.NativeMeasureDemandInvalidated += RequestWorkMeasure;
+        }
         var budget = (width, height, preferred, transcriptFloor);
         if (_workMeasureBudget == budget) return;
         _workMeasureBudget = budget;
         InvalidateMeasure();
     }
 
+    private void RequestWorkMeasure()
+    {
+        // A real native child becoming visible or changing intrinsic demand
+        // can leave the fixed scene DesiredSize unchanged. One queued parent
+        // measure for that original Work page is sufficient; never measure
+        // from this notification or while its own finite probe is active.
+        if (!_workMeasureSubscribed || _workMeasureInProgress || _workMeasureQueued ||
+            _disposed || _originalWork.IsRetiring || !IsEffectivelyVisible || !this.IsAttachedToVisualTree()) return;
+        _workMeasureQueued = true;
+        var generation = _workMeasureGeneration;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != _workMeasureGeneration) return;
+            _workMeasureQueued = false;
+            if (_workMeasureSubscribed && !_workMeasureInProgress && !_disposed && !_originalWork.IsRetiring &&
+                IsEffectivelyVisible && this.IsAttachedToVisualTree()) InvalidateMeasure();
+        }, DispatcherPriority.Loaded);
+    }
+
+    internal void UnbindWorkMeasureBudget()
+    {
+        if (!_workMeasureSubscribed) return;
+        Scene.NativeMeasureDemandInvalidated -= RequestWorkMeasure;
+        _workMeasureSubscribed = false;
+        _workMeasureBudget = null;
+        _workMeasureGeneration++;
+        _workMeasureQueued = false;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_workMeasureSubscribed) return base.MeasureOverride(availableSize);
+        _workMeasureInProgress = true;
+        try { return MeasureWorkPage(availableSize); }
+        finally { _workMeasureInProgress = false; }
+    }
+
+    private Size MeasureWorkPage(Size availableSize)
     {
         if (_workFooter is not { } footer || _workWorkspace is not { } workspace ||
             _workConversationBody is not { } body)
