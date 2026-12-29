@@ -205,3 +205,102 @@ historical internal source subscription syntax via deliberately empty accessors,
 removes the unused backing slot/disposal assignment, and keeps Delete visibly
 unavailable with zero actual dispatch. No warning suppression or restored delete
 path. Incremental guarded rebuild and actual generic UI/storage acceptance pending.
+
+## Actual generic Linux acceptance evidence (2026-12-28/29)
+
+Exact tested source `80b2dd35a1374efcd0a98caaea1f3e378f643fc5`: guarded offline
+Release net10.0 success exit 0, 169.8s, minimum available 17,446 MiB (8,192 MiB
+floor), one existing WebRtcVadSharp native warning, zero errors. Direct bounded
+production-registry diagnostic compiled within the same serial SDK custody;
+serial lock released before UI. Exact earlier `ee991658` failure log retained.
+
+Private evidence root `/tmp/dot-terra-manager-ui-20261228.DNHmwj`, exclusively
+owner-only new application/profile directories (mode 700), private Xvfb
+1440×900×24 displays :246 (negative), :247 then :248 (independent positive and
+cold reopen); normal onboarding, no account/model configuration or inference,
+no use of the live user profile/display. No test suite run. Existing opt-in
+route receipts verify **actual mounted** `UnifiedWorkspaceHost` →
+`SpacesBrowseAppContentFactory` / `SpacesBrowseAppContentSession` →
+`SpacesHomePage` and `SpaceBuilderPage`: `Haven` MVID
+`1700b833-24c6-4d13-8516-1b727a3a5354`; `SpacesHome.cui` embedded text SHA256
+`1588b1a318daabe54d26a9675dcdcb00d8faca1eff6b73003ccefc754ce596df`,
+`SpaceBuilder.cui` SHA256
+`db3698ac718efc4173a8e88d0a628bff9cb2c34bb6fa0d1d5e89d57e4ee192fc`,
+both exact tested source hashes. Actual original `NativeSpacesPage` not mounted:
+Linux Haven selects Unified by maintained product admission; compiled original
+products require Windows/real Home, and Android/legacy standalone route remains
+compile/source-only. No platform guard overridden.
+
+**Actual positive workflow, independent `positive-run/evidence/`:**
+- Normal Manager Create Space produced `1c477e0a-dbd5-4e23-84c8-7261f480fc55`,
+  active/draft rev1 (`04-created.json`). Builder fields edited and **Save** created
+  draft rev2, `Terra Manager B`, active unchanged `New Space` rev1
+  (`06-saved-draft.png/.json`). Explicit Activate published actual active rev2,
+  draft rev3 cleared (`07-activated.json`). No provider call.
+- Actual Copy created `f0ed5bf8-9111-4679-90a7-23cca6ded444`, independent ID,
+  `Terra Manager B copy`, actual `ForkedFromSpaceId` original ID; active copy
+  rev1, same description (`10-copied.json`, `12-copy-settings.png`). Archive
+  and Restore exact copy kept identity/name/origin/active config rev1 while row
+  registry rev1→2→3 (`13-archived.json`, `14-archived-row.png`,
+  `15-restored.json`). No permanent Delete requested or exposed in generic
+  settings. No actual conversations existed in this disposable custom fixture,
+  so existing conversation retention not claimed.
+- Reopened actual Builder via Edit details after ordinary route reload, typed
+  synthetic unsaved description, tab close exposed Save/Discard/Cancel;
+  Cancel preserved exact typed text and same active/draft store; second explicit
+  Discard removed the tab without saving (`28-dirty-close-decision.png`,
+  `29-dirty-close-cancel.png`, `31-explicit-discard-closed.png/.json`). Normal
+  whole app close exit0. Cold same profile :248 showed both original and restored
+  copy names/descriptions and exact same IDs/revisions (`33-cold-registry.json`,
+  `34-cold-manager.png`, `route-owner-receipt-fd1de1f10fee42188724308c642447a2.json`),
+  then normal app exit0 again. This proves **generic** Builder close behavior, not
+  new original native manager close preflight.
+- Active custom Add source shows honest **"File picker is not available"**
+  (`17-picker.png`). It is not functional acceptance; actual construction of
+  `SpacesHomePage` has no `pickFileAsync` callback in `SpacesBrowseAppContentSession`.
+  Existing actual Research Sources path worked: synthetic file A supplied through
+  visible path and Add reference, built-in Research row `b1000000-0000-0000-0000-000000000003`
+  rev1→2, active2, read-only requested (`19-research-sources.png`,
+  `20-research-reference-added.png/.json`), after ordinary reload actual Manager
+  showed reference (`24-research-current-reference.png`). Built-in Manager Copy
+  then refused “The supplied scope does not match the registered built-in Space”
+  (`25-research-fork.png/.json`), no copied record. Source cause: `ForkSpaceAsync`
+  dispatches `SpaceScope.ForCustom(spaceId)` even for a published built-in. Native
+  alternate source action and custom reference add/remove/hosted ref remove remain
+  unverified. No synthetic row substituted.
+
+**Negative standalone fixture, root `evidence/`:**
+- Original created `1cb8a0e0-9e76-4d87-9a65-200db4b98a04`; Save draft
+  `Terra Manager A`, registry/active rev1, draft2, settings v5. Pending-draft
+  Add source click resulted in no picker, unchanged settings/reference/draft
+  (`14-pending-draft-reference-refusal.png/.json`) but visual button still looked
+  interactive and generic “Action interrupted” toast. **P1 affordance**: authored
+  `Interactive=selection.canEdit` does not represent new availability guard.
+- More serious **P0 settlement**: actual `SpacesHomePage.DispatchAsync` rejected
+  `spaces.add-context` via `InvalidOperationException` line588; CUI loader retained
+  this expected availability refusal as a fault. Afterwards Edit details could
+  not reopen (`15-reopen-saved-draft.png`), tab close failed (`16-close-tab.png`),
+  ordinary whole-window close showed recovery decision (`17-window-close-attempt.png`).
+  `haven-246.log` contains exact failure through `CuiControlLoader.DispatchActionAsync`,
+  `ThrowRetainedFailures`, `SpacesBrowseAppContentSession.RunQueuedSpaceActionAsync`,
+  `PrepareCohortAsync`; no legitimate actual fault waived and no force quit. This
+  profile/display remains retained; independent clean profile used above.
+- Precompiled direct production-registry diagnostic ran solely against **closed
+  positive store COPY** (`closed-store-copy/settings.json`) and exact actual
+  1c477e0a ID, but intentionally refused missing UI-created source A precondition
+  before mutation; `closed-store-diagnostic.log`, exit134. Original and copied
+  `settings.json` hashes byte-identical before/after, both synthetic source file
+  SHA256 unchanged. This is genuine fixture refusal, **not** positive stale CAS
+  proof; no raw JSON mutation, source fabrication or post-release SDK compile.
+
+**Observed visual/functional audit, not accepted:** V8 `spaces-manage` and owner
+Professional reference: deliberate manager vs chat and stable Space IDs evident,
+neutral charcoal, saturated rail and open catalogue, bold headings/compact rows,
+Builder fields readable and separately labeled. Actual disabled-source affordance
+and generic fault/close state violate interaction completeness; picker and built-in
+Copy not functional. At this 1440×900 generic fixture only, provisional observed
+category scores: design fidelity 7/10, layout 8, typography 8, color/contrast 8,
+surfaces 8, spacing 8, icons 8, shared consistency 7, usability 4, completeness 5
+(total 71/100). No design/UX acceptance: P0 remains and source control states fail;
+full interactive Atlas match/alternate-platform verification and correct source
+workflow required. No fully verified claim.
