@@ -16,7 +16,7 @@ namespace HavenOS.Apps.Assistants.Core;
 /// This component borrows one genuine prepared project input and never closes it.</summary>
 public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOriginalCapabilityOwner, IAsyncDisposable
 {
-    private const int MaximumCatalogueEntries = 1024;
+    private const int MaximumCatalogueEntries = AssistantCapabilityPreferences.MaximumCatalogueEntries;
     private readonly HomePersonalDenFactory _home;
     private readonly IConversationRepository _conversations;
     private readonly CapabilityRegistryService _registry;
@@ -218,41 +218,13 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
         {
             if (!_registry.IsIssuedOriginalCatalogue(source) || source.Actor != current.Actor)
                 throw new UnauthorizedAccessException("The SAME protected registry/current actor did not issue this catalogue.");
-            if (source.Definitions.Count > MaximumCatalogueEntries)
-                throw new AssistantCommandRefusedException("The current capability catalogue exceeds its bounded presentation size.");
             var catalogue = Array.AsReadOnly(source.Definitions.ToArray());
             var configuration = current.Definition.Configuration;
-            var requested = new List<CapabilityDefinition>(); var observations = new List<AssistantCapabilityObservation>();
-            foreach (var id in configuration.ToolIds.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                var matches = catalogue.Where(value => value.Key.Equals(id, StringComparison.OrdinalIgnoreCase) ||
-                    Guid.TryParse(id, out var actualId) && value.Id == actualId).ToArray();
-                AddRequested(id, matches, requested, observations);
-            }
-            foreach (var id in configuration.ConnectedAppIds.Distinct(StringComparer.OrdinalIgnoreCase))
-                AddRequested(id, catalogue.Where(value => !value.IsBuiltIn &&
-                    (value.Key.Equals(id, StringComparison.OrdinalIgnoreCase) ||
-                     Guid.TryParse(id, out var actualId) && value.Id == actualId ||
-                     value.ProviderId.Equals(id, StringComparison.OrdinalIgnoreCase) ||
-                     value.OwnerAppKey.Equals(id, StringComparison.OrdinalIgnoreCase))).ToArray(), requested, observations);
-            if (configuration.ComputerUseRequested && !requested.Any(value => value.Key == "computer-device-use"))
-                AddRequested("computer-device-use", catalogue.Where(value => value.Key == "computer-device-use").ToArray(), requested, observations);
             var preferences = configuration.Setup;
-            preferences?.Validate();
-            var inherited = preferences is { Integrations: AssistantIntegrationMode.Inherit or AssistantIntegrationMode.Blocklist };
-            if (inherited)
-            {
-                // Use only capabilities issued by this actor's current catalogue.
-                // An unavailable optional integration must not block unrelated work.
-                requested.Clear();
-                observations.Clear();
-                requested.AddRange(catalogue.Where(item => item.IsEnabled && item.IsAgentUsable &&
-                    item.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
-                    item.Key != "computer-device-use" &&
-                    (preferences!.Integrations != AssistantIntegrationMode.Blocklist || !preferences.Exclusions.Contains(item.Id))));
-            }
-            if (preferences is { AllowMesh: false }) requested.RemoveAll(AssistantSetup.UsesMesh);
-            var definitions = requested.DistinctBy(value => value.Id).ToArray();
+            var choice = AssistantCapabilityPreferences.Resolve(configuration, catalogue);
+            var inherited = choice.Inherited;
+            var definitions = choice.Requested;
+            var observations = choice.Observations.ToList();
             var activeCandidates = definitions.Where(value => value.IsEnabled && value.IsAgentUsable)
                 .Select(ActiveCapability.FromDefinition).ToArray();
             // Ask remains the actual requested policy. No catalogue preference, OS support,
@@ -310,13 +282,6 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
             }, DenJson.Options);
             return new(catalogue, restricted, selected, required, observed, fingerprint, dispatch);
         });
-    }
-    private static void AddRequested(string savedId, CapabilityDefinition[] matches,
-        List<CapabilityDefinition> selected, List<AssistantCapabilityObservation> observations)
-    {
-        if (matches.Length == 0)
-            observations.Add(new(savedId, AssistantSupportState.NotConfigured, "The current owning catalogue did not observe this saved selection."));
-        else selected.AddRange(matches);
     }
     private static string PublicFingerprint(AssistantOriginalCapabilitySelection selection) => JsonSerializer.Serialize(new
     {
