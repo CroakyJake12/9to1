@@ -277,7 +277,9 @@ internal sealed class ChatTranscriptBindings :
                 "ShowSources" => message.ShowSources,
                 "CanSources" => message.CanSources,
                 "ShowDelete" => message.ShowDelete,
-                "CanDelete" => message.CanDelete && !ReferenceEquals(_deleteReview?.Source, original),
+                "CanDelete" => message.CanDelete,
+                "DeleteReviewLabel" => ReferenceEquals(_deleteReview?.Source, original)
+                    ? "Dismiss deletion confirmation" : "Review message deletion",
                 "ReviewingDelete" => ReferenceEquals(_deleteReview?.Source, original),
                 "DeleteReview" => ReferenceEquals(_deleteReview?.Source, original) ? _deleteReview : null,
                 "ShowForget" => message.ShowForget,
@@ -383,9 +385,10 @@ internal sealed class ChatTranscriptBindings :
         if (command == ReviewDelete)
         {
             if (parameter is not IChatTranscriptRow source || !_messages.TryGetValue(source, out var row) ||
-                !IsAllowed(row, ChatTranscriptAction.Delete) || ReferenceEquals(_deleteReview?.Source, source))
-                return ValueTask.CompletedTask;
-            _deleteReview = new(source, row);
+                !IsAllowed(row, ChatTranscriptAction.Delete)) return ValueTask.CompletedTask;
+            // Keep the trigger focusable. Tab reaches Cancel, and a second
+            // press of the trigger can only dismiss the review.
+            _deleteReview = ReferenceEquals(_deleteReview?.Source, source) ? null : new(source, row);
             NotifyAll();
             return ValueTask.CompletedTask;
         }

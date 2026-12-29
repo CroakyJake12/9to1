@@ -15,7 +15,7 @@
   </Actions>
   <Container id="chat-transcript-root" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation transcript">
     <Container id="chat-transcript-scroll" Type="Vertical Stack" VerticalScrolling="{Binding OwnsScroll}" HorizontalScrolling="False" FollowAtEnd="{Binding OwnsScroll}" Padding="0 8 0 0" AccessibleName="Conversation messages">
-      <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Center">
+      <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="18" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Stretch">
         <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
           <Container id="chat-message-row" Type="Vertical Stack" CellGap="8" HorizontalAlignment="Stretch" AccessibleName="{Binding message.AccessibleLabel}">
             <Container id="chat-message-identity" Type="Wrap" CellGap="0" HorizontalAlignment="{Binding message.IdentityAlignment}">
@@ -210,7 +210,7 @@
                 </Button>
               </If>
               <If Condition="{Binding message.ShowDelete}">
-                <Button id="chat-action-delete" Action="transcript.delete" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="12" Interactive="{Binding message.CanDelete}" AccessibleName="Review message deletion" Tooltip="Delete message…">
+                <Button id="chat-action-delete" Action="transcript.delete" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="12" Interactive="{Binding message.CanDelete}" AccessibleName="{Binding message.DeleteReviewLabel}" Tooltip="{Binding message.DeleteReviewLabel}">
                   <Container Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
                     <Image Source="icon:delete" Width="14" Height="14" VerticalAlignment="Center" />
                     <Text Text="Delete" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
