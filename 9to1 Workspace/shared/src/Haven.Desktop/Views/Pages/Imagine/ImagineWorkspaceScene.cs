@@ -1,5 +1,7 @@
 using Haven.Application;
 using Haven.Core;
+using Haven.Desktop.HavenUI.Backend;
+using Haven.Desktop.Views.Pages.Chat;
 using Haven.UI;
 using Haven.UI.Components;
 using HavenButton = Haven.UI.Components.Button;
@@ -14,8 +16,11 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
 {
     private readonly HavenPrefabCatalog _prefabs;
     private readonly DynamicUI _dynamic;
+    private readonly ChatGenUiNativeControlResolver _nativeResolver = new();
+    private readonly ImagineAssistantComposerSource _assistantComposerSource;
     private string _signature = string.Empty;
     private double _viewportWidth = 1280;
+    private bool _disposed;
 
     public ImagineWorkspaceScene()
     {
@@ -105,12 +110,13 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
         SemanticPanel.Add(ComponentsEmpty); Right.Add(SemanticPanel);
         Status = Muted("Imagine.Status", "Loading…"); Right.Add(Status);
 
-        Assistant = _prefabs.Create("Chatbox", "Imagine-Chatbox");
-        AssistantInput = Assistant.GetComponent<Input>("Instruction"); AssistantInput.Placeholder = "Ask 9to1 to edit the selected object";
-        AssistantInput.Multiline = true; AssistantInput.SubmitOnEnter = true;
-        Assistant.GetComponent<HavenButton>("AddMenu").SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        AssistantSend = Assistant.GetComponent<HavenButton>("Send"); AssistantSend.Accessibility.AccessibleName = "Apply AI structural edit to selection";
-        Assistant.GetComponent<HavenButton>("ChatSettings").Accessibility.AccessibleName = "Manage Imagine response settings";
+        _assistantComposerSource = new ImagineAssistantComposerSource(this);
+        AssistantComposer = ChatComposerCuiView.CreateDeferred(_assistantComposerSource, "imagine");
+        Assistant = new global::Haven.UI.Components.NativeHost { Name = "Imagine.AssistantComposer" };
+        Assistant.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        Assistant.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
+        Assistant.Accessibility.AccessibleName = "Imagine AI edit composer";
+        _nativeResolver.Register(Assistant, AssistantComposer);
         Root.Add(Assistant);
 
         _dynamic = new DynamicUI(Root, HavenDynamicUITemplateCatalog.FromAssembly(typeof(ImagineWorkspaceScene).Assembly), _prefabs);
@@ -140,7 +146,6 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
         Wire("TimelineGainUp", () => TimelineAction(Canvas.Timeline.AdjustGainSelected(.1), "Increased gain."));
         Wire("TimelineZoomOut", () => Canvas.Timeline.ZoomBy(.8)); Wire("TimelineZoomIn", () => Canvas.Timeline.ZoomBy(1.25));
         Wire("TimelineFit", () => Canvas.Timeline.Fit());
-        AssistantSend.Invoked += (_, _) => SubmitAssistant();
         SetMode(ImagineMediaKind.Image); SetViewportWidth(1280);
     }
 
@@ -164,9 +169,9 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
     public HavenButton ImageMode { get; }
     public HavenButton AudioMode { get; }
     public HavenButton VideoMode { get; }
-    public Prefab Assistant { get; }
-    public Input AssistantInput { get; }
-    public HavenButton AssistantSend { get; }
+    public global::Haven.UI.Components.NativeHost Assistant { get; }
+    internal ChatComposerCuiView AssistantComposer { get; }
+    internal IHavenAvaloniaNativeControlResolver NativeControlResolver => _nativeResolver;
     public Input TextInput { get; }
     public ImagineMediaKind Mode => Canvas.Mode;
 
@@ -258,7 +263,52 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
     }
 
     private void TimelineAction(bool changed, string success) => SetStatus(changed ? success : "Select a compatible clip or track first.");
-    private void SubmitAssistant() { var prompt = AssistantInput.Text.Trim(); if (!string.IsNullOrWhiteSpace(prompt)) AssistantRequested?.Invoke(prompt); }
+    internal Task InitializeAssistantComposerAsync() => _disposed ? Task.CompletedTask : AssistantComposer.InitializeAsync();
+    internal void ClearAssistantDraft() { _assistantComposerSource.Draft = string.Empty; if (!_disposed) AssistantComposer.RefreshSurface(); }
+    internal void SetAssistantBusy(bool busy) { _assistantComposerSource.Busy = busy; if (!_disposed) AssistantComposer.RefreshSurface(); }
+    private void SubmitAssistant(string prompt) { if (!_disposed && !string.IsNullOrWhiteSpace(prompt)) AssistantRequested?.Invoke(prompt); }
+
+    private sealed class ImagineAssistantComposerSource(ImagineWorkspaceScene owner) : IChatComposerSource
+    {
+        private string _draft = string.Empty;
+        internal bool Busy { get; set; }
+        public string Draft { get => _draft; set => _draft = value ?? string.Empty; }
+        public string Placeholder => "Ask 9to1 to edit the selected object";
+        public bool IsSending => false;
+        public bool CanStop => false;
+        public bool HasPendingMessage => !string.IsNullOrWhiteSpace(_draft);
+        public bool HasSendAction => true;
+        public bool HasSteerAction => false;
+        public bool HasQueueAction => false;
+        public bool IsSafetyLocked => owner._disposed;
+        public bool HasAdd => false;
+        public string SendAccessibleName => "Apply AI structural edit to selection";
+        public string SendTooltip => "Apply AI structural edit to selection";
+        public string SendShelfLabel => "Apply AI structural edit to selection";
+        public bool HasSettings => false;
+        public bool HasFormatting => false;
+        public bool HasSendModePreference => false;
+        public bool CanSend => !owner._disposed && !Busy && !string.IsNullOrWhiteSpace(_draft);
+        public bool IsEditing => false;
+        public IReadOnlyList<ChatComposerChip> Chips => [];
+        public ValueTask Send()
+        {
+            var prompt = _draft.Trim();
+            if (!owner._disposed && !Busy && !string.IsNullOrWhiteSpace(prompt)) owner.SubmitAssistant(prompt);
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask Stop() => ValueTask.CompletedTask;
+        public ValueTask Add() => ValueTask.CompletedTask;
+        public ValueTask OpenSettings() => ValueTask.CompletedTask;
+        public ValueTask CloseSettings() => ValueTask.CompletedTask;
+        public ValueTask SetActionMode(string mode) => ValueTask.CompletedTask;
+        public ValueTask SetResponseMode(string mode) => ValueTask.CompletedTask;
+        public ValueTask InvokeChip(string id) => ValueTask.CompletedTask;
+        public ValueTask RemoveChip(string id) => ValueTask.CompletedTask;
+        public ValueTask FormatSelection(string command) => ValueTask.CompletedTask;
+        public ValueTask InsertEmoji(string emoji) => ValueTask.CompletedTask;
+        public ValueTask CancelEdit() => ValueTask.CompletedTask;
+    }
 
     private static string SelectionLabel(ImagineProject project)
     {
@@ -284,5 +334,12 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
     private static DynamicUIRuntime Runtime(string name) { var value = new DynamicUIRuntime { Name = name }; value.SetValue(HavenProperties.Width, HavenLength.Percent(100)); return value; }
     private static HavenText Heading(string content) { var value = new HavenText { Content = content, Level = TextLevel.H3 }; value.SetValue(HavenProperties.FontWeight, 750); return value; }
     private static HavenText Muted(string name, string content) { var value = new HavenText { Name = name, Content = content }; value.SetValue(HavenProperties.Foreground, "TextSecondary"); value.SetValue(HavenProperties.FontSize, 11d); return value; }
-    public void Dispose() { RecentProjects.ClearItems(); Assets.ClearItems(); Layers.ClearItems(); Components.ClearItems(); Canvas.Dispose(); }
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _ = AssistantComposer.CloseAsync(); } catch { /* Best-effort synchronous teardown. */ }
+        _nativeResolver.Unregister(Assistant, AssistantComposer);
+        RecentProjects.ClearItems(); Assets.ClearItems(); Layers.ClearItems(); Components.ClearItems(); Canvas.Dispose();
+    }
 }

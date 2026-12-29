@@ -123,6 +123,7 @@ internal sealed partial class ImagineWorkspaceScene
 
     public void SetBusy(bool busy)
     {
+        SetAssistantBusy(busy);
         GenerateButton.SetState(HavenElementState.Disabled, busy);
         ReferenceButton.SetState(HavenElementState.Disabled, busy);
         HomeCancelButton.SetValue(HavenProperties.Visibility, busy ? HavenVisibility.Visible : HavenVisibility.Collapsed);
