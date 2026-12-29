@@ -119,6 +119,10 @@ public sealed class AnthropicModelProvider(
         long? inputTokens = null;
         long? outputTokens = null;
         long? cachedTokens = null;
+        var seenMessage = false;
+        var publicMessage = true;
+        var lastBlock = -1;
+        var publicBlock = -1;
         while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
@@ -137,9 +141,47 @@ public sealed class AnthropicModelProvider(
                 yield break;
             }
 
-            if (type == "content_block_delta" &&
-                root.TryGetProperty("delta", out var delta) && delta.TryGetProperty("text", out var text) && text.GetString() is { Length: > 0 } value)
+            if (type == "message_start")
+            {
+                publicBlock = -1;
+                publicMessage = !seenMessage && lastBlock < 0 &&
+                    HasEnvelope(root, "message", indexed: false) && IsPublicMessage(root.GetProperty("message"));
+                seenMessage = true;
+            }
+            else if (type == "content_block_start")
+            {
+                publicBlock = -1;
+                if (!TryBlockIndex(root, out var index) || index <= lastBlock)
+                {
+                    publicMessage = false;
+                    continue;
+                }
+                lastBlock = index;
+                if (publicMessage && HasEnvelope(root, "content_block", indexed: true) &&
+                    PublicTextBlock(root.GetProperty("content_block")) is not null)
+                    publicBlock = index;
+            }
+            else if (type == "content_block_delta")
+            {
+                if (!root.TryGetProperty("delta", out var delta) || delta.ValueKind != JsonValueKind.Object)
+                {
+                    publicBlock = -1;
+                    continue;
+                }
+                var bound = publicBlock >= 0 && TryBlockIndex(root, out var index) && index == publicBlock &&
+                    HasEnvelope(root, "delta", indexed: true) && HasEnvelope(delta, "text", indexed: false) &&
+                    delta.GetProperty("type").ValueEquals("text_delta");
+                if (!bound) publicBlock = -1;
+                if (!delta.TryGetProperty("text", out var text) || text.ValueKind != JsonValueKind.String ||
+                    text.ValueEquals(string.Empty)) continue;
+                // An already consumed text frame still prevents provider replay,
+                // even if its block or channel made the text unsuitable for display.
+                var value = bound ? text.GetString()! : string.Empty;
+                if (value.Contains('\0')) { publicBlock = -1; value = string.Empty; }
                 yield return value;
+            }
+            else if (type != "ping" || root.EnumerateObject().Count() != 1)
+                publicBlock = -1; // block stop, terminal metadata or unknown framing
         }
         CaptureUsage(request.Model, inputTokens, outputTokens, cachedTokens);
     }
@@ -204,9 +246,10 @@ public sealed class AnthropicModelProvider(
         // Anthropic separates text blocks from private thinking and tool_use.
         // Only the single explicitly public block can supply an update.
         var root = document.RootElement;
-        return new(ReadText(root), calls)
+        var answer = ReadText(root);
+        return new(answer, calls)
         {
-            HasPublicAssistantText = ProviderHttp.CanReportUpdates(request) && calls.Count > 0 &&
+            HasPublicAssistantText = answer.Length > 0 && ProviderHttp.CanReportUpdates(request) && calls.Count > 0 &&
                 root.TryGetProperty("role", out var role) && role.ValueKind == JsonValueKind.String &&
                 role.ValueEquals("assistant") &&
                 root.EnumerateObject().Count(field => field.NameEquals("role") || field.NameEquals("content")) == 2 &&
@@ -387,14 +430,39 @@ public sealed class AnthropicModelProvider(
     private static long? ReadInt64(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : null;
 
-    /// <summary>
-    /// Performs the read text step owned by this component.
-    /// </summary>
+    // SSE envelopes use event types rather than message/block types.
+    // Only the exact native fields are eligible. Extra or duplicate
+    // discriminators cannot turn a private block into a public delta.
+    private static bool HasEnvelope(JsonElement node, string payload, bool indexed) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty("type", out var type) &&
+        type.ValueKind == JsonValueKind.String && node.TryGetProperty(payload, out _) &&
+        (!indexed || node.TryGetProperty("index", out _)) &&
+        node.EnumerateObject().Count() == (indexed ? 3 : 2);
+
+    private static bool TryBlockIndex(JsonElement frame, out int index)
+    {
+        index = -1;
+        return frame.TryGetProperty("index", out var number) && number.ValueKind == JsonValueKind.Number &&
+            number.TryGetInt32(out index) && index >= 0;
+    }
+
+    private static bool IsPublicMessage(JsonElement root) =>
+        ProviderHttp.IsPublicTextChannel(root, "assistant") &&
+        (!root.TryGetProperty("type", out var type) || type.ValueEquals("message"));
+
+    private static string? PublicTextBlock(JsonElement block)
+    {
+        if (!ProviderHttp.IsPublicTextChannel(block, "assistant", part: true, requireType: true) ||
+            !block.GetProperty("type").ValueEquals("text") ||
+            !block.TryGetProperty("text", out var text) || text.ValueKind != JsonValueKind.String) return null;
+        var value = text.GetString()!;
+        return value.Contains('\0') ? null : value;
+    }
+
     private static string ReadText(JsonElement root)
     {
-        if (!root.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) return string.Empty;
-        return string.Concat(content.EnumerateArray()
-            .Where(block => block.TryGetProperty("type", out var type) && type.GetString() == "text" && block.TryGetProperty("text", out _))
-            .Select(block => block.GetProperty("text").GetString()));
+        if (!IsPublicMessage(root) || !root.TryGetProperty("content", out var content) ||
+            content.ValueKind != JsonValueKind.Array) return string.Empty;
+        return string.Concat(content.EnumerateArray().Select(PublicTextBlock));
     }
 }
