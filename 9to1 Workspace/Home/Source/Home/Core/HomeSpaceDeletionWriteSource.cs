@@ -616,7 +616,8 @@ public sealed class HomeSpaceDeletionActionPolicySource : IHomeActionPolicySourc
 {
     public HomePermissionActionPolicy? TryGet(string appId, string actionId) =>
         appId == HomeSpaceDeletionWriteSource.TargetApp && HomeSpaceDeletionWriteSource.IsSupportedAction(actionId)
-            ? new(HomePermissionRisk.Elevated, false, false, RequiresPerActionApproval: true) : null;
+            ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.Elevated, false, false,
+                RequiresPerActionApproval: true) : null;
 }
 
 /// <summary>Trusted deferred source slot only. An uncomposed retained-owner
