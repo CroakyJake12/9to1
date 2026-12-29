@@ -48,6 +48,7 @@ public sealed class HavenChatSpaceTurnExecutor(
                 { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false } &&
                 _sessions.SupportsPersistedChatInputAdmission
             ? new PersistedChatInputIntent(request.Conversation, branch, request.AttachmentIds)
+                { ExpectedComposerOptions = request.Options?.Saved }
             : null;
         if (admittedInput is not null) request = request with { AttachmentIds = admittedInput.AttachmentIds };
         var originalSource = request.OriginalSource ??
@@ -117,7 +118,8 @@ public sealed class HavenChatSpaceTurnExecutor(
         if (files is not null) options = files.Bind(options);
         var turn = new ChatTeamTurn(coordination, ids, request.ActionMode,
             request.EligibleModels, request.InputAccepted, progress, request.OriginalSource ??
-                throw new InvalidOperationException("The original team send is no longer active."));
+                throw new InvalidOperationException("The original team send is no longer active."))
+            { ExpectedComposerOptions = request.Options?.Saved };
         return await _sessions.SendCollaborativeOnBranchAsync(turn, request.Prompt, request.Model,
             _preferences.DefaultEffort, request.ToolGrant, request.DirectedParticipantIds, request.DirectedToAllAgents,
             options, _preferences.FilePermission, _preferences.CommandPermission,

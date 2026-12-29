@@ -751,6 +751,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         _publishedResearchRoute = null;
         _publishedShoppingRoute = null;
         _routeEpoch++;
+        chat.RetireSessionActionOverride();
         if (_historyOriginalActor is { } actor)
         {
             if (_services.GetService<HomeModelOutcomes>() is { } outcomes)
@@ -1090,6 +1091,21 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
     }
 
+    private HavenOS.Apps.Spaces.Chat.ChatBranchOptionsOwner CreateOptionsOwner(Func<bool> originalPage)
+    {
+        var actor = _historyOriginalActor ?? throw new SpacesHistoryAuthorityRefusal("Reopen the original Spaces profile.");
+        return new(_services.GetRequiredService<IConversationRepository>(), actor, token => OnUiAsync(async () =>
+        {
+            bool Current() => CanUseModelControls(actor) && originalPage();
+            if (!Current()) throw new UnauthorizedAccessException("Reopen the original chat.");
+            var epoch = _routeEpoch;
+            var authority = await ReadHistoryHomeAuthorityAsync(token);
+            if (!Current() || epoch != _routeEpoch || authority.Actor != actor)
+                throw new UnauthorizedAccessException("The chat changed before the options were applied.");
+            return authority.Actor;
+        }));
+    }
+
     private async Task<HistoryHomeAuthority> ReadHistoryHomeAuthorityAsync(CancellationToken token)
     {
         var actor = _historyOriginalActor
@@ -1346,6 +1362,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
             page.StorageReviewActor = _historyOriginalActor;
+            page.BindHostedOptions(CreateOptionsOwner(() => ReferenceEquals(_publishedChatRoute?.Page, page) &&
+                ReferenceEquals(_chatPage, page)));
             page.CanReviewStorage = () =>
             {
                 lock (_gate) return IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);

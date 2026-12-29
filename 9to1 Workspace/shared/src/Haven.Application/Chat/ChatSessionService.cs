@@ -719,7 +719,7 @@ public sealed partial class ChatSessionService(
                 if (!saved.IsSingleModel)
                     throw new InvalidOperationException("This chat now uses a team. Open the current roster before sending.");
                 admittedInput = new PersistedChatInputIntent(conversation, branch, admittedInput.AttachmentIds)
-                    { Coordination = saved };
+                    { Coordination = saved, ExpectedComposerOptions = admittedInput.ExpectedComposerOptions };
             }
             branchAttachmentIds = admittedInput.AttachmentIds;
         }

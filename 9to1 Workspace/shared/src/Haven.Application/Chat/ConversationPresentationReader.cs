@@ -16,6 +16,10 @@ public sealed record ConversationPresentationSnapshot(
     ConversationDraft? Draft,
     bool CanonicalBranchSequence)
 {
+    /// <summary>Captured with the exact branch. This carries no action grant.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ConversationComposerOptions? ComposerOptions { get; init; }
+
     /// <summary>Only attachments that are part of the shown branch/ancestor's visible
     /// messages, or an exact current/unbound legacy pending attachment. Internal
     /// callers needing to preserve an outgoing branch's draft may still use the

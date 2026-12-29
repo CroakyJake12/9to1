@@ -10,8 +10,9 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// rather than swallowed, and unsupported commands fail honestly instead of masquerading as
 /// successful no-ops.
 /// </summary>
-internal sealed class ChatSpaceComposerSource : IChatComposerSource
+internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOptionsSource
 {
+    public HostedOptionsPort? OptionsPort { get; set; }
     private readonly Func<ChatSpaceViewState> _state;
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
     private readonly Func<IChatComposerInputPort?>? _inputPort;

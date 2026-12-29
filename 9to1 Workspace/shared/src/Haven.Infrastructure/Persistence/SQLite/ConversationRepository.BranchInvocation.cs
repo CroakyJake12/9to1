@@ -56,6 +56,9 @@ public sealed partial class ConversationRepository
 
         var current = await GetCurrentBranchIdAsync(connection, transaction, actual.Id, cancellationToken).ConfigureAwait(false);
         if (current != intent.BranchId) return new(null, PersistedChatInputRefusal.BranchChanged);
+        if (intent.ExpectedComposerOptions is { } options && options != await ReadComposerOptionsAsync(
+            connection, transaction, actual.Id, intent.BranchId, cancellationToken).ConfigureAwait(false))
+            return new(null, PersistedChatInputRefusal.ComposerOptionsChanged);
         if (intent.Coordination is { } coordination)
         {
             var currentRoster = await AssistantTeamStore.ReadCurrentAsync(connection, transaction, actual,

@@ -83,7 +83,11 @@ public sealed record ChatSpaceModelInventory(
 
 public sealed record ChatSpaceThreadSettings(
     ChatActionMode ActionMode,
-    GenerativeUiResponseMode ResponseMode);
+    GenerativeUiResponseMode ResponseMode)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatBranchOptions? Original { get; init; }
+}
 
 public sealed record ChatSpaceDualModelState(
     bool IsActive,
@@ -178,6 +182,8 @@ public sealed record ChatSpaceTurnRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public Action<Action>? OriginalSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatBranchOptions? Options { get; init; }
     public string? CatalogueReferencesJson { get; init; }
 }
 
@@ -201,6 +207,8 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public Action<Action>? OriginalSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatBranchOptions? Options { get; init; }
     public ChatCoordinationSnapshot? Coordination { get; init; }
     public IReadOnlyList<ModelDescriptor> EligibleModels { get; init; } = [];
     public IReadOnlyList<ChatSpaceToolReference> SelectedTools { get; init; } = [];

@@ -358,6 +358,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _conversation = CreateConversation(mode.BaseMode);
         TrackUnpublishedFreshChat(_conversation);
         RecordOriginalConversationTransition();
+        _chatOptions = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _scene.SetComposerPlaceholder(mode.Key switch
@@ -386,6 +387,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _modeDefinition = null;
         _conversation = CreateConversation(HavenMode.Tasks);
         RecordOriginalConversationTransition();
+        _chatOptions = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _scene.SetComposerPlaceholder("Describe your task");
@@ -872,6 +874,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         _activeAgent = null;
         _activeInstructions.Clear();
+        _chatOptions = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _registeredContextOverride = null;
@@ -919,6 +922,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             await AwaitChatOriginalAsync(DemandOriginalPersistedSnapshotCurrentAsync(presentation, conversation, requireDraftRevision: false));
             DemandOriginalChatPublication();
             _conversation = presentation.Conversation;
+            RestoreHostedOptions(presentation);
             _messages.AddRange(presentation.Messages);
             RestorePersistedResponseFailureOriginalUi();
         }
@@ -948,10 +952,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 SetProjectionStatus($"{PromptCatalog.DisplayName(instruction)} added.");
                 break;
             case ChatActionMode actionMode:
+                if (CurrentHostedOptions() is not null) throw new InvalidOperationException("Save changes in chat options.");
                 _chatActionModeOverride = actionMode;
                 SetProjectionStatus($"{ActionModeLabel(actionMode)} for this chat.");
                 break;
             case GenerativeUiResponseMode responseMode:
+                if (CurrentHostedOptions() is not null) throw new InvalidOperationException("Save changes in chat options.");
                 _chatGenerativeUiResponseModeOverride = responseMode;
                 SetProjectionStatus($"{VisualResponseModeLabel(responseMode)} for this chat.");
                 break;
@@ -1847,6 +1853,44 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         OriginalResponseRegeneration? regeneration = null, ModelOutcome? outcome = null)
     {
         var instruction = originalInstruction;
+        var originalOptions = CurrentHostedOptions();
+        if (_chatOptionsOwner is { } optionsOwner && UsesSharedPersistedChatSnapshot(originalConversation))
+        {
+            var inputRevision = Volatile.Read(ref _originalComposerRevision);
+            var before = originalOptions;
+            var problem = await AwaitChatOriginalAsync(HostedOptionsPort.AttemptAsync(async () =>
+            {
+                // A regeneration can create a new branch without reloading the page.
+                // Adopt only that exact branch and retire all session overrides.
+                if (regeneration is not null && before?.Branch.Id != regeneration.BranchId)
+                {
+                    var snapshot = await ReadOriginalPersistedChatSnapshotAsync(originalConversation, waitForDraftWrites: true);
+                    if (snapshot.CurrentBranch.Id != regeneration.BranchId)
+                        throw new ConversationComposerOptionsConflictException();
+                    await DemandOriginalPersistedSnapshotCurrentAsync(snapshot, originalConversation);
+                    DemandOriginalChatPublication();
+                    if (!ReferenceEquals(before, CurrentHostedOptions()))
+                        throw new ConversationComposerOptionsConflictException();
+                    RestoreHostedOptions(snapshot);
+                    originalOptions = CurrentHostedOptions() ?? throw new ConversationComposerOptionsConflictException();
+                }
+                if (originalOptions is { } observed)
+                {
+                    lock (_originalDraftGate)
+                        if (_originalDraftBranches.TryGetValue(originalConversation.Id, out var shown) && shown != observed.Branch.Id)
+                            throw new ConversationComposerOptionsConflictException();
+                    await optionsOwner.DemandCurrentAsync(observed, RequireChatOriginal().Token);
+                }
+            }));
+            if (_conversation.Id != originalConversation.Id || _originalPresentationGeneration != originalGeneration) return;
+            if (problem is not null || !ReferenceEquals(originalOptions, CurrentHostedOptions()) ||
+                regeneration is null && (Volatile.Read(ref _originalComposerRevision) != inputRevision ||
+                    !string.Equals(_composerInput.Text.Trim(), instruction, StringComparison.Ordinal)))
+            {
+                SetProjectionStatus(problem ?? "The chat changed. Check the draft and options before sending.");
+                return;
+            }
+        }
         // Snapshot the choice at admission. A new task has its own durable
         // identity. A temporary chat or a Just Chat restriction must never
         // become a persisted tool-using task through this shortcut.
@@ -2184,7 +2228,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     return;
                 }
                 ConversationPresentationReader.DemandSameScope(acceptedSend.Target, originalConversation);
-                admittedPersistedInput = new(acceptedSend.Target, branch, acceptedSend.Consumed.AttachmentIds);
+                admittedPersistedInput = new(acceptedSend.Target, branch, acceptedSend.Consumed.AttachmentIds)
+                {
+                    // Newly published drafts can have a branch before their first
+                    // reload. Only a genuinely absent settings row matches them.
+                    ExpectedComposerOptions = originalOptions?.Saved ?? (_chatOptionsOwner is null ? null :
+                        ConversationComposerOptions.Initial(acceptedSend.Target.Id, branch))
+                };
             }
             else if (!acceptedSend.Consumed.LocallyMinted)
             {
@@ -3611,6 +3661,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         RecordOriginalConversationTransition();
         _activeAgent = null;
         _activeInstructions.Clear();
+        _chatOptions = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _registeredContextOverride = null;
