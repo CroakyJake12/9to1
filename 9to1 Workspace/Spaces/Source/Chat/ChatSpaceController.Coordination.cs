@@ -10,6 +10,13 @@ public interface IChatSpaceRosterSource
     Task<CollaborativeConversation> ResolveRosterAsync(Conversation conversation, AssistantTeam roster, CancellationToken token);
 }
 
+/// <summary>Legacy general chats have no Space ID. The Assistant owner alone
+/// can tell which of them are the backing stores of a personal assistant.</summary>
+public interface IChatReservedConversationSource
+{
+    Task<IReadOnlySet<Guid>> ReadReservedChatIdsAsync(CancellationToken token);
+}
+
 public sealed partial class HavenChatSpaceBackend : IChatCoordinationStore
 {
     private IChatCoordinationStore Coordination => (conversations as IConversationCoordinationSource)?.Coordination

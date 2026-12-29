@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Runtime.ExceptionServices;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -138,26 +139,54 @@ internal sealed partial class AssistantCanonicalMembershipSource
         return new(Identity(home, row), row.Revision, metadata.Kind, metadata.Configuration, capabilities);
     }
 
-    internal static async Task<AssistantCatalogueObservation> ReadRosterAsync(HomePersonalDenFactory source,
-        AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token)
+    private static async Task<T> ReadPersonalAsync<T>(HomePersonalDenFactory source,
+        AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token,
+        Func<HomePersonalDenSession, Task<T>> read)
     {
         var home = await Take(() => source.OpenWithinOriginalSourceAsync(scope, retain, token), scope, retain).ConfigureAwait(false);
         if (home.Actor != expected) throw new AssistantCommandRefusedException("The current Home profile changed.");
-        var rows = await Take(() => home.Den.ListAsync<AgentDefinitionRecord>(PersonalNamespace, token),
-            scope, retain).ConfigureAwait(false);
+        var result = await Take(() => read(home), scope, retain).ConfigureAwait(false);
         var current = await Take(() => source.OpenWithinOriginalSourceAsync(scope, retain, token), scope, retain).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (current.Actor != expected || home.DenId != current.DenId)
             throw new AssistantCommandRefusedException("The Home profile or personal Den changed while reading the roster.");
-        // This reader observes configured identities only. No presentation-owned
-        // capability, memory, project or conversation rights travel with a roster.
-        IReadOnlyList<AssistantCapabilityObservation> features = Array.AsReadOnly(new[]
+        return result;
+    }
+
+    internal static Task<IReadOnlySet<Guid>> ReadReservedChatsAsync(HomePersonalDenFactory source,
+        AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+        ReadPersonalAsync<IReadOnlySet<Guid>>(source, expected, scope, retain, token, async home =>
         {
-            new AssistantCapabilityObservation("Definitions", AssistantSupportState.Available, "Current Home profile")
+            var sessions = await Take(() => home.Den.ListAsync<SessionRecord>(PersonalNamespace, token), scope, retain)
+                .ConfigureAwait(false);
+            var ids = new HashSet<Guid>();
+            foreach (var session in sessions)
+            {
+                if (session.NamespaceId != PersonalNamespace ||
+                    !Guid.TryParseExact(session.ConversationId, "D", out var id) || session.Id != SessionId(id)) continue;
+                // A pending or retired membership also reserves its exact backing
+                // conversation. Never expose it as general Chat after an archive.
+                if (ReadMetadata<MembershipMetadata>(session, SessionKey) is { Schema: 1 } membership &&
+                    membership.OriginalConversation.Id == id) ids.Add(id);
+            }
+            return ids.ToFrozenSet();
         });
+
+    internal static Task<AssistantCatalogueObservation> ReadRosterAsync(HomePersonalDenFactory source,
+        AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+        ReadPersonalAsync<AssistantCatalogueObservation>(source, expected, scope, retain, token, async home =>
+        {
+            var rows = await Take(() => home.Den.ListAsync<AgentDefinitionRecord>(PersonalNamespace, token), scope, retain)
+                .ConfigureAwait(false);
+            // This reader observes configured identities only. No presentation-owned
+            // capability, memory, project or conversation rights travel with a roster.
+            IReadOnlyList<AssistantCapabilityObservation> features = Array.AsReadOnly(new[]
+            {
+                new AssistantCapabilityObservation("Definitions", AssistantSupportState.Available, "Current Home profile")
+            });
         return new(Array.AsReadOnly(rows.Where(IsConfigured)
             .Select(row => ProjectDefinition(home, row, features)).ToArray()), features);
-    }
+    });
     internal static AssistantIdentity Identity(HomePersonalDenSession home, DenRecord row) => new(home.DenId, row.NamespaceId, row.Id);
     internal static T? ReadMetadata<T>(DenRecord row, string key) where T : class =>
         row.ExtensionData?.TryGetValue(key, out var json) == true ? json.Deserialize<T>(DenJson.Options) : null;

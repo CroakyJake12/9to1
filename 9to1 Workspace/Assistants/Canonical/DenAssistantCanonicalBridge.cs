@@ -74,6 +74,12 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantCanonicalBri
         AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
         AssistantCanonicalMembershipSource.ReadRosterAsync(source, expected, scope, retain, token);
 
+    /// <summary>Only backing identities for excluding Assistant-owned sessions
+    /// from legacy general Chat. Returns neither messages nor conversation grants.</summary>
+    public static Task<IReadOnlySet<Guid>> ReadReservedChatsAsync(HomePersonalDenFactory source,
+        AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+        AssistantCanonicalMembershipSource.ReadReservedChatsAsync(source, expected, scope, retain, token);
+
     public Task<AssistantCatalogueObservation> ListAsync(CancellationToken token = default) =>
         ReadCatalogueAsync(false, token);
 

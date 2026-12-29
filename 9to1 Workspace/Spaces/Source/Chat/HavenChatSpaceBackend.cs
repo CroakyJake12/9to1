@@ -66,16 +66,28 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         // Explicitly scoped queries filter by Space BEFORE the repository applies LIMIT.
         // Legacy unassigned general Chats remain readable only in built-in Chat. Neither
         // selecting Chat nor reading its history migrates or rewrites their saved IDs.
-        var rows = registry is null
-            ? await conversations.GetRecentInScopeAsync(ConversationScope.GeneralChat, maximum, cancellationToken).ConfigureAwait(false)
+        // Exclude only real memberships, before the page limit. A conversation
+        // named "Main" is still a normal chat when no Assistant owns its ID.
+        IReadOnlySet<Guid>? reserved = null;
+        async Task<IReadOnlyList<Conversation>> ReadOlderAsync(int count) => registry is null
+            ? await conversations.GetRecentInScopeAsync(ConversationScope.GeneralChat, count, cancellationToken).ConfigureAwait(false)
+            : await conversations.GetUnassignedGeneralChatsAsync(count, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Conversation> rows = registry is null ? []
             : await conversations.GetBySpaceAsync(SpaceId, maximum, cancellationToken).ConfigureAwait(false);
-        if (registry is not null && SpaceId == SpaceRegistry.ChatSpaceId)
+        if (registry is null || SpaceId == SpaceRegistry.ChatSpaceId)
         {
-            var legacy = await conversations.GetUnassignedGeneralChatsAsync(maximum, cancellationToken).ConfigureAwait(false);
-            rows = rows.Concat(legacy).DistinctBy(item => item.Id).ToArray();
+            var older = await ReadOlderAsync(maximum).ConfigureAwait(false);
+            if (older.Any(item => item.SpaceId is null) && turns is IChatReservedConversationSource owner)
+            {
+                reserved = await owner.ReadReservedChatIdsAsync(cancellationToken).ConfigureAwait(false);
+                if (older.Count == maximum && older.Any(item => reserved.Contains(item.Id)))
+                    older = await ReadOlderAsync(checked(maximum + reserved.Count)).ConfigureAwait(false);
+            }
+            rows = rows.Concat(older).DistinctBy(item => item.Id).ToArray();
         }
         var result = new List<Conversation>();
-        foreach (var row in rows.Where(IsMember).Where(item => !item.IsArchived && !item.IsTemporary))
+        foreach (var row in rows.Where(IsMember).Where(item => !item.IsArchived && !item.IsTemporary &&
+            reserved?.Contains(item.Id) != true))
         {
             var current = await conversations.GetAsync(row.Id, cancellationToken).ConfigureAwait(false);
             if (current is not null && IsMember(current) && !current.IsArchived && !current.IsTemporary)
@@ -573,7 +585,9 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var current = await conversations.GetAsync(conversationId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Chat '{conversationId}' was not found.");
         cancellationToken.ThrowIfCancellationRequested();
-        if (current.Id != conversationId || !IsMember(current) || current.IsArchived)
+        if (current.Id != conversationId || !IsMember(current) || current.IsArchived ||
+            current.SpaceId is null && turns is IChatReservedConversationSource owner &&
+            (await owner.ReadReservedChatIdsAsync(cancellationToken).ConfigureAwait(false)).Contains(current.Id))
             throw new InvalidOperationException("The conversation is not available in the selected Space.");
         await RequireActiveSpaceAsync(cancellationToken).ConfigureAwait(false);
         return current;
