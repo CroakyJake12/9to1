@@ -88,6 +88,24 @@ public sealed class StrataLoopbackModelProvider(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         if (!document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return [];
+        // The service reports one primary context and the explicit probe
+        // exercises only that model. Discovery may also list independent
+        // models and aliases. A duplicate routing name cannot inherit proof.
+        var serviceModels = status.Models.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ambiguous = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in data.EnumerateArray())
+        {
+            if (Text(row, "id") is not { Length: > 0 and <= 1024 } key) continue;
+            if (!seen.Add(key) || row.EnumerateObject().Count(p => p.NameEquals("id")) != 1 ||
+                row.EnumerateObject().Count(p => p.NameEquals("alias_of")) > 1)
+                ambiguous.Add(key);
+            if (key.Equals(status.Model, StringComparison.OrdinalIgnoreCase) &&
+                (key != status.Model || row.TryGetProperty("alias_of", out var target) && target.ValueKind != JsonValueKind.Null))
+                ambiguous.Add(key);
+        }
+        var primaryUnambiguous = !ambiguous.Contains(status.Model) &&
+            status.Models.Count(name => name.Equals(status.Model, StringComparison.OrdinalIgnoreCase)) == 1;
         var models = new List<ProviderModelDescriptor>();
         foreach (var item in data.EnumerateArray())
         {
@@ -98,9 +116,13 @@ public sealed class StrataLoopbackModelProvider(
             if (item.TryGetProperty("status", out var state) && Text(state, "value") is { } value && value != "loaded") continue;
             int? context = null;
             if (item.TryGetProperty("meta", out var meta) && meta.TryGetProperty("n_ctx", out var window) && window.ValueKind == JsonValueKind.Number && window.TryGetInt32(out var actual) && actual > 0) context = actual;
-            context ??= status.Context;
+            var primary = primaryUnambiguous && id == status.Model;
+            var directAlias = primaryUnambiguous && aliasOf == status.Model &&
+                !serviceModels.Contains(id) && !ambiguous.Contains(id);
+            if (primary || directAlias) context ??= status.Context;
             var capabilities = new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming };
-            if (status.Fingerprint is { } fingerprint && Volatile.Read(ref _toolsFingerprint) == fingerprint) capabilities.Add(ToolCapability.Tools);
+            if (primary && status.Fingerprint is { } fingerprint && Volatile.Read(ref _toolsFingerprint) == fingerprint)
+                capabilities.Add(ToolCapability.Tools);
             // ModelDescriptor's legacy zero-size sentinel means not reported by this HTTP catalogue.
             models.Add(new(Id, true, new(id, 0, "Strata", "", "", capabilities, DateTimeOffset.UtcNow), context, id));
         }
