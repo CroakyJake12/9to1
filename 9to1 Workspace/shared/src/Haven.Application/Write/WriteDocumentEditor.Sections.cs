@@ -253,6 +253,7 @@ public sealed partial class WriteDocumentEditor
     /// <summary>Sets the selected section's header or footer text as one undoable edit (s8.B.b.ii.9).</summary>
     public bool SetSectionHeaderFooter(bool header, string? text)
     {
+        if (!AllowsDirectEdit) return false;
         var section = SelectedSection;
         if (section is null) return false;
         var next = text ?? string.Empty;

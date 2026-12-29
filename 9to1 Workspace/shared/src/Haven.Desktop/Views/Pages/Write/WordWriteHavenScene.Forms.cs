@@ -845,30 +845,84 @@ internal sealed partial class WordWriteHavenScene
         }, CloseForm);
     }
 
+    // A header/footer form is an explicit in-session editing intent. A temporary
+    // host freeze or a mode change invalidates it even if Edit is later restored.
+    private long _headerFooterAdmissionEpoch;
+    private sealed record HeaderFooterFormOwner(Container Layer, WriteDocumentEditor Editor,
+        NotesSection Section, NotesBlock ScopeBlock, bool IsHeader, string InitialText, long AdmissionEpoch);
+
+    private bool CanEditHeaderFooter(WriteDocumentEditor editor) => !_disposed && !_retiring &&
+        !_hostReadOnly && _editMode == WriteEditMode.Edit && ReferenceEquals(_editor, editor) && editor.AllowsDirectEdit;
+
+    private bool IsCurrentHeaderFooterForm(HeaderFooterFormOwner owner) => !_disposed && !_retiring &&
+        ReferenceEquals(_formLayer, owner.Layer) && ReferenceEquals(owner.Layer.Parent, Root);
+
+    private static NotesBlock? HeaderFooterScopeBlock(WriteDocumentEditor editor, NotesSection section)
+    {
+        var sections = editor.Document.Sections.Where(candidate => candidate.Id == section.Id).Take(2).ToArray();
+        if (sections.Length != 1 || !ReferenceEquals(sections[0], section)) return null;
+        var block = section.Pages.Where(page => editor.PageScopeId is null || page.Id == editor.PageScopeId)
+            .SelectMany(page => page.Blocks).FirstOrDefault();
+        if (block is null || !editor.Blocks().Any(candidate => ReferenceEquals(candidate, block))) return null;
+        // SelectedSection uses the selected block ID. Refuse an ambiguous ID anywhere
+        // in the document before selecting, rather than falling back to another section.
+        var matching = editor.Document.Sections.SelectMany(candidate => candidate.Pages)
+            .SelectMany(page => page.Blocks).Where(candidate => candidate.Id == block.Id).Take(2).ToArray();
+        return matching.Length == 1 && ReferenceEquals(matching[0], block) ? block : null;
+    }
+
     internal void OpenHeaderFooterForm(Guid sectionId, bool isHeader)
     {
-        if (_editor is null) return;
-        var section = _editor.Document.Sections.FirstOrDefault(value => value.Id == sectionId);
-        if (section is null) return;
+        if (_editor is not { } editor || !CanEditHeaderFooter(editor)) return;
+        var section = editor.Document.Sections.FirstOrDefault(value => value.Id == sectionId);
+        if (section is null || HeaderFooterScopeBlock(editor, section) is not { } scopeBlock) return;
+        var initialText = isHeader ? section.Header : section.Footer;
+        var epoch = _headerFooterAdmissionEpoch;
         BeginForm(isHeader ? "Edit header" : "Edit footer", $"Section '{section.Title}'. Header and footer text use the document content; page numbers stay fields.", "Write.HeaderFooterForm.");
+        var owner = new HeaderFooterFormOwner(_formLayer!, editor, section, scopeBlock, isHeader, initialText, epoch);
         var text = Field("Write.Form.HeaderFooterText", isHeader ? "Header text" : "Footer text", isHeader ? "Header text" : "Footer text");
-        text.Text = isHeader ? section.Header : section.Footer;
+        text.Text = initialText;
         _formPanel!.Add(text);
-        AddFormErrorAndButtons("Save", () =>
+        AddFormErrorAndButtons("Save", () => SaveHeaderFooterForm(owner, text.Text), () =>
         {
-            var firstBlock = section.Pages.SelectMany(page => page.Blocks).FirstOrDefault();
-            if (firstBlock is not null) _editor!.SelectBlock(firstBlock.Id);
-            if (_editor!.SetSectionHeaderFooter(isHeader, text.Text))
-            {
-                CloseForm();
-                RebuildAll();
-                SetStatus(isHeader ? "Header updated." : "Footer updated.");
-            }
-            else
-            {
-                ShowFormError("No change was made. The current text is retained.");
-            }
-        }, CloseForm);
+            if (IsCurrentHeaderFooterForm(owner)) CloseForm();
+        });
+    }
+
+    private void SaveHeaderFooterForm(HeaderFooterFormOwner owner, string? text)
+    {
+        if (!IsCurrentHeaderFooterForm(owner)) return;
+        if (!CanEditHeaderFooter(owner.Editor) || owner.AdmissionEpoch != _headerFooterAdmissionEpoch ||
+            !ReferenceEquals(HeaderFooterScopeBlock(owner.Editor, owner.Section), owner.ScopeBlock) ||
+            !string.Equals(owner.IsHeader ? owner.Section.Header : owner.Section.Footer, owner.InitialText, StringComparison.Ordinal))
+        {
+            ShowFormError("The section or editing access changed. Close and reopen this form; your text hasn't been applied.");
+            return;
+        }
+        var next = text ?? string.Empty;
+        if (string.Equals(owner.InitialText, next, StringComparison.Ordinal))
+        {
+            ShowFormError("No change was made. The current text is retained.");
+            return;
+        }
+
+        owner.Editor.SelectBlock(owner.ScopeBlock.Id);
+        if (!ReferenceEquals(owner.Editor.SelectedSection, owner.Section) ||
+            !owner.Editor.SetSectionHeaderFooter(owner.IsHeader, next))
+        {
+            ShowFormError("No change was made. The current text is retained.");
+            return;
+        }
+        // The edit was made to the exact admitted owner. Do not publish a status
+        // or dismiss any replacement form if a synchronous observer retired it.
+        if (!IsCurrentHeaderFooterForm(owner) || !CanEditHeaderFooter(owner.Editor) ||
+            owner.AdmissionEpoch != _headerFooterAdmissionEpoch) return;
+        CloseForm();
+        if (_formLayer is not null || owner.Layer.Parent is not null || !CanEditHeaderFooter(owner.Editor) ||
+            owner.AdmissionEpoch != _headerFooterAdmissionEpoch) return;
+        RebuildAll();
+        if (_formLayer is null && CanEditHeaderFooter(owner.Editor) && owner.AdmissionEpoch == _headerFooterAdmissionEpoch)
+            SetStatus(owner.IsHeader ? "Header updated." : "Footer updated.");
     }
 
     internal bool RestoreFromSnapshot(NotesDocument snapshot)
