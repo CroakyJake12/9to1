@@ -150,7 +150,8 @@ public sealed class StrataLoopbackModelProvider(
         };
         using var response = await client.PostAsJsonAsync("chat/completions", request, ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         var valid = MatchesProbe(document.RootElement, nonce);
         var after = await ReadStatusAsync(client, cancellationToken).ConfigureAwait(false);
         valid = valid && after.Loaded && after.Fingerprint == before.Fingerprint;
@@ -173,12 +174,18 @@ public sealed class StrataLoopbackModelProvider(
 
     private static bool MatchesProbe(JsonElement root, string nonce)
     {
-        if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return false;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
+            choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return false;
         var choice = choices[0];
         if (Text(choice, "finish_reason") != "tool_calls" || !choice.TryGetProperty("message", out var message) ||
-            !message.TryGetProperty("tool_calls", out var calls) || calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1) return false;
+            message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("tool_calls", out var calls) ||
+            calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1) return false;
         var call = calls[0];
-        if (!call.TryGetProperty("function", out var function) || Text(function, "name") != "echo_probe" || Text(function, "arguments") is not { } arguments) return false;
+        // The live OpenAI-compatible reader requires an identified function
+        // call. A marker alone cannot correlate a result with this request.
+        if (Text(call, "id") is not { Length: > 0 and <= 512 } id || id.Trim() != id || id.Any(char.IsControl) ||
+            !call.TryGetProperty("function", out var function) || Text(function, "name") != "echo_probe" ||
+            Text(function, "arguments") is not { } arguments) return false;
         try
         {
             using var parsed = JsonDocument.Parse(arguments); var args = parsed.RootElement;
