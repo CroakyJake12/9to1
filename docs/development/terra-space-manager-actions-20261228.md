@@ -355,3 +355,134 @@ diagnostic act on a private store copy to prove stale no-draft/expected revision
 refusals and exact source retention. The original Windows/Android/alternate
 `NativeSpacesPage` remains source/compile-only; permanent Delete remains
 intentionally disabled pending real durable deletion composition.
+
+## Corrected Manager actual acceptance evidence (3d04a76c)
+
+Exact clean source `3d04a76c7faba75b725e84a05b9bafcf89e72aca` guarded offline
+Release exited 0 in 168.8 s, minimum available RAM 17,191 MiB (8,192 MiB guard),
+zero errors, one pre-existing WebRtcVad native warning. SDK custody explicitly
+released before actual UI; no subsequent compile or acquisition. Evidence root
+`/tmp/dot-terra-manager-ui-20261228.DNHmwj/correction-run/evidence`; fresh owner-only
+synthetic profile and private Xvfb :249, then cold :250; no live display/profile,
+inference, web, provider setup or production deletion. The prior failed :246
+profile remains unforced and unchanged.
+
+Actual route receipts `route-owner-receipt-36e6b8b866134386bb9723156d379bc2.json`,
+`route-owner-receipt-6a0252fc9f834d0085f74215d8ad63b2.json`, and cold
+`route-owner-receipt-8ecb06ecddb54ae5983c8b240cb1b9f9.json` observe
+UnifiedWorkspaceHost → SpacesBrowseAppContentFactory →
+SpacesBrowseAppContentSession → actual SpacesHomePage and SpaceBuilder
+dispatcher. Haven MVID `1f059ab9-ce81-4917-8382-7c84e09e1dc6`, Spaces MVID
+`f83969fb-519d-4fd6-90f4-bf9ec4dfdd0e`. Embedded authored layout hashes
+`c26922bad79c0cfac054a80acd1525765f4a9c47bc0e943186f5a1d33a518411`
+(SpacesHome) and
+`db3698ac718efc4173a8e88d0a628bff9cb2c34bb6fa0d1d5e89d57e4ee192fc`
+(Builder) equal exact `git show 3d04a76c` source hashes. The alternate native
+MainView manager remains **not actually mounted** here, source/compile-only.
+
+### Actual product UI and persisted synthetic source evidence
+
+- Create ordinary exact `db07f71a-2ff3-4155-8111-e2a7c5e8f3bd`.
+  Save draft `Terra Manager Corrective`: registry/active1, draft2; pending
+  settings show explicit saved-draft reason and visibly disabled Add source
+  (12–13). Actual click: no picker, no interrupted toast, exact settings.json
+  SHA and projected rows unchanged. Actual Edit details reopened same saved
+  Builder immediately (14), then explicit Activate→registry/active2 draft3
+  (15). Reproduction of the original P0 unavailable-click→unclosable route
+  is now negative under actual ordinary pointer interaction.
+- Actual Add source now invokes genuine xdg-desktop-portal-gnome dialog (18).
+  **Separate P1 defect preserved**: when entering location text through native
+  autocomplete, the picker returned incomplete nonexistent synthetic
+  `.../fixtures/manager-source-`, and the app accepted that metadata as a
+  read-only reference (20, 23). No local file existed or was opened. Removed
+  only that accidental synthetic row twice through actual UI (21, 24). Do
+  not count this as valid-source success. Picker result existence/regular-file
+  availability must be checked at the platform-selection adapter, not by
+  weakening the registry CAS or changing explicit offline-reference policy.
+- Real picker success with exact existing A: full path visibly pasted into
+  actual native location field, read-only option checked, field committed;
+  screenshots 25–27 show exact result and actual Manager reference. Exact
+  persisted path equality, File.Exists=true and permission0 (ReadOnly);
+  registry/active7. Cancel of a real later invocation (28) left full
+  settings SHA unchanged. Same actual picker for B (29–30): both existing
+  exact source paths, both requested read-only, registry/active8. No file
+  streams or source use; fixture files SHA byte-identical throughout.
+- **Separate retained Builder freshness UX issue**: Edit details after active
+  reference updates initially reopened stale retained configuration revision.
+  Real synthetic edit Save correctly refused with exact “This Space changed
+  elsewhere. Your draft is unchanged. Discard changes and reload to use the
+  saved version.” Close decision (33); Cancel and explicit Discard/Reload
+  (34–36) preserved exact stored SHA and both files. Re-entered synthetic
+  edit using the actual reloaded editor; Save succeeded draft4, active8
+  unchanged (37). The stale CAS protected data correctly; automatically
+  overwriting or waiving CAS is not an acceptable freshness fix.
+- With saved draft and actual A+B rows, both Remove controls and Add visibly
+  disabled under same explicit reason (38). Attempted all three visible
+  disabled controls (39): full settings SHA and projection unchanged, no
+  interrupted toast, actual Edit details reopened (40). Explicit Activate→
+  registry/active9, draft5 cleared and both rows retained (41). Actual B
+  Remove→registry/active10, exact A only, no draft, both physical files
+  unchanged (42). Hosted-reference remove has no actual rendered fixture;
+  shared binding/source and storage local-file proof only for that route.
+- Actual Research Sources added exact A without inference/public web to built-in
+  `b1000000-0000-0000-0000-000000000003`, revision/active2 (43–46).
+  Existing Manager cached list stale until explicit normal app Reload
+  (47–49; separate freshness issue, no stale mutation). Actual Copy from
+  refreshed built-in settings succeeded: distinct custom `d487d733-a9cf-4e31-bbad-ce2bc6b6ea46`
+  `Research copy`, origin built-in ID, active/registry1, exact source row
+  equality, no copied shares, built-in revision2 unchanged (50,52; exact JSON
+  assertion). Actual Archive→registry2/active1; Restore→registry3/active1,
+  same ID and A retained, both original source files unchanged (53–55).
+- Actual current original Builder dirty edit “TERRA DIRTY CLOSE ONLY - NEVER
+  SAVE” → tab Close presents real Save/Discard/Cancel (57–59). Cancel kept
+  exact unsaved text and byte-identical saved settings (60); second Close
+  explicit Discard of only synthetic unsaved change closed Spaces tab,
+  persisted rows identical (61–62). Ordinary whole-window close exit0
+  (63-normal-exit.txt). Cold startup on fresh :250 same exact profile
+  restored both IDs/names/revisions/references, original saved description
+  and A visible (64–66, exact projected metadata equality at entry); normal
+  window exit0 again (67-cold-normal-exit.txt). No Force quit. App logs contain
+  no retained CUI/close failures. Actual ordinary disabled-click and close
+  proof does not artificially force a queued stale CUI event or replace
+  the application's platform-modal picker; those race fences remain source
+  reviewed rather than simulated or claimed as direct UI race reproduction.
+
+### Exact compiled registry storage diagnostic (not UI)
+
+No new compiler/SDK invocation. The already compiled bounded
+`ObserveClosedRegistry.dll` (SHA256
+`ccb49f89ab27f35bc6300de2439651081eae62344fe00f21897f5f915660d177`)
+was reused with copied, byte-compared exact current production
+Haven.Application/Haven.Core/Haven.Infrastructure DLLs
+(`application-sha256.txt`, `diagnostic-bin.sha256`). Prior failed disposable
+diagnostic copy was renamed intact as explicitly approved to
+`../closed-store-copy-80b2dd-refused`; relative complete file hashes and modes
+before/after match. Its original failure receipt still stands. Only after both
+ordinary private app exits, copied the actual closed synthetic settings envelope
+to fresh diagnostic `../closed-store-copy`; no raw setting edits.
+
+Actual production owner diagnostic `68-closed-store-cas.log` exited 0:
+exact UI-created db07f71a registry/active10, draft5, A only. A second actual
+registry instance saved draft6 while registry/active10 unchanged; stale
+observed add B and remove A both refused exact typed draft revision conflict;
+legacy no-draft active add compatibility refused with explicit saved-draft
+reason; exact original active/ref/draft rows unchanged. Actual activation
+→active11, admitted B add→2 references, admitted A remove→1; both physical
+synthetic source files byte-identical. **Original closed app settings hash
+unchanged** before/after
+`9b779cfab7cee37c4b91d27ef7c92e1457aaaa00e6874483a283531b0e49c44c`;
+only diagnostic copy changed. Separate earlier refusal copy SHA/modes unchanged.
+
+### Corrected acceptance boundaries
+
+Actual generic Linux Manager ordinary pending-draft click/close P0 fixed and
+visible source controls/read-only picker, exact local add/remove, Copy,
+archive/restore, dirty close/cold reopen and production local CAS proved.
+The genuine picker-invalid metadata gap and stale retained Builder/Research
+catalogue freshness remain: not overall fully verified, no alternate native
+platform proof, no actual hosted source row or forced route-replacement
+picker race, no permanent Delete composition. No broad authority or lifecycle
+waiver. Observed 1440×900 Professional audit: design fidelity 8, layout 8,
+typography 8, color/contrast 8, surfaces 8, spacing 8, icons 8, shared
+consistency 8, usability 7, completeness 7 = **78/100, corrections required**;
+not a full multi-display/accessibility audit or release approval.
