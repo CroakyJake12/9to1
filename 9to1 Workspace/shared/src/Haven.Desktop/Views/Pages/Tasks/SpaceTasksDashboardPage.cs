@@ -27,6 +27,13 @@ public sealed class SpaceTasksDashboardPage : UserControl, IActivatablePage, IDi
     private readonly Func<SpaceTaskObservation, Task> _openExisting;
     private readonly Func<string, Task>? _startNew;
     private readonly Func<Task>? _openBlank;
+    // Only the actual mounted native shell binds the scoped opener. The public
+    // compatibility callbacks remain caller-owned and are not upgraded here.
+    internal sealed record OriginalNewWorkIntent(long Generation, long InstructionVersion, TaskShownScope ShownScope,
+        string? Instruction);
+    private Func<SpaceTasksDashboardPage, OriginalNewWorkIntent, Task<string?>>? _openOriginalScopedNewWork;
+    private bool CanDelegateNew => _openOriginalScopedNewWork is not null || _startNew is not null;
+    private bool CanOpenBlank => _openOriginalScopedNewWork is not null || _openBlank is not null;
     private readonly UserPreferencesService? _preferences;
     private readonly Func<AuthorizedTaskContextObservation, Task>? _openAuthorized;
     private TaskShownScope _shownScope;
@@ -93,6 +100,28 @@ public sealed class SpaceTasksDashboardPage : UserControl, IActivatablePage, IDi
         _preferences = actualPreferences ?? throw new ArgumentNullException(nameof(actualPreferences));
         _openAuthorized = openAuthorizedTask ?? throw new ArgumentNullException(nameof(openAuthorizedTask));
         _shownScope = actualSpaceId == SpaceRegistry.TasksSpaceId ? actualPreferences.ShownTasks : TaskShownScope.TaskSpaceOnly;
+    }
+
+    internal void BindOriginalScopedNewWork(Func<SpaceTasksDashboardPage, OriginalNewWorkIntent, Task<string?>> opener)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(opener);
+        lock (_gate)
+        {
+            _work.DemandAdmission();
+            if (_active || _openOriginalScopedNewWork is not null || _startNew is not null || _openBlank is not null)
+                throw new InvalidOperationException("The original scoped task opener must be bound exactly once before activation.");
+            _openOriginalScopedNewWork = opener;
+        }
+    }
+
+    internal bool IsCurrentOriginalNewWorkIntent(OriginalNewWorkIntent intent)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+            return _active && !_work.IsRetiring && _newWorkPending && _generation == intent.Generation &&
+                _shownScope == intent.ShownScope &&
+                (intent.Instruction is null || _scene.InstructionVersion == intent.InstructionVersion);
     }
 
     public IReadOnlyList<ITaskContextObservation> CurrentObservations => _currentObservations;
@@ -189,10 +218,15 @@ public sealed class SpaceTasksDashboardPage : UserControl, IActivatablePage, IDi
                     lock (_gate) if (_readSequence != sequence || shown != _shownScope) throw new InvalidOperationException("The original dashboard read was superseded.");
                 }
                 _scene.SetRecent(rows, DemandRead); PublishScope(DemandRead);
-                _scene.SetStartAvailability(!_newWorkPending && _startNew is not null, !_newWorkPending && _openBlank is not null, DemandRead);
+                bool newWorkPending; lock (_gate) newWorkPending = _newWorkPending;
+                // Withdrawn generations cannot publish their completed action's
+                // busy state; the accepted current read projects the actual
+                // page-owned pending work when this same dashboard reactivates.
+                DemandRead(); _scene.SetBusy(newWorkPending); DemandRead();
+                _scene.SetStartAvailability(!newWorkPending && CanDelegateNew, !newWorkPending && CanOpenBlank, DemandRead);
                 _scene.SetStatus(shown == TaskShownScope.AllTasks
                     ? "Showing authorized tasks on this page." + (unavailable ? " Some tasks could not be shown." : "")
-                    : _startNew is null || _openBlank is null
+                    : !CanDelegateNew || !CanOpenBlank
                         ? "Some new-task actions are unavailable. Existing tasks can still be opened."
                         : "Showing up to 40 task conversations in this Space.", DemandRead);
             }).ConfigureAwait(false);
@@ -551,21 +585,26 @@ public sealed class SpaceTasksDashboardPage : UserControl, IActivatablePage, IDi
 
     private void OnDelegateRequested(object? sender, string instruction)
     {
-        if (_startNew is null) throw new InvalidOperationException("The genuine explicit new-task owner is unconfigured.");
-        StartOriginalNewWork(() => _startNew(instruction), true);
+        if (!CanDelegateNew) throw new InvalidOperationException("The genuine explicit new-task owner is unconfigured.");
+        StartOriginalNewWork(_startNew is { } start ? () => start(instruction) : null, instruction, true);
     }
     private void OnBlankRequested(object? sender, EventArgs e)
     {
-        if (_openBlank is null) throw new InvalidOperationException("The genuine blank-task opener is unconfigured.");
-        StartOriginalNewWork(_openBlank, false);
+        if (!CanOpenBlank) throw new InvalidOperationException("The genuine blank-task opener is unconfigured.");
+        StartOriginalNewWork(_openBlank, null, false);
     }
-    private void StartOriginalNewWork(Func<Task> source, bool clearInstruction)
+    private void StartOriginalNewWork(Func<Task>? source, string? instruction, bool clearInstruction)
     {
         var instructionVersion = _scene.InstructionVersion;
-        long generation; lock (_gate) generation = _generation;
+        long generation; TaskShownScope shown;
+        lock (_gate) { generation = _generation; shown = _shownScope; }
+        var intent = new OriginalNewWorkIntent(generation, instructionVersion, shown, instruction);
+        var scopedOpener = _openOriginalScopedNewWork;
         _ = _work.RunAsync(async original =>
         {
-            original.BindPublicationGuard(() => IsCurrent(generation)); original.DemandPublication();
+            original.BindPublicationGuard(() => IsCurrent(generation));
+            if (scopedOpener is not null && !original.IsPublicationCurrent) return;
+            original.DemandPublication();
             ActualNewWork = original.Task; // Same prepublished owner driver, never an ACK proxy.
             lock (_gate)
             {
@@ -574,18 +613,33 @@ public sealed class SpaceTasksDashboardPage : UserControl, IActivatablePage, IDi
             }
             try
             {
-                await DispatchOriginalAsync(original, () => _scene.SetBusy(true)).ConfigureAwait(false);
-                original.DemandPublication();
+                if (scopedOpener is not null)
+                {
+                    await DispatchOriginalAsync(original, () =>
+                        original.RunAcceptedPublicationCallback(() => _scene.SetBusy(true))).ConfigureAwait(false);
+                    if (!original.IsPublicationCurrent) return;
+                }
+                else
+                {
+                    await DispatchOriginalAsync(original, () => _scene.SetBusy(true)).ConfigureAwait(false);
+                    original.DemandPublication();
+                }
                 // The original callback is caller/business owned, with its original token.
                 // This page does not substitute a view token or claim provider completion.
-                await original.AwaitAsync(InvokePhysicalSource(source)).ConfigureAwait(false);
+                string? refusal = null;
+                if (scopedOpener is not null)
+                    refusal = await original.AwaitAsync(InvokePhysicalSource(() => scopedOpener(this, intent))).ConfigureAwait(false);
+                else await original.AwaitAsync(InvokePhysicalSource(source ??
+                    throw new InvalidOperationException("The actual new-task opener is unavailable."))).ConfigureAwait(false);
                 if (!original.IsPublicationCurrent) return; // The real business result is already joined.
                 await DispatchOriginalAsync(original, () => original.RunAcceptedPublicationCallback(() =>
                 {
-                    if (clearInstruction) _scene.ClearInstruction(instructionVersion);
-                    _scene.SetStatus("Request handed to the task workspace.");
+                    if (refusal is null && clearInstruction) _scene.ClearInstruction(instructionVersion);
+                    _scene.SetStatus(refusal ?? "Request handed to the task workspace.");
                 })).ConfigureAwait(false);
-                if (original.IsPublicationCurrent)
+                // Expected ownership/selection refusal preserves the instruction
+                // and does not poison close or advertise a successful handoff.
+                if (refusal is null && original.IsPublicationCurrent)
                     await ReadOriginalPageAsync(original, generation, original.Token).ConfigureAwait(false);
             }
             catch (Exception error)
@@ -607,7 +661,7 @@ public sealed class SpaceTasksDashboardPage : UserControl, IActivatablePage, IDi
                         await DispatchOriginalAsync(original, () =>
                         {
                             original.DemandPublication(); _scene.SetBusy(false);
-                            _scene.SetStartAvailability(_startNew is not null, _openBlank is not null);
+                            _scene.SetStartAvailability(CanDelegateNew, CanOpenBlank);
                         }).ConfigureAwait(false);
                     }
                     catch (Exception error) { original.Retain(error); }
