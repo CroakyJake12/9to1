@@ -28,20 +28,100 @@ public sealed partial class ConversationRepository
     public IConversationAdmittedChatInputInvocation BindAdmittedChatInput(PersistedChatInputIntent intent)
     {
         ArgumentNullException.ThrowIfNull(intent);
-        return new BranchInvocation(this, intent.Conversation.Id, intent.BranchId, intent);
+        return new BranchInvocation(this, intent.Conversation.Id, intent.CreatesChat ? null : intent.BranchId, intent);
+    }
+
+    // Reject collisions, including orphaned legacy rows. A fresh send cannot
+    // inherit a prior branch, attachments, a draft or another owner's settings.
+    private static async Task<bool> FirstInputAvailableAsync(SqliteConnection db, SqliteTransaction tx,
+        PersistedChatInputIntent intent, ChatMessage message, CancellationToken token)
+    {
+        await using var check = db.CreateCommand();
+        check.Transaction = tx;
+        check.CommandText = """
+            SELECT NOT (
+                EXISTS (SELECT 1 FROM conversations WHERE id=$chat) OR
+                EXISTS (SELECT 1 FROM conversation_branches WHERE conversation_id=$chat OR id=$branch) OR
+                EXISTS (SELECT 1 FROM messages WHERE conversation_id=$chat OR id=$message) OR
+                EXISTS (SELECT 1 FROM conversation_branch_messages WHERE branch_id=$branch OR message_id=$message) OR
+                EXISTS (SELECT 1 FROM message_versions WHERE branch_id=$branch OR message_id=$message) OR
+                EXISTS (SELECT 1 FROM conversation_turns WHERE conversation_id=$chat OR branch_id=$branch) OR
+                EXISTS (SELECT 1 FROM message_attachments WHERE conversation_id=$chat OR branch_id=$branch OR message_id=$message) OR
+                EXISTS (SELECT 1 FROM conversation_drafts WHERE conversation_id=$chat OR branch_id=$branch) OR
+                EXISTS (SELECT 1 FROM conversation_composer_options WHERE conversation_id=$chat OR branch_id=$branch) OR
+                EXISTS (SELECT 1 FROM assistant_teams WHERE conversation_id=$chat) OR
+                EXISTS (SELECT 1 FROM conversation_context WHERE conversation_id=$chat) OR
+                EXISTS (SELECT 1 FROM conversation_compactions WHERE conversation_id=$chat) OR
+                EXISTS (SELECT 1 FROM chat_assignments WHERE conversation_id=$chat OR branch_id=$branch) OR
+                EXISTS (SELECT 1 FROM conversation_safety_state WHERE conversation_id=$chat)
+            );
+            """;
+        check.Parameters.AddWithValue("$chat", intent.Conversation.Id.ToString("D"));
+        check.Parameters.AddWithValue("$branch", intent.BranchId.ToString("D"));
+        check.Parameters.AddWithValue("$message", message.Id.ToString("D"));
+        return await check.ExecuteScalarAsync(token).ConfigureAwait(false) is 1L;
+    }
+
+    private static async Task<ChatCoordinationSnapshot> ReadFirstChatAsync(SqliteConnection db, SqliteTransaction tx,
+        Conversation chat, Guid branch, Guid turn, ChatMessage user, CancellationToken token)
+    {
+        var observed = await AssistantTeamStore.ReadCurrentAsync(db, tx, chat, branch, token).ConfigureAwait(false);
+        if (!observed.IsSingleModel || observed.Roster is not null ||
+            await ReadComposerOptionsAsync(db, tx, chat.Id, branch, token).ConfigureAwait(false) !=
+                ConversationComposerOptions.Initial(chat.Id, branch))
+            throw new InvalidOperationException("The new Chat already has saved settings or a team.");
+        // The regular history reader can fall back to the base text when a
+        // version is absent. A new root must have its own exact original row.
+        await using var verify = db.CreateCommand();
+        verify.Transaction = tx;
+        verify.CommandText = """
+            SELECT 1 FROM conversation_turns t
+            JOIN conversation_branches b ON b.id=t.branch_id AND b.conversation_id=t.conversation_id
+            JOIN conversation_branch_messages bm ON bm.branch_id=b.id AND bm.message_id=t.user_message_id
+            JOIN message_versions v ON v.branch_id=b.id AND v.message_id=bm.message_id
+            WHERE t.conversation_id=$chat AND t.branch_id=$branch AND t.id=$turn AND t.sequence=1
+              AND t.user_message_id=$message AND t.assistant_message_id IS NULL
+              AND b.parent_branch_id IS NULL AND b.forked_from_message_id IS NULL AND b.is_current=1
+              AND bm.sequence=1 AND v.version_number=1 AND v.kind=0 AND v.is_current=1;
+            """;
+        verify.Parameters.AddWithValue("$chat", chat.Id.ToString("D"));
+        verify.Parameters.AddWithValue("$branch", branch.ToString("D"));
+        verify.Parameters.AddWithValue("$turn", turn.ToString("D"));
+        verify.Parameters.AddWithValue("$message", user.Id.ToString("D"));
+        if (await verify.ExecuteScalarAsync(token).ConfigureAwait(false) is not 1L)
+            throw new InvalidOperationException("The original first message is no longer current.");
+        return observed;
     }
 
     // This deliberately uses the SAME canonical branch-message/turn/attachment insert,
-    // not a second send store or a late attachment upsert. All expected refusals occur
-    // before the first mutation in the one writer transaction.
+    // not a second send store or a late attachment upsert. A refused first
+    // input rolls back its new root and conversation with the rest of the write.
     private async Task<PersistedChatInputAdmission> CommitAdmittedChatInputAsync(PersistedChatInputIntent intent,
         ChatMessage message, CancellationToken cancellationToken)
     {
+        if (intent.CreatesChat && (Coordination is not AssistantTeamStore sameStore || !sameStore.Uses(factory) ||
+            !intent.TryClaimFirstMessage(sameStore, message) || intent.AttachmentIds.Count != 0 ||
+            intent.Coordination is not null || intent.ExpectedComposerOptions !=
+                ConversationComposerOptions.Initial(intent.Conversation.Id, intent.BranchId)))
+            throw new InvalidOperationException("This first message is not from the original new Chat.");
+
         await ConversationProductionSchema.EnsureAsync(factory, cancellationToken).ConfigureAwait(false);
+        // The original coordination owner initializes its schema before we
+        // take the writer. Only the checks inside that writer decide absence.
+        if (intent.CreatesChat && Coordination is AssistantTeamStore teams)
+            _ = await teams.FindByConversationAsync(intent.Conversation.Id, cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         // Immediate writer transaction freezes scope, current branch and all pending
         // ownership until the existing canonical input insert and timestamp commit.
         await using var transaction = connection.BeginTransaction(deferred: false);
+        if (intent.CreatesChat)
+        {
+            if (!await FirstInputAvailableAsync(connection, transaction, intent, message, cancellationToken).ConfigureAwait(false) ||
+                !await InsertConversationIfMissingAsync(connection, transaction, intent.Conversation, cancellationToken).ConfigureAwait(false))
+                return new(null, PersistedChatInputRefusal.ScopeChanged);
+            await InsertRootBranchAsync(connection, transaction, intent.Conversation.Id, intent.BranchId, cancellationToken)
+                .ConfigureAwait(false);
+        }
         Conversation? actual;
         await using (var command = connection.CreateCommand())
         {
@@ -50,7 +130,8 @@ public sealed partial class ConversationRepository
             command.Parameters.AddWithValue("$id", intent.Conversation.Id.ToString());
             actual = (await ReadConversationsAsync(command, cancellationToken).ConfigureAwait(false)).SingleOrDefault();
         }
-        if (actual is null) return new(null, PersistedChatInputRefusal.ScopeChanged);
+        if (actual is null || intent.CreatesChat && actual != intent.Conversation)
+            return new(null, PersistedChatInputRefusal.ScopeChanged);
         try { ConversationPresentationReader.DemandSameScope(intent.Conversation, actual); }
         catch (UnauthorizedAccessException) { return new(null, PersistedChatInputRefusal.ScopeChanged); }
 
@@ -110,6 +191,15 @@ public sealed partial class ConversationRepository
             touch.Parameters.AddWithValue("$id", actual.Id.ToString());
             if (await touch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
                 throw new InvalidOperationException("The admitted conversation disappeared during input persistence.");
+        }
+        if (intent.CreatesChat)
+        {
+            var first = await ReadFirstChatAsync(connection, transaction, actual, written.BranchId, turnId, message, cancellationToken)
+                .ConfigureAwait(false);
+            var messages = await ReadBranchMessagesAsync(connection, transaction, actual.Id, written.BranchId, true,
+                cancellationToken).ConfigureAwait(false);
+            if (first.Conversation != (actual with { UpdatedAt = updated }) || messages.Count != 1 || messages[0] != message)
+                throw new InvalidOperationException("The new Chat input could not be verified.");
         }
         cancellationToken.ThrowIfCancellationRequested();
         await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -173,7 +263,25 @@ public sealed partial class ConversationRepository
         private ChatMessage? _firstReply;
         private int _replyCount;
         public Guid ConversationId { get; } = conversationId;
-        public Guid BranchId => Volatile.Read(ref _input)?.BranchId ?? requestedBranchId ?? throw new InvalidOperationException("The current branch is not known until the original input commits.");
+        public Guid BranchId
+        {
+            get
+            {
+                var accepted = Volatile.Read(ref _input);
+                DemandFirstReadback(accepted);
+                return accepted?.BranchId ?? requestedBranchId ??
+                    throw new InvalidOperationException("The current branch is not known until the original input commits.");
+            }
+        }
+
+        // A successful write must stay acknowledged even when a later read
+        // loses the branch. Require the post-commit pending-input read before
+        // using the branch, never turn that read into permission to resend.
+        private void DemandFirstReadback(AdmittedBranchInput? accepted)
+        {
+            if (admittedIntent is { CreatesChat: true } && accepted?.Coordination is not { IsSingleModel: true, Roster: null })
+                throw new InvalidOperationException("Verify the committed first Chat input before continuing.");
+        }
 
         public async Task AdmitExistingUserInputAsync(ChatMessage message, CancellationToken cancellationToken)
         {
@@ -259,7 +367,15 @@ public sealed partial class ConversationRepository
                 var current = (await ReadConversationsAsync(command, cancellationToken).ConfigureAwait(false)).SingleOrDefault()
                     ?? throw new InvalidOperationException("The original turn is no longer current. Ask again on the active branch.");
                 ConversationPresentationReader.DemandSameScope(conversation, current);
-                if (accepted.Coordination is { } expected)
+                ChatCoordinationSnapshot? first = null;
+                if (admittedIntent is { CreatesChat: true })
+                {
+                    ConversationPresentationReader.DemandSameScope(admittedIntent.Conversation, current);
+                    first = await ReadFirstChatAsync(connection, transaction, current, accepted.BranchId,
+                        accepted.TurnId, input, cancellationToken).ConfigureAwait(false);
+                    accepted.Coordination?.DemandSameRevision(first);
+                }
+                else if (accepted.Coordination is { } expected)
                     expected.DemandSameRevision(await AssistantTeamStore.ReadCurrentAsync(connection, transaction,
                         current, accepted.BranchId, cancellationToken).ConfigureAwait(false));
                 var messages = await ReadBranchMessagesAsync(connection, transaction, ConversationId, accepted.BranchId,
@@ -267,6 +383,8 @@ public sealed partial class ConversationRepository
                 if (messages.Count != 1 || messages[0] != input)
                     throw new InvalidOperationException("The message changed before the action could run. Ask again.");
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                if (first is not null)
+                    Volatile.Write(ref _input, accepted with { Coordination = first });
             }
             finally { _operations.Release(); }
         }
@@ -297,6 +415,7 @@ public sealed partial class ConversationRepository
                     throw new InvalidOperationException("The original user input must be admitted before response persistence.");
                 if (_input is not null && message.Role == MessageRole.User)
                     throw new InvalidOperationException("This invocation has already admitted its original user input.");
+                DemandFirstReadback(_input);
                 var receipt = await owner.AddMessageCoreAsync(message, _input?.BranchId ?? requestedBranchId, requireCurrentBranch: _input is null,
                     cancellationToken, attachmentIds, createOnly: true, originalInput: _input).ConfigureAwait(false);
                 if (message.Role == MessageRole.Assistant)
