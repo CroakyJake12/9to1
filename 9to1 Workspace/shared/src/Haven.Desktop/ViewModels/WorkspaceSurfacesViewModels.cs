@@ -25,13 +25,23 @@ public sealed class WorkspaceHomePageViewModel : ObservableObject
     private readonly IAutomationRepository _automations;
     private readonly IWorkspaceStateRepository _workspaceState;
     private readonly IProjectIntelligenceService _intelligence;
-    private readonly Func<ContainerDefinition, Task> _open;
+    private readonly Func<ContainerDefinition, Func<bool>?, Task<bool>> _open;
     private readonly Func<Task>? _create;
     private string _status = "Loading…";
 
     public WorkspaceHomePageViewModel(HavenMode mode, IContainerRepository containers, IConversationRepository conversations,
         IAutomationRepository automations, IWorkspaceStateRepository workspaceState, IProjectIntelligenceService intelligence,
         Func<ContainerDefinition, Task> open, Func<Task>? create = null)
+        : this(mode, containers, conversations, automations, workspaceState, intelligence,
+            async (definition, _) => { await open(definition); return true; }, create, refreshImmediately: true)
+    {
+    }
+
+    // The native Projects tab admits the initial refresh as its own actual
+    // async work. Preserve the public compatibility constructor's behavior.
+    internal WorkspaceHomePageViewModel(HavenMode mode, IContainerRepository containers, IConversationRepository conversations,
+        IAutomationRepository automations, IWorkspaceStateRepository workspaceState, IProjectIntelligenceService intelligence,
+        Func<ContainerDefinition, Func<bool>?, Task<bool>> open, Func<Task>? create, bool refreshImmediately)
     {
         _mode = mode;
         _containers = containers;
@@ -43,9 +53,9 @@ public sealed class WorkspaceHomePageViewModel : ObservableObject
         _create = create;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         CreateBlankCommand = new AsyncRelayCommand(CreateBlankAsync);
-        OpenCommand = new AsyncRelayCommand<WorkspaceHomeCardViewModel>(item => item is null ? Task.CompletedTask : _open(item.Definition));
+        OpenCommand = new AsyncRelayCommand<WorkspaceHomeCardViewModel>(item => item is null ? Task.CompletedTask : _open(item.Definition, null));
         ArchiveCommand = new AsyncRelayCommand<WorkspaceHomeCardViewModel>(ArchiveAsync);
-        _ = RefreshAsync();
+        if (refreshImmediately) _ = RefreshCommand.ExecuteAsync();
     }
 
     public string Title => _mode == HavenMode.Studio ? "Studio Home" : "Tasks";
@@ -67,6 +77,17 @@ public sealed class WorkspaceHomePageViewModel : ObservableObject
     public AsyncRelayCommand CreateBlankCommand { get; }
     public AsyncRelayCommand<WorkspaceHomeCardViewModel> OpenCommand { get; }
     public AsyncRelayCommand<WorkspaceHomeCardViewModel> ArchiveCommand { get; }
+
+    // The actual native tab uses the same controller callback, but requires
+    // a real acknowledgement from the shell and current original row/route.
+    // Compatibility ICommand remains present and keeps its public signature.
+    internal Task<bool> OpenAdmittedProjectAsync(WorkspaceHomeCardViewModel item, Func<bool> current)
+    {
+        if (!IsStudio || !Items.Contains(item) || item.Definition.IsArchived ||
+            item.Definition.Mode != HavenMode.Studio || !current())
+            return Task.FromResult(false);
+        return _open(item.Definition, current);
+    }
 
     public async Task AddPathAsync(string path)
     {
@@ -131,7 +152,7 @@ public sealed class WorkspaceHomePageViewModel : ObservableObject
         var item = new ContainerDefinition(Guid.NewGuid(), _mode, name, null, string.Empty, string.Empty, now, now);
         await _containers.UpsertAsync(item, CancellationToken.None);
         await RefreshAsync();
-        await _open(item);
+        await _open(item, null);
     }
 
     private async Task ArchiveAsync(WorkspaceHomeCardViewModel? item)

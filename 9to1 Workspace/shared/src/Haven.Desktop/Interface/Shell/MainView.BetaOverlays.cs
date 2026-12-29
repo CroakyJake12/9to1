@@ -21,12 +21,10 @@ public sealed partial class MainView
     private bool _betaOverlaysAttached;
     private bool _redirectingLegacyPresentation;
     private object? _lastNonCallContent;
-    private object? _legacyProjectsContent;
     private TranslateTransform? _globalCallTranslation;
     private GlobalCallWidget? _globalCallWidget;
     private ChatExecutionStatusControl? _globalExecutionStatus;
     private InChatCallWidgetViewModel? _globalCallViewModel;
-    private NativeProjectsPage? _nativeProjectsPage;
     private readonly NativeProjectUiStateStore _nativeProjectUiStateStore = new();
     private NewChatPage? _composerVoicePage;
 
@@ -276,10 +274,6 @@ public sealed partial class MainView
                 RedirectLegacyCallPage();
                 return;
 
-            case NativePresentationDestination.Projects:
-                ReplaceLegacyProjectsPage(content);
-                return;
-
             case NativePresentationDestination.Chat:
                 // OpenNewChatAsync replaces the visible content before its first await.
                 // NewChatPage is exempt from legacy classification, so this cannot recurse.
@@ -287,11 +281,9 @@ public sealed partial class MainView
                 return;
 
             default:
-                if (!ReferenceEquals(content, _nativeProjectsPage))
-                {
-                    DisposeNativeProjectsPage();
-                }
-
+                // Projects is now an actual typed tab page, not an object
+                // substituted by an overlay. Hiding it does not retire its
+                // navigation/history owner.
                 _lastNonCallContent = content;
                 return;
         }
@@ -316,45 +308,6 @@ public sealed partial class MainView
         }
     }
 
-    private void ReplaceLegacyProjectsPage(object legacyContent)
-    {
-        if (legacyContent is NativeProjectsPage)
-        {
-            _lastNonCallContent = legacyContent;
-            return;
-        }
-
-        var nativePage = CreateNativeProjectsPage(legacyContent);
-
-        _redirectingLegacyPresentation = true;
-        try
-        {
-            PageContent.Content = nativePage;
-            _lastNonCallContent = nativePage;
-        }
-        finally
-        {
-            _redirectingLegacyPresentation = false;
-        }
-    }
-
-    private NativeProjectsPage CreateNativeProjectsPage(object source)
-    {
-        _legacyProjectsContent = source;
-        DisposeNativeProjectsPage();
-
-        var nativePage = new NativeProjectsPage(
-            source,
-            ReadFallbackProjects,
-            OpenProjectCreatorFallbackAsync,
-            OpenProjectFallbackAsync,
-            ArchiveProjectFallbackAsync,
-            _nativeProjectUiStateStore);
-
-        _nativeProjectsPage = nativePage;
-        return nativePage;
-    }
-
     private static NativePresentationDestination ClassifyLegacyPresentation(object content)
     {
         var surfaceName = content.GetType().Name;
@@ -363,99 +316,6 @@ public sealed partial class MainView
             : surfaceName;
 
         return NativePresentationRoutePolicy.Classify(surfaceName, dataContextName);
-    }
-
-    private IEnumerable<object> ReadFallbackProjects()
-    {
-        return NativePresentationReflection.ReadCollection(
-            this,
-            "Projects",
-            "ProjectItems",
-            "ProjectCards",
-            "Workspaces",
-            "Containers");
-    }
-
-    private async Task OpenProjectCreatorFallbackAsync()
-    {
-        var handled = await NativePresentationReflection.ExecuteCommandAsync(
-            this,
-            null,
-            "NewProjectCommand",
-            "CreateProjectCommand",
-            "OpenProjectCreatorCommand",
-            "NewContainerCommand");
-
-        if (handled)
-        {
-            return;
-        }
-
-        var invocation = await NativePresentationReflection.InvokeAsync(
-            this,
-            ["OpenProjectCreatorAsync", "OpenProjectCreator", "OpenNewContainer", "CreateProjectAsync"],
-            Array.Empty<object?>());
-
-        if (!invocation.Invoked)
-        {
-            throw new InvalidOperationException("The project creator route is unavailable.");
-        }
-    }
-
-    private async Task OpenProjectFallbackAsync(object project)
-    {
-        var handled = await NativePresentationReflection.ExecuteCommandAsync(
-            this,
-            project,
-            "OpenProjectCommand",
-            "SelectProjectCommand",
-            "OpenContainerCommand",
-            "SelectContainerCommand");
-
-        if (handled)
-        {
-            return;
-        }
-
-        var invocation = await NativePresentationReflection.InvokeAsync(
-            this,
-            ["OpenProjectAsync", "OpenProject", "OpenContainerAsync", "OpenContainer"],
-            project);
-
-        if (!invocation.Invoked)
-        {
-            throw new InvalidOperationException("The selected project could not be opened.");
-        }
-    }
-
-    private async Task ArchiveProjectFallbackAsync(object project)
-    {
-        var handled = await NativePresentationReflection.ExecuteCommandAsync(
-            this,
-            project,
-            "ArchiveProjectCommand",
-            "ArchiveContainerCommand");
-
-        if (handled)
-        {
-            return;
-        }
-
-        var invocation = await NativePresentationReflection.InvokeAsync(
-            this,
-            ["ArchiveProjectAsync", "ArchiveProject", "ArchiveContainerAsync", "ArchiveContainer"],
-            project);
-
-        if (!invocation.Invoked)
-        {
-            throw new InvalidOperationException("The selected project could not be archived.");
-        }
-    }
-
-    private void DisposeNativeProjectsPage()
-    {
-        _nativeProjectsPage?.Dispose();
-        _nativeProjectsPage = null;
     }
 
     private void DetachBetaOverlays()
@@ -479,9 +339,6 @@ public sealed partial class MainView
 
         if (_globalCallWidget is not null) NativeOverlayLayer.Children.Remove(_globalCallWidget);
         if (_globalExecutionStatus is not null) NativeOverlayLayer.Children.Remove(_globalExecutionStatus);
-
-        DisposeNativeProjectsPage();
-        _legacyProjectsContent = null;
 
         if (_globalCallWidget is not null)
         {
