@@ -24,7 +24,7 @@ namespace Haven.Infrastructure;
 /// <summary>
 /// Represents provider configuration store and keeps its related state and behavior together.
 /// </summary>
-public sealed class ProviderConfigurationStore : IProviderConfigurationStore, IProviderConfigurationMutations, IProviderCredentialStagingStore, IDisposable
+public sealed partial class ProviderConfigurationStore : IProviderConfigurationStore, IProviderConfigurationMutations, IProviderCredentialStagingStore, IProviderConnectionLeaseCustody, IDisposable
 {
     /// <summary>
     /// Stores maximum providers locally so this component can preserve the dependency, cache, or state between member calls.
