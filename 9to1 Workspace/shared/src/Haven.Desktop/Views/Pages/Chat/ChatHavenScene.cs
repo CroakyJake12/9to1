@@ -1103,7 +1103,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                     {{(_content is null ? "" : "<NativeHost Name=\"OwnerAvatar\" Column=\"0\" Width=\"32px\" Height=\"32px\" VerticalAlignment=\"Center\" />")}}
                     <NativeHost Name="ConversationHeaderHost" Column="{{(_content is null ? 0 : 1)}}" MinHeight="40px" VerticalAlignment="Center" />
                   </Container>
-                  <Container Name="ConversationTopActions" Column="0" Row="0" Layout="Horizontal" HorizontalAlignment="End" VerticalAlignment="Top" Margin="0px 2px 0px 0px" Gap="8px" ZIndex="2">
+                  <Container Name="ConversationTopActions" Column="0" Row="0" Layout="Horizontal" HorizontalAlignment="End" VerticalAlignment="Start" Margin="0px 2px 0px 0px" Gap="8px" ZIndex="2">
                     <Button Name="ResolveProblems" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" VerticalAlignment="Center" Visibility="Collapsed" />
                     <NativeHost Name="ConversationToolsHost" Width="124px" Height="36px" VerticalAlignment="Center" />
                   </Container>
