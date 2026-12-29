@@ -44,8 +44,8 @@
                         <Button id="chat-progress-step-toggle" Action="transcript.toggle-progress-step" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="24" Padding="0 2" CornerRadius="6" HorizontalAlignment="Left" AccessibleName="{Binding step.AccessibleName}">
                           <Container id="chat-progress-step-toggle-row" Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
                             <Image id="chat-progress-step-chevron" Source="{Binding step.ChevronIcon}" Width="12" Height="12" VerticalAlignment="Center" />
-                            <If Condition="{Binding step.HasIcon}">
-                              <Text id="chat-progress-step-toggle-icon" Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
+                            <If Condition="{Binding step.HasIconSource}">
+                              <Image id="chat-progress-step-toggle-icon" Source="{Binding step.IconSource}" Width="12" Height="12" VerticalAlignment="Center" />
                             </If>
                             <Text id="chat-progress-step-toggle-title" Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                           </Container>
@@ -59,8 +59,8 @@
                       </If>
                       <If Condition="!{Binding step.HasDetail}">
                         <Container id="chat-progress-step-static" Type="Horizontal Stack" CellGap="6" Padding="0 2" HorizontalAlignment="Left" AccessibleName="{Binding step.Title}">
-                          <If Condition="{Binding step.HasIcon}">
-                            <Text id="chat-progress-step-static-icon" Text="{Binding step.Icon}" FontSize="12" VerticalAlignment="Center" />
+                          <If Condition="{Binding step.HasIconSource}">
+                            <Image id="chat-progress-step-static-icon" Source="{Binding step.IconSource}" Width="12" Height="12" VerticalAlignment="Center" />
                           </If>
                           <Text id="chat-progress-step-static-title" Text="{Binding step.Title}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </Container>

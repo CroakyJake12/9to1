@@ -53,9 +53,15 @@ public sealed record ChatTranscriptProgressStep(
     bool IsActive,
     bool Succeeded)
 {
+    /// <summary>Canonical stage enum for registered monochrome icon resolution; null for icon-less notices.</summary>
+    public ChatExecutionStage? Stage { get; init; }
+
     public static IReadOnlyList<ChatTranscriptProgressStep> From(ChatResponseProgress progress) =>
         progress.Steps?.Select(step => new ChatTranscriptProgressStep(step.OccurrenceKey, step.Icon, step.Title,
-            step.Detail ?? string.Empty, step.IsActive, step.Succeeded)).ToArray() ?? [];
+            step.Detail ?? string.Empty, step.IsActive, step.Succeeded)
+        {
+            Stage = string.IsNullOrEmpty(step.Icon) ? null : step.Stage
+        }).ToArray() ?? [];
 }
 
 /// <summary>
