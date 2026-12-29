@@ -79,16 +79,46 @@
                   <Text Text="{Binding Summary}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Text Text="Only you see this name and icon here." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   <Container Type="Wrap" CellGap="8" IsVisible="{Binding Peer}" Margin="0 6 0 0">
-                    <Button Action="mesh.connect" IconSource="icon:link" Content="Connect" IsVisible="{Binding Disconnected}" CornerRadius="18" />
-                    <Button Action="mesh.file" IconSource="icon:file" Content="Send file" IsVisible="{Binding Connected}" CornerRadius="18" />
-                    <Button Action="mesh.clipboard" IconSource="icon:paste" Content="Send clipboard" IsVisible="{Binding Connected}" CornerRadius="18" />
+                    <Button Action="mesh.connect" AccessibleName="Connect" IsVisible="{Binding Disconnected}" CornerRadius="18" Padding="12 8">
+                      <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                        <Image Source="icon:link" Width="16" Height="16" VerticalAlignment="Center" />
+                        <Text Text="Connect" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
+                      </Container>
+                    </Button>
+                    <Button Action="mesh.file" AccessibleName="Send file" IsVisible="{Binding Connected}" CornerRadius="18" Padding="12 8">
+                      <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                        <Image Source="icon:file" Width="16" Height="16" VerticalAlignment="Center" />
+                        <Text Text="Send file" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
+                      </Container>
+                    </Button>
+                    <Button Action="mesh.clipboard" AccessibleName="Send clipboard" IsVisible="{Binding Connected}" CornerRadius="18" Padding="12 8">
+                      <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                        <Image Source="icon:paste" Width="16" Height="16" VerticalAlignment="Center" />
+                        <Text Text="Send clipboard" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
+                      </Container>
+                    </Button>
                   </Container>
                   <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding ShowSyncPicker}" Margin="0 10 0 0">
                     <Text Text="Sync one item" FontWeight="700" FontSize="15" />
                     <Container Type="Wrap" CellGap="8">
-                      <Button Action="mesh.sync-chat" IconSource="icon:chat" Content="Chat" IsVisible="{Binding ChooseChat}" CornerRadius="18" />
-                      <Button Action="mesh.sync-files" IconSource="icon:file" Content="File" IsVisible="{Binding ChooseFiles}" CornerRadius="18" />
-                      <Button Action="mesh.sync-settings" IconSource="icon:settings" Content="Settings" IsVisible="{Binding ChooseSettings}" CornerRadius="18" />
+                      <Button Action="mesh.sync-chat" AccessibleName="Chat" IsVisible="{Binding ChooseChat}" CornerRadius="18" Padding="12 8">
+                        <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                          <Image Source="icon:chat" Width="16" Height="16" VerticalAlignment="Center" />
+                          <Text Text="Chat" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
+                        </Container>
+                      </Button>
+                      <Button Action="mesh.sync-files" AccessibleName="File" IsVisible="{Binding ChooseFiles}" CornerRadius="18" Padding="12 8">
+                        <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                          <Image Source="icon:file" Width="16" Height="16" VerticalAlignment="Center" />
+                          <Text Text="File" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
+                        </Container>
+                      </Button>
+                      <Button Action="mesh.sync-settings" AccessibleName="Settings" IsVisible="{Binding ChooseSettings}" CornerRadius="18" Padding="12 8">
+                        <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                          <Image Source="icon:settings" Width="16" Height="16" VerticalAlignment="Center" />
+                          <Text Text="Settings" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
+                        </Container>
+                      </Button>
                     </Container>
                     <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ReviewSync}">
                       <Text Text="{Binding SyncReview}" FontSize="13" TextWrapping="Wrap" />

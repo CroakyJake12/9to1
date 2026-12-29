@@ -63,8 +63,10 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         using var reader = new StreamReader(resource);
         var parser = new CuiRichParser();
         var view = _overlay.TryLoad(parser.Parse(reader.ReadToEnd(), "DeviceOptions.cui"));
-        if (view.Root == null || parser.Diagnostics.Diagnostics.Concat(view.Diagnostics).Any(d => d.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("The Mesh options document could not open.");
+        var errors = parser.Diagnostics.Diagnostics.Concat(view.Diagnostics)
+            .Where(d => d.Severity == CuiDiagnosticSeverity.Error).Select(d => d.Code + " " + d.Message).Take(3).ToArray();
+        if (view.Root == null || errors.Length > 0)
+            throw new InvalidDataException("The Mesh options document could not open.", new InvalidDataException(string.Join(" ", errors)));
         _overlay.WireBindings(view.Root);
         view.Root.GetVisualDescendants().OfType<CuiContainerControl>().Single(c => c.Name == "mesh-devices").AddChild(Scene);
         Content = view.Root;
