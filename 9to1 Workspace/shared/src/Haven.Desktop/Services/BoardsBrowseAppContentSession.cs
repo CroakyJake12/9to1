@@ -118,12 +118,8 @@ internal sealed partial class BoardsBrowseAppContentSession : IBrowseNativeAppCo
         var document = new CuiDocumentSource(reader.ReadToEnd(), "Boards.cui").Document;
         var registry = new CuiControlRegistry();
         NineToOne.Web.BrowserCanonicalIcons.Register(registry);
-        registry.RegisterObjectRenderer("BoardsNotebookSurface", _ => _presentation?.Control
-            ?? throw new InvalidOperationException("The original Boards content has not been admitted."));
-        registry.RegisterObjectRenderer("BoardsHistorySurface", _ => _presentation?.HistoryControl
-            ?? throw new InvalidOperationException("The original Boards history has not been admitted."));
-        registry.RegisterObjectRenderer("BoardsSharedInkSurface", _ => _presentation?.SharedInkControl
-            ?? throw new InvalidOperationException("The original Boards drawing has not been admitted."));
+        BoardsCuiWorkspacePresentation.RegisterOriginalSurfaceRenderers(registry, () => _presentation
+            ?? throw new InvalidOperationException("The original Boards presentation has not been admitted."));
         _host = new CuiSceneHost(registry);
         _show = _host.ShowAsync(new("boards", "Boards", "Boards", document, _bindings, this, _route)
         { ThemePreference = _theme, ControlRegistry = registry,
