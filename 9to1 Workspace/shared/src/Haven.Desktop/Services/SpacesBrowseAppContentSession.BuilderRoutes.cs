@@ -48,14 +48,16 @@ internal sealed partial class SpacesBrowseAppContentSession
             {
                 if (!_buildersBySpace.TryGetValue(id, out page) || page.OriginalClose is not null)
                 {
-                    var extensions = _services.GetService<Haven.Application.ExtensionManager>();
-                    page = new SpaceBuilderPage(registry, id, SpacesHomePage.ImmediateReadinessInstance,
-                        settlement => QueueHomeReturnForBuilder(page!, settlement), extensions);
-                    lock (_gate) _ownedBuilders.Add(page);
-                    acquired = true;
-                    page.BindOriginalBoardsContextSource(_services.GetRequiredService<OriginalSpaceRequestPolicySource>());
-                    page.BindOriginalFilesContextSource(_services.GetRequiredService<OriginalSpaceRequestPolicySource>());
-                    page.BindOriginalActivationValidator(new OriginalSpaceDraftActivationValidator(_services, registry));
+                    page = SpaceBuilderPageFactory.AcquireConfigured(_services, registry, space,
+                        SpacesHomePage.ImmediateReadinessInstance,
+                        settlement => QueueHomeReturnForBuilder(page!, settlement), actual =>
+                        {
+                            // The real page must remain available to this catch/close
+                            // path even if one of the factory's owner bindings fails.
+                            page = actual;
+                            lock (_gate) _ownedBuilders.Add(actual);
+                            acquired = true;
+                        });
                     await page.ActivateAsync(token);
                 }
                 if (page.Show is not { IsCompletedSuccessfully: true } shown ||

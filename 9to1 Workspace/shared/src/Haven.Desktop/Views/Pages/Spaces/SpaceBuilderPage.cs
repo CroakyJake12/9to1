@@ -69,10 +69,19 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
         : this(registry, spaceId, readiness, queueBack, null) { }
 
     public SpaceBuilderPage(SpaceRegistry registry, Guid spaceId, ICuiSceneReadiness readiness, Func<Task, bool>? queueBack, ExtensionManager? extensions)
+        : this(registry, spaceId, readiness, queueBack, extensions, initialExpertSection: null) { }
+
+    internal SpaceBuilderPage(SpaceRegistry registry, Guid spaceId, ICuiSceneReadiness readiness,
+        Func<Task, bool>? queueBack, ExtensionManager? extensions, SpaceBuilderExpertSection? initialExpertSection)
     {
         Dispatcher.UIThread.VerifyAccess();
         _originalRegistry = registry;
         _controller = new(registry, spaceId);
+        // Select only the existing controller's initial presentation, before any
+        // page/event subscriptions or scene publication. This changes no draft,
+        // resource admission or persistence. Load preserves this editor selection.
+        if (initialExpertSection is { } section)
+            _controller.SelectExpertSection(section);
         _extensions = extensions;
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _queueBack = queueBack;
