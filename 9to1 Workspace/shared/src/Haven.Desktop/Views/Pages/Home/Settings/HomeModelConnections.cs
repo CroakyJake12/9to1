@@ -33,7 +33,7 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
         _admitted = admitted ?? throw new ArgumentNullException(nameof(admitted));
         _work = new(StopAsync, CleanupAsync);
         if (theme is not null) _loader.SetThemePreferenceContext(theme);
-        _bindings.Set("ConnectionRows", Array.Empty<Dictionary<string, object?>>());
+        ClearRows();
         _loader.BindAuthoredControl("connections-refresh", _ => _refresh);
         _loader.BindAuthoredControl("connections-status", _ => _status);
         _loader.SetBindingContext(_bindings);
@@ -59,6 +59,12 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
         CuiPropertyPresentation.Set(control, property, value, CuiPropertyLevel.Instance,
             "Saved model connection metadata", order: 2);
     private void Message(string value) => Set(_status, "Text", value);
+    private void ClearRows()
+    {
+        _bindings.Set("ShowLocalRoutes", false);
+        _bindings.Set("ConnectionRows", Array.Empty<Dictionary<string, object?>>());
+        _bindings.Set("LocalRouteRows", Array.Empty<Dictionary<string, object?>>());
+    }
     private void Render()
     {
         if (!_disposed) Set(_refresh, "IsEnabled", _active && !_busy && !_work.IsRetiring);
@@ -69,7 +75,7 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
         if (_disposed || _active == active || active && _work.IsRetiring) return;
         _active = active;
         ++_view;
-        _bindings.Set("ConnectionRows", Array.Empty<Dictionary<string, object?>>());
+        ClearRows();
         Message(active ? "Reading saved connection settings…" : "");
         Render();
         if (active) _ = RefreshAsync();
@@ -122,6 +128,40 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
         return Row(id, enabled ? "Configured" : "Disabled", string.Join("\n", lines));
     }
 
+    private static Dictionary<string, object?> DescribeLocal(DesktopCloudModels.LocalConnectionOverview configuration)
+    {
+        var name = configuration.Id switch
+        {
+            "strata-local" => "Strata on this device",
+            "dulche-local" => "Dulche on this device",
+            "llama-cpp" => "Local llama.cpp",
+            _ => throw new InvalidDataException("The local connection metadata identity is invalid.")
+        };
+        var (state, detail) = configuration.State switch
+        {
+            DesktopCloudModels.LocalConnectionState.NotRegistered =>
+                ("Unavailable", "This local provider is not registered in this installation."),
+            DesktopCloudModels.LocalConnectionState.Missing =>
+                ("No metadata", "No configuration metadata was returned."),
+            DesktopCloudModels.LocalConnectionState.Unavailable =>
+                ("Unavailable", "Device-local route metadata could not be admitted."),
+            DesktopCloudModels.LocalConnectionState.Enabled =>
+                ("Metadata enabled", LocalRouteDescription(configuration)),
+            DesktopCloudModels.LocalConnectionState.Disabled =>
+                ("Metadata disabled", LocalRouteDescription(configuration)),
+            _ => throw new InvalidDataException("The local connection metadata state is invalid.")
+        };
+        return new() { ["Id"] = configuration.Id, ["Name"] = name, ["State"] = state, ["Detail"] = detail };
+    }
+
+    private static string LocalRouteDescription(DesktopCloudModels.LocalConnectionOverview configuration) =>
+        configuration.Id switch
+        {
+            "strata-local" when configuration.Endpoint is { } endpoint => endpoint,
+            "dulche-local" or "llama-cpp" => "Local Unix socket route (AF_UNIX).",
+            _ => throw new InvalidDataException("The local route metadata is invalid.")
+        };
+
     private async Task RefreshAsync()
     {
         if (!_active || _busy || _disposed || _work.IsRetiring) return;
@@ -146,11 +186,13 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
         var entered = false;
         try
         {
+            // Withdraw both prior projections before asking Home to admit a
+            // refresh. A refused/failed admission cannot retain stale metadata.
+            ClearRows();
             await original.AwaitAsync(_run(async token =>
             {
                 if (!Current()) return;
                 entered = true;
-                _bindings.Set("ConnectionRows", Array.Empty<Dictionary<string, object?>>());
                 // The actual owner admits the full original actor and observes
                 // one coherent typed store revision. No raw row reaches this UI.
                 var overview = await _owner.ReadConnectionsOverviewAsync(token);
@@ -176,7 +218,11 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
                     default:
                         throw new InvalidDataException("The original connection metadata disposition is invalid.");
                 }
-                _bindings.Set("ConnectionRows", overview.Rows.Select(Describe).ToArray());
+                var connectionRows = overview.Rows.Select(Describe).ToArray();
+                var localRouteRows = overview.LocalRoutes.Select(DescribeLocal).ToArray();
+                _bindings.Set("ConnectionRows", connectionRows);
+                _bindings.Set("LocalRouteRows", localRouteRows);
+                _bindings.Set("ShowLocalRoutes", localRouteRows.Length != 0);
                 Message("Saved metadata only. No model provider requests were sent.");
             }, original.Token));
             if (!entered && Current()) Message("The current workspace did not admit this connection metadata read.");
