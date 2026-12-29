@@ -51,6 +51,7 @@ internal sealed class ChatAttachmentMenuPopup
 
     internal Popup? Popup => _popup;
     internal ContentControl? PopupHost => _popupHost;
+    internal bool IsRetiring => _retiring;
 
     internal ChatAttachmentMenuPopup(
         ChatAttachmentMenu menu,

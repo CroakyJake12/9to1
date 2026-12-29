@@ -66,7 +66,7 @@ internal sealed partial class ChatHavenScene
     private void BeginAttachQuery()
     {
         _attachQuery = null;
-        if (_disposed || _retiringAddMenuPopup || _safetyLocked || _attachQueryOwnerCurrent?.Invoke() == false ||
+        if (_disposed || _addMenuPopupController?.IsRetiring != false || _safetyLocked || _attachQueryOwnerCurrent?.Invoke() == false ||
             FindAttachQueryInput() is not { } box || TopLevel.GetTopLevel(box) is not { } owner) return;
         var input = Input;
         var range = ChatAttachQueryRange.Capture(input.Text, input.CaretIndex);
@@ -76,7 +76,7 @@ internal sealed partial class ChatHavenScene
     }
 
     private bool IsAttachQueryCurrent(AttachQuerySession session) =>
-        !_disposed && !_retiringAddMenuPopup && !_safetyLocked && _composerSource.HasAdd &&
+        !_disposed && _addMenuPopupController?.IsRetiring == false && !_safetyLocked && _composerSource.HasAdd &&
         _attachQueryOwnerCurrent?.Invoke() != false && session.Generation == _attachQueryGeneration &&
         ReferenceEquals(session.Input, Input) && ReferenceEquals(session.Box, FindAttachQueryInput()) &&
         session.Box.IsAttachedToVisualTree() && ReferenceEquals(TopLevel.GetTopLevel(session.Box), session.Owner) &&
