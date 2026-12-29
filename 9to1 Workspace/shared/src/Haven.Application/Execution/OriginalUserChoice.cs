@@ -75,6 +75,34 @@ internal sealed class OriginalUserChoiceAnswer
         OriginalUserChoiceDefinition.RequireNonSecretText(text, OriginalUserChoiceDefinition.MaximumAnswerLength, allowLines: true));
 }
 
+// Expected original-owner refusal before any durable decision is distinct
+// from a faulted read/write or an ambiguous/postcommit outcome. Default is
+// deliberately refusal; it can never synthesize a current admission.
+internal enum OriginalUserChoiceAdmission { RefusedBeforeCommit, Current }
+internal enum OriginalUserChoiceCommandDisposition { RefusedBeforeCommit, Acknowledged }
+
+internal sealed class OriginalUserChoiceIssueOutcome
+{
+    private OriginalUserChoiceIssueOutcome(OriginalUserChoice? original) => Original = original;
+    internal OriginalUserChoice? Original { get; }
+    internal OriginalUserChoiceCommandDisposition Disposition => Original is null
+        ? OriginalUserChoiceCommandDisposition.RefusedBeforeCommit : OriginalUserChoiceCommandDisposition.Acknowledged;
+    internal static OriginalUserChoiceIssueOutcome RefusedBeforeCommit() => new(null);
+    internal static OriginalUserChoiceIssueOutcome Acknowledged(OriginalUserChoice original) =>
+        new(original ?? throw new ArgumentNullException(nameof(original)));
+}
+
+internal sealed class OriginalUserChoiceDecisionOutcome
+{
+    private OriginalUserChoiceDecisionOutcome(RemediationRequest? acknowledged) => AcknowledgedRequest = acknowledged;
+    internal RemediationRequest? AcknowledgedRequest { get; }
+    internal OriginalUserChoiceCommandDisposition Disposition => AcknowledgedRequest is null
+        ? OriginalUserChoiceCommandDisposition.RefusedBeforeCommit : OriginalUserChoiceCommandDisposition.Acknowledged;
+    internal static OriginalUserChoiceDecisionOutcome RefusedBeforeCommit() => new(null);
+    internal static OriginalUserChoiceDecisionOutcome Acknowledged(RemediationRequest request) =>
+        new(request ?? throw new ArgumentNullException(nameof(request)));
+}
+
 internal enum OriginalUserChoiceDisposition { Received, Cancelled, Withdrawn, Expired, Unavailable }
 
 /// <summary>Received is an actual accepted answer, not evidence of provider consumption.</summary>
@@ -100,14 +128,14 @@ internal sealed class OriginalUserChoiceSettlement
 /// original actor, branch, provider call, native presentation and parent work custody.</summary>
 internal sealed class OriginalUserChoice
 {
-    private readonly Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task> _validateOriginalOwner;
+    private readonly Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task<OriginalUserChoiceAdmission>> _validateOriginalOwner;
     private readonly TaskCompletionSource<OriginalUserChoiceSettlement> _settlement =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal OriginalUserChoice(RemediationCoordinator issuer, RemediationRequest request,
-        object originalOwner, PersistedChatInputReceipt originalInput, IConversationPendingInput originalBranch,
+        ChatOrdinaryOriginalInvocation originalOwner, PersistedChatInputReceipt originalInput, IConversationPendingInput originalBranch,
         string providerCallId, OriginalUserChoiceDefinition definition,
-        Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task> validateOriginalOwner,
+        Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task<OriginalUserChoiceAdmission>> validateOriginalOwner,
         CancellationToken originalCancellation)
     {
         Issuer = issuer;
@@ -123,7 +151,7 @@ internal sealed class OriginalUserChoice
 
     internal RemediationCoordinator Issuer { get; }
     internal RemediationRequest Request { get; }
-    internal object OriginalOwner { get; }
+    internal ChatOrdinaryOriginalInvocation OriginalOwner { get; }
     internal PersistedChatInputReceipt OriginalInput { get; }
     internal IConversationPendingInput OriginalBranch { get; }
     internal string ProviderCallId { get; }
@@ -131,6 +159,6 @@ internal sealed class OriginalUserChoice
     internal CancellationToken OriginalCancellation { get; }
     internal Task<OriginalUserChoiceSettlement> Settlement => _settlement.Task;
 
-    internal Task ValidateOriginalAsync(CancellationToken token) => _validateOriginalOwner(OriginalBranch, OriginalInput, token);
+    internal Task<OriginalUserChoiceAdmission> ValidateOriginalAsync(CancellationToken token) => _validateOriginalOwner(OriginalBranch, OriginalInput, token);
     internal bool TrySettle(OriginalUserChoiceSettlement disposition) => _settlement.TrySetResult(disposition);
 }
