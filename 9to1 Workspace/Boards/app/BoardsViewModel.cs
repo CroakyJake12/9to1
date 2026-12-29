@@ -45,7 +45,7 @@ public sealed record BoardsIconSkinToneChoiceView(string Key, string Value, stri
 /// <summary>One tab in the shared icon picker.</summary>
 public sealed record BoardsIconTabView(string Key, string Label, bool IsSelected, bool IsEnabled);
 
-public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiActionDispatcher,
+public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiResultReportingDispatcher,
     ICuiRepeatItemBindingContext, INotifyPropertyChanged, IDisposable
 {
     private readonly IRichBoardSession _session;
@@ -622,6 +622,35 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiAc
     }
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+    {
+        // Native keyboard and authored CUI commands must settle through the same owner.
+        await DispatchWithOutcomeAsync(command, parameter, cancellationToken);
+    }
+
+    public async ValueTask<CuiCommandOutcome> DispatchWithOutcomeAsync(string command, object? parameter,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await DispatchCoreAsync(command, parameter, cancellationToken);
+            return new(true, false, "Succeeded", null, null);
+        }
+        catch (BoardsExternalSaveDeclinedException declined) when (command == "SaveBoard" &&
+            _session is ContractSessionAdapter && !cancellationToken.IsCancellationRequested)
+        {
+            // The exact broker refusal did not commit a revision. The session already
+            // retains its draft and failed-save status. Do not publish a stale dirty
+            // indicator if a later save has finished in the meantime, or a retired view.
+            if (!_disposed && !EditorLifetimeEnded && _session is ContractSessionAdapter { HasUnsavedChanges: true })
+            {
+                Set("StatusText", "Save declined. Your unsaved changes remain.");
+                Set("SaveStateText", "Unsaved changes — save declined");
+            }
+            return new(false, false, declined.Receipt.Code, declined.Message, null);
+        }
+    }
+
+    private async ValueTask DispatchCoreAsync(string command, object? parameter, CancellationToken cancellationToken)
     {
         using var themeScope = BoardsTheme.UseSurface(_attachedRoot ?? _themeSurface, _embeddedArtifactHost?.ThemeContext);
         if (_disposed || EditorLifetimeEnded) return;

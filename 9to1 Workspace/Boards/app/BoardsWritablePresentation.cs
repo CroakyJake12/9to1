@@ -17,6 +17,21 @@ public sealed record BoardsExternalSaveReceipt(
     string? Message = null,
     bool Conflict = false);
 
+/// <summary>An exact no-effect Home denial, not a failed write or uncertain commit.
+/// Keep the ordinary session's failed-save/draft contract, but let the authored Save
+/// command settle this specific refusal as a truthful non-success outcome.</summary>
+internal sealed class BoardsExternalSaveDeclinedException : InvalidOperationException
+{
+    private BoardsExternalSaveDeclinedException(BoardsExternalSaveReceipt receipt)
+        : base(receipt.Message ?? "The user declined this permission request.") => Receipt = receipt;
+
+    internal BoardsExternalSaveReceipt Receipt { get; }
+
+    internal static BoardsExternalSaveDeclinedException? FromReceipt(BoardsExternalSaveReceipt receipt) =>
+        receipt is { Committed: false, NewRevision: null, Conflict: false, Code: "HOME_PERMISSION_DENIED" }
+            ? new(receipt) : null;
+}
+
 /// <summary>Home/Files-owned save boundary. The document bytes are bounded, validated,
 /// and detached from the presentation before the callback receives them.</summary>
 public delegate ValueTask<BoardsExternalSaveReceipt> BoardsExternalSaveCallback(
@@ -182,6 +197,8 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
                             : "The source changed before this board revision could be saved.")
                     }
                     : receipt;
+                if (BoardsExternalSaveDeclinedException.FromReceipt(receipt) is { } declined)
+                    throw declined;
                 var failure = !string.IsNullOrWhiteSpace(receipt.Message)
                     ? receipt.Message
                     : receipt.Conflict
