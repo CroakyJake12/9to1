@@ -17,6 +17,9 @@ public sealed partial class HomeClaimedResourceCommitFence : IAsyncDisposable
     private readonly HomeClaimedResourceAttestation _admission;
     private readonly Func<bool> _isOriginalLifetimeCurrent;
     private readonly VerifiedResourceStoreOwnership _ownership;
+    // Only the exact Space-deletion factory supplies a second original
+    // personal-store receipt. Other owning-app fences retain existing behavior.
+    private VerifiedResourceStoreOwnership? _spaceDeletionConversationOwnership;
     private readonly (string Id, byte[] Fingerprint)[] _records;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private IHomeLocalOperationLease? _lease;
@@ -242,6 +245,8 @@ public sealed partial class HomeClaimedResourceCommitFence : IAsyncDisposable
             return ValueTask.FromResult(LifetimeCurrent(issuer._isOriginalLifetimeCurrent) &&
                 issuer._admission.Actor == originalActor &&
                 HomeLocalStoreOwnership.IsReceiptCurrentInState(actualState, issuer._ownership) &&
+                (issuer._spaceDeletionConversationOwnership is null ||
+                    HomeLocalStoreOwnership.IsReceiptCurrentInState(actualState, issuer._spaceDeletionConversationOwnership)) &&
                 issuer._records.All(expected =>
                 {
                     var matches = actualState.Records.Where(item => item.RecordId == expected.Id).Take(2).ToArray();

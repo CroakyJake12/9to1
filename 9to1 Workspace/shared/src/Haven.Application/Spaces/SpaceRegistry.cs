@@ -711,8 +711,13 @@ public sealed partial class SpaceRegistry
 
     private async Task<TResult> MutateAsync<TResult>(
         Func<SpaceRegistryState, (SpaceRegistryState State, TResult Result)> mutation,
-        CancellationToken cancellationToken, bool allowPendingDeletion = false)
+        CancellationToken cancellationToken, bool allowPendingDeletion = false,
+        ISettingsCommitAdmission? scopedDeletionAdmission = null)
     {
+        // Scoped deletion authority is accepted only by the actual guarded store.
+        // Other registry mutations keep precisely their existing admission.
+        if (scopedDeletionAdmission is not null && (!allowPendingDeletion || _settings is not IVersionedSettingsGuardedCompareExchange))
+            throw new UnauthorizedAccessException("A scoped deletion requires the actual guarded settings store.");
         var requestedMutation = mutation;
         mutation = state =>
         {
@@ -725,7 +730,7 @@ public sealed partial class SpaceRegistry
         try
         {
             if (_settings is IVersionedSettingsCompareExchange)
-                return await MutateComparedAsync(mutation, cancellationToken).ConfigureAwait(false);
+                return await MutateComparedAsync(mutation, cancellationToken, scopedDeletionAdmission).ConfigureAwait(false);
             var state = await LoadAndReconcileAsync(cancellationToken).ConfigureAwait(false);
             var (next, result) = mutation(state);
             await _settings.SetAsync(SettingsKey,
@@ -814,9 +819,9 @@ public sealed partial class SpaceRegistry
     }
 
     private async Task<TResult> MutateComparedAsync<TResult>(Func<SpaceRegistryState, (SpaceRegistryState Next, TResult Result)> mutation,
-        CancellationToken token)
+        CancellationToken token, ISettingsCommitAdmission? scopedDeletionAdmission = null)
     {
-        var admission = await CaptureAdmissionAsync(token).ConfigureAwait(false);
+        var admission = await CaptureDeletionAdmissionAsync(scopedDeletionAdmission, token).ConfigureAwait(false);
         for (var attempt = 0; attempt < 16; attempt++)
         {
             var exported = await _settings.ExportAsync(token).ConfigureAwait(false);

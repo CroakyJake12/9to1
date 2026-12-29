@@ -15,6 +15,7 @@ public sealed partial class WorkspaceSessionCoordinator
     {
         lock (_gate)
         {
+            DemandOriginalSpaceDeletionHostAdmissionUnderGate(actual);
             _originalConversationHosts.RemoveAll(item => !item.TryGetTarget(out _));
             if (!_originalConversationHosts.Any(item => item.TryGetTarget(out var same) && ReferenceEquals(same, actual)))
                 _originalConversationHosts.Add(new(actual));

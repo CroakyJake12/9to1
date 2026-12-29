@@ -16,7 +16,7 @@ public interface IConversationSpaceCommitAdmission
 {
     ValueTask<bool> CheckAsync(ConversationSpaceCommitContext context, CancellationToken cancellationToken);
 }
-public enum ConversationSpaceReadStatus { Available, StoreMismatch }
+public enum ConversationSpaceReadStatus { Available, StoreMismatch, AdmissionRejected }
 /// <summary>One SQL read snapshot, including archived and temporary rows. This is not a grant or
 /// proof of atomic completion with another store; callers must apply their current owning authority.</summary>
 public sealed record ConversationSpaceMembershipPage(ConversationSpaceReadStatus Status,
