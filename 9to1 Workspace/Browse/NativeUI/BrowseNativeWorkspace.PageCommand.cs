@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using Haven.Core;
 
 namespace HavenOS.Apps.Browse;
 
@@ -56,6 +57,75 @@ public sealed partial class BrowseNativeWorkspace
             _observedPageTab = tab;
             Interlocked.Increment(ref _pageVisit);
         }
+    }
+
+    /// <summary>Read-only witness of the SAME actual selected native app and its
+    /// original monotonic visit. A saved tab ID or visible retained view cannot
+    /// recreate it, and it gives no access/action or navigation authority.</summary>
+    public sealed class OriginalSelectedNativeAppVisit
+    {
+        internal OriginalSelectedNativeAppVisit(BrowseNativeWorkspace owner, Guid tabId, string profileId,
+            long visit, IBrowseNativeAppContentSession session, AppContentAddress address)
+        { Owner = owner; TabId = tabId; ProfileId = profileId; Visit = visit; Session = session; Address = address; }
+        internal BrowseNativeWorkspace Owner { get; }
+        internal long Visit { get; }
+        public Guid TabId { get; }
+        public string ProfileId { get; }
+        public IBrowseAppContentSession Session { get; }
+        public AppContentAddress Address { get; }
+    }
+
+    private bool TryReadPageVisit(Guid tabId, out long visit)
+    {
+        // No chrome/session callback while the source gate is held. Reuse the
+        // same visit advanced by each actual selection, not a second counter.
+        lock (_sourceGate)
+        {
+            visit = Interlocked.Read(ref _pageVisit);
+            return _observedPageTab == tabId;
+        }
+    }
+
+    private bool IsOriginalVisitProjectionCurrent(Guid tabId, string profileId, AppContentAddress address) =>
+        _snapshot.SelectedTabId == tabId && _snapshot.PaneTabIds.Count <= 1 &&
+        _snapshot.SelectedTab is { EngineState: BrowseEngineState.NativeApp, Privacy: BrowserTabPrivacy.Standard } tab &&
+        string.Equals(tab.ProfileId, profileId, StringComparison.Ordinal) && tab.Address == address;
+
+    // The first consumer is the ordinary selected single-pane route, not a split
+    // pane which can remain visible while another pane owns focus. No selection
+    // or layout changes are made to satisfy an observation.
+    public OriginalSelectedNativeAppVisit? CaptureOriginalSelectedNativeAppVisit(Guid tabId, string profileId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!IsReady || OriginalClose is not null || _pendingTabSelections != 0 || tabId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(profileId) || !TryReadPageVisit(tabId, out var visit) ||
+            !_chrome.TryCaptureState(out var state) || state is null || state.SelectedTabId != tabId || state.PaneTabIds.Count > 1 ||
+            state.SelectedTab is not { EngineState: BrowseEngineState.NativeApp, Privacy: BrowserTabPrivacy.Standard } tab ||
+            !string.Equals(tab.ProfileId, profileId, StringComparison.Ordinal) ||
+            !IsOriginalVisitProjectionCurrent(tabId, profileId, tab.Address) ||
+            !_chrome.TryObserveOriginalAppContent(tabId, out var original) || original is not IBrowseNativeAppContentSession session ||
+            !session.IsPublicationCurrent || session.OriginalInitialization is not { IsCompletedSuccessfully: true } ||
+            session.OriginalClose is not null || session.Address != tab.Address) return null;
+        // The exact registered session and visit must still be current after all
+        // observations of the source. A rapid leave/return cannot revive the visit.
+        if (!IsReady || OriginalClose is not null || _pendingTabSelections != 0 ||
+            !_chrome.TryCaptureState(out var final) || final is null || final.SelectedTabId != tabId || final.PaneTabIds.Count > 1 ||
+            final.SelectedTab is not { EngineState: BrowseEngineState.NativeApp, Privacy: BrowserTabPrivacy.Standard } finalTab ||
+            !string.Equals(finalTab.ProfileId, profileId, StringComparison.Ordinal) || finalTab.Address != tab.Address ||
+            !IsOriginalVisitProjectionCurrent(tabId, profileId, tab.Address) ||
+            !_chrome.TryObserveOriginalAppContent(tabId, out var current) || !ReferenceEquals(current, session) ||
+            !session.IsPublicationCurrent || session.OriginalClose is not null || session.Address != tab.Address ||
+            !TryReadPageVisit(tabId, out var finalVisit) || finalVisit != visit) return null;
+        return new(this, tabId, profileId, visit, session, tab.Address);
+    }
+
+    public bool IsOriginalSelectedNativeAppVisitCurrent(OriginalSelectedNativeAppVisit original)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(original);
+        if (!ReferenceEquals(original.Owner, this)) return false;
+        return CaptureOriginalSelectedNativeAppVisit(original.TabId, original.ProfileId) is { } current &&
+            current.Visit == original.Visit && ReferenceEquals(current.Session, original.Session) && current.Address == original.Address;
     }
 
     private void ObservePageCommand()

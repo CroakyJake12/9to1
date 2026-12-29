@@ -200,6 +200,52 @@ public sealed partial class App
             && ReferenceEquals(TopLevel.GetTopLevel(this), actualWindow)
             && this.IsVisualAncestorOf(scene);
 
+        // This is an observation of the actual mounted unified host, not an
+        // action, question issuer or approval. Alternate factory callers never
+        // receive this source. The Spaces owner separately reads Home principal state.
+        private bool MatchesOriginalSpacesQuestionHost(BrowseNativeWorkspace workspace,
+            BrowseAppContentRequest request, AuthenticatedResourceActor actor, long homeRevision)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (!ReferenceEquals(_app._actualUnifiedWorkspace, this) || !IsOriginalReadyBrowseMount(_actualWindow) ||
+                OriginalClose is not null || !ReferenceEquals(_workspace, workspace) ||
+                !ReferenceEquals(_chrome, workspace.OriginalChrome) || _actor != actor ||
+                request.Privacy != BrowserTabPrivacy.Standard || request.TabId == Guid.Empty ||
+                !string.Equals(request.ProfileId, actor.ProfileId, StringComparison.Ordinal) ||
+                actor.AccountId is not null || actor.OrganisationId is not null || _home.Runtime.Current.Revision != homeRevision)
+                return false;
+            WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_services, _home);
+            return true;
+        }
+
+        private BrowseNativeWorkspace.OriginalSelectedNativeAppVisit? CaptureOriginalSpacesQuestionVisit(
+            SpacesBrowseAppContentSession spaces, BrowseAppContentRequest request, AuthenticatedResourceActor actor,
+            long homeRevision)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (_workspace is not { } workspace || !MatchesOriginalSpacesQuestionHost(workspace, request, actor, homeRevision))
+                return null;
+            var visit = workspace.CaptureOriginalSelectedNativeAppVisit(request.TabId, actor.ProfileId);
+            return visit is not null && IsOriginalSpacesQuestionVisitCurrent(spaces, request, actor, homeRevision, visit)
+                ? visit : null;
+        }
+
+        private bool IsOriginalSpacesQuestionVisitCurrent(SpacesBrowseAppContentSession spaces,
+            BrowseAppContentRequest request, AuthenticatedResourceActor actor, long homeRevision,
+            BrowseNativeWorkspace.OriginalSelectedNativeAppVisit visit)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (_workspace is not { } workspace || !MatchesOriginalSpacesQuestionHost(workspace, request, actor, homeRevision) ||
+                request.TabId != visit.TabId || !string.Equals(request.ProfileId, visit.ProfileId, StringComparison.Ordinal) ||
+                !workspace.IsOriginalSelectedNativeAppVisitCurrent(visit)) return false;
+            if (!NativeAppContentRegistry.IsOriginalSpacesQuestionSession(visit.Session, spaces, request, visit.Address))
+                return false;
+            // A callback or retirement may have changed the outer owner. Confirm the
+            // same actual workspace and selected visit again, not just the tab ID.
+            return MatchesOriginalSpacesQuestionHost(workspace, request, actor, homeRevision) &&
+                workspace.IsOriginalSelectedNativeAppVisitCurrent(visit);
+        }
+
         private void OnOriginalBrowseSceneAttached(object? sender, VisualTreeAttachmentEventArgs args)
         {
             if (!ReferenceEquals(sender, _scene) || !ReferenceEquals(args.RootVisual, _actualWindow)
@@ -497,6 +543,7 @@ public sealed partial class App
                     ? gateway.OpenModelPickerAsync(token)
                     : Task.FromResult(Haven.Application.Haven.HavenSharedOpenResult.Refused("ModelPickerUnavailable",
                         "The shared model picker is not ready.")));
+            spaces.BindOriginalQuestionVisitSource(new(CaptureOriginalSpacesQuestionVisit, IsOriginalSpacesQuestionVisitCurrent));
             var build = BuildBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 interfaceTheme: actualTheme.Context, approvalHost: _actualWindow, stackHost: stacks.ForFilesTab);

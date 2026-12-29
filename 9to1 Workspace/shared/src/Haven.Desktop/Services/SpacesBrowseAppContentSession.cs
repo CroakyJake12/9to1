@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System.Text;
 #if !ANDROID
 using Haven.Desktop.Views.Pages.Assistants;
@@ -50,6 +51,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     // element opens its target through the same tab-ownership and origin checks the Home launcher uses.
     private readonly Func<BrowseNavigationIntent, Task, bool>? _hostQueueNavigation;
     private readonly Func<CancellationToken, Task<Haven.Application.Haven.HavenSharedOpenResult>>? _openModelPicker;
+    private OriginalSpacesQuestionVisitSource? _questionVisitSource;
     private readonly CancellationTokenSource _lifetime;
     private readonly CancellationToken _token;
     private readonly CancellationToken _appLifetime;
@@ -169,6 +171,133 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     public bool CanRetireOriginalView => _close is { IsCompletedSuccessfully: true };
     public Task? OriginalInitialization => _initialization;
     public Task? OriginalClose => _close;
+
+    /// <summary>Exact local mount observation, read on the native UI thread. It is
+    /// only one part of the original question witness, not a branch/actor grant.</summary>
+    internal sealed class OriginalQuestionRoute(SpacesBrowseAppContentSession owner, NewChatPage page,
+        SpacesHomePage home, SpacesHomeSelection selection, AuthenticatedResourceActor actor, Guid conversationId,
+        long routeEpoch, AppContentAddress address)
+    {
+        internal SpacesBrowseAppContentSession Owner { get; } = owner;
+        internal NewChatPage Page { get; } = page;
+        internal SpacesHomePage Home { get; } = home;
+        internal SpacesHomeSelection Selection { get; } = selection;
+        internal AuthenticatedResourceActor Actor { get; } = actor;
+        internal Guid ConversationId { get; } = conversationId;
+        internal long RouteEpoch { get; } = routeEpoch;
+        internal AppContentAddress Address { get; } = address;
+    }
+
+    /// <summary>Retains the actual inner route, current Home observation and the
+    /// same selected outer native app visit. Not a permission or a live question.</summary>
+    internal sealed class OriginalQuestionHostObservation(OriginalQuestionRoute route,
+        OriginalSpacesQuestionVisitSource source, long homeRevision,
+        BrowseNativeWorkspace.OriginalSelectedNativeAppVisit visit)
+    {
+        internal OriginalQuestionRoute Route { get; } = route;
+        internal OriginalSpacesQuestionVisitSource Source { get; } = source;
+        internal long HomeRevision { get; } = homeRevision;
+        internal BrowseNativeWorkspace.OriginalSelectedNativeAppVisit Visit { get; } = visit;
+    }
+
+    internal void BindOriginalQuestionVisitSource(OriginalSpacesQuestionVisitSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (Interlocked.CompareExchange(ref _questionVisitSource, source, null) is not null)
+            throw new InvalidOperationException("The original question visit source cannot be replaced.");
+    }
+
+    private bool HasActualQuestionPageMount(NewChatPage page)
+    {
+#if ANDROID
+        return false; // No original unified selected-visit composition on this host.
+#else
+        return _actualApp is not null && _actualWindow is not null && page.IsEffectivelyVisible &&
+            page.IsAttachedToVisualTree() && ReferenceEquals(TopLevel.GetTopLevel(page), _actualWindow);
+#endif
+    }
+
+    private OriginalQuestionRoute? CaptureOriginalQuestionRoute(NewChatPage page)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            if (!IsPublicationCurrent || OriginalClose is not null || _request.Privacy != BrowserTabPrivacy.Standard ||
+                _historyOriginalActor is not { AccountId: null, OrganisationId: null } actor ||
+                !string.Equals(actor.ProfileId, _request.ProfileId, StringComparison.Ordinal) ||
+                _publishedChatRoute is not { } route || !ReferenceEquals(route.Page, page) || !ReferenceEquals(_chatPage, page) ||
+                !_ownedChats.Contains(page) || !page.CanRestoreWorkspace || !page.HasSavedConversationRoute ||
+                _spacesPage is not { } home || home.Controller.State.Selection is not { } selection ||
+                selection.Id != SpaceRegistry.ChatSpaceId || !selection.IsBuiltIn || !ReferenceEquals(home.SpaceWorkspaceContent, page) ||
+                !ReferenceEquals(_root.Content, home) || !ReferenceEquals(_page, _root) || !HasActualQuestionPageMount(page)) return null;
+            var conversation = page.CurrentConversation;
+            if (conversation is not { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsArchived: false,
+                    IsTemporary: false, ContainerId: null, LessonId: null } || conversation.Id == Guid.Empty ||
+                conversation.SpaceId != SpaceRegistry.ChatSpaceId || conversation.Id != page.ConversationId ||
+                route.Address != ConversationAddress(page) || route.Address != _address) return null;
+            return new(this, page, home, selection, actor, conversation.Id, _routeEpoch, route.Address);
+        }
+    }
+
+    private bool IsOriginalQuestionRouteCurrent(OriginalQuestionRoute route) => ReferenceEquals(route.Owner, this) &&
+        CaptureOriginalQuestionRoute(route.Page) is { } current && ReferenceEquals(route.Home, current.Home) &&
+        ReferenceEquals(route.Selection, current.Selection) && route.Actor == current.Actor &&
+        route.ConversationId == current.ConversationId && route.RouteEpoch == current.RouteEpoch && route.Address == current.Address;
+
+    /// <summary>Inactive host-observation prerequisite: future Chat original must
+    /// acquire/join this actual read on the UI dispatcher. The Spaces gate is
+    /// never held over an outer host/registered-owner callback or Home await.</summary>
+    internal async Task<OriginalQuestionHostObservation?> CaptureOriginalQuestionHostAsync(NewChatPage page, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        token.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _questionVisitSource) is not { } source || CaptureOriginalQuestionRoute(page) is not { } route)
+            return null;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _token);
+        try
+        {
+            var authority = await ReadHistoryHomeAuthorityAsync(linked.Token);
+            Dispatcher.UIThread.VerifyAccess();
+            if (authority.Actor != route.Actor || !IsOriginalQuestionRouteCurrent(route)) return null;
+            // Outer registry owns its own gate and may enter the inner owner. Do
+            // not acquire it while holding the Spaces gate (inverse lock order).
+            var visit = source.Capture(this, _request, authority.Actor, authority.ServicesRevision);
+            if (visit is null || visit.Address != route.Address || !IsOriginalQuestionRouteCurrent(route)) return null;
+            var confirmed = await ReadHistoryHomeAuthorityAsync(linked.Token);
+            Dispatcher.UIThread.VerifyAccess();
+            if (confirmed != authority || !IsOriginalQuestionRouteCurrent(route) ||
+                !source.IsCurrent(this, _request, authority.Actor, authority.ServicesRevision, visit) ||
+                !IsOriginalQuestionRouteCurrent(route)) return null;
+            linked.Token.ThrowIfCancellationRequested();
+            return new(route, source, authority.ServicesRevision, visit);
+        }
+        catch (SpacesHistoryAuthorityRefusal) { return null; } // Actual expected authority change only.
+    }
+
+    internal async Task<bool> IsOriginalQuestionHostCurrentAsync(OriginalQuestionHostObservation observed, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(observed);
+        token.ThrowIfCancellationRequested();
+        var route = observed.Route;
+        var source = observed.Source;
+        if (!ReferenceEquals(source, Volatile.Read(ref _questionVisitSource)) || !IsOriginalQuestionRouteCurrent(route) ||
+            !source.IsCurrent(this, _request, route.Actor, observed.HomeRevision, observed.Visit) ||
+            !IsOriginalQuestionRouteCurrent(route)) return false;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _token);
+        try
+        {
+            var authority = await ReadHistoryHomeAuthorityAsync(linked.Token);
+            Dispatcher.UIThread.VerifyAccess();
+            var current = authority.Actor == route.Actor && authority.ServicesRevision == observed.HomeRevision &&
+                IsOriginalQuestionRouteCurrent(route) &&
+                source.IsCurrent(this, _request, route.Actor, observed.HomeRevision, observed.Visit) &&
+                IsOriginalQuestionRouteCurrent(route);
+            linked.Token.ThrowIfCancellationRequested();
+            return current;
+        }
+        catch (SpacesHistoryAuthorityRefusal) { return false; }
+    }
 
     internal OriginalModelTarget? CaptureSelectedChatModelTarget()
     {
