@@ -7,7 +7,8 @@ namespace HavenOS.Apps.Browse;
 
 /// <summary>Owned Firefox process and shared WebDriver BiDi session for one
 /// engine-isolated profile. Tabs acquire distinct browsing contexts inside this
-/// single confined process; the process is terminated after the last lease ends.</summary>
+/// single confined process; the last lease retains the exact original retirement,
+/// including any unresolved process or cleanup custody.</summary>
 internal interface IGeckoEndpoint : IAsyncDisposable
 {
     event EventHandler<GeckoBiDiEvent>? Event;
@@ -42,32 +43,68 @@ internal sealed class GeckoLease : IAsyncDisposable
 
 internal sealed class GeckoProfilePool
 {
+    // Bound unresolved custody without evicting a still-owned profile. All
+    // leases of an already-running profile continue to share one reservation.
+    private const int MaximumReservedProfiles = 128;
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private readonly Func<string, bool, CancellationToken, Task<IGeckoEndpoint>> _connect;
+    private readonly Func<Entry, string, bool, CancellationToken, Task<IGeckoEndpoint>> _connect;
     private sealed class Entry
     {
         public int RefCount;
         public Task<IGeckoEndpoint>? Connecting;
         public bool IsPrivate;
         public Task? Closing;
+        public Task<IGeckoEndpoint>? OriginalStartup;
+        public Task<IGeckoEndpoint>? OriginalConnectionStartup;
+        public GeckoConnection? OriginalStartupOwner;
+        public Exception? OriginalStartupFailure;
+        public bool NoOriginalOwnerAcquired;
+
+        // A task fault or cancellation is not a no-process receipt. Only the
+        // production resolver/connection can establish the exact terminal proof.
+        // Readers use this only after Connecting has completed unsuccessfully,
+        // which orders these writes by its exact retained startup driver.
+        public bool CanReleaseFailedStartup =>
+            OriginalStartupFailure is not null &&
+            OriginalStartup is { IsCompleted: true, IsCompletedSuccessfully: false } &&
+            (OriginalStartupOwner is { } owner
+                ? OriginalConnectionStartup is { IsCompleted: true, IsCompletedSuccessfully: false } actual &&
+                    ReferenceEquals(actual, owner.OriginalStartupTask) && owner.FailedStartupReleased
+                : OriginalConnectionStartup is null && NoOriginalOwnerAcquired);
     }
 
     internal GeckoProfilePool(FirefoxRuntimeResolver? resolver = null)
     {
         var r = resolver ?? FirefoxRuntimeResolver.Instance;
-        _connect = async (profile, privateProfile, token) =>
+        _connect = async (entry, profile, privateProfile, token) =>
         {
-            var runtime = await Task.Run(r.ForLaunch, token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
-                "No verified Firefox (Gecko) runtime is available on this Linux system.");
-            return await GeckoConnection.StartAsync(profile, runtime, token, privateProfile).ConfigureAwait(false);
+            FirefoxRuntime runtime;
+            try
+            {
+                runtime = await Task.Run(r.ForLaunch, token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
+                    "No verified Firefox (Gecko) runtime is available on this Linux system.");
+                token.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                // The resolver performs no connection, process or profile admission.
+                entry.NoOriginalOwnerAcquired = true;
+                throw;
+            }
+            // Keep the actual original connection in this same profile entry
+            // BEFORE any start, including failure paths which return no endpoint.
+            var original = entry.OriginalStartupOwner = GeckoConnection.ReserveOriginal(runtime, privateProfile);
+            var actual = entry.OriginalConnectionStartup = original.StartReservedAsync(profile, token);
+            return await actual.ConfigureAwait(false);
         };
     }
 
     internal GeckoProfilePool(Func<string, CancellationToken, Task<IGeckoEndpoint>> connect, FirefoxRuntimeResolver? resolver = null)
     {
         ArgumentNullException.ThrowIfNull(connect);
-        _connect = (profile, _, token) => connect(profile, token);
+        // This compatibility seam cannot attest to production startup custody.
+        _connect = (_, profile, _, token) => connect(profile, token);
     }
 
     internal async Task<GeckoLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken,
@@ -75,12 +112,17 @@ internal sealed class GeckoProfilePool
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
+        TaskCompletionSource? start = null;
         Task<IGeckoEndpoint> connecting;
         lock (_gate)
         {
             if (!_entries.TryGetValue(normalized, out var entry))
             {
+                if (_entries.Count >= MaximumReservedProfiles)
+                    throw new InvalidOperationException("Firefox retains too many original profile reservations. Settle the existing owners before opening another profile.");
                 entry = new Entry { IsPrivate = privateProfile };
+                start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                connecting = entry.Connecting = ConnectOriginalAsync(start.Task, normalized, entry, cancellationToken);
                 _entries[normalized] = entry;
             }
             else
@@ -93,10 +135,17 @@ internal sealed class GeckoProfilePool
                         : closing.IsCompletedSuccessfully
                             ? "Firefox closed without a verified natural exit. Its original engine profile remains reserved."
                             : "Firefox retained a previous shutdown failure for this profile. Its original process custody must settle before reopening.");
+                connecting = entry.Connecting ?? throw new InvalidOperationException("Retain the original Firefox startup task.");
+                if (connecting is { IsCompleted: true, IsCompletedSuccessfully: false })
+                    throw new InvalidOperationException(entry.CanReleaseFailedStartup
+                        ? "Firefox is settling the released original startup. Reopen only after its existing callers finish."
+                        : "Firefox retained a previous startup failure for this profile. Its original process custody must settle before reopening.");
             }
             entry.RefCount++;
-            connecting = entry.Connecting ??= _connect(normalized, entry.IsPrivate, cancellationToken);
         }
+        // Reserve the connecting task and every reference before any resolver,
+        // injected factory or actual process startup can execute.
+        start?.SetResult();
         try
         {
             var endpoint = await connecting.ConfigureAwait(false);
@@ -106,12 +155,33 @@ internal sealed class GeckoProfilePool
         {
             lock (_gate)
             {
-                if (_entries.TryGetValue(normalized, out var entry) && ReferenceEquals(entry.Connecting, connecting))
+                if (_entries.TryGetValue(normalized, out var entry) && ReferenceEquals(entry.Connecting, connecting) && entry.RefCount > 0)
                 {
-                    entry.RefCount--;
-                    if (entry.RefCount <= 0) _entries.Remove(normalized);
+                    if (--entry.RefCount == 0 && entry.CanReleaseFailedStartup)
+                        _entries.Remove(normalized);
                 }
             }
+            // All waiters of this same startup see its genuine original failure.
+            // Any unresolved process remains in the exact entry at zero refs.
+            throw;
+        }
+    }
+
+    private async Task<IGeckoEndpoint> ConnectOriginalAsync(Task start, string profile, Entry entry, CancellationToken token)
+    {
+        await start.ConfigureAwait(false);
+        try
+        {
+            var original = entry.OriginalStartup = _connect(entry, profile, entry.IsPrivate, token)
+                ?? throw new InvalidOperationException("Firefox did not return its original startup task.");
+            return await original.ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Firefox did not return its original connection.");
+        }
+        catch (Exception failure)
+        {
+            // Including cancellation and a synchronous injected-factory fault.
+            // Store the exact original failure, never a synthetic no-owner result.
+            entry.OriginalStartupFailure = failure;
             throw;
         }
     }
@@ -171,6 +241,12 @@ internal sealed class GeckoConnection : IGeckoEndpoint
     private readonly object _gate = new();
     private Process? _process;
     private Task? _stderrDrain, _stdoutDrain, _closeTask;
+    private Task? _originalStartupSettleWait, _originalStartupExitWait, _originalCloseExitWait, _originalStartupClientClose, _originalCloseClientClose;
+    private Task<IGeckoEndpoint>? _originalOwnedStartup;
+    private int _failedStartupReleased;
+    private bool _originalLaunchAttempted;
+    internal bool FailedStartupReleased => Volatile.Read(ref _failedStartupReleased) != 0;
+    internal Task<IGeckoEndpoint>? OriginalStartupTask => _originalOwnedStartup;
     private BrowserPrivateProfileManager? _snapProfiles;
     private readonly Guid _privateSession = Guid.NewGuid();
     private string? _initialContext;
@@ -188,17 +264,60 @@ internal sealed class GeckoConnection : IGeckoEndpoint
     public event EventHandler<GeckoBiDiEvent>? Event;
     private void OnClientEvent(object? sender, GeckoBiDiEvent e) => Event?.Invoke(this, e);
 
-    internal static Task<IGeckoEndpoint> StartAsync(string profileDirectory, FirefoxRuntime runtime, CancellationToken cancellationToken) =>
-        StartAsync(profileDirectory, runtime, cancellationToken, privateProfile: false);
+    internal static GeckoConnection ReserveOriginal(FirefoxRuntime runtime, bool privateProfile) =>
+        new(runtime, privateProfile);
 
-    internal static async Task<IGeckoEndpoint> StartAsync(string profileDirectory, FirefoxRuntime runtime,
-        CancellationToken cancellationToken, bool privateProfile)
+    internal Task<IGeckoEndpoint> StartReservedAsync(string profileDirectory, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
-        ArgumentNullException.ThrowIfNull(runtime);
-        var connection = new GeckoConnection(runtime, privateProfile);
-        await connection.StartCoreAsync(profileDirectory, cancellationToken).ConfigureAwait(false);
-        return connection;
+        Task<IGeckoEndpoint> actual;
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_originalOwnedStartup is not null)
+                throw new InvalidOperationException("The original Firefox connection is already starting or retained.");
+            actual = _originalOwnedStartup = StartReservedCoreAsync(start.Task, profileDirectory, cancellationToken);
+        }
+        // The profile entry already holds this connection. Its exact start
+        // task is now also retained before the original launch can execute.
+        start.SetResult();
+        return actual;
+    }
+
+    private async Task<IGeckoEndpoint> StartReservedCoreAsync(Task start, string profileDirectory,
+        CancellationToken cancellationToken)
+    {
+        await start.ConfigureAwait(false);
+        try
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
+            await StartCoreAsync(profileDirectory, cancellationToken).ConfigureAwait(false);
+            return this;
+        }
+        catch (Exception original)
+        {
+            // An attempted Process.Start may have acquired an OS process even
+            // when no Process handle was returned. Do not infer no-owner from
+            // a null handle or delete a possibly still-owned profile.
+            if (!_originalLaunchAttempted && _snapProfiles is null)
+            {
+                try
+                {
+                    // No process, private snap leaf, context or connected session
+                    // was acquired. Retire only this connection's unused client.
+                    _client.Event -= OnClientEvent;
+                    var close = _originalStartupClientClose = _client.DisposeAsync().AsTask();
+                    await close.ConfigureAwait(false);
+                    _contextGate.Dispose();
+                    _lifetime.Dispose();
+                    Volatile.Write(ref _failedStartupReleased, 1);
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException("Firefox startup failed before launch and its unused connection did not retire.", original, cleanup);
+                }
+            }
+            throw;
+        }
     }
 
     private async Task StartCoreAsync(string profileDirectory, CancellationToken cancellationToken)
@@ -238,25 +357,12 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         }
 
         var endpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Process process;
-        try
-        {
-            process = _process = Process.Start(start) ?? throw new InvalidOperationException("Firefox refused to start.");
-        }
-        catch (Exception failure)
-        {
-            if (_snapProfiles is not null)
-            {
-                try { await CleanSnapProfileAsync().ConfigureAwait(false); }
-                catch (Exception cleanup)
-                {
-                    _lifetime.Dispose();
-                    throw new AggregateException("Firefox could not start and its private profile could not be cleaned up.", failure, cleanup);
-                }
-            }
-            _lifetime.Dispose();
-            throw;
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        // Record the actual launch attempt before invoking Process.Start.
+        // A failed/uncertain launch retains this connection and any profile leaf;
+        // only an actual later exit proof permits normal original cleanup.
+        _originalLaunchAttempted = true;
+        var process = _process = Process.Start(start) ?? throw new InvalidOperationException("Firefox refused to start.");
         var stderr = _stderrDrain = DrainAsync(process.StandardError, line =>
         {
             if (endpoint.Task.IsCompleted) return;
@@ -277,7 +383,7 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         }
         catch (Exception original) when (original is OperationCanceledException or InvalidOperationException or TimeoutException)
         {
-            var drain = await DrainFailedStartupAsync(process, process.HasExited).ConfigureAwait(false);
+            var drain = await DrainFailedStartupAsync(process).ConfigureAwait(false);
             var exit = drain.ExitCode is { } code ? $" (exit code {code})" : "";
             var failure = new InvalidOperationException("Firefox could not start its local browser session" + exit + ".", original);
             if (drain.CleanupFailure is not null)
@@ -311,62 +417,99 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         }
         catch (Exception failure)
         {
-            var drain = await DrainFailedStartupAsync(process, process.HasExited).ConfigureAwait(false);
+            var drain = await DrainFailedStartupAsync(process).ConfigureAwait(false);
             if (drain.CleanupFailure is not null)
                 throw new AggregateException("Firefox handshake failed and its process or session did not drain cleanly.", failure, drain.CleanupFailure);
             throw;
         }
     }
 
-    private async Task<StartupDrain> DrainFailedStartupAsync(Process process, bool naturalExitHint)
+    private async Task<StartupDrain> DrainFailedStartupAsync(Process process)
     {
-        Exception? cleanupFailure = null;
-        var naturalExit = naturalExitHint || process.HasExited;
-        if (!naturalExit && _stderrDrain is { IsCompletedSuccessfully: true })
+        var failures = new List<Exception>();
+        var naturalExit = false;
+        var observedExit = false;
+        try { naturalExit = process.HasExited; observedExit = true; }
+        catch (Exception failure) { failures.Add(failure); }
+        if (observedExit && !naturalExit && _stderrDrain is { IsCompletedSuccessfully: true })
         {
             using var settle = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
             try
             {
-                await process.WaitForExitAsync(settle.Token).ConfigureAwait(false);
+                var wait = _originalStartupSettleWait = process.WaitForExitAsync(settle.Token);
+                await wait.ConfigureAwait(false);
                 naturalExit = process.HasExited;
             }
             catch (OperationCanceledException) when (settle.IsCancellationRequested) { }
-            catch (Exception failure) { cleanupFailure = failure; }
+            catch (Exception failure) { failures.Add(failure); observedExit = false; }
         }
-        if (!naturalExit)
+        // Existing startup fallback only for the previously observed non-exited
+        // original process; do not add, repeat or broaden any termination path.
+        if (observedExit && !naturalExit)
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (Exception failure) { cleanupFailure ??= failure; }
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
-            catch (Exception failure) { cleanupFailure ??= failure; }
+            catch (Exception failure) { failures.Add(failure); }
         }
-        else
-        {
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
-            catch (Exception failure) { cleanupFailure ??= failure; }
-        }
-        _lifetime.Cancel();
-        try { await Task.WhenAll(_stderrDrain!, _stdoutDrain!).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
-        catch (Exception failure) { cleanupFailure ??= failure; }
-        _client.Event -= OnClientEvent;
-        try { await _client.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
-        catch (Exception failure) { cleanupFailure ??= failure; }
-        var exited = false;
-        int? exitCode = null;
+        var waitCompleted = false;
         try
         {
-            exited = process.HasExited;
-            if (exited) exitCode = process.ExitCode;
+            var wait = _originalStartupExitWait = process.WaitForExitAsync();
+            await wait.WaitAsync(TimeSpan.FromSeconds(naturalExit ? 2 : 5)).ConfigureAwait(false);
+            waitCompleted = true;
         }
-        catch (Exception failure) { cleanupFailure ??= failure; }
-        if (!exited) cleanupFailure ??= new InvalidOperationException("The owned Firefox process did not exit after startup failed.");
-        try { process.Dispose(); } catch (Exception failure) { cleanupFailure ??= failure; }
-        _lifetime.Dispose();
+        catch (Exception failure) { failures.Add(failure); }
+        try { _lifetime.Cancel(); } catch (Exception failure) { failures.Add(failure); }
+        try { await Task.WhenAll(_stderrDrain!, _stdoutDrain!).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+        catch (Exception failure) { failures.Add(failure); }
+        _client.Event -= OnClientEvent;
+        try
+        {
+            var close = _originalStartupClientClose = _client.DisposeAsync().AsTask();
+            await close.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        catch (Exception failure) { failures.Add(failure); }
+        var exited = false;
+        int? exitCode = null;
+        if (waitCompleted)
+        {
+            try
+            {
+                if (process.HasExited)
+                {
+                    exitCode = process.ExitCode;
+                    exited = true;
+                }
+            }
+            catch (Exception failure) { failures.Add(failure); }
+        }
+        if (!exited && failures.Count == 0)
+            failures.Add(new InvalidOperationException("The owned Firefox process did not exit after startup failed."));
+        // Never destroy the original observation handle or delete its private
+        // profile while the exact process/wait remains unresolved. Keep the
+        // actual readers' resources alive until those tasks have settled too.
+        if (_stderrDrain?.IsCompleted == true && _stdoutDrain?.IsCompleted == true)
+        {
+            if (exited)
+            {
+                try { process.Dispose(); } catch (Exception failure) { failures.Add(failure); }
+            }
+            try { _lifetime.Dispose(); } catch (Exception failure) { failures.Add(failure); }
+        }
         if (exited && _snapProfiles is not null)
         {
             try { await CleanSnapProfileAsync().ConfigureAwait(false); }
-            catch (Exception failure) { cleanupFailure ??= failure; }
+            catch (Exception failure) { failures.Add(failure); }
         }
+        Exception? cleanupFailure = failures.Count switch
+        {
+            0 => null,
+            1 => failures[0],
+            _ => new AggregateException("Firefox retained its original startup cleanup failures.", failures)
+        };
+        // Reuse is not inferred from a forced-fallback exit, a timeout or a
+        // generic exception. Preserve the original failure even when it drained.
+        if (naturalExit && exited && cleanupFailure is null)
+            Volatile.Write(ref _failedStartupReleased, 1);
         return new StartupDrain(naturalExit, exited, exitCode, cleanupFailure);
     }
 
@@ -479,40 +622,65 @@ internal sealed class GeckoConnection : IGeckoEndpoint
             await _client.SendAsync("session.end", new Dictionary<string, object?>(), timeout.Token).ConfigureAwait(false);
         }
         catch (Exception) { }
-        try { await _client.DisposeAsync().ConfigureAwait(false); }
+        try
+        {
+            var close = _originalCloseClientClose = _client.DisposeAsync().AsTask();
+            await close.ConfigureAwait(false);
+        }
         catch (Exception failure) { failures.Add(failure); }
         // Observation only: preserve the existing termination path unchanged.
         // Its successful exit is NOT evidence of natural retirement if this
         // exact process had not already exited before the fallback.
         var process = _process;
         var exitedBeforeFallback = false;
+        var observedBeforeFallback = false;
         if (process is not null)
         {
-            try { exitedBeforeFallback = process.HasExited; }
+            try { exitedBeforeFallback = process.HasExited; observedBeforeFallback = true; }
             catch (Exception failure) { failures.Add(failure); }
         }
-        KillProcess();
+        // No new termination action. Keep the existing fallback only when the
+        // original process is known not to have exited, never on ambiguity.
+        if (observedBeforeFallback && !exitedBeforeFallback && KillProcess() is { } fallbackFailure)
+            failures.Add(fallbackFailure);
         var exited = false;
         var naturalSuccess = false;
         if (process is not null)
         {
             try
             {
-                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-                exited = process.HasExited;
-                naturalSuccess = exitedBeforeFallback && exited && process.ExitCode == 0;
+                var wait = _originalCloseExitWait = process.WaitForExitAsync();
+                await wait.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                if (process.HasExited)
+                {
+                    var exitCode = process.ExitCode;
+                    exited = true;
+                    naturalSuccess = exitedBeforeFallback && exitCode == 0;
+                }
+                else failures.Add(new InvalidOperationException("The original Firefox process has not exited."));
             }
             catch (Exception failure) { failures.Add(failure); }
-            try { process.Dispose(); } catch (Exception failure) { failures.Add(failure); }
         }
-        _lifetime.Cancel();
+        else failures.Add(new InvalidOperationException("The original Firefox process is unavailable at retirement."));
+        try { _lifetime.Cancel(); } catch (Exception failure) { failures.Add(failure); }
         foreach (var drain in new[] { _stderrDrain, _stdoutDrain })
         {
-            if (drain is null) continue;
+            if (drain is null)
+            {
+                failures.Add(new InvalidOperationException("The original Firefox stream retirement task is unavailable."));
+                continue;
+            }
             try { await drain.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
             catch (Exception failure) { failures.Add(failure); }
         }
-        _lifetime.Dispose();
+        if (_stderrDrain?.IsCompleted == true && _stdoutDrain?.IsCompleted == true)
+        {
+            if (exited && process is not null)
+            {
+                try { process.Dispose(); } catch (Exception failure) { failures.Add(failure); }
+            }
+            try { _lifetime.Dispose(); } catch (Exception failure) { failures.Add(failure); }
+        }
         if (exited && _snapProfiles is not null)
         {
             try { await CleanSnapProfileAsync().ConfigureAwait(false); }
@@ -523,13 +691,14 @@ internal sealed class GeckoConnection : IGeckoEndpoint
         if (naturalSuccess) Volatile.Write(ref _originalNaturalExitConfirmed, 1);
     }
 
-    private void KillProcess()
+    private Exception? KillProcess()
     {
         Process? process;
         lock (_gate) process = _process;
-        if (process is null) return;
+        if (process is null) return new InvalidOperationException("The original Firefox process is unavailable.");
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-        catch { }
+        catch (Exception failure) { return failure; }
+        return null;
     }
 }
 
