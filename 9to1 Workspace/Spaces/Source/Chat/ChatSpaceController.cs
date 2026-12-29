@@ -234,11 +234,7 @@ public sealed partial class ChatSpaceController
                         { SelectedModelName = next.Composer.SelectedModelName, SelectedModelIndex = next.Composer.SelectedModelIndex,
                             IsModelSelectionExplicit = next.Composer.IsModelSelectionExplicit } };
                 next = RestoreConflictedRecovery(next, data);
-                // Restore any in-progress correction for this conversation on top of the
-                // saved pre-edit draft loaded above.
-                if (data is not null && _editSessions.TryGetValue(data.Conversation.Id, out var editSession))
-                    next = next with { Composer = next.Composer with
-                        { Draft = editSession.Correction, IsEditing = true, EditingMessageId = editSession.MessageId } };
+                next = RestoreEdit(next, data);
                 Volatile.Write(ref _state, next);
             }
             StateChanged?.Invoke(next);
@@ -263,8 +259,9 @@ public sealed partial class ChatSpaceController
         _composerVersion++;
         var text = draft ?? string.Empty;
         if (state.Composer.IsEditing && state.Conversation is { } conversation
-            && _editSessions.TryGetValue(conversation.Id, out var session))
-            _editSessions[conversation.Id] = (session.MessageId, text, session.PreEditDraft);
+            && _editSessions.TryGetValue((conversation.Id, conversation.CurrentBranchId), out var session)
+            && session.Original.Id == state.Composer.EditingMessageId && session.Correction != text)
+            _editSessions[(conversation.Id, conversation.CurrentBranchId)] = session with { Correction = text };
         return state with { Composer = state.Composer with { Draft = text } };
     });
     public Task SaveDraftAsync(CancellationToken cancellationToken = default) => SaveCurrentDraftAsync(CurrentView(), cancellationToken);
@@ -442,7 +439,13 @@ public sealed partial class ChatSpaceController
         {
             // While editing, the saved draft remains the pre-edit unsent text;
             // freeze it NOW rather than querying a later correction session.
-            var draftText = _editSessions.TryGetValue(conversationId, out var session) ? session.PreEditDraft : composer.Draft;
+            var draftText = composer.Draft;
+            if (composer.IsEditing)
+            {
+                if (!_editSessions.TryGetValue(key, out var session) || session.Original.Id != composer.EditingMessageId)
+                    throw new ConversationDraftConflictException();
+                draftText = session.PreEditDraft;
+            }
             var owner = originalOwner ?? CaptureDraftOwner(new(0, conversationId, branchId));
             if (owner is not null && (owner.Conversation.Id != conversationId || owner.BranchId != branchId))
                 throw new InvalidOperationException("The original queued draft belongs to a different branch.");
@@ -474,22 +477,27 @@ public sealed partial class ChatSpaceController
         var recent = _backend.GetRecentChatsAsync(RecentLimit, token);
         var safety = _backend.GetSafetySnapshotAsync(id, token);
         await Task.WhenAll(data, recent, safety).ConfigureAwait(false);
+        var keep = preserveComposer && data.Result.Branches.SingleOrDefault(branch => branch.IsCurrent)?.Id == view.BranchId;
         if (_backend is IChatSpacePresentationSnapshotOwner presentation)
-            await presentation.DemandPresentationCurrentAsync(data.Result, requireDraftRevision: !preserveComposer, token).ConfigureAwait(false);
+            await presentation.DemandPresentationCurrentAsync(data.Result, requireDraftRevision: !keep, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         Change(state =>
         {
             _conversations[id] = data.Result.Conversation;
-            PublishDraftOwner(data.Result, replace: !preserveComposer);
+            PublishDraftOwner(data.Result, replace: !keep);
             var next = Loaded(recent.Result, data.Result, state.Composer.SelectedModelName, status,
                 safety.Result.State == ConversationSafetyState.Locked, state.Composer.IsModelSelectionExplicit);
-            return preserveComposer ? next with { Composer = state.Composer with { IsSending = _turns.ContainsKey(id) } } : next;
+            next = keep
+                ? next with { Composer = state.Composer with { IsSending = _turns.ContainsKey(id) } }
+                : RestoreConflictedRecovery(next, data.Result);
+            return RestoreEdit(next, data.Result);
         }, view);
     }
     private ChatSpaceViewState Loaded(IReadOnlyList<Conversation> recent, ChatSpaceConversationData? data, string? model,
         string status, bool locked, bool modelSelectionExplicit)
     {
         var conversation = data is null ? null : ChatSpaceProjection.Project(data);
+        _presentedMessages = data?.PresentationSnapshot?.Messages ?? data?.Messages ?? [];
         if (conversation is not null && _avatarResolver is not null)
         {
             var messages = conversation.Messages.Select(message =>
