@@ -43,13 +43,18 @@ public sealed partial class App
         }
         var database = Demand(typeof(SqliteDatabase), typeof(SqliteDatabase));
         var conversations = Demand(typeof(ConversationRepository), typeof(ConversationRepository));
+        var teams = Demand(typeof(AssistantTeamStore), typeof(AssistantTeamStore));
         var containers = Demand(typeof(IContainerRepository), typeof(ContainerRepository));
         if (collection.Any(row => row.ServiceType == typeof(ContainerRepository)))
             throw new InvalidOperationException("A concrete canonical container owner already exists.");
         _actualAssistantSqliteDatabase = new(paths);
-        _actualAssistantSqliteConversations = new(_actualAssistantSqliteDatabase);
+        // This early Home composition replaces the normal DI constructors.
+        // Keep the same team store for the roster editor and the tracked Chat repository.
+        var teamStore = new AssistantTeamStore(paths, _actualAssistantSqliteDatabase);
+        _actualAssistantSqliteConversations = new(_actualAssistantSqliteDatabase, teamStore);
         _actualAssistantSqliteContainers = new(_actualAssistantSqliteDatabase, paths);
         collection.Remove(database); collection.AddSingleton(_actualAssistantSqliteDatabase);
+        collection.Remove(teams); collection.AddSingleton(teamStore);
         collection.Remove(conversations); collection.AddSingleton(_actualAssistantSqliteConversations);
         collection.Remove(containers); collection.AddSingleton(_actualAssistantSqliteContainers);
         collection.AddSingleton<IContainerRepository>(_actualAssistantSqliteContainers);
