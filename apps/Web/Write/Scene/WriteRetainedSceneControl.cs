@@ -140,71 +140,33 @@ public sealed class WriteRetainedSceneControl : Panel, IDisposable
                 null, null, null, null, null, null, WriteSemanticRangeKind.Unavailable, 0, 0,
                 WriteSemanticMark.Unavailable, WriteSemanticMark.Unavailable, WriteSemanticMark.Unavailable, WriteSemanticMark.Unavailable,
                 false, false, false, false, false);
-        var selected = editor.SelectedBlock;
-        var textBlocks = editor.TextBlocks();
-        var textAvailable = selected is not null &&
-            textBlocks.Any(block => block.Id == selected.Id);
-        int TextLength(NotesBlock block) => block.Runs.Count == 0 ? block.PlainText.Length
-            : block.Runs.Sum(run => run.Text.Length);
-        WriteDocumentPosition Normalize(WriteDocumentPosition position)
-        {
-            // Match the engine's Normalise/DocumentCaretFallback without changing
-            // its cached endpoints. Undo can shorten text or remove the anchor.
-            var block = textBlocks.FirstOrDefault(value => value.Id == position.BlockId);
-            return block is not null ? new(block.Id, Math.Clamp(position.Offset, 0, TextLength(block)))
-                : textBlocks.FirstOrDefault() is { } first ? new(first.Id, 0) : default;
-        }
-        var kind = !textAvailable ? WriteSemanticRangeKind.Unavailable : editor.HasDocumentSelection
-            ? WriteSemanticRangeKind.Document : editor.HasSelection ? WriteSemanticRangeKind.Block : WriteSemanticRangeKind.Caret;
-        WriteDocumentPosition? caret = textAvailable ? editor.DocumentCaret : null;
-        WriteDocumentPosition? anchor = textAvailable && editor.DocumentAnchor is { } rawAnchor ? Normalize(rawAnchor) : null;
-        if (kind == WriteSemanticRangeKind.Block)
-            anchor = caret?.Offset == editor.SelectionStart ? new WriteDocumentPosition(selected!.Id, editor.SelectionEnd)
-                : caret?.Offset == editor.SelectionEnd ? new WriteDocumentPosition(selected!.Id, editor.SelectionStart) : null;
-        else if (kind == WriteSemanticRangeKind.Caret) anchor = caret;
-        Guid? PageFor(WriteDocumentPosition? position) => position is { } value
-            ? editor.Document.Sections.SelectMany(section => section.Pages)
-                .FirstOrDefault(page => page.Blocks.Any(block => block.Id == value.BlockId))?.Id : null;
-        var marks = new List<(bool Bold, bool Italic, bool Underline, bool StrikeThrough)>();
-        void Observe(NotesTextRun run) => marks.Add((run.Bold, run.Italic, run.Underline, run.StrikeThrough));
-        // These are the existing WriteNamedStyleOperations.EnsureRuns character
-        // defaults. Observe them without materializing a run or allocating an ID.
-        void ObserveFallback(NotesBlock block) => marks.Add((block.Kind == NotesBlockKind.Heading,
-            block.Kind == NotesBlockKind.Quote, false, false));
-        if (textAvailable)
-        {
-            if (kind == WriteSemanticRangeKind.Caret)
-            {
-                // ActiveRun calls EnsureRuns and can mutate even a read-only
-                // snapshot after Undo restores an unvisited PlainText block.
-                if (selected!.Runs.Count == 0) ObserveFallback(selected);
-                else Observe(selected.Runs[Math.Clamp(editor.ActiveRunIndex, 0, selected.Runs.Count - 1)]);
-            }
-            else foreach (var block in textBlocks)
-            {
-                var range = kind == WriteSemanticRangeKind.Document ? editor.SelectionForBlock(block.Id)
-                    : block.Id == selected!.Id ? (editor.SelectionStart, editor.SelectionEnd) : ((int, int)?)null;
-                if (range is not { } bounds) continue;
-                if (block.Runs.Count == 0 && block.PlainText.Length > bounds.Item1 && bounds.Item2 > 0)
-                    ObserveFallback(block);
-                var offset = 0;
-                foreach (var run in block.Runs)
-                {
-                    var end = offset + run.Text.Length;
-                    if (end > bounds.Item1 && offset < bounds.Item2) Observe(run);
-                    offset = end;
-                }
-            }
-        }
-        WriteSemanticMark Mark(Func<(bool Bold, bool Italic, bool Underline, bool StrikeThrough), bool> enabled) => marks.Count == 0 ? WriteSemanticMark.Unavailable
-            : marks.All(enabled) ? WriteSemanticMark.On : marks.Any(enabled) ? WriteSemanticMark.Mixed : WriteSemanticMark.Off;
+        // The editor owns endpoints, ranges, authored/default marks and
+        // transient caret format. This adapter retains only its public enum
+        // contract, lifetime, page/artifact identity, admission and focus.
+        var observation = editor.ObserveSelectionFormatting();
         return new(1, _semanticOwner, _semanticGeneration, editor.Document.Id,
-            editor.Document.Version, editor.PageScopeId, PageFor(anchor), PageFor(caret), selected?.Id,
-            anchor, caret, kind, editor.SelectionStart, editor.SelectionEnd,
-            Mark(run => run.Bold), Mark(run => run.Italic), Mark(run => run.Underline), Mark(run => run.StrikeThrough),
-            textAvailable && !_readOnly && _inputAllowed, _inputAllowed && !_disposed,
-            editor.CanUndo, editor.CanRedo, _scene.IsKeyboardFocusWithin);
+            editor.Document.Version, editor.PageScopeId, observation.AnchorPageId, observation.CaretPageId,
+            observation.SelectedBlockId, observation.Anchor, observation.Caret,
+            observation.RangeKind switch
+            {
+                WriteSelectionRangeKind.Caret => WriteSemanticRangeKind.Caret,
+                WriteSelectionRangeKind.Block => WriteSemanticRangeKind.Block,
+                WriteSelectionRangeKind.Document => WriteSemanticRangeKind.Document,
+                _ => WriteSemanticRangeKind.Unavailable
+            },
+            observation.LocalStart, observation.LocalEnd, Mark(observation.Bold), Mark(observation.Italic),
+            Mark(observation.Underline), Mark(observation.StrikeThrough),
+            observation.RangeKind != WriteSelectionRangeKind.Unavailable && !_readOnly && _inputAllowed,
+            _inputAllowed && !_disposed, editor.CanUndo, editor.CanRedo, _scene.IsKeyboardFocusWithin);
     }
+
+    private static WriteSemanticMark Mark(WriteSelectionMarkState mark) => mark switch
+    {
+        WriteSelectionMarkState.Off => WriteSemanticMark.Off,
+        WriteSelectionMarkState.On => WriteSemanticMark.On,
+        WriteSelectionMarkState.Mixed => WriteSemanticMark.Mixed,
+        _ => WriteSemanticMark.Unavailable
+    };
 
     /// <summary>Forward one validated operation to the original engine/history.
     /// The owning app must still admit permissions and set input/read-only state.

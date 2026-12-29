@@ -87,8 +87,8 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
     }
     private static readonly IReadOnlyDictionary<string, Action<WriteDocumentEditor>> Formatting = new Dictionary<string, Action<WriteDocumentEditor>>
     {
-        ["LargerText"] = editor => editor.SetFontSize((editor.ActiveRun?.FontSize ?? 16) + 1),
-        ["SmallerText"] = editor => editor.SetFontSize((editor.ActiveRun?.FontSize ?? 16) - 1),
+        ["LargerText"] = editor => editor.SetFontSize((editor.ObserveSelectionFormatting().First?.FontSize ?? 16) + 1),
+        ["SmallerText"] = editor => editor.SetFontSize((editor.ObserveSelectionFormatting().First?.FontSize ?? 16) - 1),
         ["InsertList"] = editor => editor.InsertBlock(NotesBlockKind.List),
     };
     private static readonly IReadOnlyDictionary<string, Action<WriteDocumentEditor>> TableActions = new Dictionary<string, Action<WriteDocumentEditor>>
@@ -876,9 +876,9 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
             "CanRemoveTableRow" => IsActionAvailable("RemoveTableRow") == true,
             "CanRemoveTableColumn" => IsActionAvailable("RemoveTableColumn") == true,
             "CurrentStyle" => _document?.Styles.FirstOrDefault(style => style.Id == _editor?.SelectedBlock?.StyleId)?.Name ?? "Normal",
-            "BoldState" => _editor?.ActiveRun?.Bold == true ? "Bold on" : "Bold",
-            "ItalicState" => _editor?.ActiveRun?.Italic == true ? "Italic on" : "Italic",
-            "UnderlineState" => _editor?.ActiveRun?.Underline == true ? "Underline on" : "Underline",
+            "BoldState" => MarkLabel("Bold", _editor?.ObserveSelectionFormatting().Bold),
+            "ItalicState" => MarkLabel("Italic", _editor?.ObserveSelectionFormatting().Italic),
+            "UnderlineState" => MarkLabel("Underline", _editor?.ObserveSelectionFormatting().Underline),
             "Sections" => _document?.Sections.Select(section => new WriteSectionRow(section.Id, section.Title)).ToArray() ?? [],
             "EmptyDocument" => _document is null,
             "Outline" => _editor?.Blocks().Where(block => block.Kind == NotesBlockKind.Heading).Select(block => new WriteOutlineRow(block.Id, string.Concat(block.Runs.Select(run => run.Text)))).ToArray() ?? [],
@@ -892,7 +892,7 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
             "IsBookView" => _editor?.View == WriteDocumentView.Book,
             "PagePosition" => PagePosition,
             "SectionsSummary" => _document is null ? string.Empty : $"{_document.Sections.Count} sections · {_editor?.Statistics.Words ?? 0} words",
-            "FontSizeLabel" => (_editor?.ActiveRun?.FontSize ?? 16).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
+            "FontSizeLabel" => (FormattingRun?.FontSize ?? 16).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
             _ => null
         };
         return path is "ShowInspector" or "ShowEditingArea" or "InspectorColumns" or "DocumentTitle" or "SaveStatus" or "DocumentId" or "DocumentRevision" or "WordCount"
@@ -902,28 +902,16 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
             or "EditMode" or "IsEditMode" or "IsSuggestMode" or "IsViewMode" or "IsContinuousView" or "IsPagesView" or "IsBookView" or "PagePosition" or "SectionsSummary";
     }
 
-    /// <summary>
-    /// The run the font controls read and the character format commands write. A
-    /// selection is formatted by range, so the readout starts at the selection's
-    /// first character rather than at the editor's internal active run, which may
-    /// still sit on the run before the boundary. Without a selection the editor's
-    /// own active run is exactly what the character commands target.
-    /// </summary>
-    private NotesTextRun? FormattingRun
+    // The actual browser CUI fields and toolbar now observe the same
+    // canonical selection/next-input formatting as the desktop ribbon.
+    private NotesTextRun? FormattingRun => _editor?.ObserveSelectionFormatting().First;
+
+    private static string MarkLabel(string name, WriteSelectionMarkState? mark) => mark switch
     {
-        get
-        {
-            if (_editor is not { } editor || editor.SelectedBlock is not { } block || block.Runs.Count == 0) return null;
-            if (!editor.HasSelection) return editor.ActiveRun;
-            var offset = 0;
-            foreach (var run in block.Runs)
-            {
-                offset += run.Text.Length;
-                if (editor.SelectionStart < offset) return run;
-            }
-            return block.Runs[^1];
-        }
-    }
+        WriteSelectionMarkState.On => name + " on",
+        WriteSelectionMarkState.Mixed => name + " mixed",
+        _ => name
+    };
 
     /// <summary>
     /// Writes the two-way paragraph fields the browser surface exposes as number

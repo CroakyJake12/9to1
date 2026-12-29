@@ -4,6 +4,21 @@ namespace Haven.Application;
 
 public readonly record struct WriteDocumentPosition(Guid BlockId, int Offset);
 
+public enum WriteSelectionRangeKind { Unavailable, Caret, Block, Document }
+public enum WriteSelectionMarkState { Unavailable, Off, On, Mixed }
+
+/// <summary>A transient formatting observation, not an editing capability.
+/// LocalStart/LocalEnd retain the original block selection coordinates for
+/// stale-selection checks. First is borrowed for inspection, or a detached
+/// default-format projection with no document-owned run identity.</summary>
+public sealed record WriteSelectionFormattingObservation(
+    Guid? SelectedBlockId, Guid? AnchorPageId, Guid? CaretPageId,
+    WriteDocumentPosition? Anchor, WriteDocumentPosition? Caret,
+    WriteSelectionRangeKind RangeKind, int LocalStart, int LocalEnd,
+    NotesTextRun? First,
+    WriteSelectionMarkState Bold, WriteSelectionMarkState Italic,
+    WriteSelectionMarkState Underline, WriteSelectionMarkState StrikeThrough);
+
 public sealed partial class WriteDocumentEditor
 {
     private WriteDocumentPosition? _documentAnchor;
@@ -77,10 +92,9 @@ public sealed partial class WriteDocumentEditor
         var startIndex = IndexOf(blocks, start.BlockId);
         var endIndex = IndexOf(blocks, end.BlockId);
         if (blockIndex < startIndex || blockIndex > endIndex || blockIndex < 0) return null;
-        var length = EditableText(blocks[blockIndex]).Length;
-        var from = blockIndex == startIndex ? start.Offset : 0;
-        var to = blockIndex == endIndex ? end.Offset : length;
-        return (Math.Clamp(from, 0, length), Math.Clamp(to, 0, length));
+        // Drawing/hit-testing asks for a single block. Do not scan and
+        // concatenate every preceding selected block just to answer it.
+        return SelectionBounds(blocks[blockIndex], start, end, blockIndex == startIndex, blockIndex == endIndex);
     }
 
     public bool InsertDocumentText(string? text)
@@ -273,32 +287,93 @@ public sealed partial class WriteDocumentEditor
         SetCaretState(new WriteDocumentPosition(first.Id, start.Offset));
     }
 
-    /// <summary>Describe the text that formatting commands will affect.
-    /// Mixed selections show only the marks shared by the entire range.</summary>
-    public (NotesTextRun? First, bool Bold, bool Italic, bool Underline, bool StrikeThrough) FormattingAtSelection()
+    /// <summary>Inspect the exact formatting target without materializing runs,
+    /// rewriting cached endpoints, or creating an undo entry. Caret formatting
+    /// includes the existing next-input format. Both UI hosts use this owner.</summary>
+    public WriteSelectionFormattingObservation ObserveSelectionFormatting()
     {
-        if (!HasDocumentSelection)
-        {
-            var active = _typingFormat ?? ActiveRun;
-            return (active, active?.Bold == true, active?.Italic == true, active?.Underline == true, active?.StrikeThrough == true);
-        }
+        var selected = SelectedBlock;
+        var textAvailable = selected is not null && IsTextBlock(selected);
+        var kind = !textAvailable ? WriteSelectionRangeKind.Unavailable
+            : HasDocumentSelection ? WriteSelectionRangeKind.Document
+            : HasSelection ? WriteSelectionRangeKind.Block : WriteSelectionRangeKind.Caret;
+        WriteDocumentPosition? caret = textAvailable ? DocumentCaret : null;
+        WriteDocumentPosition? anchor = textAvailable && DocumentAnchor is { } rawAnchor ? Normalise(rawAnchor) : null;
+        if (kind == WriteSelectionRangeKind.Block)
+            anchor = caret?.Offset == SelectionStart ? new WriteDocumentPosition(selected!.Id, SelectionEnd)
+                : caret?.Offset == SelectionEnd ? new WriteDocumentPosition(selected!.Id, SelectionStart) : null;
+        else if (kind == WriteSelectionRangeKind.Caret)
+            anchor = caret;
+
+        Guid? PageIdFor(WriteDocumentPosition? position) => position is { } value
+            ? Document.Sections.SelectMany(section => section.Pages)
+                .FirstOrDefault(page => page.Blocks.Any(block => block.Id == value.BlockId))?.Id : null;
+
         NotesTextRun? first = null;
-        var bold = true;
-        var italic = true;
-        var underline = true;
-        var strike = true;
-        foreach (var run in SelectedRuns())
+        const int bold = 1, italic = 2, underline = 4, strike = 8;
+        var common = bold | italic | underline | strike;
+        var any = 0;
+        void Observe(NotesTextRun run)
         {
             first ??= run;
-            bold &= run.Bold;
-            italic &= run.Italic;
-            underline &= run.Underline;
-            strike &= run.StrikeThrough;
+            var marks = (run.Bold ? bold : 0) | (run.Italic ? italic : 0)
+                | (run.Underline ? underline : 0) | (run.StrikeThrough ? strike : 0);
+            common &= marks;
+            any |= marks;
         }
-        return first is null ? default : (first, bold, italic, underline, strike);
+
+        void ObserveRange(NotesBlock block, int start, int end)
+        {
+            if (block.Runs.Count == 0)
+            {
+                // The absent run would span the block's plain text. Inspect
+                // that projection, not EnsureRuns, even after Undo or in View.
+                if (OverlapsRange(0, block.PlainText.Length, start, end))
+                    Observe(WriteNamedStyleOperations.DefaultRun(block, detached: true));
+                return;
+            }
+            foreach (var run in ExistingRunsInRange(block, start, end)) Observe(run);
+        }
+
+        switch (kind)
+        {
+            case WriteSelectionRangeKind.Caret:
+            {
+                var caretBlock = selected!;
+                Observe(_typingFormat ?? (caretBlock.Runs.Count == 0
+                    ? WriteNamedStyleOperations.DefaultRun(caretBlock, detached: true)
+                    : caretBlock.Runs[Math.Clamp(ActiveRunIndex, 0, caretBlock.Runs.Count - 1)]));
+                break;
+            }
+            case WriteSelectionRangeKind.Block:
+                ObserveRange(selected!, SelectionStart, SelectionEnd);
+                break;
+            case WriteSelectionRangeKind.Document:
+                foreach (var range in DocumentSelectionRanges())
+                    ObserveRange(range.Block, range.Start, range.End);
+                break;
+        }
+
+        WriteSelectionMarkState Mark(int bit) => first is null ? WriteSelectionMarkState.Unavailable
+            : (common & bit) != 0 ? WriteSelectionMarkState.On
+            : (any & bit) != 0 ? WriteSelectionMarkState.Mixed : WriteSelectionMarkState.Off;
+        return new(selected?.Id, PageIdFor(anchor), PageIdFor(caret), anchor, caret, kind,
+            SelectionStart, SelectionEnd, first, Mark(bold), Mark(italic), Mark(underline), Mark(strike));
     }
 
-    private IEnumerable<NotesTextRun> SelectedRuns(bool splitBoundaries = false)
+    /// <summary>Existing desktop API: mixed marks are not reported as fully on.
+    /// The canonical observation also represents their mixed/unavailable states.</summary>
+    public (NotesTextRun? First, bool Bold, bool Italic, bool Underline, bool StrikeThrough) FormattingAtSelection()
+    {
+        var observation = ObserveSelectionFormatting();
+        return (observation.First, observation.Bold == WriteSelectionMarkState.On,
+            observation.Italic == WriteSelectionMarkState.On, observation.Underline == WriteSelectionMarkState.On,
+            observation.StrikeThrough == WriteSelectionMarkState.On);
+    }
+
+    // One normalized document range for presentation and actual edits. The raw
+    // anchor remains on the editor for compatibility; reads never rewrite it.
+    private IEnumerable<(NotesBlock Block, int Start, int End)> DocumentSelectionRanges()
     {
         if (!TryOrderedSelection(out var start, out var end)) yield break;
         var blocks = TextBlocks();
@@ -307,18 +382,30 @@ public sealed partial class WriteDocumentEditor
         for (var blockIndex = startIndex; blockIndex <= endIndex; blockIndex++)
         {
             var block = blocks[blockIndex];
-            EnsureRuns(block);
-            var length = EditableText(block).Length;
-            var from = blockIndex == startIndex ? start.Offset : 0;
-            var to = blockIndex == endIndex ? end.Offset : length;
-            foreach (var run in RunsInRange(block, from, to, splitBoundaries)) yield return run;
+            var bounds = SelectionBounds(block, start, end, blockIndex == startIndex, blockIndex == endIndex);
+            yield return (block, bounds.Start, bounds.End);
         }
     }
 
-    // Shared exact run-range operation for local ranges, document ranges and suggestion
-    // anchors. Inspection does not split run boundaries; mutation callers opt in inside
-    // their existing undoable transaction. The pre-existing end-then-start split order
-    // is retained for direct formatting and the suggestion owner keeps its own order.
+    private static (int Start, int End) SelectionBounds(NotesBlock block,
+        WriteDocumentPosition start, WriteDocumentPosition end, bool isStart, bool isEnd)
+    {
+        var length = EditableText(block).Length;
+        var from = isStart ? start.Offset : 0;
+        var to = isEnd ? end.Offset : length;
+        return (Math.Clamp(from, 0, length), Math.Clamp(to, 0, length));
+    }
+
+    private IEnumerable<NotesTextRun> SelectedRuns(bool splitBoundaries = false)
+    {
+        foreach (var range in DocumentSelectionRanges())
+            foreach (var run in RunsInRange(range.Block, range.Start, range.End, splitBoundaries))
+                yield return run;
+    }
+
+    // Actual edit paths retain their original EnsureRuns materialization and
+    // end-then-start boundary splitting. The overlap operation itself is shared
+    // with non-materializing presentation reads.
     private static List<NotesTextRun> RunsInRange(NotesBlock block, int start, int end, bool splitBoundaries = false)
     {
         EnsureRuns(block);
@@ -327,15 +414,21 @@ public sealed partial class WriteDocumentEditor
             SplitRunBoundary(block, end);
             SplitRunBoundary(block, start);
         }
-        var result = new List<NotesTextRun>();
+        return ExistingRunsInRange(block, start, end).ToList();
+    }
+
+    private static bool OverlapsRange(int runStart, int runEnd, int start, int end) =>
+        runStart < end && runEnd > start;
+
+    private static IEnumerable<NotesTextRun> ExistingRunsInRange(NotesBlock block, int start, int end)
+    {
         var offset = 0;
         foreach (var run in block.Runs)
         {
             var runEnd = offset + run.Text.Length;
-            if (offset < end && runEnd > start) result.Add(run);
+            if (OverlapsRange(offset, runEnd, start, end)) yield return run;
             offset = runEnd;
         }
-        return result;
     }
 
     private static void SplitRunBoundary(NotesBlock block, int offset)
