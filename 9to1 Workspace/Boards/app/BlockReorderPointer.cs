@@ -498,19 +498,6 @@ internal sealed class BlockReorderPointer
         return _settle.Task;
     }
 
-    /// <summary>Top edge the lifted row must reach so that it fills the gap that was opened at slot.</summary>
-    private double SlotTopFor(int slot)
-    {
-        if (_liftRow is null || slot == _sourceOrdinal || slot < 0 || slot >= _slots.Count)
-            return _slots[_sourceOrdinal].Top;
-        var step = StepOf(_liftRow);
-        if (slot > _sourceOrdinal)
-            return slot + 1 < _slots.Count
-                ? _slots[slot + 1].Top - step
-                : _slots[slot].Top - step + _slots[slot].Step;
-        return _slots[slot].Top;
-    }
-
     /// <summary>Turns the destination index from the model/pointer rule into the ordinal position the
     /// block will occupy inside this candidate row set.</summary>
     private int SlotOrdinalFor(int destination)

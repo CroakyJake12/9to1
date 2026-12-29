@@ -15,13 +15,8 @@ namespace Haven.Desktop.Services;
 internal sealed partial class SpacesBrowseAppContentSession
 {
     private ShoppingWorkspacePage? _shoppingPage;
-    private long _shoppingPublishedEpoch;
     private sealed record PublishedShoppingRoute(ShoppingWorkspacePage Page, AppContentAddress Address);
     private PublishedShoppingRoute? _publishedShoppingRoute;
-
-    private bool IsShoppingMountedCurrent() => !_closing && !_token.IsCancellationRequested && _shoppingPage is { } page &&
-        _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.ShoppingSpaceId &&
-        ReferenceEquals(_spacesPage.SpaceWorkspaceContent, page) && _shoppingPublishedEpoch == _routeEpoch;
 
     private Task<IReadOnlyList<SpacesHomeSidebarRow>> ReadShoppingSidebarAsync(SpacesHomeSelection selection, CancellationToken token)
     {
@@ -106,7 +101,6 @@ internal sealed partial class SpacesBrowseAppContentSession
             _publishedAssistantRoute = null;
 #endif
             _routeEpoch++;
-            _shoppingPublishedEpoch = _routeEpoch;
             _publishedShoppingRoute = new(_shoppingPage, address);
             UpdateAddress(SpaceRegistry.ShoppingSpaceId);
             _spacesPage.NotifyNavigationPublished();

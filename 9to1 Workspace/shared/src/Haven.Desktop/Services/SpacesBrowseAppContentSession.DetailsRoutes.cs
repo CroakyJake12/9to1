@@ -306,42 +306,6 @@ internal sealed partial class SpacesBrowseAppContentSession
         }, token);
     }
 
-    private async Task WithCurrentDetailsPreparationAsync(Func<Task> transition, CancellationToken token)
-    {
-        SpaceDetailsPage? current; lock (_gate) current = _publishedDetailsRoute?.Page;
-        SpaceDetailsPage.ClosePreparation? lease = null;
-        Exception? failure = null;
-        try
-        {
-            if (current is not null)
-            {
-                var actual = current.PrepareCloseAsync(token); lock (_gate) RetainPreparation(actual);
-                lease = await actual;
-                if (lease is null) return; // Actual Save/Discard/Cancel refusal leaves the same view and draft live.
-                await lease.Settlement;
-                if (!lease.IsCurrent) throw new InvalidOperationException("The visible details preparation changed before navigation.");
-            }
-            await transition();
-        }
-        catch (Exception cause) { failure = cause; }
-        finally
-        {
-            if (lease is not null)
-            {
-                try
-                {
-                    // The old editor remains an owned (possibly hidden) view. Re-enable it only
-                    // after the successful UI swap; failures restore its still-visible ownership.
-                    var abort = current!.AbortCloseAsync(lease); lock (_gate) RetainPreparation(abort);
-                    if (!await abort) throw new InvalidOperationException("The retained editor preparation could not be restored.");
-                }
-                catch (Exception abortFailure)
-                { failure = failure is null ? abortFailure : new AggregateException(failure, abortFailure); }
-            }
-        }
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
-
     private bool QueueHomeReturn(SpaceDetailsPage page, Task settlement)
     {
         lock (_gate)
