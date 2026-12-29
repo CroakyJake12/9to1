@@ -438,12 +438,12 @@
       <Container Type="Overlay" ID="TrashPanelBackdrop" Row="1" Column="0" ColumnSpan="2" Active="{Binding IsTrashPanelOpen}" Background="#88000000" BorderWidth="0">
         <Container Type="Overlay" ID="TrashPanel" Width="560" Height="520" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="20" CornerRadius="14" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
           <Container Type="Grid" RowSizes="Auto 1fr Auto" CellGap="10">
-            <Container Type="Horizontal Stack" Row="0" CellGap="8" VerticalAlignment="Center">
-              <Container Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
+            <Container Type="Grid" Row="0" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Center">
+              <Container Column="0" Type="Vertical Stack" CellGap="2" HorizontalAlignment="Stretch">
                 <Text Text="Trash" FontSize="19" FontWeight="SemiBold" />
                 <Text Text="Pages moved here keep their content. Restore puts them back where they were." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Button ID="TrashPanelClose" Content="Close" Action="CloseTrashPanel" AccessibleName="Close Trash" Padding="10 6" CornerRadius="10" />
+              <Button Column="1" ID="TrashPanelClose" Content="Close" Action="CloseTrashPanel" AccessibleName="Close Trash" Padding="10 6" CornerRadius="10" VerticalAlignment="Center" />
             </Container>
             <Container Type="Vertical Stack" Row="1" CellGap="8" VerticalScrolling="True" HorizontalScrolling="False">
               <If Condition="{Binding HasTrashEntries}">

@@ -233,8 +233,8 @@ public sealed partial class BoardsViewModel
                 "IconGlyph" => entry.IconGlyph,
                 "IconAccessibleName" => entry.IconIsEmoji ? $"{entry.Title} icon" : "Page",
                 "Counts" => entry.SubtreePageCount == 0
-                    ? $"1 page · {entry.BlockCount} blocks"
-                    : $"{entry.SubtreePageCount + 1} pages · {entry.BlockCount} blocks",
+                    ? $"1 page · {entry.BlockCount} {(entry.BlockCount == 1 ? "block" : "blocks")}"
+                    : $"{entry.SubtreePageCount + 1} pages · {entry.BlockCount} {(entry.BlockCount == 1 ? "block" : "blocks")}",
                 "Target" => entry,
                 _ => null,
             };
