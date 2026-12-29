@@ -31,9 +31,13 @@ internal sealed partial class AutomationsHavenScene : IDisposable
     private DashboardSection _section = DashboardSection.Running;
     private string _query = string.Empty;
     private bool _disposed;
+    private readonly string? _definitionWriteRefusal;
 
-    public AutomationsHavenScene()
+    public AutomationsHavenScene() : this(null) { }
+
+    internal AutomationsHavenScene(string? definitionWriteRefusal)
     {
+        _definitionWriteRefusal = definitionWriteRefusal;
         Root = new Page { Name = "Automations.Root", Layout = HavenLayout.Overlay };
         Root.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         Root.SetValue(HavenProperties.Height, HavenLength.Percent(100));
@@ -141,7 +145,10 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         var copy = new Container { Layout = HavenLayout.Vertical };
         copy.SetValue(HavenProperties.Gap, HavenLength.Px(3));
         copy.Add(Heading("Automations.Title", "Automations", TextLevel.H1));
-        copy.Add(Muted("Automations.Subtitle", "Build, schedule, test, and inspect reusable workflows as typed node graphs."));
+        copy.Add(Muted("Automations.Subtitle", _definitionWriteRefusal is null
+            ? "Build, schedule, test, and inspect reusable workflows as typed node graphs."
+            : "Inspect, test and explicitly run existing workflows."));
+        if (_definitionWriteRefusal is not null) copy.Add(Muted(null, _definitionWriteRefusal));
         header.Add(copy);
 
         var refresh = ActionButton("Automations.Refresh", "Refresh", ButtonVariant.Ghost, (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty));
@@ -150,8 +157,8 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         headerActions.Add(refresh);
         var oneTime = ActionButton("Automations.OpenTasks", "One-time task", ButtonVariant.Secondary, (_, _) => OpenTasksRequested?.Invoke(this, EventArgs.Empty));
         headerActions.Add(oneTime);
-        var create = ActionButton("Automations.New", "+ New workflow", ButtonVariant.Primary, (_, _) => NewWorkflowRequested?.Invoke(this, EventArgs.Empty));
-        headerActions.Add(create);
+        headerActions.Add(ActionButton("Automations.New", _definitionWriteRefusal is null ? "+ New workflow" : "Test new graph",
+            ButtonVariant.Primary, (_, _) => NewWorkflowRequested?.Invoke(this, EventArgs.Empty)));
         header.Add(headerActions);
         main.Add(header);
 
@@ -271,7 +278,9 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         RenderWorkflowGroup("Scheduled workflows", automatic);
 
         if (manual.Length == 0 && automatic.Length == 0)
-            DashboardContent.Add(EmptyCard("Automations.Library.Empty", "No workflows found", "Create a workflow, add nodes, connect them, then test and save it."));
+            DashboardContent.Add(EmptyCard("Automations.Library.Empty", "No workflows found", _definitionWriteRefusal is null
+                ? "Create a workflow, add nodes, connect them, then test and save it."
+                : "Test an unsaved graph here, or use the protected Automations library to create a saved workflow."));
     }
 
     private void RenderWorkflowGroup(string title, IReadOnlyList<AutomationsWorkflowCard> items)
@@ -301,9 +310,12 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         run.SetState(HavenElementState.Disabled, !item.IsEnabled);
         actions.Add(run);
         actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Test", "Test", ButtonVariant.Secondary, (_, _) => TestWorkflowRequested?.Invoke(item.Id)));
-        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Edit", "Edit", ButtonVariant.Tertiary, (_, _) => EditWorkflowRequested?.Invoke(item.Id)));
-        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Enabled", item.IsEnabled ? "Pause" : "Resume", ButtonVariant.Tertiary, (_, _) => SetWorkflowEnabledRequested?.Invoke(item.Id, !item.IsEnabled)));
-        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Delete", "Delete", ButtonVariant.Danger, (_, _) => DeleteWorkflowRequested?.Invoke(item.Id)));
+        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Edit", _definitionWriteRefusal is null ? "Edit" : "Inspect", ButtonVariant.Tertiary, (_, _) => EditWorkflowRequested?.Invoke(item.Id)));
+        if (_definitionWriteRefusal is null)
+        {
+            actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Enabled", item.IsEnabled ? "Pause" : "Resume", ButtonVariant.Tertiary, (_, _) => SetWorkflowEnabledRequested?.Invoke(item.Id, !item.IsEnabled)));
+            actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Delete", "Delete", ButtonVariant.Danger, (_, _) => DeleteWorkflowRequested?.Invoke(item.Id)));
+        }
         row.Add(actions);
         card.Add(row);
         return card;

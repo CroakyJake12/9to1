@@ -86,8 +86,9 @@ internal sealed partial class AutomationsHavenScene
         headerActions.Add(test);
         var back = ActionButton("Automations.Editor.Back", "Back", ButtonVariant.Ghost, (_, _) => BackRequested?.Invoke(this, EventArgs.Empty));
         headerActions.Add(back);
-        var save = ActionButton("Automations.Editor.Save", "Save", ButtonVariant.Primary, (_, _) => SaveRequested?.Invoke(this, EventArgs.Empty));
-        headerActions.Add(save);
+        if (_definitionWriteRefusal is null)
+            headerActions.Add(ActionButton("Automations.Editor.Save", "Save", ButtonVariant.Primary,
+                (_, _) => SaveRequested?.Invoke(this, EventArgs.Empty)));
         header.Add(headerActions);
         layer.Add(header);
 
@@ -98,6 +99,8 @@ internal sealed partial class AutomationsHavenScene
         subbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 12px"));
         subbar.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         subbar.Add(Heading(null, "Graph", TextLevel.H3));
+        if (_definitionWriteRefusal is not null)
+            subbar.Add(Muted(null, "Changes here cannot be saved. " + _definitionWriteRefusal));
         _editorStatus = Muted("Automations.Editor.Status", string.Empty);
         subbar.Add(_editorStatus);
         layer.Add(subbar);
@@ -219,7 +222,9 @@ internal sealed partial class AutomationsHavenScene
     public void ShowEditor(ReusableTaskDefinition? workflow)
     {
         _editingWorkflow = workflow;
-        _editorTitle.Content = workflow is null ? "Create workflow" : "Edit workflow";
+        _editorTitle.Content = _definitionWriteRefusal is not null
+            ? workflow is null ? "Test unsaved graph" : "Inspect workflow"
+            : workflow is null ? "Create workflow" : "Edit workflow";
         _nameInput.Text = workflow?.Name ?? string.Empty;
         _goalInput.Text = workflow?.Description ?? string.Empty;
         _rulesInput.Text = ExtractSection(workflow?.Instruction ?? string.Empty, "Rules:", "Completion:") ?? string.Empty;
@@ -243,7 +248,9 @@ internal sealed partial class AutomationsHavenScene
         finally { _suppressGraphChanges = false; }
         Clear(_testTrace);
         _testTrace.Add(Muted(null, _graphLoadFailed
-            ? "Stored graph data could not be read. Add a node to replace it or go back without saving."
+            ? _definitionWriteRefusal is null
+                ? "Stored graph data could not be read. Add a node to replace it or go back without saving."
+                : "Stored graph data could not be read. Add a node for a local test or go back."
             : "Run Test graph to see validation and per-node execution trace."));
         SetVisible(DashboardLayer, false);
         SetVisible(EditorLayer, true);
