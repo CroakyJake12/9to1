@@ -68,6 +68,12 @@
             <Text text="Connections:" foreground="{Resource CuiTextSoftBrush}" />
             <Text id="space-builder-expert-edge-count" text="{Binding builder.graph.edgeCount}" foreground="{Resource CuiTextSoftBrush}" />
           </Container>
+          <!-- One host-owned native NodeEditor surface, in this page's existing
+               vertical scroll. Its intrinsic canvas/preview height is not clipped
+               by an independently sized sibling panel. -->
+          <Container id="space-builder-graph-mount" Type="Overlay"
+                     IsVisible="{Binding builder.expert.showGraph}" HorizontalAlignment="Stretch"
+                     accessible-name="Space graph editor" />
         </Container>
         <Container Type="Vertical Stack" CellGap="8" Interactive="{Binding builder.canEdit}">
           <Text text="Name" foreground="{Resource CuiTextBrush}" />

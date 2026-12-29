@@ -247,6 +247,9 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
             "builder.expert.isModel" => state.ExpertSection == SpaceBuilderExpertSection.ModelLogic,
             "builder.expert.isUserMessage" => state.ExpertSection == SpaceBuilderExpertSection.UserMessageLogic,
             "builder.expert.isFiles" => state.ExpertSection == SpaceBuilderExpertSection.Files,
+            "builder.expert.showGraph" => state.EditorView == SpaceBuilderEditorView.Expert &&
+                state.ExpertSection is SpaceBuilderExpertSection.HarnessLogic or
+                    SpaceBuilderExpertSection.ModelLogic or SpaceBuilderExpertSection.UserMessageLogic,
             "builder.hasExpertConfiguration" => state.HasExpertConfiguration,
             "builder.graph.nodeCount" => state.Draft.LayoutDocument?.Nodes.Count ?? 0,
             "builder.graph.edgeCount" => state.Draft.LayoutDocument?.Edges.Count ?? 0,
