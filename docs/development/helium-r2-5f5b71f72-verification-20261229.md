@@ -1,6 +1,6 @@
 # Helium R2 Verification — `5f5b71f728a55543a55853b33741b18fc48cc4e7`
 
-Branch: `helium/cui-coordination-r2-20261229`  
+Branch: `helium/cui-coordination-r2-20261229`
 Evidence directory: [helium-r2-5f5b71f72-evidence-20261229](file:///home/jacob/Documents/GitHub/9to1-worktrees/helium-cui-coordination-r2-20261229/docs/development/helium-r2-5f5b71f72-evidence-20261229) (`SHA256SUMS` SHA-256 `68d19d4365a6cfc159cf764111fe2955be059bd2539970dfddee60d6f56e89ae`; note `.log` files are gitignored and retained on disk in the evidence directory and `/tmp/helium-r2-5f5b-profile-20261229`).
 
 ## Guarded Offline Release Builds
