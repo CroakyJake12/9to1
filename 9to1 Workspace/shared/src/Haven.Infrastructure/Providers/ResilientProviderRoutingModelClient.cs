@@ -34,7 +34,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
     ITaskRunProviderContextAuthority? taskContextAuthority = null,
     IProviderCatalogueEligibility? catalogueEligibility = null,
     IManagedDulcheOriginalModelRequestConsumer? originalModelRequests = null,
-    ITaskRunColdRecoveryJournal? coldRecoveryJournal = null) : IProviderModelClient, IProviderScopedModelInventory, IOrdinaryProviderStream, IOriginalPrivateContextModelClient, ITaskRunOriginalRequestFailureSource, ITaskRunOriginalToolCheckpointSelectionSource, ITaskRunOriginalToolResponseDispatchWitnessSource, ITaskRunColdToolCheckpointSelectionSource
+    ITaskRunColdRecoveryJournal? coldRecoveryJournal = null) : IProviderModelClient, IProviderScopedModelInventory, IOrdinaryProviderStream, IOriginalPrivateContextModelClient, ITaskRunOriginalRequestFailureSource, ITaskRunOriginalToolCheckpointSelectionSource, ITaskRunOriginalToolResponseDispatchWitnessSource, ITaskRunColdToolCheckpointSelectionSource, IOriginalQuestionToolTransportSource
 {
     // Preserve the original six-argument CLR entry for already compiled ordinary clients.
     // Its absence of canonical owners conveys no Task/Run, cloud context or tool authority.
@@ -408,6 +408,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
     /// <summary>Preserves the original tool transcript and accepted work on authorized same-run recovery.</summary>
     public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
     {
+        ValidateOriginalQuestionTransportRequest(request);
         var hasPriorToolState = request.Messages.Any(message => !string.IsNullOrWhiteSpace(message.ToolName) || message.ToolCalls is { Count: > 0 });
         // A tool result belongs to the model that requested it. Keep the original
         // restrictions and rerun catalogue, model permission and Space checks on
@@ -426,6 +427,8 @@ public sealed partial class ResilientProviderRoutingModelClient(
                 constraints: routing, privateContextOptions: request.Options).ConfigureAwait(false);
             if (pinnedContinuation && (candidates.Count != 1 || !MatchesPinnedToolModel(candidates[0], request.Model)))
                 throw new InvalidOperationException("The original model is no longer available for this tool result.");
+            var canOfferOriginalQuestion = CanOfferOriginalQuestion(request, candidates, state);
+            ValidateOriginalQuestionContinuationRoute(request, candidates, state);
             Exception? firstFailure = null;
             for (var index = 0; index < candidates.Count; index++)
             {
@@ -444,12 +447,15 @@ public sealed partial class ResilientProviderRoutingModelClient(
                 Task<OllamaToolResponse>? originalProviderTask = null;
                 Task<OllamaToolResponse>? originalFrame = null;
                 var routedRequest = CreateRoutedRequest(request, selected, state.Context);
+                var questionRoute = PrepareOriginalQuestionRoute(request, routedRequest, selected, state, canOfferOriginalQuestion);
+                if (questionRoute is not null) routedRequest = questionRoute.RoutedRequest;
                 try
                 {
                     originalFrame = RunOriginalContextFrameAsync(state, request, routedRequest, async (invocationFence, token) =>
                     {
                         GuardSelectedProvider(selected, request.Options?.RequestedRoutingConstraints);
                         await ValidateOriginalPrivateContextAsync(request.Options, selected, token).ConfigureAwait(false);
+                        GuardOriginalQuestionDispatch(request, questionRoute, selected, state);
                         try { originalProviderTask = StartRawInvocation(invocationFence, () => RawOriginalSelectedTools(state, request, selected, routedRequest, token)); }
                         catch (Exception failure) { synchronousProviderFailure = failure; throw; }
                         return await originalProviderTask.ConfigureAwait(false);
@@ -458,7 +464,8 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     var response = await AwaitExactTaskAsync(originalFrame).ConfigureAwait(false);
                     if (response is null || response.ToolCalls is null)
                         throw new InvalidDataException("The provider returned a malformed tool response.");
-                    return response with { EffectiveModel = selected.Descriptor, ExecutionContext = state.Context };
+                    var outward = response with { EffectiveModel = selected.Descriptor, ExecutionContext = state.Context };
+                    return AttachOriginalQuestionOfferReceipt(request, questionRoute, selected, state, outward);
                 }
                 catch (Exception failure)
                 {
