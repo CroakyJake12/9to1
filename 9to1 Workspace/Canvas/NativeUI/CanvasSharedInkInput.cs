@@ -172,7 +172,13 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         }
         catch (Exception error)
         {
-            LastError = error; _failedOwner = rendering; Clear("Drawing is unavailable: " + error.Message); return false;
+            LastError = error; _failedOwner = rendering;
+            // Keep the original loader exception for diagnostics, not the list
+            // of native library search paths in the user-facing drawing status.
+            Clear(error is DllNotFoundException
+                ? "Drawing is unavailable: the native drawing library could not be loaded."
+                : "Drawing is unavailable: " + error.Message);
+            return false;
         }
         finally { next?.Dispose(); }
     }
