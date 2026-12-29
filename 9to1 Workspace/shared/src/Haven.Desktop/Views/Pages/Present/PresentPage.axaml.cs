@@ -104,6 +104,9 @@ public sealed partial class PresentPage : UserControl, IDisposable
     }
 
     private PresentDocument? _document;
+    // The exact departure/return boundary, not an edit generation. A clean
+    // library → deck → library transition must invalidate a prior close fence.
+    private long _documentLocationEpoch;
 
     /// <summary>
     /// Assigning a deck is also the boundary for per-document save evidence: the previous
@@ -115,6 +118,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
         private set
         {
             if (ReferenceEquals(_document, value)) return;
+            _documentLocationEpoch = checked(_documentLocationEpoch + 1);
             _document = value;
             _lastSavedAt = null;
             _lastSaveFailure = null;

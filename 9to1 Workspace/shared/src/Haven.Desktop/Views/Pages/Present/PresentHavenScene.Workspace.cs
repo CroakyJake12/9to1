@@ -585,6 +585,17 @@ internal sealed partial class PresentHavenScene
         ApplyWorkspacePolish();
     }
 
+    // Distinguish an acknowledged library-only route from an absent or
+    // incomplete document. The original scene owns these retained controls.
+    internal bool IsLibraryDisplayed =>
+        ReferenceEquals(LibraryHost.Parent, Root) &&
+        ReferenceEquals(WorkspaceHost.Parent, Root) &&
+        ReferenceEquals(EditorChrome.Parent, Root) &&
+        LibraryHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible &&
+        WorkspaceHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Collapsed &&
+        EditorChrome.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Collapsed &&
+        PlaybackOverlay.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Collapsed;
+
     public void SetLibrary(IReadOnlyList<PresentDocumentSummary> documents)
     {
         documents ??= Array.Empty<PresentDocumentSummary>();
