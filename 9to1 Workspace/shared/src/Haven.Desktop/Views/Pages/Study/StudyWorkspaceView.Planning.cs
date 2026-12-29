@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
 
@@ -24,7 +25,14 @@ internal sealed partial class StudyWorkspaceView
     private readonly Func<StudyPlanningRequest, CancellationToken, Task>? _planTask;
     private StudyWorkspaceIntent? _planEditor;
     private StudyPlanningRequest? _pendingPlan;
-    private Control? _planReturnFocus;
+    private Control? _planReturnFocus, _planDiscardReturnFocus;
+    private bool _planDiscardPrompt;
+    private PlanDraftState? _initialPlanDraft;
+    private sealed record PlanDraftState(int Subject, int Topic, int List, int Priority, string Title, string Notes,
+        string Due, string Reminder, string Duration, string Start, string End);
+    private PlanDraftState CurrentPlanDraft() => new(_planSubject, _planTopic, _planList, _planPriority,
+        _planTitle, _planNotes, _planDue, _planReminder, _planDuration, _planStart, _planEnd);
+    private bool PlanHasChanges => _initialPlanDraft is { } initial && CurrentPlanDraft() != initial;
     private int _planSubject, _planTopic, _planList, _planPriority = (int)PlannerPriority.Medium;
     private string _planTitle = "", _planNotes = "", _planDue = "", _planReminder = "", _planDuration = "",
         _planStart = "", _planEnd = "", _planError = "", _planStatus = "";
@@ -34,7 +42,7 @@ internal sealed partial class StudyWorkspaceView
     private bool PlanRevision => _planEditor?.Route == StudyWorkspaceRoute.PlanRevision;
     private bool PlanDeadline => _planEditor?.Route == StudyWorkspaceRoute.PlanDeadline;
     private bool PlanComplete => _planEditor?.Route == StudyWorkspaceRoute.PlanComplete;
-    private bool CanSubmitPlan => !_retiring && !_planUncertain && _planTask is not null && _pendingPlan is null &&
+    private bool CanSubmitPlan => !_retiring && !_planUncertain && !_planDiscardPrompt && _planTask is not null && _pendingPlan is null &&
         _planEditor is { } intent && Owns(intent) && _current();
     private StudyPlanningSubject? PlanSubject => _snapshot.Planning is { } plan &&
         _planSubject >= 0 && _planSubject < plan.Subjects.Count ? plan.Subjects[_planSubject] : null;
@@ -90,7 +98,10 @@ internal sealed partial class StudyWorkspaceView
             "study.plan.reminder" => _planReminder, "study.plan.duration" => _planDuration,
             "study.plan.start" => _planStart, "study.plan.end" => _planEnd,
             "study.plan.error" => _planError, "study.plan.hasError" => _planError.Length != 0,
-            "study.plan.canSubmit" => CanSubmitPlan, "study.plan.canCancel" => _pendingPlan is null,
+            "study.plan.canSubmit" => CanSubmitPlan,
+            "study.plan.canCancel" => _pendingPlan is null && !_planDiscardPrompt,
+            "study.plan.discardPrompt" => _planDiscardPrompt,
+            "study.plan.ordinaryActions" => !_planDiscardPrompt,
             "study.plan.submitLabel" => _pendingPlan is not null ? (PlanRevision ? "Finding free time…" : "Saving…") :
                 PlanRevision ? "Find free time" : PlanDeadline ? "Save deadline" : PlanComplete ? "Mark complete" : "Add to Study + Planner",
             _ => null
@@ -136,7 +147,9 @@ internal sealed partial class StudyWorkspaceView
     private async ValueTask DispatchPlanningAsync(string command, object? parameter, CancellationToken token)
     {
         if (IsActionAvailable(command) != true) return;
-        if (command == "study.plan.cancel") { ClosePlanningEditor(); return; }
+        if (command == "study.plan.cancel") { RequestCancelPlanning(); return; }
+        if (command == "study.plan.keep") { KeepPlanningDraft(); return; }
+        if (command == "study.plan.discard") { ClosePlanningEditor(); return; }
         if (command == "study.plan.open")
         {
             if (parameter is not StudyWorkspaceIntent intent || !Owns(intent) || _snapshot.Planning is not { } plan) return;
@@ -146,7 +159,8 @@ internal sealed partial class StudyWorkspaceView
                 intent.OriginalAssignment is null || intent.OriginalList is null) return;
             _planReturnFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
             _planEditor = intent;
-            _planError = ""; _planUncertain = false;
+            _planError = ""; _planUncertain = false; _planDiscardPrompt = false;
+            _planDiscardReturnFocus = null; _initialPlanDraft = null;
             _planSubject = 0; _planTopic = 0; _planList = 0; _planPriority = (int)PlannerPriority.Medium;
             var preferredIndex = Array.FindIndex(plan.Lists.ToArray(), list => list.Id == PlannerDefaults.CollegeCollectionId);
             if (preferredIndex >= 0) _planList = preferredIndex;
@@ -165,11 +179,23 @@ internal sealed partial class StudyWorkspaceView
             }
             catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
             { _planError = "The task's time zone is unavailable. Refresh Planner before editing."; _planUncertain = true; }
+            _initialPlanDraft = CurrentPlanDraft();
             Notify();
             Dispatcher.UIThread.Post(() =>
             {
-                if (_retiring || !_current() || !ReferenceEquals(_planEditor, intent)) return;
-                FindEditorControl(creates ? "study-plan-title" : PlanDeadline ? "study-plan-due" : "study-plan-cancel")?.Focus();
+                if (_retiring || !_current() || !ReferenceEquals(_planEditor, intent) || _planDiscardPrompt) return;
+                if (FindEditorControl("study-plan-dialog") is { } dialog)
+                    KeyboardNavigation.SetTabNavigation(dialog, KeyboardNavigationMode.Cycle);
+                // CUI Container's actual child is its canonical retained
+                // ScrollViewer for this authored vertical scrolling body.
+                // A genuinely new editor starts at its top; Keep, refusal,
+                // refresh and resize never run this opening callback.
+                if (FindEditorControl("study-plan-form") is CuiContainerControl { Child: ScrollViewer viewport })
+                    viewport.Offset = default;
+                // Task title is in the fixed header; focus cannot scroll the
+                // contextual heading, hint or title label above the viewport.
+                FindEditorControl(creates && !_planUncertain ? "study-plan-title" :
+                    PlanDeadline && !_planUncertain ? "study-plan-due" : "study-plan-cancel")?.Focus();
             }, DispatcherPriority.Input);
             return;
         }
@@ -301,28 +327,85 @@ internal sealed partial class StudyWorkspaceView
         ClosePlanningEditor();
     }
 
-    private void ClosePlanningEditor()
+    private void RequestCancelPlanning(bool keyboard = false)
     {
-        _planEditor = null; _planError = ""; _planUncertain = false;
+        if (_planEditor is not { } intent || _pendingPlan is not null) return;
+        if (_planDiscardPrompt) { KeepPlanningDraft(keyboard); return; }
+        if (!PlanHasChanges) { ClosePlanningEditor(keyboard); return; }
+        _planDiscardReturnFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        _planDiscardPrompt = true;
+        Notify();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_retiring && _current() && ReferenceEquals(_planEditor, intent) && _planDiscardPrompt)
+                FindEditorControl("study-plan-keep")?.Focus(keyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified);
+        }, DispatcherPriority.Input);
+    }
+
+    private void KeepPlanningDraft(bool keyboard = false)
+    {
+        if (_planEditor is not { } intent || !_planDiscardPrompt || _pendingPlan is not null) return;
+        _planDiscardPrompt = false;
+        var previous = _planDiscardReturnFocus; _planDiscardReturnFocus = null;
+        Notify();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_retiring || !_current() || !ReferenceEquals(_planEditor, intent) || _planDiscardPrompt) return;
+            if (previous?.IsAttachedToVisualTree() == true && previous.IsEffectivelyVisible && previous.IsEffectivelyEnabled)
+                previous.Focus(keyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified);
+            else FindEditorControl(PlanCreates && !_planUncertain ? "study-plan-title" :
+                PlanDeadline && !_planUncertain ? "study-plan-due" : "study-plan-cancel")
+                ?.Focus(keyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified);
+        }, DispatcherPriority.Input);
+    }
+
+    private void ClosePlanningEditor(bool keyboard = false)
+    {
+        _planEditor = null; _planError = ""; _planUncertain = false; _planDiscardPrompt = false;
+        _initialPlanDraft = null; _planDiscardReturnFocus = null;
         var previous = _planReturnFocus; _planReturnFocus = null; Notify();
         Dispatcher.UIThread.Post(() =>
         {
             if (_retiring || !_current() || _planEditor is not null) return;
             if (previous?.IsAttachedToVisualTree() == true && previous.IsEffectivelyEnabled && previous.IsEffectivelyVisible)
-                previous.Focus();
-            else FindEditorControl("study-plan-refresh")?.Focus();
+                previous.Focus(keyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified);
+            else FindEditorControl("study-plan-refresh")?.Focus(keyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified);
         }, DispatcherPriority.Input);
     }
 
     private void OnPlanningKeyDown(KeyEventArgs e)
     {
-        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is ComboBox { IsDropDownOpen: true }) return;
-        if (e.Key == Key.Escape) { if (_pendingPlan is null) ClosePlanningEditor(); e.Handled = true; return; }
+        // A noneditable native ComboBox focuses its popup row, not necessarily
+        // the selector itself. The enclosing tunnel must defer to that exact
+        // open native selector before handling the page editor's Escape.
+        var expanded = new[] { "study-plan-subject", "study-plan-topic", "study-plan-list", "study-plan-priority" }
+            .Select(FindEditorControl).OfType<ComboBox>()
+            .FirstOrDefault(control => control.IsEffectivelyVisible && control.IsDropDownOpen);
+        if (expanded is not null)
+        {
+            if (e.Key == Key.Escape)
+            {
+                // Same native owner/property and focus restoration as the
+                // shared ComboBox Escape handler. Never cancel the draft.
+                expanded.SetCurrentValue(ComboBox.IsDropDownOpenProperty, false);
+                expanded.Focus(NavigationMethod.Tab);
+                e.Handled = true;
+            }
+            return;
+        }
+        if (e.Key == Key.Escape)
+        {
+            if (_pendingPlan is null) RequestCancelPlanning(keyboard: true);
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Tab) return;
-        var controls = new[] { "study-plan-close", "study-plan-title", "study-plan-subject", "study-plan-topic", "study-plan-list",
-            "study-plan-priority", "study-plan-duration", "study-plan-notes",
-            "study-plan-start", "study-plan-end", "study-plan-due", "study-plan-reminder",
-            "study-plan-cancel", "study-plan-submit" }.Select(FindEditorControl).OfType<Control>()
+        var ids = _planDiscardPrompt ? new[] { "study-plan-keep", "study-plan-discard" } :
+            new[] { "study-plan-close", "study-plan-title", "study-plan-subject", "study-plan-topic", "study-plan-list",
+                "study-plan-priority", "study-plan-duration", "study-plan-notes",
+                "study-plan-start", "study-plan-end", "study-plan-due", "study-plan-reminder",
+                "study-plan-cancel", "study-plan-submit" };
+        var controls = ids.Select(FindEditorControl).OfType<Control>()
             .Where(control => control.IsEffectivelyEnabled && control.IsEffectivelyVisible).ToArray();
         if (controls.Length > 0)
         {
@@ -331,7 +414,10 @@ internal sealed partial class StudyWorkspaceView
             var reverse = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
             var next = index < 0 ? (reverse ? controls.Length - 1 : 0) :
                 (index + (reverse ? controls.Length - 1 : 1)) % controls.Length;
-            controls[next].Focus();
+            // Preserve CUI's existing keyboard focus indicator. Unspecified
+            // navigation suppresses the native focus adorner despite moving
+            // real focus (observed in the dirty decision at 0cb2ce0d4).
+            controls[next].Focus(NavigationMethod.Tab, e.KeyModifiers);
         }
         e.Handled = true;
     }

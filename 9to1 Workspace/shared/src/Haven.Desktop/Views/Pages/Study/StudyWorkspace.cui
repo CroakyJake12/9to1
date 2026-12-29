@@ -287,18 +287,22 @@
           <Container id="study-plan-backdrop" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#66000000" />
           <Container id="study-plan-dialog" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="12" Width="{Binding study.dialogWidth}" MaxHeight="{Binding study.dialogHeight}" Padding="20"
                      CornerRadius="22" Background="{Resource CuiPopupSurfaceBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" accessible-name="{Binding study.plan.heading}">
-            <Container id="study-plan-dialog-header" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12">
-              <Button id="study-plan-close" Action="study.plan.cancel" AccessibleName="Cancel and return to Study Planner" ToolTip="Cancel" Width="36" Height="36" Padding="9" CornerRadius="18" IsEnabled="{Binding study.plan.canCancel}">
-                <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
-              </Button>
-              <Text id="study-plan-dialog-heading" Column="1" Text="{Binding study.plan.heading}" FontRole="PageTitle" FontSize="22" VerticalAlignment="Center" TextWrapping="Wrap"/>
-            </Container>
-            <Container id="study-plan-form" Row="1" Type="Vertical Stack" MinHeight="0" CellGap="12" VerticalScrolling="True" HorizontalScrolling="False" IsEnabled="{Binding study.plan.canSubmit}">
+            <Container id="study-plan-dialog-header" Type="Vertical Stack" CellGap="8">
+              <Container id="study-plan-heading-row" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12">
+                <Button id="study-plan-close" Action="study.plan.cancel" AccessibleName="Cancel and return to Study Planner" ToolTip="Cancel" Width="36" Height="36" Padding="9" CornerRadius="18" IsEnabled="{Binding study.plan.canCancel}">
+                  <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+                </Button>
+                <Text id="study-plan-dialog-heading" Column="1" Text="{Binding study.plan.heading}" FontRole="PageTitle" FontSize="22" VerticalAlignment="Center" TextWrapping="Wrap"/>
+              </Container>
               <Text id="study-plan-hint" Text="{Binding study.plan.hint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Text id="study-plan-existing-task" Text="{Binding study.plan.taskName}" IsVisible="{Binding study.plan.existing}" FontRole="SectionTitle" FontSize="16" TextWrapping="Wrap" />
-              <Container id="study-plan-new-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding study.plan.creates}">
+              <Container id="study-plan-title-group" Type="Vertical Stack" CellGap="6" IsVisible="{Binding study.plan.creates}" IsEnabled="{Binding study.plan.canSubmit}">
                 <Text id="study-plan-title-label" Text="Task title" FontWeight="650"/>
                 <Input id="study-plan-title" Type="Text" Value="{Binding study.plan.title, mode=TwoWay}" MinHeight="43" Padding="14 10" AccessibleName="Task title" PlaceholderText="Name your task"/>
+              </Container>
+            </Container>
+            <Container id="study-plan-form" Row="1" Type="Vertical Stack" MinHeight="0" CellGap="12" VerticalScrolling="True" HorizontalScrolling="False" IsEnabled="{Binding study.plan.canSubmit}">
+              <Text id="study-plan-existing-task" Text="{Binding study.plan.taskName}" IsVisible="{Binding study.plan.existing}" FontRole="SectionTitle" FontSize="16" TextWrapping="Wrap" />
+              <Container id="study-plan-new-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding study.plan.creates}">
                 <Text id="study-plan-subject-label" Text="Study subject" FontWeight="650"/>
                 <Input id="study-plan-subject" Type="Select" ItemsSource="{Binding study.plan.subjects}" SelectedIndex="{Binding study.plan.subjectIndex, mode=TwoWay}" AccessibleName="Select Study subject" MinHeight="38" HorizontalAlignment="Stretch" Padding="12 8"/>
                 <Text id="study-plan-topic-label" Text="Topic" FontWeight="650"/>
@@ -330,9 +334,16 @@
             </Container>
             <Container id="study-plan-footer" Row="2" Type="Vertical Stack" CellGap="8">
               <Text id="study-plan-error" Text="{Binding study.plan.error}" IsVisible="{Binding study.plan.hasError}" Role="status" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiErrorBrush}"/>
-              <Container id="study-plan-footer-buttons" Type="Wrap" CellGap="8" HorizontalAlignment="Right">
+              <Container id="study-plan-footer-buttons" Type="Wrap" CellGap="8" HorizontalAlignment="Right" IsVisible="{Binding study.plan.ordinaryActions}">
                 <Button id="study-plan-cancel" Action="study.plan.cancel" Content="Cancel" MinHeight="40" CornerRadius="20" Padding="16 8" IsEnabled="{Binding study.plan.canCancel}"/>
                 <Button id="study-plan-submit" Action="study.plan.submit" Content="{Binding study.plan.submitLabel}" AccentRole="Primary" MinHeight="40" CornerRadius="20" Padding="16 8" IsEnabled="{Binding study.plan.canSubmit}"/>
+              </Container>
+              <Container id="study-plan-discard-confirmation" Type="Vertical Stack" CellGap="8" IsVisible="{Binding study.plan.discardPrompt}">
+                <Text id="study-plan-discard-message" Text="Discard unsaved changes to this Study task?" Role="status" FontSize="14" FontWeight="650" TextWrapping="Wrap"/>
+                <Container id="study-plan-discard-actions" Type="Wrap" CellGap="8" HorizontalAlignment="Right">
+                  <Button id="study-plan-keep" Action="study.plan.keep" Content="Keep editing" AccentRole="Primary" MinHeight="40" CornerRadius="20" Padding="16 8"/>
+                  <Button id="study-plan-discard" Action="study.plan.discard" Content="Discard draft" Foreground="{Resource CuiErrorBrush}" MinHeight="40" CornerRadius="20" Padding="16 8"/>
+                </Container>
               </Container>
             </Container>
           </Container>

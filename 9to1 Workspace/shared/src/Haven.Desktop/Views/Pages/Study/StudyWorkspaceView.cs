@@ -179,6 +179,11 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     internal void ClearSavedDraft(string saved) { if (_subjectName == saved) _subjectName = ""; }
     internal void Update(StudyWorkspaceSnapshot snapshot)
     {
+        // Topic notices belong to the actual subject editor that produced
+        // them, not the Planner, overview or another subject's workspace.
+        if (snapshot.AddTopic is null || snapshot.AddTopic.SubjectId != _snapshot.AddTopic?.SubjectId)
+            _topicStatus = "";
+        if (snapshot.Planning is null) _planStatus = "";
         _snapshot = snapshot;
         if (_planEditor is { } plan && !Owns(plan)) { _planError = "This Study view changed. Close the draft and refresh before saving."; _planUncertain = true; }
         if (_importOpen && (_importIntent is null || !Owns(_importIntent)))
@@ -246,7 +251,7 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
             "study.canInteract" => CanInteract, "study.topicManagement" => _snapshot.AddTopic is not null,
             "study.canEditTopics" => CanInteract && !_importOpen && _editTopic is not null,
             "study.topicName" => _topicName, "study.topicSection" => _topicSection, "study.addTopic" => _snapshot.AddTopic,
-            "study.topicStatus" => _topicStatus, "study.hasTopicStatus" => _topicStatus.Length != 0,
+            "study.topicStatus" => _topicStatus, "study.hasTopicStatus" => _snapshot.AddTopic is not null && _topicStatus.Length != 0,
             "study.renameOpen" => _rename is not null, "study.renameName" => _renameName,
             "study.renameSubject" => _rename?.OriginalSubject?.Name ?? "",
             "study.renameError" => _renameError, "study.hasRenameError" => _renameError.Length != 0,
@@ -298,7 +303,8 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         "study.topic.cancel" => !_retiring && _rename is not null && _pendingEdit is null,
         "study.plan.open" => CanInteract && !_importOpen && _snapshot.Planning is { Supported: true } && _planTask is not null,
         "study.plan.submit" => CanSubmitPlan,
-        "study.plan.cancel" => !_retiring && _planEditor is not null && _pendingPlan is null,
+        "study.plan.cancel" => !_retiring && _planEditor is not null && _pendingPlan is null && !_planDiscardPrompt,
+        "study.plan.keep" or "study.plan.discard" => !_retiring && _planEditor is not null && _pendingPlan is null && _planDiscardPrompt,
         "study.v10.refresh" => _v10Study is not null && !_retiring && _current() && !_v10StudyBusy,
         _ => null
     };
