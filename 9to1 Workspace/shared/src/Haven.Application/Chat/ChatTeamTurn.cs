@@ -1,0 +1,26 @@
+using Haven.Core;
+
+namespace Haven.Application;
+
+/// <summary>Live definition identity and restrictive preferences from the Assistant
+/// owner. No instructions, grants or history are copied to a second team store.</summary>
+public sealed record ChatParticipantProfile(string ParticipantId, string DenId, long Revision,
+    string? ProviderId, string? ModelId, bool AllowCloud, bool AllowMesh, EffortLevel Effort,
+    ConversationApprovalLevel Approval, TimeSpan? TimeLimit, long? CallLimit, long? StepLimit,
+    long? TokenLimit, decimal? CostLimit, IReadOnlySet<Guid> SelectedIds);
+
+public sealed record ChatTeamRoster(CollaborativeConversation Conversation,
+    IReadOnlyDictionary<string, ChatParticipantProfile> Profiles,
+    CapabilityOriginalCatalogueObservation? Capabilities);
+
+public interface IChatTeamCatalogue
+{
+    Task<ChatTeamRoster> ResolveAsync(Conversation conversation, AssistantTeam roster, ChatActionMode actionMode, CancellationToken token);
+}
+
+/// <summary>The live hosted send, with the exact selected branch. The app, not
+/// the caller, resolves all actual workers and models from current owners.</summary>
+public sealed record ChatTeamTurn(ChatCoordinationSnapshot Coordination, IReadOnlyList<Guid> AttachmentIds,
+    string? AttachmentContext, IReadOnlyList<string>? Images, ChatActionMode ActionMode,
+    IReadOnlyList<ModelDescriptor> EligibleModels,
+    Func<ChatMessage, CancellationToken, Task>? InputAccepted, IProgress<ChatStreamEvent>? Progress);

@@ -173,8 +173,18 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
             return await command.ExecuteNonQueryAsync(token).ConfigureAwait(false) == 1;
         }, cancellationToken);
 
-    public Task<ChatCoordinationSnapshot> ReadCoordinationAsync(Conversation conversation, Guid branchId, CancellationToken token) =>
-        InTransactionAsync(false, (db, tx, ct) => ReadCurrentAsync(db, tx, conversation, branchId, ct), token);
+    private int _turnSchemaReady;
+
+    public async Task<ChatCoordinationSnapshot> ReadCoordinationAsync(Conversation conversation, Guid branchId, CancellationToken token)
+    {
+        if (Volatile.Read(ref _turnSchemaReady) == 0)
+        {
+            await ConversationProductionSchema.EnsureAsync(factory, token).ConfigureAwait(false);
+            Volatile.Write(ref _turnSchemaReady, 1);
+        }
+        return await InTransactionAsync(false, (db, tx, ct) =>
+            ReadCurrentAsync(db, tx, conversation, branchId, ct, includeAssignments: true), token).ConfigureAwait(false);
+    }
 
     public Task<ChatCoordinationSnapshot> SaveCoordinationAsync(ChatCoordinationSnapshot expected,
         AssistantTeam? roster, CancellationToken token)
@@ -196,13 +206,36 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
     }
 
     internal static async Task<ChatCoordinationSnapshot> ReadCurrentAsync(SqliteConnection db, SqliteTransaction tx,
-        Conversation expected, Guid branchId, CancellationToken token)
+        Conversation expected, Guid branchId, CancellationToken token, bool includeAssignments = false)
     {
         if (branchId == Guid.Empty) throw new InvalidOperationException("Select an active conversation branch.");
         var conversation = await RequireActiveAsync(db, tx, expected.Id, branchId, token).ConfigureAwait(false);
         ConversationPresentationReader.DemandSameScope(expected, conversation);
         var stored = await FindAsync(db, tx, conversation.Id, true, token).ConfigureAwait(false);
-        return new(conversation, branchId, stored?.Team, stored?.Single ?? true);
+        var snapshot = new ChatCoordinationSnapshot(conversation, branchId, stored?.Team, stored?.Single ?? true);
+        if (stored is null || !includeAssignments) return snapshot;
+        await using var command = db.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = """
+            SELECT a.task_id,a.leader_id,a.worker_id,a.instruction_id,a.evidence_id,a.state,a.updated_at
+            FROM chat_assignments a
+            JOIN conversation_branch_messages input ON input.branch_id=a.branch_id AND input.message_id=a.user_message_id
+            JOIN conversation_branch_messages instruction ON instruction.branch_id=a.branch_id AND instruction.message_id=a.instruction_id
+            WHERE a.conversation_id=$chat AND a.branch_id=$branch AND a.team_id=$team
+              AND (a.evidence_id IS NULL OR EXISTS(SELECT 1 FROM conversation_branch_messages evidence
+                    WHERE evidence.branch_id=a.branch_id AND evidence.message_id=a.evidence_id))
+            ORDER BY a.updated_at DESC,a.task_id LIMIT 64;
+            """;
+        command.Parameters.AddWithValue("$chat", conversation.Id.ToString());
+        command.Parameters.AddWithValue("$branch", branchId.ToString());
+        command.Parameters.AddWithValue("$team", stored.Team.TeamId.ToString());
+        var receipts = new List<ChatAssignmentObservation>();
+        await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+            receipts.Add(new(reader.String("task_id"), reader.String("leader_id"), reader.String("worker_id"),
+                reader.Guid("instruction_id"), reader.IsDBNull(4) ? null : reader.Guid("evidence_id"),
+                (CollaborativeAssignmentState)reader.Int32("state"), reader.DateTimeOffset("updated_at")));
+        return snapshot with { Assignments = receipts.AsReadOnly() };
     }
 
     private static async Task<Conversation> RequireActiveAsync(SqliteConnection db, SqliteTransaction tx,

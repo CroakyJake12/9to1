@@ -67,6 +67,9 @@ public sealed class PersistedChatInputIntent
     public Conversation Conversation { get; }
     public Guid BranchId { get; }
     public IReadOnlyList<Guid> AttachmentIds { get; }
+
+    /// <summary>Optional restrictive roster revision. It never grants tool access.</summary>
+    public ChatCoordinationSnapshot? Coordination { get; init; }
 }
 
 /// <summary>Actual first-input transaction acknowledgement; does not authorize replay,

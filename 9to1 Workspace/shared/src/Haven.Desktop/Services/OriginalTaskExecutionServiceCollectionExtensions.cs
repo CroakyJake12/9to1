@@ -127,6 +127,9 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
             taskCloudPermissionRemediation: provider.GetRequiredService<TaskRunCloudPermissionRemediationOwner>(),
             reasoningSelection: provider.GetService<IChatReasoningSelectionReader>());
             actualChat.BindOriginalSpacePolicySource(provider.GetRequiredService<IOriginalSpaceRequestPolicySource>());
+#if !ANDROID
+            actualChat.BindChatTeamCatalogue(new global::Haven.Desktop.Views.Pages.Chat.HavenChatTeamCatalogue());
+#endif
             actualChat.BindChatCapabilityRegistry(provider.GetRequiredService<CapabilityRegistryService>());
             actualChat.BindConversationApprovalPolicies(provider.GetRequiredService<ConversationApprovalPolicyService>());
             actualChat.BindBoardsToolRuntime(provider.GetRequiredService<BoardsToolRuntime>());

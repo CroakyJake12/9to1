@@ -17,23 +17,10 @@ public sealed partial class ChatSessionService
 
     private sealed class OriginalSpacePolicyBinding(IOriginalSpaceRequestPolicySource source,
         IOriginalSpaceRequestPolicyInput input, Conversation conversation, OriginalSpacePolicySnapshot snapshot,
-        ChatOrdinaryOriginalInvocation? ordinary, TaskRunInvocationCustody? canonical)
+        ChatOrdinaryOriginalInvocation? ordinary, TaskRunInvocationCustody? canonical, Action<Action> acquire, Action<Task> retain)
     {
         internal OriginalSpacePolicySnapshot Snapshot { get; } = snapshot;
-        internal Action<Action> Acquire => body =>
-        {
-            if (ordinary is not null) ordinary.InvokeOriginal(body);
-            else (canonical?.OriginalProcessProducer ?? throw new InvalidOperationException("The original Space request producer is unavailable."))
-                .InvokeOriginalCallback(body);
-        };
-        private void Retain(Task actual)
-        {
-            // The existing conservative child seam keeps raw source/cleanup outcomes;
-            // calling a wrapper a read never waives an independently accepted failure.
-            if (ordinary is not null) ordinary.RetainUnknownMemoryOriginal(actual);
-            else (canonical ?? throw new InvalidOperationException("No canonical Space request custody exists."))
-                .RetainAdditionalOriginal("spaces.policy", actual);
-        }
+        internal Action<Action> Acquire => acquire;
         internal async Task ValidateAsync(CancellationToken token)
         {
             var originals = new CloudflareOriginalTaskLedger(); originals.BindOriginalCallerCallback(Acquire);
@@ -42,7 +29,7 @@ public sealed partial class ChatSessionService
                 var actual = originals.Invoke(() =>
                 {
                     var read = source.ValidateAsync(input, conversation, Acquire, token);
-                    Retain(read); return read;
+                    retain(read); return read;
                 });
                 await originals.AwaitAsync(actual).ConfigureAwait(false);
             }).ConfigureAwait(false);
@@ -71,7 +58,8 @@ public sealed partial class ChatSessionService
     }
 
     private async Task<OriginalSpacePolicyBinding?> CaptureOriginalSpacePolicyAsync(Conversation conversation,
-        GenerationOptions? options, ChatOrdinaryOriginalInvocation? ordinary, TaskRunInvocationCustody? canonical, CancellationToken token)
+        GenerationOptions? options, ChatOrdinaryOriginalInvocation? ordinary, TaskRunInvocationCustody? canonical,
+        CancellationToken token, CloudflareOriginalTaskLedger? teamSources = null)
     {
         if (conversation.SpaceId is not { } id)
         {
@@ -88,12 +76,14 @@ public sealed partial class ChatSessionService
         void Acquire(Action body)
         {
             if (ordinary is not null) ordinary.InvokeOriginal(body);
+            else if (teamSources is not null) teamSources.Invoke(() => { body(); return true; });
             else (canonical?.OriginalProcessProducer ?? throw new InvalidOperationException("The original Space producer is unavailable."))
                 .InvokeOriginalCallback(body);
         }
         void Retain(Task actual)
         {
             if (ordinary is not null) ordinary.RetainUnknownMemoryOriginal(actual);
+            else if (teamSources is not null) teamSources.Track(actual);
             else (canonical ?? throw new InvalidOperationException("No original Space request custody exists."))
                 .RetainAdditionalOriginal("spaces.policy", actual);
         }
@@ -106,7 +96,7 @@ public sealed partial class ChatSessionService
             var snapshot = await originals.AwaitAsync(read).ConfigureAwait(false);
             if (snapshot.Lineage.SpaceId != id)
                 throw new SpaceRequestPolicyBlockedException("SPACE_POLICY_SOURCE_IDENTITY_MISMATCH", "The original source returned another Space policy.");
-            return new OriginalSpacePolicyBinding(source, input, conversation, snapshot, ordinary, canonical);
+            return new OriginalSpacePolicyBinding(source, input, conversation, snapshot, ordinary, canonical, Acquire, Retain);
         }).ConfigureAwait(false);
     }
 }

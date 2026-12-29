@@ -176,7 +176,7 @@ public sealed record ChatSpaceTurnRequest(
 /// canonical chat service (conversation tool grant intersected per participant, optional
 /// workspace root, and the thread action mode governing capability selection) so the backend
 /// can apply the same membership, branch, safety and model-policy admission as an ordinary
-/// send. Attachments remain outside this contract.</summary>
+/// send. The same input transaction claims the exact pending attachments.</summary>
 public sealed record ChatSpaceCollaborativeTurnRequest(
     Conversation Conversation,
     string Prompt,
@@ -186,7 +186,13 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
     Guid? BranchId = null,
     IReadOnlySet<string>? ToolGrant = null,
     string? WorkspaceRoot = null,
-    ChatActionMode ActionMode = ChatActionMode.AllowBasicActions);
+    ChatActionMode ActionMode = ChatActionMode.AllowBasicActions)
+{
+    public ChatCoordinationSnapshot? Coordination { get; init; }
+    public IReadOnlyList<ModelDescriptor> EligibleModels { get; init; } = [];
+    public IReadOnlyList<Guid> AttachmentIds { get; init; } = [];
+    public Func<ChatMessage, CancellationToken, Task>? InputAccepted { get; init; }
+}
 
 /// <summary>
 /// Host adapter for the existing mature Chat turn pipeline. Implementations must retain the

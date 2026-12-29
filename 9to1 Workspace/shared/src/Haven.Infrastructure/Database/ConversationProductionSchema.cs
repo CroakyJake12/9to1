@@ -91,6 +91,25 @@ internal static class ConversationProductionSchema
         );
         CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_turns_sequence ON conversation_turns(branch_id, sequence);
 
+        -- Authoritative assignment receipts only. Text remains in the canonical
+        -- branch messages. Deleting a reply cannot leave a valid completion proof.
+        CREATE TABLE IF NOT EXISTS chat_assignments(
+            task_id TEXT PRIMARY KEY,
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            branch_id TEXT NOT NULL REFERENCES conversation_branches(id) ON DELETE CASCADE,
+            turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE CASCADE,
+            user_message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            team_id TEXT NOT NULL, team_revision INTEGER NOT NULL, den_id TEXT NOT NULL,
+            leader_id TEXT NOT NULL, leader_revision INTEGER NOT NULL, leader_model TEXT NOT NULL,
+            worker_id TEXT NOT NULL, worker_revision INTEGER NOT NULL, worker_model TEXT NOT NULL,
+            approval_id TEXT NOT NULL UNIQUE, provider_call_id TEXT NOT NULL,
+            instruction_id TEXT NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+            evidence_id TEXT UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+            state INTEGER NOT NULL CHECK(state IN (1,2,3,4)), updated_at TEXT NOT NULL,
+            UNIQUE(turn_id,leader_id,provider_call_id),
+            CHECK(leader_id<>worker_id AND ((state=2 AND evidence_id IS NOT NULL) OR (state<>2 AND evidence_id IS NULL)))
+        );
+        CREATE INDEX IF NOT EXISTS ix_chat_assignment_receipts ON chat_assignments(branch_id,team_id,updated_at);
         CREATE TABLE IF NOT EXISTS message_versions(
             id TEXT PRIMARY KEY,
             message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,

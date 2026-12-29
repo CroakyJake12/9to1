@@ -17,6 +17,27 @@ public sealed partial class App
             missing => new([], [new("Definitions", AssistantSupportState.NotConfigured,
                 missing ? "Create an assistant to get started." : "Complete Spaces setup in this Home profile.")]));
 
+    internal Task<(AssistantCatalogueObservation Roster, CapabilityOriginalCatalogueObservation? Tools)>
+        ReadTeamSourcesAsync(bool includeTools, CancellationToken caller) =>
+        ReadAssistantDataAsync<(AssistantCatalogueObservation, CapabilityOriginalCatalogueObservation?)>(
+            caller, async (factory, actor, scope, retain, token) =>
+            {
+                var roster = await DenAssistantCanonicalBridge.ReadRosterAsync(factory, actor, scope, retain, token)
+                    .ConfigureAwait(false);
+                if (!includeTools) return (roster, null);
+                var services = _services ?? throw new InvalidOperationException("Home closed while resolving tools.");
+                var registry = services.GetRequiredService<CapabilityRegistryService>();
+                var catalogue = services.GetRequiredService<ICapabilityOriginalRepositoryReadSource>();
+                var platform = OperatingSystem.IsWindows() ? global::Haven.Core.CapabilityPlatform.Windows :
+                    OperatingSystem.IsLinux() ? global::Haven.Core.CapabilityPlatform.Linux :
+                    throw new InvalidOperationException("Team tools are unavailable on this platform.");
+                var actual = await registry.DiscoverWithinOriginalSourceAsync(catalogue, actor, platform,
+                    scope, retain, token).ConfigureAwait(false);
+                if (!registry.IsIssuedOriginalCatalogue(actual) || actual.Actor != actor)
+                    throw new UnauthorizedAccessException("The current profile did not issue this tool catalogue.");
+                return (roster, actual);
+            }, _ => throw new InvalidOperationException("Open the Assistants catalogue in the current Home profile."));
+
     internal Task<IReadOnlySet<Guid>> ReadAssistantChatIdsAsync(CancellationToken caller) =>
         ReadAssistantDataAsync<IReadOnlySet<Guid>>(caller, DenAssistantCanonicalBridge.ReadReservedChatsAsync,
             missing => missing ? new HashSet<Guid>() :
