@@ -175,15 +175,68 @@ public sealed partial class ChatSessionService
         internal ChatMessage Input => _input ?? throw new InvalidOperationException("The team input has not been committed.");
         internal IReadOnlyList<ChatMessage> History { get; private set; } = [];
         internal SemaphoreSlim ApprovalGate { get; } = new(1, 1);
-        private readonly ConcurrentDictionary<(string Participant, string? Task), (ChatStageDuration[] Stages, double? Rate)> _measurements = new();
 
-        internal void RecordProgress(CollaborativeRunRequest request, ChatExecutionTracker execution, ChatGenerationRate rate) =>
-            _measurements[(request.ParticipantId, request.TaskId)] =
-                (ChatStageDuration.Capture(execution.Snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond);
+        // A participant can answer the user and separately execute an approved
+        // assignment. A coordinator message ID is only unique within this turn.
+        private readonly record struct ReplyKey(Guid InputId, Guid BranchId, Guid TeamId, long Revision,
+            string Participant, string? TaskId, string Trigger);
+        private sealed record Measurement(Guid Operation, int Round, ChatStageDuration[] Stages, double? Rate);
+        private readonly ConcurrentDictionary<ReplyKey, Measurement?> _measurements = new();
+        private string? _inputTrigger;
+
+        private ReplyKey? GetReplyKey(string conversationId, string participant, string? task, string? trigger)
+        {
+            var scope = turn.Coordination;
+            if (_input is not { } input || input.Id == Guid.Empty || input.ConversationId != scope.Conversation.Id ||
+                scope.IsSingleModel || scope.BranchId == Guid.Empty || scope.Roster is not { } team ||
+                team.ConversationId != input.ConversationId || team.TeamId == Guid.Empty || team.Revision <= 0 ||
+                conversationId != roster.Conversation.ConversationId ||
+                !string.Equals(conversationId, input.ConversationId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(trigger) || !team.ParticipantIds.Contains(participant, StringComparer.Ordinal) ||
+                !roster.Profiles.TryGetValue(participant, out var profile) || profile.ParticipantId != participant)
+                return null;
+            return new ReplyKey(input.Id, scope.BranchId, team.TeamId, team.Revision, participant, task, trigger);
+        }
+
+        internal void RecordProgress(CollaborativeRunRequest request, ChatExecutionTracker execution, ChatGenerationRate rate)
+        {
+            var snapshot = execution.Snapshot;
+            if (snapshot.Stage != ChatExecutionStage.Completed || snapshot.OperationId == Guid.Empty ||
+                request.Round < 1 || request.Round > roster.Conversation.MaximumRounds ||
+                GetReplyKey(request.ConversationId, request.ParticipantId, request.TaskId, request.TriggerMessageId) is not { } key)
+                return;
+            if (request.EligibleContext.Where(item => item.MessageId == key.Trigger).Take(2).ToArray() is not [var trigger] ||
+                trigger.ConversationId != request.ConversationId || trigger.TaskId != request.TaskId ||
+                (!trigger.DirectedToAllAgents && !trigger.DirectedParticipantIds.Contains(request.ParticipantId, StringComparer.Ordinal)))
+                return;
+            if (request.TaskId is not null)
+            {
+                if (trigger.Kind != CollaborativeMessageKind.Assignment || request.Round != 1 ||
+                    trigger.AuthorParticipantId != roster.Conversation.LeaderParticipantId ||
+                    trigger.DirectedToAllAgents || trigger.DirectedParticipantIds.Count != 1) return;
+            }
+            else if (request.Round == 1)
+            {
+                if (trigger.Kind != CollaborativeMessageKind.User || key.Trigger != _inputTrigger) return;
+            }
+            else if (trigger.Kind != CollaborativeMessageKind.AssistantToAssistant) return;
+
+            // Ambiguous observations and already consumed keys remain unusable
+            // for this turn. Never guess a run from the participant or sequence.
+            var measurement = new Measurement(snapshot.OperationId, request.Round,
+                ChatStageDuration.Capture(snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond);
+            _measurements.AddOrUpdate(key, measurement, static (_, _) => null);
+        }
 
         internal void AppendProgress(CollaborativeMessage message, System.Text.Json.Nodes.JsonObject metadata)
         {
-            if (!_measurements.TryRemove((message.AuthorParticipantId, message.TaskId), out var observation)) return;
+            if (message.Kind != (message.TaskId is null ? CollaborativeMessageKind.AssistantToUser : CollaborativeMessageKind.TaskResult) ||
+                GetReplyKey(message.ConversationId, message.AuthorParticipantId, message.TaskId, message.InReplyToMessageId) is not { } key ||
+                !_measurements.TryGetValue(key, out var observation) || observation is null ||
+                !_measurements.TryUpdate(key, null, observation))
+                return;
+            metadata["teamExecutionOperationId"] = observation.Operation.ToString("D");
+            metadata["teamExecutionRound"] = observation.Round;
             metadata["stages"] = JsonSerializer.SerializeToNode(observation.Stages);
             if (observation.Rate is > 0) metadata["tokensPerSecond"] = observation.Rate.Value;
         }
@@ -284,6 +337,7 @@ public sealed partial class ChatSessionService
                     receipt.TurnId == Guid.Empty || !turn.AttachmentIds.SequenceEqual(receipt.AttachmentIds))
                     throw new InvalidOperationException("The saved team input did not match the submitted message.");
                 _input = message;
+                _inputTrigger = trigger.MessageId;
                 Files?.Accept(message);
                 if (turn.InputAccepted is not null) await turn.InputAccepted(message, token).ConfigureAwait(false);
                 turn.Progress?.Report(ChatStreamEvent.User(message));
