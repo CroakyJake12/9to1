@@ -212,7 +212,7 @@ public sealed partial class ChatSpacePage
     private void UpdateModeHeaderWidth(double width)
     {
         var logical = width <= 0 ? 0 : width / Math.Max(0.5, _transcriptView.InterfaceScale);
-        var compact = logical <= 0 || logical < 960;
+        var compact = logical <= 0 || logical < 1080;
         var stacked = logical <= 0 || logical < 760;
         if (_compactModeWidth == compact && _stackedModeWidth == stacked) return;
         _compactModeWidth = compact;
@@ -691,16 +691,26 @@ public sealed partial class ChatSpacePage
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (_work.IsRetiring) return;
+                if (_hostedSingleModelReturn is { } returnToSingle)
+                {
+                    // Keep _mode aligned with the still-mounted Team/Swarm page until the hosted
+                    // return succeeds, and wait for this exact retained chat.set-mode loader
+                    // pipeline to settle before Spaces calls DemandHostedActionsSettledAsync.
+                    _bindings.Refresh();
+                    var conversationId = _controller.State.Conversation?.Id;
+                    var show = _hostedOriginalShow;
+                    var settlement = show is { IsCompletedSuccessfully: true } &&
+                                     show.Result.State == CakeOS.Cui.Runtime.CuiSceneAvailabilityState.Ready
+                        ? _host.CaptureOriginalActionSettlement(show)
+                        : null;
+                    _ = ReturnAfterActionSettledAsync(settlement, returnToSingle, conversationId);
+                    return;
+                }
                 _mode = ChatConversationMode.SingleModel;
                 _modeChosenByUser = true;
                 _rosterOpen = false;
                 _advancedEditorOpen = false;
                 ClearMentionSuggestions();
-                if (_hostedSingleModelReturn is { } returnToSingle)
-                {
-                    _ = returnToSingle(_controller.State.Conversation?.Id);
-                    return;
-                }
                 if (_coordination?.Roster is not null)
                     _modeNotice = "Single Model selected. Existing history, draft, and saved roster are preserved.";
                 _bindings.Refresh();
@@ -769,6 +779,26 @@ public sealed partial class ChatSpacePage
         });
     }
 
+    private async Task ReturnAfterActionSettledAsync(
+        Task? settlement, Func<Guid?, ValueTask> returnToSingle, Guid? conversationId)
+    {
+        if (settlement is not null)
+        {
+            var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = settlement.ContinueWith(_ => settled.TrySetResult(), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            await settled.Task.ConfigureAwait(false);
+            // Never launch Single Model handoff over a faulted or cancelled action;
+            // the original fault remains preserved on settlement and CuiSceneHost.
+            if (!settlement.IsCompletedSuccessfully) return;
+        }
+        await Dispatcher.UIThread.InvokeAsync<Task>(async () =>
+        {
+            if (_work.IsRetiring || !HostedMutationAvailable()) return;
+            await returnToSingle(conversationId);
+        }).GetTask().Unwrap().ConfigureAwait(false);
+    }
+
     private (IReadOnlyList<string>? Directed, bool ToAll) ResolveCollaborativeTargets(
         CollaborativeConversation collaboration, object? explicitParameter)
     {
@@ -815,9 +845,15 @@ public sealed partial class ChatSpacePage
         var aligned = IsModeAlignedWithSavedRoster;
         var showSwarmLeader = _mode == ChatConversationMode.Swarm && _leaderMember is not null;
         var hasEligibleChoices = _eligibleChoices.Count > 0;
-        var emptyReason = _catalogueNotice
-            ?? _catalogue?.HostCapabilities.Select(item => item.Reason).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
-            ?? "No assistants are configured for this conversation yet. Choose enabled assistants or open Edit roster.";
+        var showingCatalogueNoticeInSummary = string.IsNullOrWhiteSpace(_modeNotice) &&
+            _controller.State.Conversation is not null &&
+            _coordination is null &&
+            !string.IsNullOrWhiteSpace(_catalogueNotice);
+        var emptyReason = showingCatalogueNoticeInSummary
+            ? string.Empty
+            : _catalogueNotice
+                ?? _catalogue?.HostCapabilities.Select(item => item.Reason).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
+                ?? "No assistants are configured for this conversation yet. Choose enabled assistants or open Edit roster.";
         var setupSummary = _modeNotice ?? (_controller.State.Conversation is null
             ? "Open or start a saved chat before saving a Team or Swarm roster."
             : _coordination is null && !string.IsNullOrWhiteSpace(_catalogueNotice)
@@ -868,6 +904,7 @@ public sealed partial class ChatSpacePage
             "Roster.ToggleLabel" => hasRoster ? $"Roster ({_activeRoster!.Participants.Count})" : "Set up roster",
             "Roster.HasMembers" => hasRoster,
             "Roster.IsEmpty" => !hasRoster,
+            "Roster.ShowEmptyHint" => !hasRoster && !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
             "Roster.EmptyHint" => emptyReason,
             "Roster.HasEligibleChoices" => isCollaborative && hasEligibleChoices,
             "Roster.EligibleChoices" => _eligibleChoices,
