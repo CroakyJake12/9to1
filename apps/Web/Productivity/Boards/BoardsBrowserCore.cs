@@ -32,6 +32,9 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     private NotesDocument? _document;
     private IReadOnlyList<NotesDocumentSummary> _notebooks = [];
     private PendingCommit? _pending;
+    private CurrentBoardPinIntent? _issuedPinIntent;
+    private readonly string _pinIntentScopeKey = Guid.NewGuid().ToString("N");
+    private long _pinIntentSequence;
     private bool _presentationPending, _disposed;
     private long _generation;
     public Guid? DocumentId => _document?.Id;
@@ -74,18 +77,20 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     {
         if (_document is not null || IsBusy || _disposed) throw new InvalidOperationException("Only a fresh core can prepare a view.");
         _presentationPending = true;
+        _issuedPinIntent = null;
     }
     internal void AdmitPresentation()
     {
         if (!_presentationPending || IsBusy || _disposed) throw new InvalidOperationException("This view cannot be admitted.");
         _presentationPending = false;
-        try { Notify(); } catch { _presentationPending = true; throw; }
+        try { Notify(); } catch { _presentationPending = true; _issuedPinIntent = null; throw; }
     }
     internal void WithdrawUntransferredPresentation(Guid? id, long revision, long generation)
     {
         if (IsBusy || _disposed || DocumentId != id || DurableRevision != revision || _generation != generation)
             throw new InvalidOperationException("A changed core cannot be rolled back as an untransferred view.");
         _presentationPending = true;
+        _issuedPinIntent = null;
     }
     /// <summary>Freeze the exact clean owner snapshot after actual close preparation. No
     /// save, ownership or discard is implied. The native preparation keeps this same core
@@ -95,6 +100,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         if (_disposed || _presentationPending || IsBusy || IsDirty || _pending is not null ||
             _operations.CurrentCount != 1 || DocumentId != id || DurableRevision != revision || _generation != generation) return false;
         _presentationPending = true;
+        _issuedPinIntent = null;
         try { Notify(); } catch { _presentationPending = false; throw; }
         return true;
     }
@@ -102,6 +108,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     {
         if (!_presentationPending || IsBusy || _operations.CurrentCount != 1) throw new InvalidOperationException("An active core cannot be abandoned.");
         InvalidateBoardFind(); InvalidateBoardHistory();
+        _issuedPinIntent = null;
         UnbindRichEditor(); _document = null; _disposed = true;
     }
     public Task<HomeCoreOperationResult<Guid>> OpenAsync(Guid id, bool readOnly = false, CancellationToken token = default) => Operate(async ct =>
@@ -357,6 +364,76 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         return await SaveCore(ct).ConfigureAwait(false);
     }, token);
 
+    // Board-library metadata is an explicit mutation of this exact already-open
+    // Notes notebook. The current page must still be editable; another notebook,
+    // prior presentation, read-only page, or unsaved draft is not a pin target.
+    private bool CanChangeCurrentBoardPin => _showBoardSettings && !_showPicker && RichEditingPermitted && !IsDirty &&
+        _document is { } document && document.Id != Guid.Empty && DurableRevision > 0 &&
+        document.Version == DurableRevision && !document.Recovery.HasUnsavedRecovery;
+
+    private bool IsCurrentPinIntent(CurrentBoardPinIntent intent) => CanChangeCurrentBoardPin &&
+        ReferenceEquals(_issuedPinIntent, intent) && ReferenceEquals(_document, intent.Document) &&
+        DocumentId == intent.DocumentId && ActivePageId == intent.PageId &&
+        DurableRevision == intent.Revision && _generation == intent.Generation &&
+        _boards.IsPinned(intent.Document) == intent.ObservedPinned;
+
+    private void InvalidateChangedPinIntent()
+    {
+        if (_issuedPinIntent is { } intent && !IsCurrentPinIntent(intent)) _issuedPinIntent = null;
+    }
+
+    private CurrentBoardPinIntent[] ObserveCurrentBoardPinOptions()
+    {
+        InvalidateChangedPinIntent();
+        if (IsBusy || !CanChangeCurrentBoardPin) return [];
+        // Keep the same immutable item and key for this exact observation. A
+        // replacement/reopening gets a new key, never a retargeted old action.
+        var intent = _issuedPinIntent ??= new(_document!, ActivePageId!.Value, DurableRevision, _generation,
+            _boards.IsPinned(_document!), _pinIntentScopeKey, checked(++_pinIntentSequence));
+        return [intent];
+    }
+
+    private string CurrentBoardPinStatus => _document is null ? string.Empty :
+        _pending is not null ? "Inspect the saved state before changing the board pin." :
+        IsHistoryPreview ? "Return to the current board before changing its pin." :
+        IsDirty || _document.Recovery.HasUnsavedRecovery ? "Save the current board before changing its pin." :
+        IsBusy ? "Wait for the current board operation to finish." :
+        !CanChangeCurrentBoardPin ? "Pin changes require the current saved board in Edit mode." :
+        _boards.IsPinned(_document) ? "Pinned board" : "Board not pinned";
+
+    private Task<HomeCoreOperationResult<bool>> ApplyCurrentBoardPinAsync(object? parameter, CancellationToken token) => Operate(async ct =>
+    {
+        ct.ThrowIfCancellationRequested();
+        if (parameter is not CurrentBoardPinIntent intent || !IsCurrentPinIntent(intent))
+            return Failure<bool>("StaleBoardPin", "The displayed board pin target changed. Open the current board settings again.");
+        // Consume before the one intended edit. SaveCore already owns the exact
+        // revision CAS and unknown-outcome disposition; no implicit prior draft
+        // save, extra content read, or retry on a different revision.
+        _issuedPinIntent = null;
+        _boards.SetPinned(intent.Document, intent.DesiredPinned);
+        MarkWorkspaceDirty();
+        return await SaveCore(ct);
+    }, token);
+
+    private sealed class CurrentBoardPinIntent(NotesDocument document, Guid pageId, long revision,
+        long generation, bool observedPinned, string scopeKey, long sequence) : ICuiBindingContext
+    {
+        internal NotesDocument Document { get; } = document;
+        internal Guid DocumentId { get; } = document.Id;
+        internal Guid PageId { get; } = pageId;
+        internal long Revision { get; } = revision;
+        internal long Generation { get; } = generation;
+        internal bool ObservedPinned { get; } = observedPinned;
+        internal bool DesiredPinned => !ObservedPinned;
+        private string Key { get; } = scopeKey + "-" + sequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        private string Label => DesiredPinned ? "Pin board" : "Unpin board";
+        public bool TryGetValue(string path, out object? value)
+        {
+            value = path switch { "Key" => Key, "Label" => Label, _ => null };
+            return path is "Key" or "Label";
+        }
+    }
+
     private async Task<HomeCoreOperationResult<bool>> SaveCore(CancellationToken ct)
     {
         if (_presentationPending) return Failure<bool>("PresentationNotAdmitted", "This prepared view is not active.");
@@ -413,6 +490,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     private void Attach(NotesDocument document, bool readOnly, bool initializeWithoutNormalization = false)
     {
         InvalidateBoardFind(); InvalidateBoardHistory();
+        _issuedPinIntent = null;
         var sameBoard = _document?.Id == document.Id;
         UnbindRichEditor(); _document = document; DurableRevision = document.Version; IsReadOnly = readOnly; IsDirty = false;
         if (!sameBoard || !VisiblePages.Any(page => page.Id == ActivePageId)) ActivePageId = VisiblePages.FirstOrDefault()?.Id;
@@ -532,6 +610,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     {
         InvalidateChangedBoardFind();
         InvalidateChangedBoardHistory();
+        InvalidateChangedPinIntent();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
     private HomeCoreOperationResult<T> Success<T>(T value) => new(true, "Succeeded", Status, value, Revision: DurableRevision);
@@ -547,7 +626,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     public async ValueTask DisposeAsync()
     {
         await _operations.WaitAsync();
-        try { if (_disposed) return; if (IsDirty || _pending is not null) throw new InvalidOperationException("Save or resolve this notebook before disposal."); InvalidateBoardFind(); InvalidateBoardHistory(); UnbindRichEditor(); _document = null; _disposed = true; }
+        try { if (_disposed) return; if (IsDirty || _pending is not null) throw new InvalidOperationException("Save or resolve this notebook before disposal."); InvalidateBoardFind(); InvalidateBoardHistory(); _issuedPinIntent = null; UnbindRichEditor(); _document = null; _disposed = true; }
         finally { _operations.Release(); }
     }
     private sealed record PendingCommit(NotesDocument Snapshot, long BaseRevision, long Generation);
