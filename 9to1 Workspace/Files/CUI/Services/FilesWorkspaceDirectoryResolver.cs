@@ -228,10 +228,32 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         internal FilesOriginalBindingCommitLease(VersionedJsonStateStore<BindingState>.ExistingReadLease lease)
         { _lease = lease; }
         public bool IsHeld => Volatile.Read(ref _lease) is not null;
-        public async ValueTask DisposeAsync()
+        private readonly object _releaseGate = new();
+        private Task? _release;
+
+        public ValueTask DisposeAsync()
         {
-            var lease = Interlocked.Exchange(ref _lease, null);
-            if (lease is not null) await lease.DisposeAsync().ConfigureAwait(false);
+            TaskCompletionSource start;
+            Task release;
+            lock (_releaseGate)
+            {
+                if (_release is not null) return new(_release);
+                // Publish the actual release before it can finish synchronously.
+                // Distinct leases must never share a cached completed Task, and
+                // repeated disposal must join this lease's exact outcome.
+                start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                var held = Interlocked.Exchange(ref _lease, null)
+                    ?? throw new InvalidOperationException("The original binding lease is unavailable.");
+                _release = release = ReleaseAsync(start.Task, held);
+            }
+            start.SetResult();
+            return new(release);
+        }
+
+        private static async Task ReleaseAsync(Task start, VersionedJsonStateStore<BindingState>.ExistingReadLease held)
+        {
+            await start.ConfigureAwait(false);
+            await held.DisposeAsync().ConfigureAwait(false);
         }
     }
 

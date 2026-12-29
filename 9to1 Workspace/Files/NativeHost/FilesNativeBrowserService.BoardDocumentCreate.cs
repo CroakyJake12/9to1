@@ -238,14 +238,8 @@ public sealed partial class FilesNativeBrowserService
         {
             lock (_gate)
             {
-                // This index attributes failures, not successful completion. Two
-                // synchronously disposed mapping leases can return the same cached
-                // successful Task. Both parents still retain and await that Task.
-                if (!actual.IsCompletedSuccessfully)
-                {
-                    if (!_originalTasks.TryGetValue(actual, out var retained)) _originalTasks.Add(actual, operation);
-                    else if (!ReferenceEquals(retained, operation)) throw new InvalidOperationException("Another operation owns this original task.");
-                }
+                if (!_originalTasks.TryGetValue(actual, out var retained)) _originalTasks.Add(actual, operation);
+                else if (!ReferenceEquals(retained, operation)) throw new InvalidOperationException("Another operation owns this original task.");
                 if (audit) operation.OriginalAuditTasks.Add(actual);
             }
             return actual;
