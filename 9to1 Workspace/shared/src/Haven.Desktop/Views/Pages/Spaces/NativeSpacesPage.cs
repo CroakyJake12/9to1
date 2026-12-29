@@ -18,6 +18,7 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
     private readonly SpaceRegistry _registry;
     private readonly IConversationRepository? _conversations;
     private readonly Func<Conversation, Task>? _openConversation;
+    private readonly Func<NativeSpacesPage, SpaceConversationOpenRequest, Func<bool>, Task<string?>>? _openObservedConversation;
     private readonly Func<SpaceDefinition, Task>? _launchSpace;
     private readonly Func<SpaceDefinition, Task>? _manageLayout;
     private readonly SpaceGeneratedSurfaceRenderer? _generatedSurfaceRenderer;
@@ -58,11 +59,13 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
         IConversationRepository? conversations = null,
         Func<Conversation, Task>? openConversation = null,
         ISpaceDraftActivationValidator? activationValidator = null,
-        Action<string>? reportCloseRefusal = null)
+        Action<string>? reportCloseRefusal = null,
+        Func<NativeSpacesPage, SpaceConversationOpenRequest, Func<bool>, Task<string?>>? openObservedConversation = null)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _conversations = conversations;
         _openConversation = openConversation;
+        _openObservedConversation = openObservedConversation;
         _generatedSurfaceRenderer = generatedSurfaceRenderer;
         _editPlanner = editPlanner;
         _activationValidator = activationValidator;
@@ -271,7 +274,7 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
 
     private async void OnConversationSelected(object? sender, SpaceConversationOpenRequest request)
     {
-        if (_conversations is null || _openConversation is null) return;
+        if (_conversations is null || (_openConversation is null && _openObservedConversation is null)) return;
         await RunMutationAsync(async () =>
         {
             if (!await IsObservedConversationAsync(request) ||
@@ -290,7 +293,26 @@ public sealed class NativeSpacesPage : UserControl, IActivatablePage, IDisposabl
                 return;
             }
             if (await ReadObservedNavigationAsync(request.Space) is null) return;
-            await DispatchObservedNavigationAsync(request.Space, () => _openConversation(conversation), request);
+            if (_openObservedConversation is { } openObserved)
+            {
+                // The actual MainView host retains this exact manager action through
+                // its asynchronous acquisition, not just the earlier row callback.
+                var original = _work.Executing ?? throw new InvalidOperationException("No original owns this Spaces navigation.");
+                bool IsCurrent()
+                {
+                    Dispatcher.UIThread.VerifyAccess();
+                    return original.IsPublicationCurrent && _selectedId == request.Space.SpaceId &&
+                        _scene.IsConversationCurrent(request);
+                }
+                await DispatchObservedNavigationAsync(request.Space, async () =>
+                {
+                    var refusal = await openObserved(this, request, IsCurrent);
+                    if (refusal is not null)
+                        await PublishAsync(() => { if (IsCurrent()) _scene.SetStatus(refusal); });
+                }, request);
+            }
+            else
+                await DispatchObservedNavigationAsync(request.Space, () => _openConversation!(conversation), request);
         }, "open Space chat");
     }
 
