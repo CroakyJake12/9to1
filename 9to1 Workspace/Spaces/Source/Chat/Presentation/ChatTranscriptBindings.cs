@@ -485,7 +485,7 @@ internal sealed class ChatTranscriptBindings :
         ChatExecutionStage.EditingFiles => "icon:code",
         ChatExecutionStage.Testing => "icon:test",
         ChatExecutionStage.Generating => "icon:pen",
-        ChatExecutionStage.WaitingForApproval => "icon:pause",
+        ChatExecutionStage.WaitingForApproval or ChatExecutionStage.WaitingForAnswer => "icon:pause",
         ChatExecutionStage.Speaking => "icon:volume",
         ChatExecutionStage.Recovering or ChatExecutionStage.RunningTool => "icon:tools",
         ChatExecutionStage.RunningCommand => "icon:terminal",

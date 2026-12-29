@@ -2992,7 +2992,7 @@ public sealed partial class ChatSessionService(
         ChatExecutionStage.EditingFiles => ExecutionActionType.FileAction,
         ChatExecutionStage.Testing => ExecutionActionType.ProjectAction,
         ChatExecutionStage.Generating or ChatExecutionStage.Speaking => ExecutionActionType.ModelExecution,
-        ChatExecutionStage.WaitingForApproval => ExecutionActionType.UserActionRequired,
+        ChatExecutionStage.WaitingForApproval or ChatExecutionStage.WaitingForAnswer => ExecutionActionType.UserActionRequired,
         ChatExecutionStage.Recovering => ExecutionActionType.AutomaticRepair,
         ChatExecutionStage.Completed => ExecutionActionType.FinalResponse,
         ChatExecutionStage.Failed => ExecutionActionType.Error,
@@ -3005,7 +3005,7 @@ public sealed partial class ChatSessionService(
         ChatExecutionStage.Completed => ExecutionActionStatus.Completed,
         ChatExecutionStage.Failed => ExecutionActionStatus.Failed,
         ChatExecutionStage.Cancelled => ExecutionActionStatus.Cancelled,
-        ChatExecutionStage.WaitingForApproval => ExecutionActionStatus.UserActionRequired,
+        ChatExecutionStage.WaitingForApproval or ChatExecutionStage.WaitingForAnswer => ExecutionActionStatus.UserActionRequired,
         _ when !entry.Succeeded => ExecutionActionStatus.Failed,
         _ => ExecutionActionStatus.Running
     };

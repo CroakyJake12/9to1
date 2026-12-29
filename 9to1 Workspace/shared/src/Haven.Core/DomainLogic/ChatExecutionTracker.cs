@@ -24,7 +24,8 @@ public enum ChatExecutionStage
     Recovering,
     Completed,
     Failed,
-    Cancelled
+    Cancelled,
+    WaitingForAnswer
 }
 
 /// <summary>
@@ -166,6 +167,7 @@ public static class ChatExecutionStageText
         ChatExecutionStage.Generating => "Generating response",
         ChatExecutionStage.Speaking => "Speaking",
         ChatExecutionStage.WaitingForApproval => "Waiting for approval",
+        ChatExecutionStage.WaitingForAnswer => "Waiting for answer",
         ChatExecutionStage.Recovering => "Recovering",
         ChatExecutionStage.Completed => "Completed",
         ChatExecutionStage.Failed => "Failed",
