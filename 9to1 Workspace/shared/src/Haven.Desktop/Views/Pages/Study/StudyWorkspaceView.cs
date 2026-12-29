@@ -14,10 +14,12 @@ using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Study;
 
-internal enum StudyWorkspaceRoute { Overview, Subjects, Progress, RevisionBank, Planner, Subject, StartSession, CreateSubject, AddTopic, RenameTopic, RateConfidence }
+internal enum StudyWorkspaceRoute { Overview, Subjects, Progress, RevisionBank, Planner, Subject, StartSession, CreateSubject, AddTopic, RenameTopic, RateConfidence, PlanAssignment, PlanRevision, PlanDeadline, PlanComplete }
 internal sealed record StudyWorkspaceIntent(long Generation, StudyWorkspaceRoute Route, Guid? SubjectId = null, Guid? LessonId = null)
 {
     internal ContainerDefinition? OriginalSubject { get; init; }
+    internal PlannerStudyAssignment? OriginalAssignment { get; init; }
+    internal PlannerCollection? OriginalList { get; init; }
     internal Lesson? OriginalTopic { get; init; }
     internal int? Rating { get; init; }
     internal int PreviousRating { get; init; }
@@ -26,6 +28,8 @@ internal sealed record StudyWorkspaceIntent(long Generation, StudyWorkspaceRoute
 internal sealed record StudyWorkspaceRow(string Id, string Title, string Detail, string OpenLabel, StudyWorkspaceIntent? Intent)
 {
     internal StudyWorkspaceIntent? Rename { get; init; }
+    internal StudyWorkspaceIntent? EditDeadline { get; init; }
+    internal StudyWorkspaceIntent? CompleteAssignment { get; init; }
     internal StudyWorkspaceIntent[] Ratings { get; init; } = [];
     internal string TopicName { get; init; } = "";
     internal string Section { get; init; } = "";
@@ -46,11 +50,14 @@ internal sealed record StudyWorkspaceSnapshot(long Generation, string Title, str
     bool CanCreateSubject, bool UseCards, IReadOnlyList<StudyWorkspaceRow> Rows, StudyWorkspaceIntent NewSession, StudyWorkspaceIntent CreateSubject)
 {
     internal StudyWorkspaceIntent? AddTopic { get; init; }
+    internal StudyPlanningSnapshot? Planning { get; init; }
     internal bool ShowsProgress { get; init; }
     internal string? RecentActivity { get; init; }
     internal bool Owns(StudyWorkspaceIntent intent) => intent.Generation == Generation &&
         (ReferenceEquals(intent, NewSession) || ReferenceEquals(intent, CreateSubject) || ReferenceEquals(intent, AddTopic) ||
+         ReferenceEquals(Planning?.Add, intent) || ReferenceEquals(Planning?.Revision, intent) || ReferenceEquals(Planning?.Refresh, intent) ||
          Rows.Any(row => ReferenceEquals(row.Intent, intent) || ReferenceEquals(row.Rename, intent) ||
+             ReferenceEquals(row.EditDeadline, intent) || ReferenceEquals(row.CompleteAssignment, intent) ||
              row.Ratings.Any(choice => ReferenceEquals(choice, intent))));
 }
 
@@ -152,23 +159,25 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     internal StudyWorkspaceView(StudyWorkspaceSnapshot snapshot, Func<StudyWorkspaceIntent, string, CancellationToken, Task> execute,
         Func<bool> current, Func<bool> lifetime, Func<StudyTopicEditRequest, CancellationToken, Task>? editTopic = null,
         Func<StudyTopicImportRequest, CancellationToken, Task>? importTopics = null,
-        Haven.Desktop.Services.V10StudyService? v10Study = null)
+        Haven.Desktop.Services.V10StudyService? v10Study = null,
+        Func<StudyPlanningRequest, CancellationToken, Task>? planTask = null)
     {
-        _snapshot = snapshot; _execute = execute; _current = current; _lifetime = lifetime; _editTopic = editTopic; _importTopics = importTopics; _v10Study = v10Study; Content = _host;
+        _snapshot = snapshot; _execute = execute; _current = current; _lifetime = lifetime; _editTopic = editTopic; _importTopics = importTopics; _v10Study = v10Study; _planTask = planTask; Content = _host;
         AddHandler(InputElement.KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         LayoutUpdated += OnEditorLayout;
     }
     public new event PropertyChangedEventHandler? PropertyChanged;
     internal string SubjectName => _subjectName;
-    internal bool HasDraft => !string.IsNullOrWhiteSpace(_subjectName) || HasTopicDraft || _rename is not null || _importOpen;
+    internal bool HasDraft => !string.IsNullOrWhiteSpace(_subjectName) || HasTopicDraft || _rename is not null || _importOpen || _planEditor is not null;
     private bool HasTopicDraft => !string.IsNullOrEmpty(_topicName) || !string.IsNullOrEmpty(_topicSection);
-    private bool CanInteract => !_retiring && _pendingEdit is null && _pendingImport is null && _rename is null && _current();
+    private bool CanInteract => !_retiring && _pendingEdit is null && _pendingImport is null && _rename is null && _planEditor is null && _pendingPlan is null && _current();
     internal bool IsRenaming => _rename is not null;
     internal long Generation => _snapshot.Generation;
     internal void ClearSavedDraft(string saved) { if (_subjectName == saved) _subjectName = ""; }
     internal void Update(StudyWorkspaceSnapshot snapshot)
     {
         _snapshot = snapshot;
+        if (_planEditor is { } plan && !Owns(plan)) { _planError = "This Study view changed. Close the draft and refresh before saving."; _planUncertain = true; }
         if (_importOpen && (_importIntent is null || !Owns(_importIntent)))
         { _importError = "The subject view changed. Dismiss the review and reopen Import structure."; }
         if (_rename is { } rename && !Owns(rename)) _renameError = "The topic view changed. Close this dialog and reopen Rename; your draft is retained here.";
@@ -193,7 +202,7 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     internal Task CloseAsync()
     {
         if (_close is not null) return _close;
-        _retiring = true; _rename = null;
+        _retiring = true; _rename = null; _planEditor = null;
         RemoveHandler(InputElement.KeyDownEvent, OnEditorKeyDown); LayoutUpdated -= OnEditorLayout;
         return _close = _host.CloseOriginalAsync();
     }
@@ -205,10 +214,11 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     {
         if (TryGetV10StudyValue(path, out value)) return true;
         if (TryGetImportValue(path, out value)) return true;
+        if (TryGetPlanningValue(path, out value)) return true;
         value = path switch
         {
             "study.title" => _snapshot.Title, "study.summary" => _snapshot.Summary,
-            "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards && !_snapshot.ShowsProgress && _snapshot.Rows.Count > 0,
+            "study.rows" => _snapshot.Rows, "study.cards" => _snapshot.UseCards && !_snapshot.ShowsProgress && _snapshot.Planning is null && _snapshot.Rows.Count > 0,
             "study.progress" => _snapshot.ShowsProgress,
             "study.recent" => _snapshot.RecentActivity ?? "",
             "study.resourceRows" => !_snapshot.UseCards && _snapshot.AddTopic is null && _snapshot.Rows.Count > 0,
@@ -252,7 +262,9 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     }
     public bool TrySetValue(string path, object? value)
     {
-        if (_retiring || !_current() || _pendingEdit is not null || _pendingImport is not null) return false;
+        if (_retiring || !_current() || _pendingEdit is not null || _pendingImport is not null || _pendingPlan is not null) return false;
+        if (path.StartsWith("study.plan.", StringComparison.Ordinal)) return SetPlanningValue(path, value);
+        if (_planEditor is not null) return false;
         if (path == "study.importText") return SetImportText(value as string ?? "");
         if (_importOpen) return false;
         var text = value as string ?? "";
@@ -281,11 +293,15 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         "study.topic.add" or "study.topic.rename" or "study.topic.clear" => CanInteract && !_importOpen && _editTopic is not null,
         "study.topic.save" => !_retiring && _rename is not null && _pendingEdit is null && _current() && _editTopic is not null,
         "study.topic.cancel" => !_retiring && _rename is not null && _pendingEdit is null,
+        "study.plan.open" => CanInteract && !_importOpen && _snapshot.Planning is { Supported: true } && _planTask is not null,
+        "study.plan.submit" => CanSubmitPlan,
+        "study.plan.cancel" => !_retiring && _planEditor is not null && _pendingPlan is null,
         "study.v10.refresh" => _v10Study is not null && !_retiring && _current() && !_v10StudyBusy,
         _ => null
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
     {
+        if (command.StartsWith("study.plan.", StringComparison.Ordinal)) return DispatchPlanningAsync(command, parameter, token);
         if (command == "study.v10.refresh") return RefreshV10StudyAsync(token);
         if (command.StartsWith("study.import.", StringComparison.Ordinal)) return DispatchImportAsync(command, parameter, token);
         if (command.StartsWith("study.topic.", StringComparison.Ordinal))
@@ -370,6 +386,8 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
             "icon5" => row.Stars >= 5 ? "★" : "☆",
             "openLabel" => row.OpenLabel, "intent" => row.Intent, "canOpen" => row.Intent is not null,
             "rename" => row.Rename, "canRename" => row.Rename is not null && _editTopic is not null,
+            "planDeadline" => row.EditDeadline, "planComplete" => row.CompleteAssignment,
+            "canPlanDeadline" => row.EditDeadline is not null, "canPlanComplete" => row.CompleteAssignment is not null,
             "renameLabel" => "Rename " + row.TopicName, "topicName" => row.TopicName,
             "section" => string.IsNullOrWhiteSpace(row.Section) ? "Unsectioned" : row.Section, _ => null };
         return value is not null;
@@ -476,6 +494,7 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
     }
     private void OnEditorKeyDown(object? sender, KeyEventArgs e)
     {
+        if (_planEditor is not null && !_retiring) { OnPlanningKeyDown(e); return; }
         if (_rename is null || _retiring) return;
         if (e.Key == Key.Escape) { if (_pendingEdit is null) CloseRename(); e.Handled = true; return; }
         if (e.Key != Key.Tab) return;

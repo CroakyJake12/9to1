@@ -19,6 +19,11 @@
     <Action name="PreviewStudyImport" command="study.import.preview" parameter="{Binding study.importSession}" />
     <Action name="CommitStudyImport" command="study.import.commit" parameter="{Binding study.importPreview}" />
     <Action name="CancelStudyImport" command="study.import.cancel" parameter="{Binding study.importSession}" />
+    <Action name="StudyPlanAdd" command="study.plan.open" parameter="{Binding study.plan.add}" />
+    <Action name="StudyPlanRevision" command="study.plan.open" parameter="{Binding study.plan.revision}" />
+    <Action name="StudyPlanDeadline" command="study.plan.open" parameter="{Binding row.planDeadline}" />
+    <Action name="StudyPlanComplete" command="study.plan.open" parameter="{Binding row.planComplete}" />
+    <Action name="StudyPlanRefresh" command="spaces.study.open" parameter="{Binding study.plan.refresh}" />
     <Action name="ToggleStudyDiagnostics"><Toggle Target="StudyDiagnosticsOpen" /></Action>
   </Actions>
   <Variable Type="bool" ID="StudyDiagnosticsOpen">False</Variable>
@@ -85,6 +90,40 @@
                         Content="Clear" IsVisible="{Binding study.hasSubjectName}" VerticalAlignment="Center" AccessibleName="Clear subject name" />
               </Container>
               <Text Text="Use a subject name up to 120 characters." Foreground="{Resource CuiErrorBrush}" FontSize="13" IsVisible="{Binding study.nameTooLong}" />
+            </Container>
+          </If>
+          <If Condition="{Binding study.plan.visible}">
+            <Container id="study-plan-actions" Type="Vertical Stack" CellGap="10">
+              <Container id="study-plan-tools" Type="Wrap" CellGap="8">
+                <Button id="study-plan-add" Action="StudyPlanAdd" Content="Add assignment" AccentRole="Primary"
+                        MinHeight="38" Padding="15 8" CornerRadius="19" IsEnabled="{Binding study.plan.canCreate}" />
+                <Button id="study-plan-revision" Action="StudyPlanRevision" Content="Schedule revision"
+                        MinHeight="38" Padding="15 8" CornerRadius="19" IsEnabled="{Binding study.plan.canCreate}" />
+                <Button id="study-plan-refresh" Action="StudyPlanRefresh" AccessibleName="Refresh Study Planner" ToolTip="Refresh Study Planner"
+                        MinHeight="38" Padding="10" CornerRadius="19" Width="38">
+                  <Image Source="icon:refresh" Width="17" Height="17" IsHitTestVisible="False" />
+                </Button>
+              </Container>
+              <Text id="study-plan-unavailable" Text="{Binding study.plan.unavailableText}" IsVisible="{Binding study.plan.unavailable}"
+                    TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" />
+              <Text id="study-plan-status" Text="{Binding study.plan.status}" IsVisible="{Binding study.plan.hasStatus}" Role="status"
+                    TextWrapping="Wrap" FontSize="13" />
+              <Repeat Source="{Binding study.rows}" As="row" Key="{Binding row.id}">
+                <Container id="study-plan-task-row" Type="Vertical Stack" Padding="18 14" CellGap="10" Background="{Resource CuiPanelBrush}" CornerRadius="19">
+                  <Container id="study-plan-task-info" Type="Vertical Stack" CellGap="5">
+                    <Text id="study-plan-task-title" Text="{Binding row.title}" FontSize="16" FontWeight="750" TextWrapping="Wrap" />
+                    <Text id="study-plan-task-detail" Text="{Binding row.detail}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                  <Container id="study-plan-task-actions" Type="Wrap" CellGap="8">
+                    <Button id="study-plan-row-open" Action="OpenStudyRow" Content="Start linked Study session" IsVisible="{Binding row.canOpen}"
+                            CornerRadius="17" MinHeight="34" Padding="14 6" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" FontWeight="650" FontSize="13" />
+                    <Button id="study-plan-row-deadline" Action="StudyPlanDeadline" Content="Edit deadline" IsVisible="{Binding row.canPlanDeadline}"
+                            MinHeight="34" Padding="12 6" CornerRadius="17" />
+                    <Button id="study-plan-row-complete" Action="StudyPlanComplete" Content="Mark complete" IsVisible="{Binding row.canPlanComplete}"
+                            MinHeight="34" Padding="12 6" CornerRadius="17" />
+                  </Container>
+                </Container>
+              </Repeat>
             </Container>
           </If>
           <If Condition="{Binding study.cards}">
@@ -243,6 +282,60 @@
           </Container>
             </Container>
           </If>
+        </Container>
+        <Container id="study-plan-overlay" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="{Binding study.plan.open}">
+          <Container id="study-plan-backdrop" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#66000000" />
+          <Container id="study-plan-dialog" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="12" Width="{Binding study.dialogWidth}" MaxHeight="{Binding study.dialogHeight}" Padding="20"
+                     CornerRadius="22" Background="{Resource CuiPopupSurfaceBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" accessible-name="{Binding study.plan.heading}">
+            <Container id="study-plan-dialog-header" Type="Grid" ColumnSizes="Auto 1fr" CellGap="12">
+              <Button id="study-plan-close" Action="study.plan.cancel" AccessibleName="Cancel and return to Study Planner" ToolTip="Cancel" Width="36" Height="36" Padding="9" CornerRadius="18" IsEnabled="{Binding study.plan.canCancel}">
+                <Image Source="icon:arrow-left" Width="17" Height="17" IsHitTestVisible="False" />
+              </Button>
+              <Text id="study-plan-dialog-heading" Column="1" Text="{Binding study.plan.heading}" FontRole="PageTitle" FontSize="22" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </Container>
+            <Container id="study-plan-form" Row="1" Type="Vertical Stack" MinHeight="0" CellGap="12" VerticalScrolling="True" HorizontalScrolling="False" IsEnabled="{Binding study.plan.canSubmit}">
+              <Text id="study-plan-hint" Text="{Binding study.plan.hint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="study-plan-existing-task" Text="{Binding study.plan.taskName}" IsVisible="{Binding study.plan.existing}" FontRole="SectionTitle" FontSize="16" TextWrapping="Wrap" />
+              <Container id="study-plan-new-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding study.plan.creates}">
+                <Text id="study-plan-title-label" Text="Task title" FontWeight="650"/>
+                <Input id="study-plan-title" Type="Text" Value="{Binding study.plan.title, mode=TwoWay}" MinHeight="43" Padding="14 10" AccessibleName="Task title" PlaceholderText="Name your task"/>
+                <Text id="study-plan-subject-label" Text="Study subject" FontWeight="650"/>
+                <Input id="study-plan-subject" Type="Select" ItemsSource="{Binding study.plan.subjects}" SelectedIndex="{Binding study.plan.subjectIndex, mode=TwoWay}" AccessibleName="Select Study subject" MinHeight="38" HorizontalAlignment="Stretch" Padding="12 8"/>
+                <Text id="study-plan-topic-label" Text="Topic" FontWeight="650"/>
+                <Input id="study-plan-topic" Type="Select" ItemsSource="{Binding study.plan.topics}" SelectedIndex="{Binding study.plan.topicIndex, mode=TwoWay}" AccessibleName="Select Study topic" MinHeight="38" HorizontalAlignment="Stretch" Padding="12 8"/>
+                <Text id="study-plan-list-label" Text="Active Planner list" FontWeight="650"/>
+                <Input id="study-plan-list" Type="Select" ItemsSource="{Binding study.plan.lists}" SelectedIndex="{Binding study.plan.listIndex, mode=TwoWay}" AccessibleName="Active Planner list" MinHeight="38" HorizontalAlignment="Stretch" Padding="12 8"/>
+                <Text id="study-plan-priority-label" Text="Priority" FontWeight="650"/>
+                <Input id="study-plan-priority" Type="Select" ItemsSource="{Binding study.plan.priorities}" SelectedIndex="{Binding study.plan.priorityIndex, mode=TwoWay}" AccessibleName="Task priority" MinHeight="38" HorizontalAlignment="Stretch" Padding="12 8"/>
+                <Text id="study-plan-duration-label" Text="Estimated minutes" FontWeight="650"/>
+                <Input id="study-plan-duration" Type="Text" Value="{Binding study.plan.duration, mode=TwoWay}" AccessibleName="Estimated minutes" MinHeight="38" Padding="12 8" PlaceholderText="Minutes"/>
+                <Text id="study-plan-notes-label" Text="Notes (optional)" FontWeight="650"/>
+                <Input id="study-plan-notes" Type="Text" Value="{Binding study.plan.notes, mode=TwoWay}" AccessibleName="Notes" MinHeight="72" MaxHeight="140" Padding="12 8" AcceptsReturn="True" TextWrapping="Wrap"/>
+              </Container>
+              <Text id="study-plan-time-zone" Text="{Binding study.plan.zone}" IsVisible="{Binding study.plan.hasDeadline}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Container id="study-plan-revision-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding study.plan.isRevision}">
+                <Text id="study-plan-start-label" Text="Earliest start" FontWeight="650"/>
+                <Input id="study-plan-start" Type="Text" Value="{Binding study.plan.start, mode=TwoWay}" AccessibleName="Earliest start" PlaceholderText="YYYY-MM-DD HH:mm" MinHeight="38" Padding="12 8"/>
+                <Text id="study-plan-end-label" Text="Latest finish" FontWeight="650"/>
+                <Input id="study-plan-end" Type="Text" Value="{Binding study.plan.end, mode=TwoWay}" AccessibleName="Latest finish" PlaceholderText="YYYY-MM-DD HH:mm" MinHeight="38" Padding="12 8"/>
+              </Container>
+              <Container id="study-plan-deadline-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding study.plan.hasDeadline}">
+                <Text id="study-plan-due-label" Text="Deadline (optional)" FontWeight="650"/>
+                <Input id="study-plan-due" Type="Text" Value="{Binding study.plan.due, mode=TwoWay}" AccessibleName="Deadline" PlaceholderText="YYYY-MM-DD HH:mm" MinHeight="38" Padding="12 8"/>
+              </Container>
+              <Container id="study-plan-reminder-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding study.plan.creates}">
+                <Text id="study-plan-reminder-label" Text="Reminder (optional)" FontWeight="650"/>
+                <Input id="study-plan-reminder" Type="Text" Value="{Binding study.plan.reminder, mode=TwoWay}" AccessibleName="Reminder" PlaceholderText="YYYY-MM-DD HH:mm" MinHeight="38" Padding="12 8"/>
+              </Container>
+            </Container>
+            <Container id="study-plan-footer" Row="2" Type="Vertical Stack" CellGap="8">
+              <Text id="study-plan-error" Text="{Binding study.plan.error}" IsVisible="{Binding study.plan.hasError}" Role="status" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiErrorBrush}"/>
+              <Container id="study-plan-footer-buttons" Type="Wrap" CellGap="8" HorizontalAlignment="Right">
+                <Button id="study-plan-cancel" Action="study.plan.cancel" Content="Cancel" MinHeight="40" CornerRadius="20" Padding="16 8" IsEnabled="{Binding study.plan.canCancel}"/>
+                <Button id="study-plan-submit" Action="study.plan.submit" Content="{Binding study.plan.submitLabel}" AccentRole="Primary" MinHeight="40" CornerRadius="20" Padding="16 8" IsEnabled="{Binding study.plan.canSubmit}"/>
+              </Container>
+            </Container>
+          </Container>
         </Container>
         <Container id="study-topic-rename-overlay" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="{Binding study.renameOpen}">
           <Button id="study-topic-rename-backdrop" action="CancelStudyRename" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#66000000" BorderWidth="0" CornerRadius="0" accessible-name="Dismiss rename topic" />
