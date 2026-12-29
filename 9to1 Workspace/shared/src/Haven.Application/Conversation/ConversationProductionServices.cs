@@ -18,7 +18,7 @@ namespace Haven.Application;
 /// </summary>
 public sealed class ConversationVersioningService(
     IConversationRepository conversations,
-    IConversationProductionRepository production) : IConversationVersioningService
+    IConversationProductionRepository production) : IConversationVersioningService, IOriginalChatReplyVersioning
 {
     /// <summary>
     /// Performs ensure current branch asynchronously so I/O does not block the caller's thread.
@@ -83,6 +83,32 @@ public sealed class ConversationVersioningService(
         await production.RemoveBranchMessagesAfterAsync(target.Id, messageId, cancellationToken).ConfigureAwait(false);
         await production.SetCurrentBranchAsync(conversationId, target.Id, cancellationToken).ConfigureAwait(false);
         return target;
+    }
+
+    public async Task<ConversationBranch> PrepareHereAsync(ChatReplyReplacement target,
+        Func<CancellationToken, Task<AuthenticatedResourceActor>> observeOwner, CancellationToken token)
+    {
+        target.DemandOriginalPair();
+        if (conversations is not IOriginalChatReplyRepository repository ||
+            conversations is not IConversationCoordinationSource { Coordination: not null } ||
+            await observeOwner(token).ConfigureAwait(false) != target.Actor)
+            throw new ConversationComposerOptionsConflictException();
+
+        // Capture the actual existing turn and both selected versions through the
+        // original read owners. The writer will compare all of them together.
+        var chat = target.Original.Conversation;
+        var branch = target.Original.CurrentBranch;
+        var mode = await repository.ReadExistingCoordinationAsync(target, token).ConfigureAwait(false);
+        var turns = await production.GetTurnsAsync(chat.Id, branch.Id, token).ConfigureAwait(false);
+        if (!mode.IsSingleModel || mode.Conversation != chat || mode.BranchId != branch.Id ||
+            turns.LastOrDefault() is not { } turn || turn.Id == Guid.Empty ||
+            turn.UserMessageId != target.Input.Id || turn.AssistantMessageId != target.Reply.Id ||
+            turn.ConversationId != chat.Id || turn.BranchId != branch.Id)
+            throw new ConversationComposerOptionsConflictException();
+        var input = await production.GetCurrentVersionAsync(target.Input.Id, branch.Id, token).ConfigureAwait(false);
+        var reply = await production.GetCurrentVersionAsync(target.Reply.Id, branch.Id, token).ConfigureAwait(false);
+        return await repository.PrepareHereAsync(target, new(mode, turn, input, reply), observeOwner, token)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

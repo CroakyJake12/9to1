@@ -1,4 +1,6 @@
+using Avalonia.Threading;
 using Haven.Application;
+using HavenOS.Apps.Spaces.Chat;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Chat;
@@ -69,6 +71,13 @@ public sealed partial class NewChatPage
                 SetProjectionStatus("Send the queued messages on this branch before regenerating into a new branch. Your draft and queued messages have been retained.");
                 return;
             }
+            if (mode == ResponseRegenerationMode.Here && _chatOptionsOwner is { } owner &&
+                UsesSharedPersistedChatSnapshot(originalConversation))
+            {
+                await PrepareAndRegenerateHereAsync(owner, originalConversation, originalGeneration,
+                    precedingUser, message, admittedModel);
+                return;
+            }
             var previousBranch = await AwaitChatOriginalAsync(EnsureAttachmentBranchAsync(RequireChatOriginal().Token));
             if (mode == ResponseRegenerationMode.NewBranch && _conversationProduction is null)
                 throw new InvalidOperationException("Branch draft storage is unavailable; the current draft has been retained.");
@@ -111,6 +120,82 @@ public sealed partial class NewChatPage
             RetainHandledOriginalChatCause(exception);
             SetProjectionStatus(exception.Message);
         }
+    }
+
+    private async Task PrepareAndRegenerateHereAsync(ChatBranchOptionsOwner owner, Conversation conversation,
+        long generation, ChatMessage input, ChatMessage reply, ModelDescriptor model)
+    {
+        var original = RequireChatOriginal();
+        var token = original.Token;
+        if (_versioning is not IOriginalChatReplyVersioning versioning ||
+            _conversations is not IConversationPresentationSnapshotRepository reader ||
+            !UsesExactOriginalDraftWrite(conversation) || !HasSavedConversationRoute ||
+            CurrentHostedOptions() is not { } expected)
+        {
+            SetProjectionStatus("Reopen the saved chat before replacing this response.");
+            return;
+        }
+
+        OriginalDraftTransition? opening = null;
+        await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() => opening = CaptureOriginalDraftTransition()));
+        var captured = opening ?? throw new InvalidOperationException("Could not capture the original draft.");
+        var draft = captured.Outgoing;
+        bool SamePresentation()
+        {
+            if (!original.IsPublicationCurrent || !OwnsHostedOptions(expected) || _isSending ||
+                _dual is { IsActive: true } || !CanUseSelectedModel || !ReferenceEquals(_selectedModel, model) ||
+                _originalPresentationGeneration != generation || _messages.Count < 2 ||
+                _messages[^1] != reply || _messages[^2] != input ||
+                draft.Target.Id != conversation.Id || draft.BranchId != expected.Branch.Id ||
+                draft.WriteOwner is null || Volatile.Read(ref _originalDraftDetachInFlight) != 0) return false;
+            var live = CaptureOriginalDraftTransition();
+            return live.Revision == captured.Revision && live.ComposerText == captured.ComposerText &&
+                live.Outgoing.BranchId == draft.BranchId && live.Outgoing.HasSameInputAs(draft);
+        }
+        Task<bool> StillDisplayedAsync() => Dispatcher.UIThread.InvokeAsync(SamePresentation).GetTask();
+
+        // Save the actual next draft through its admitted owner, outside the
+        // history writer. A refused or superseded draft is never silently adopted.
+        var refusal = await AwaitChatOriginalAsync(HostedOptionsPort.AttemptAsync(async () =>
+        {
+            await owner.DemandCurrentAsync(expected, token);
+            if (!await StillDisplayedAsync()) throw new ConversationComposerOptionsConflictException();
+        }));
+        if (refusal is not null) { SetProjectionStatus(refusal); return; }
+        if (await AwaitChatOriginalAsync(TryFlushOriginalConversationDraftAsync(captured)) is not null) return;
+        var displayed = await AwaitChatOriginalAsync(reader.ReadCurrentPresentationSnapshotAsync(
+            conversation, expected.Branch, token));
+        var desired = new ConversationDraftWriteValue(draft.Content, draft.AttachmentIds, draft.CatalogueReferences);
+        if (!draft.WriteAcknowledged || draft.DraftCommitted != (displayed.Draft is not null) ||
+            !ConversationDraftWriteValue.From(displayed.Draft).SameContent(desired) ||
+            displayed.ComposerOptions != expected.Saved || !await StillDisplayedAsync())
+        {
+            SetProjectionStatus("The chat or draft changed. Reopen it before replacing this response.");
+            return;
+        }
+
+        var (images, context) = await ReadRegenerationAttachmentsAsync(input);
+        ConversationPresentationSnapshot? prepared = null;
+        refusal = await AwaitChatOriginalAsync(HostedOptionsPort.AttemptAsync(async () =>
+        {
+            prepared = await owner.PrepareHereAsync(versioning, expected, displayed, input, reply,
+                StillDisplayedAsync, token);
+        }));
+        if (refusal is not null) { SetProjectionStatus(refusal); return; }
+        var result = prepared ?? throw new InvalidOperationException("The prepared reply has no branch receipt.");
+        var published = false;
+        await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+        {
+            if (!SamePresentation()) return;
+            RestoreHostedOptions(result);
+            _messages.Clear();
+            _messages.AddRange(result.Messages);
+            RefreshMessages();
+            published = true;
+        }));
+        if (!published) { SetProjectionStatus("Reopen the chat to check the prepared response."); return; }
+        await AwaitChatOriginalAsync(SubmitCurrentInstructionOriginalBodyAsync(conversation, generation,
+            input.Content, new(result.CurrentBranch.Id, input, model, images, context, TranslationTargetsFor(reply))));
     }
 
     private async Task<(IReadOnlyList<string>? Images, IReadOnlyList<string> Context)> ReadRegenerationAttachmentsAsync(ChatMessage input)

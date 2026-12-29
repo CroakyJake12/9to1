@@ -41,6 +41,44 @@ public sealed class ChatBranchOptionsOwner(IConversationRepository conversations
         await DemandActorAsync(original, token).ConfigureAwait(false);
     }
 
+    public async Task<ConversationPresentationSnapshot> PrepareHereAsync(IOriginalChatReplyVersioning versioning,
+        ChatBranchOptions original, ConversationPresentationSnapshot displayed, ChatMessage input, ChatMessage reply,
+        Func<Task<bool>> stillDisplayed, CancellationToken token)
+    {
+        if (conversations is not IConversationPresentationSnapshotRepository reader ||
+            displayed.CurrentBranch != original.Branch || displayed.ComposerOptions != original.Saved)
+            throw new ConversationComposerOptionsConflictException();
+        ConversationPresentationReader.DemandSameScope(original.Conversation, displayed.Conversation);
+
+        async Task<AuthenticatedResourceActor> ObserveOwnerAsync(CancellationToken ct)
+        {
+            // This function also runs inside the original writer. Home and
+            // the captured page only, never a second SQLite read or write.
+            await DemandActorAsync(original, ct).ConfigureAwait(false);
+            if (!await stillDisplayed().ConfigureAwait(false)) throw new ConversationComposerOptionsConflictException();
+            return actor;
+        }
+
+        var prepared = await versioning.PrepareHereAsync(new(displayed, input, reply, actor), ObserveOwnerAsync, token)
+            .ConfigureAwait(false);
+        if (prepared.Id != original.Branch.Id || prepared.ConversationId != original.Conversation.Id ||
+            !prepared.IsCurrent || prepared.UpdatedAt <= original.Branch.UpdatedAt)
+            throw new ConversationComposerOptionsConflictException();
+        // Re-read by the revision actually returned by the committed operation.
+        // Do not adopt a later branch selection, even one with the same ID.
+        var current = await reader.ReadCurrentPresentationSnapshotAsync(displayed.Conversation, prepared, token)
+            .ConfigureAwait(false);
+        if (!current.CanonicalBranchSequence || current.CurrentBranch != prepared ||
+            current.Conversation != displayed.Conversation || current.ComposerOptions != original.Saved ||
+            current.Draft != displayed.Draft ||
+            !current.Attachments.OrderBy(item => item.Id).SequenceEqual(displayed.Attachments.OrderBy(item => item.Id)) ||
+            current.Messages.Count != displayed.Messages.Count - 1 ||
+            !current.Messages.SequenceEqual(displayed.Messages.Take(current.Messages.Count)))
+            throw new ConversationComposerOptionsConflictException();
+        await ObserveOwnerAsync(token).ConfigureAwait(false);
+        return current;
+    }
+
     public async Task<ChatBranchOptions> SaveAsync(ChatBranchOptions original, ChatActionMode requested,
         GenerativeUiResponseMode presentation, CancellationToken token)
     {

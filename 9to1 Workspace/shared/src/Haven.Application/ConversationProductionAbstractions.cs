@@ -93,6 +93,45 @@ public interface IConversationProductionRepository
     Task<ConversationExportDocument> BuildExportAsync(Guid conversationId, CancellationToken cancellationToken);
 }
 
+/// <summary>Read-only evidence from the originally displayed, saved Single Model turn.
+/// This is never a permission to send, switch branches or create a new input.</summary>
+public sealed record ChatReplyReplacement(
+    ConversationPresentationSnapshot Original, ChatMessage Input, ChatMessage Reply, AuthenticatedResourceActor Actor)
+{
+    public void DemandOriginalPair()
+    {
+        var chat = Original.Conversation;
+        var branch = Original.CurrentBranch;
+        if (!Original.CanonicalBranchSequence || !branch.IsCurrent || branch.ConversationId != chat.Id ||
+            chat is not { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsArchived: false, IsTemporary: false } ||
+            Original.ComposerOptions is not { } settings || Input.ConversationId != chat.Id || Reply.ConversationId != chat.Id ||
+            Input.Id == Guid.Empty || Reply.Id == Guid.Empty || Input.Id == Reply.Id ||
+            Input.Role != MessageRole.User || Reply.Role != MessageRole.Assistant ||
+            Original.Messages.Count < 2 || Original.Messages[^2] != Input || Original.Messages[^1] != Reply ||
+            Reply.Metadata.ContainsKey("teamId"))
+            throw new ConversationComposerOptionsConflictException();
+        settings.DemandOwner(Actor, chat.Id, branch.Id);
+    }
+}
+
+/// <summary>Optional, only for replacing the final reply on the exact branch that is open.
+/// The external callback is limited to Home and in-memory presentation state.</summary>
+public interface IOriginalChatReplyVersioning
+{
+    Task<ConversationBranch> PrepareHereAsync(ChatReplyReplacement target,
+        Func<CancellationToken, Task<AuthenticatedResourceActor>> observeOwner, CancellationToken token);
+}
+
+public sealed record ChatReplyVersionReceipt(ChatCoordinationSnapshot Coordination, ConversationTurn Turn,
+    MessageVersion? InputVersion, MessageVersion? ReplyVersion);
+
+public interface IOriginalChatReplyRepository
+{
+    Task<ChatCoordinationSnapshot> ReadExistingCoordinationAsync(ChatReplyReplacement target, CancellationToken token);
+    Task<ConversationBranch> PrepareHereAsync(ChatReplyReplacement target, ChatReplyVersionReceipt expected,
+        Func<CancellationToken, Task<AuthenticatedResourceActor>> observeOwner, CancellationToken token);
+}
+
 /// <summary>
 /// Defines the conversation versioning service contract so callers depend on a capability rather than one implementation.
 /// </summary>

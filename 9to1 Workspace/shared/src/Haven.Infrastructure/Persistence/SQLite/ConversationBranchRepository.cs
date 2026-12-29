@@ -218,16 +218,23 @@ public sealed partial class ConversationProductionRepository(
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await SelectCurrentBranchAsync(connection, transaction, conversationId, branchId, null, cancellationToken)
+            .ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task SelectCurrentBranchAsync(SqliteConnection connection, SqliteTransaction transaction,
+        Guid conversationId, Guid branchId, DateTimeOffset? revision, CancellationToken cancellationToken)
+    {
         await SetAllBranchesNotCurrentAsync(connection, transaction, conversationId, cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE conversation_branches SET is_current=1,updated_at=$updatedAt WHERE id=$branchId AND conversation_id=$conversationId;";
         command.Parameters.AddWithValue("$branchId", branchId.ToString());
         command.Parameters.AddWithValue("$conversationId", conversationId.ToString());
-        command.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$updatedAt", (revision ?? DateTimeOffset.UtcNow).ToString("O"));
         if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
             throw new InvalidOperationException("The branch does not belong to this conversation.");
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -237,7 +244,16 @@ public sealed partial class ConversationProductionRepository(
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadConversationTurnsAsync(connection, null, conversationId, branchId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    internal static async Task<IReadOnlyList<ConversationTurn>> ReadConversationTurnsAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, Guid conversationId, Guid branchId,
+        CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT * FROM conversation_turns WHERE conversation_id=$conversationId AND branch_id=$branchId ORDER BY sequence;";
         command.Parameters.AddWithValue("$conversationId", conversationId.ToString());
         command.Parameters.AddWithValue("$branchId", branchId.ToString());
@@ -276,11 +292,20 @@ public sealed partial class ConversationProductionRepository(
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return await ReadCurrentMessageVersionAsync(connection, null, messageId, branchId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    internal static async Task<MessageVersion?> ReadCurrentMessageVersionAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, Guid messageId, Guid branchId,
+        CancellationToken cancellationToken)
+    {
         var visited = new HashSet<Guid>();
         Guid? current = branchId;
         while (current is { } currentId && visited.Add(currentId))
         {
             await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = "SELECT * FROM message_versions WHERE message_id=$messageId AND branch_id=$branchId AND is_current=1 LIMIT 1;";
             command.Parameters.AddWithValue("$messageId", messageId.ToString());
             command.Parameters.AddWithValue("$branchId", currentId.ToString());
@@ -288,6 +313,7 @@ public sealed partial class ConversationProductionRepository(
             if (versions.FirstOrDefault() is { } version) return version;
 
             await using var parent = connection.CreateCommand();
+            parent.Transaction = transaction;
             parent.CommandText = "SELECT parent_branch_id FROM conversation_branches WHERE id=$branchId;";
             parent.Parameters.AddWithValue("$branchId", currentId.ToString());
             var value = await parent.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
@@ -311,6 +337,16 @@ public sealed partial class ConversationProductionRepository(
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var version = await AddVersionCoreAsync(connection, transaction, messageId, branchId, kind,
+            content, metadataJson, makeCurrent, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return version;
+    }
+
+    internal static async Task<MessageVersion> AddVersionCoreAsync(SqliteConnection connection, SqliteTransaction transaction,
+        Guid messageId, Guid branchId, MessageVersionKind kind, string content, string? metadataJson, bool makeCurrent,
+        CancellationToken cancellationToken)
+    {
         var next = 1;
         await using (var number = connection.CreateCommand())
         {
@@ -331,7 +367,6 @@ public sealed partial class ConversationProductionRepository(
         }
         var version = new MessageVersion(Guid.NewGuid(), messageId, branchId, next, kind, content, metadataJson, makeCurrent, DateTimeOffset.UtcNow);
         await InsertVersionAsync(connection, transaction, version, cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return version;
     }
 
@@ -359,6 +394,15 @@ public sealed partial class ConversationProductionRepository(
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await RemoveBranchSuffixAsync(connection, transaction, branchId, messageId, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<(int Messages, int Turns)> RemoveBranchSuffixAsync(
+        SqliteConnection connection, SqliteTransaction transaction, Guid branchId, Guid messageId,
+        CancellationToken cancellationToken)
+    {
+        int removedMessages, removedTurns;
         int sequence;
         await using (var find = connection.CreateCommand())
         {
@@ -376,7 +420,7 @@ public sealed partial class ConversationProductionRepository(
             delete.CommandText = "DELETE FROM conversation_branch_messages WHERE branch_id=$branchId AND sequence>$sequence;";
             delete.Parameters.AddWithValue("$branchId", branchId.ToString());
             delete.Parameters.AddWithValue("$sequence", sequence);
-            await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            removedMessages = await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         await using (var cleanTurns = connection.CreateCommand())
         {
@@ -388,9 +432,9 @@ public sealed partial class ConversationProductionRepository(
                      OR (assistant_message_id IS NOT NULL AND assistant_message_id NOT IN (SELECT message_id FROM conversation_branch_messages WHERE branch_id=$branchId)));
                 """;
             cleanTurns.Parameters.AddWithValue("$branchId", branchId.ToString());
-            await cleanTurns.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            removedTurns = await cleanTurns.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return (removedMessages, removedTurns);
     }
 
     /// <summary>
