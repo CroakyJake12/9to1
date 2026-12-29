@@ -5,6 +5,8 @@
     <Action name="ModeTeam" command="chat.set-mode" parameter="team" />
     <Action name="ModeSwarm" command="chat.set-mode" parameter="swarm" />
     <Action name="InsertMention" command="chat.insert-mention" parameter="{Binding mention.Id}" />
+    <Action name="ToggleParticipant" command="chat.toggle-participant" parameter="{Binding choice.Id}" />
+    <Action name="SelectLeader" command="chat.select-leader" parameter="{Binding choice.Id}" />
   </Actions>
   <Page id="chat-space" accessible-name="Chat Space">
     <Container id="chat-layout" Type="Grid" ColumnSizes="{Binding Layout.Columns}" RowSizes="{Binding Layout.Rows}" CellGap="12">
@@ -34,12 +36,12 @@
             <Button id="mode-swarm" action="ModeSwarm" content="Swarm" Selected="{Binding Mode.IsSwarm}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Swarm mode" Tooltip="Coordinate workers under one lead coordinator" />
           </Container>
 
-          <Container id="conversation-header-controls" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" Type="Wrap" CellGap="4" HorizontalAlignment="Right" VerticalAlignment="Center">
-            <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}" MinWidth="88" MaxWidth="148" VerticalAlignment="Center" accessible-name="Choose model" />
-            <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" MinWidth="72" MaxWidth="120" VerticalAlignment="Center" accessible-name="Choose conversation branch" />
+          <Container id="conversation-header-controls" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" Type="Horizontal Stack" CellGap="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}" MinWidth="96" MaxWidth="148" VerticalAlignment="Center" accessible-name="Choose model" />
+            <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" MinWidth="76" MaxWidth="120" VerticalAlignment="Center" accessible-name="Choose conversation branch" />
             <If Condition="{Binding Mode.IsCollaborative}">
-              <Button id="toggle-roster" action="chat.toggle-roster" content="{Binding Roster.ToggleLabel}" Selected="{Binding Roster.IsOpen}" SelectionRole="Navigation" VerticalAlignment="Center" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Background="{Resource CuiPanelBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide team roster and setup" />
-              <Button id="send-to-team" action="chat.send-collaborative" content="{Binding Mode.SendLabel}" Interactive="{Binding Mode.CanSend}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="32" Padding="8 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Mode.SendAccessibleName}" />
+              <Button id="toggle-roster" action="chat.toggle-roster" content="{Binding Roster.ToggleLabel}" Selected="{Binding Roster.IsOpen}" SelectionRole="Navigation" VerticalAlignment="Center" MinHeight="32" Padding="9 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Background="{Resource CuiPanelBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide team roster and setup" />
+              <Button id="send-to-team" action="chat.send-collaborative" content="{Binding Mode.SendLabel}" Interactive="{Binding Mode.CanSend}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="32" Padding="10 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Mode.SendAccessibleName}" />
             </If>
           </Container>
         </Container>
@@ -95,11 +97,37 @@
             </If>
 
             <If Condition="{Binding Roster.IsEmpty}">
-              <Text id="roster-empty-hint" text="No assistants are configured for this conversation yet. Open the roster editor below to pick peers or a lead coordinator." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text id="roster-empty-hint" text="{Binding Roster.EmptyHint}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </If>
+
+            <If Condition="{Binding Roster.HasEligibleChoices}">
+              <Container id="roster-picker-section" Type="Vertical Stack" CellGap="6" accessible-name="Choose assistants for this chat">
+                <Text id="roster-picker-heading" text="{Binding Roster.PickerHeading}" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
+                <Container id="roster-picker-chips" Type="Wrap" CellGap="6">
+                  <Repeat Source="{Binding Roster.EligibleChoices}" As="choice" Key="{Binding choice.Id}">
+                    <Container id="roster-choice-row" Type="Horizontal Stack" CellGap="4" Padding="4" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+                      <Button id="roster-choice-toggle" action="ToggleParticipant" Selected="{Binding choice.IsSelected}" SelectionRole="Navigation" MinHeight="28" Padding="8 4" CornerRadius="8" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding choice.AccessibleName}">
+                        <Container id="roster-choice-toggle-row" Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">
+                          <Text id="roster-choice-name" text="{Binding choice.DisplayName}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextBrush}" />
+                          <If Condition="{Binding choice.HasRole}">
+                            <Text id="roster-choice-role" text="{Binding choice.Role}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                          </If>
+                        </Container>
+                      </Button>
+                      <If Condition="{Binding choice.ShowSetLead}">
+                        <Button id="roster-choice-lead" action="SelectLeader" content="{Binding choice.LeadButtonLabel}" Selected="{Binding choice.IsLead}" SelectionRole="Navigation" MinHeight="28" Padding="8 4" CornerRadius="8" FontSize="11" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" accessible-name="{Binding choice.LeadAccessibleName}" />
+                      </If>
+                    </Container>
+                  </Repeat>
+                </Container>
+              </Container>
             </If>
 
             <Container id="roster-actions-row" Type="Wrap" CellGap="8" VerticalAlignment="Center">
-              <Button id="toggle-advanced-editor" action="chat.toggle-advanced-editor" content="{Binding Roster.EditorToggleLabel}" VerticalAlignment="Center" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide roster editor" />
+              <If Condition="{Binding Roster.ShowSaveButton}">
+                <Button id="save-coordination" action="chat.save-coordination" content="{Binding Roster.SaveLabel}" Interactive="{Binding Roster.CanSaveDraft}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="30" Padding="12 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Roster.SaveAccessibleName}" />
+              </If>
+              <Button id="toggle-advanced-editor" action="chat.toggle-advanced-editor" content="{Binding Roster.EditorToggleLabel}" VerticalAlignment="Center" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" Background="{Resource CuiBackgroundBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextBrush}" accessible-name="Show or hide advanced roster editor" />
               <If Condition="{Binding Roster.HasMembers}">
                 <Button id="execute-assignment" action="chat.execute-assignment" content="Run next assignment" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiTransparentBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Execute the next assigned team task" />
                 <Button id="execute-procedure" action="chat.execute-procedure" content="Run procedure" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiTransparentBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Execute all waiting assigned team tasks as a procedure" />

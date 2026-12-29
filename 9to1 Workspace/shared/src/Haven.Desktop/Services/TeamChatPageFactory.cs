@@ -61,31 +61,32 @@ internal static class TeamChatPageFactory
             : new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety,
                 context, registry ?? throw new InvalidOperationException("A scoped Team Chat requires its admitted Space registry."));
 
-        // Resolve the current Assistants acquisition's canonical bridge lazily so a cached
-        // ChatSpacePage sees Assistants created after initial startup without fabricating a roster.
-        var fallbackBridge = services.GetService<IAssistantCanonicalBridge>();
-        Func<IAssistantCanonicalBridge?> resolveBridge = () =>
+        // Read the current personal Assistants catalogue through the process-owned Home lease
+        // so Team/Swarm setup works on cold launch without opening or keeping an Assistants tab.
+        Func<CancellationToken, Task<AssistantCatalogueObservation>> catalogueReader = token =>
         {
-            IAssistantCanonicalBridge? bridge = null;
 #if !ANDROID
-            bridge = (global::Avalonia.Application.Current as global::Haven.Desktop.App)?.CurrentAssistantCanonicalBridge;
+            if (global::Avalonia.Application.Current is global::Haven.Desktop.App app)
+                return app.ReadChatRosterAsync(token);
 #endif
-            return bridge ?? fallbackBridge;
+            return Task.FromResult(new AssistantCatalogueObservation(
+                [], [new("Definitions", AssistantSupportState.NotConfigured, "Home Assistants catalogue is unavailable.")]));
         };
         var collaborativeTeams = services.GetService<IAssistantTeamStore>();
         if (context is not null && collaborativeTeams is not null)
             collaborativeTeams = new ScopedTeamStore(collaborativeTeams, backend, safety, registry!, context);
 
-        // One canonical store (or its scope admission adapter) serves both the editor and send-time
-        // roster resolution. No missing-store fake and no global-history fallback for a scoped page.
+        // One canonical store (or its scope admission adapter) serves advanced/unbound edits;
+        // bound conversation mode & roster commits go through ChatSpaceController.SaveCoordinationAsync.
         var teamEditor = collaborativeTeams is null ? null
-            : new AssistantTeamsPanel(collaborativeTeams, resolveBridge, conversationId);
+            : new AssistantTeamsPanel(collaborativeTeams, catalogueReader, conversationId);
         try
         {
             return new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
                 clipboard: services.GetService<IPlatformShellService>(), avatarResolver: ResolveChatSpaceAvatar,
-                collaborativeRoster: ChatSpaceCollaborativeRoster.Factory(resolveBridge, collaborativeTeams),
-                teamEditor: teamEditor, remediations: services.GetService<RemediationCoordinator>());
+                collaborativeRoster: null,
+                teamEditor: teamEditor, remediations: services.GetService<RemediationCoordinator>(),
+                catalogueReader: catalogueReader);
         }
         catch
         {

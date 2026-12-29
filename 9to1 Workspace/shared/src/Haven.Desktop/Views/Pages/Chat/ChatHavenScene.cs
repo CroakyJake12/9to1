@@ -553,6 +553,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         EmptyState.SetValue(HavenProperties.Visibility, hasMessages || _floatingWork ? HavenVisibility.Collapsed : HavenVisibility.Visible);
         ConversationViewport.SetValue(HavenProperties.Visibility, _content is null && hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         ResolveProblems.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        _headerBindings.SetToolsClearance(hasMessages ? 176d : 132d);
     }
 
     public void SetAddEnabled(bool enabled)
@@ -1097,13 +1098,15 @@ internal sealed partial class ChatHavenScene : IDisposable
         var markup = $$"""
             <Page Name="ChatRoot" Layout="Overlay" Background="Transparent">
               <Container Name="Workspace" Layout="Grid" Width="100%" Height="100%" Rows="Auto 1fr" Padding="10px 22px 20px 22px" Gap="6px">
-                <Container Name="ConversationTop" Layout="Grid" Width="100%" Columns="1fr Auto Auto" Rows="Auto" Gap="8px">
-                  <Container Name="ConversationIdentity" Column="0" Layout="Grid" Columns="{{(_content is null ? "1fr" : "32px 1fr")}}" VerticalAlignment="Center" Gap="10px">
+                <Container Name="ConversationTop" Layout="Grid" Width="100%" Columns="1fr" Rows="Auto">
+                  <Container Name="ConversationIdentity" Column="0" Row="0" Layout="Grid" Width="100%" Columns="{{(_content is null ? "1fr" : "32px 1fr")}}" VerticalAlignment="Center" Gap="10px">
                     {{(_content is null ? "" : "<NativeHost Name=\"OwnerAvatar\" Column=\"0\" Width=\"32px\" Height=\"32px\" VerticalAlignment=\"Center\" />")}}
                     <NativeHost Name="ConversationHeaderHost" Column="{{(_content is null ? 0 : 1)}}" MinHeight="40px" VerticalAlignment="Center" />
                   </Container>
-                  <Button Name="ResolveProblems" Column="1" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" VerticalAlignment="Center" Visibility="Collapsed" />
-                  <NativeHost Name="ConversationToolsHost" Column="2" Width="124px" Height="36px" VerticalAlignment="Center" />
+                  <Container Name="ConversationTopActions" Column="0" Row="0" Layout="Horizontal" HorizontalAlignment="End" VerticalAlignment="Top" Margin="0px 2px 0px 0px" Gap="8px" ZIndex="2">
+                    <Button Name="ResolveProblems" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <NativeHost Name="ConversationToolsHost" Width="124px" Height="36px" VerticalAlignment="Center" />
+                  </Container>
                 </Container>
                 <Container Name="ConversationBody" Row="1" Layout="Grid" Rows="1fr Auto" Width="100%" Height="100%" Gap="8px">
                   {{(_content is null ? "" : "<NativeHost Name=\"OwnerTranscript\" Row=\"0\" Width=\"100%\" Height=\"100%\" />")}}

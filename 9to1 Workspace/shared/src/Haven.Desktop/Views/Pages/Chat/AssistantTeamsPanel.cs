@@ -26,17 +26,24 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         Enum.GetNames<AssistantAssistantChatVisibility>();
 
     private readonly IAssistantTeamStore _store;
-    private readonly Func<IAssistantCanonicalBridge?> _bridgeProvider;
+    private readonly Func<IAssistantCanonicalBridge?>? _bridgeProvider;
+    private readonly Func<CancellationToken, Task<AssistantCatalogueObservation>>? _catalogueReader;
+    private Func<CancellationToken, Task<ChatCoordinationSnapshot>>? _readCoordination;
+    private Func<ChatCoordinationSnapshot, AssistantTeam?, CancellationToken, Task<ChatCoordinationSnapshot>>? _saveCoordination;
     private readonly CuiControlLoader _loader;
     private readonly Dictionary<string, Control> _controls = new();
     private readonly CancellationTokenSource _lifetime = new();
     private Guid? _conversationId;
     private Guid? _editingTeamId;
+    private long _editingRevision;
+    private DateTimeOffset _editingCreatedAt;
+    private ChatCoordinationSnapshot? _boundSnapshot;
     private bool _busy;
     private bool _suspendSelection;
     private bool _disposed;
 
     public event EventHandler<AssistantTeam>? TeamSaved;
+    public event EventHandler<ChatCoordinationSnapshot>? TeamCoordinationSaved;
     public event EventHandler<Guid>? TeamDeleted;
 
     public AssistantTeamsPanel(IAssistantTeamStore store, IAssistantCanonicalBridge? bridge = null,
@@ -47,9 +54,25 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
 
     public AssistantTeamsPanel(IAssistantTeamStore store, Func<IAssistantCanonicalBridge?> bridgeProvider,
         Guid? conversationId = null)
+        : this(store, bridgeProvider, null, conversationId)
+    {
+    }
+
+    public AssistantTeamsPanel(IAssistantTeamStore store,
+        Func<CancellationToken, Task<AssistantCatalogueObservation>> catalogueReader,
+        Guid? conversationId = null)
+        : this(store, null, catalogueReader ?? throw new ArgumentNullException(nameof(catalogueReader)), conversationId)
+    {
+    }
+
+    private AssistantTeamsPanel(IAssistantTeamStore store,
+        Func<IAssistantCanonicalBridge?>? bridgeProvider,
+        Func<CancellationToken, Task<AssistantCatalogueObservation>>? catalogueReader,
+        Guid? conversationId)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _bridgeProvider = bridgeProvider ?? throw new ArgumentNullException(nameof(bridgeProvider));
+        _bridgeProvider = bridgeProvider;
+        _catalogueReader = catalogueReader;
         _conversationId = conversationId;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         Mount("teams", new ComboBox());
@@ -87,7 +110,24 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
 
     /// <summary>Sets the conversation "Bind to this conversation" targets. The Chat Space page
     /// supplies its initial conversation; the field stays editable to bind any conversation.</summary>
-    public void SetConversationId(Guid? conversationId) => _conversationId = conversationId;
+    public void SetConversationId(Guid? conversationId)
+    {
+        if (_conversationId != conversationId)
+        {
+            _conversationId = conversationId;
+            _boundSnapshot = null;
+        }
+    }
+
+    /// <summary>Binds the owning controller's transactional coordination API so edits to the
+    /// currently open conversation's roster compare-and-exchange against its active branch.</summary>
+    public void BindCoordination(
+        Func<CancellationToken, Task<ChatCoordinationSnapshot>> readCoordination,
+        Func<ChatCoordinationSnapshot, AssistantTeam?, CancellationToken, Task<ChatCoordinationSnapshot>> saveCoordination)
+    {
+        _readCoordination = readCoordination ?? throw new ArgumentNullException(nameof(readCoordination));
+        _saveCoordination = saveCoordination ?? throw new ArgumentNullException(nameof(saveCoordination));
+    }
 
     public void Dispose()
     {
@@ -105,6 +145,15 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         RenderButtons();
         try
         {
+            if (_readCoordination is not null && _conversationId is not null)
+            {
+                try { _boundSnapshot = await _readCoordination(cancellationToken); }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    _boundSnapshot = null;
+                    System.Diagnostics.Debug.WriteLine("Coordination snapshot unavailable during editor refresh: " + error.Message);
+                }
+            }
             var teams = await _store.ListAsync(cancellationToken);
             _suspendSelection = true;
             try
@@ -139,23 +188,32 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
 
     private async Task RefreshCatalogueHintAsync(CancellationToken cancellationToken)
     {
-        var bridge = _bridgeProvider();
-        if (bridge is null)
-        {
-            SetCatalogue("Assistant catalogue unavailable here; enter participant identities exactly as namespace:definition.");
-            return;
-        }
+        AssistantCatalogueObservation catalogue;
         try
         {
-            var catalogue = await bridge.ListAsync(cancellationToken);
+            if (_catalogueReader is not null)
+                catalogue = await _catalogueReader(cancellationToken);
+            else if (_bridgeProvider?.Invoke() is { } bridge)
+                catalogue = await bridge.ListAsync(cancellationToken);
+            else
+            {
+                SetCatalogue("Assistant catalogue unavailable here; enter participant identities exactly as namespace:definition.");
+                return;
+            }
             var eligible = catalogue.Definitions
                 .Where(d => d.Kind == ConfiguredIdentityKind.Assistant)
                 .Where(d => d.Configuration.Enabled && !d.Configuration.Archived)
                 .Select(d => $"{d.Identity.NamespaceId}:{d.Identity.DefinitionId} — {d.Configuration.Name}")
                 .ToArray();
-            SetCatalogue(eligible.Length == 0
-                ? "No eligible Assistants in the catalogue."
-                : "Eligible Assistants:\n" + string.Join("\n", eligible));
+            if (eligible.Length > 0)
+            {
+                SetCatalogue("Eligible Assistants:\n" + string.Join("\n", eligible));
+                return;
+            }
+            var reason = catalogue.Availability
+                .Select(item => item.Reason)
+                .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+            SetCatalogue(reason ?? "No eligible Assistants in the catalogue.");
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -241,7 +299,11 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
                 conversationId: bound, coordinationMode: mode,
                 leaderParticipantId: string.IsNullOrWhiteSpace(leader) ? null : leader,
                 assistantAssistantVisibility: visibility, maximumRounds: rounds,
-                teamId: _editingTeamId);
+                teamId: _editingTeamId) with
+            {
+                Revision = _editingRevision,
+                CreatedAt = _editingCreatedAt
+            };
         }
         catch (ArgumentException error)
         {
@@ -249,21 +311,44 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             return;
         }
         AssistantTeam saved;
+        ChatCoordinationSnapshot? updatedSnapshot = null;
         try
         {
-            saved = await _store.SaveAsync(draft, cancellationToken);
+            if (bound is { } targetConversation && targetConversation == _conversationId &&
+                _readCoordination is not null && _saveCoordination is not null)
+            {
+                var expected = _boundSnapshot is { } current && current.Conversation.Id == targetConversation
+                    ? current
+                    : await _readCoordination(cancellationToken);
+                updatedSnapshot = await _saveCoordination(expected, draft, cancellationToken);
+                _boundSnapshot = updatedSnapshot;
+                saved = updatedSnapshot.Roster ?? throw new InvalidOperationException("The coordination owner returned no saved roster.");
+            }
+            else
+            {
+                saved = await _store.SaveAsync(draft, cancellationToken);
+            }
         }
         catch (InvalidOperationException error)
         {
             SetStatus("Team not saved: " + error.Message);
             return;
         }
+        catch (UnauthorizedAccessException error)
+        {
+            SetStatus("Team not saved: " + error.Message);
+            return;
+        }
         _editingTeamId = saved.TeamId;
+        _editingRevision = saved.Revision;
+        _editingCreatedAt = saved.CreatedAt;
         _busy = false;
         await RefreshAsync(cancellationToken);
         if (!_disposed)
             SetStatus($"Saved '{saved.Name}' (revision {saved.Revision})" +
                 (saved.ConversationId is { } boundId ? $" bound to conversation {boundId:D}." : "."));
+        if (updatedSnapshot is not null)
+            TeamCoordinationSaved?.Invoke(this, updatedSnapshot);
         TeamSaved?.Invoke(this, saved);
     }
 
@@ -274,8 +359,12 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             SetStatus("Select a saved team before deleting.");
             return;
         }
+        var deletedBound = _boundSnapshot?.Roster?.TeamId == teamId;
         var removed = await _store.DeleteAsync(teamId, cancellationToken);
+        if (removed && deletedBound) _boundSnapshot = null;
         _editingTeamId = null;
+        _editingRevision = 0;
+        _editingCreatedAt = default;
         ClearEditor();
         _busy = false;
         await RefreshAsync(cancellationToken);
@@ -289,6 +378,8 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         if (Select("teams").SelectedItem is not TeamItem item) return;
         var team = item.Team;
         _editingTeamId = team.TeamId;
+        _editingRevision = team.Revision;
+        _editingCreatedAt = team.CreatedAt;
         _suspendSelection = true;
         try
         {
@@ -306,6 +397,8 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
     private void ClearEditor()
     {
         _editingTeamId = null;
+        _editingRevision = 0;
+        _editingCreatedAt = default;
         _suspendSelection = true;
         try
         {

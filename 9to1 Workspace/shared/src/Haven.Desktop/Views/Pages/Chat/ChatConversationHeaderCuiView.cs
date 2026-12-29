@@ -30,6 +30,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     private string _title = "New chat", _model = "No model selected", _notice = "";
     private bool _temporaryAvailable, _temporary, _busy, _retired, _narrow = true, _compactModeWidth = true, _showLatest;
     private bool _modeSwitcherAvailable, _canSwitchMode = true;
+    private double _toolsClearance = 132d;
     private ChatConversationMode _conversationMode = ChatConversationMode.SingleModel;
     private string? _panel;
     private ToolActivity[] _activitySource = [];
@@ -117,10 +118,17 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         _showLatest = value; Refresh();
     }
 
+    internal void SetToolsClearance(double clearance)
+    {
+        if (Math.Abs(_toolsClearance - clearance) < 0.5) return;
+        _toolsClearance = clearance;
+        Refresh();
+    }
+
     internal void SetWidth(double width)
     {
         var narrow = width < 335;
-        var compactMode = width < 680;
+        var compactMode = width < 780;
         if (_narrow == narrow && _compactModeWidth == compactMode) return;
         _narrow = narrow;
         _compactModeWidth = compactMode;
@@ -135,10 +143,15 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         var rows = _modeSwitcherAvailable
             ? (_compactModeWidth ? "Auto Auto" : "Auto")
             : (_narrow ? "Auto Auto" : "Auto");
+        var clearance = FormattableString.Invariant($"0 0 {_toolsClearance:0} 0");
+        var titleMargin = (!_modeSwitcherAvailable && !_narrow) ? "0" : (_compactModeWidth || _narrow ? clearance : "0");
+        var controlsMargin = (_compactModeWidth || _narrow) ? "0" : clearance;
         value = path switch
         {
             "Header.Target" => _target,
             "Header.Title" => _title, "Header.Model" => _model,
+            "Header.TitleMargin" => titleMargin,
+            "Header.ControlsMargin" => controlsMargin,
             "Header.ShowModel" => !_hostHasModelPicker,
             "Header.Columns" => columns,
             "Header.Rows" => rows,

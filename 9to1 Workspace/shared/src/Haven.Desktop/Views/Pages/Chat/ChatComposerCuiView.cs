@@ -1715,6 +1715,7 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
         // deterministic regardless of the control's own clamping/clamping ordering.
         box.SelectionStart = Math.Min(start, end);
         box.SelectionEnd = Math.Max(start, end);
+        box.CaretIndex = end;
     }
 
     public void ClearSelection()

@@ -15,7 +15,7 @@
   </Actions>
   <Container id="chat-conversation-header" Type="Vertical Stack" VerticalAlignment="Center" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="0">
     <Container id="chat-conversation-heading" Type="Grid" MinHeight="24" VerticalAlignment="Center" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="8">
-      <Container id="chat-conversation-identity" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+      <Container id="chat-conversation-identity" Type="Vertical Stack" CellGap="2" Margin="{Binding Header.TitleMargin}" VerticalAlignment="Center">
         <Text id="chat-conversation-title" Text="{Binding Header.Title}" FontSize="17" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding Header.Title}" AccessibleName="Conversation title" />
         <Text id="chat-conversation-model" IsVisible="{Binding Header.ShowModel}" Text="{Binding Header.Model}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Selected model for future messages" />
       </Container>
@@ -28,7 +28,7 @@
           </Container>
         </If>
       </Container>
-      <Container id="chat-conversation-controls" Type="Wrap" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" CellGap="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+      <Container id="chat-conversation-controls" Type="Wrap" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" CellGap="8" Margin="{Binding Header.ControlsMargin}" HorizontalAlignment="Right" VerticalAlignment="Center">
         <Container id="chat-conversation-temporary-group" Type="Horizontal Stack" CellGap="10" Margin="0 0 8 0" VerticalAlignment="Center" IsVisible="{Binding Header.TemporaryAvailable}">
           <Text id="chat-conversation-temporary-label" Text="Temporary" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           <Input id="chat-conversation-temporary" Type="Switch" Content="Temporary" Checked="{Binding Header.Temporary}" Action="Temporary" IsVisible="{Binding Header.TemporaryAvailable}" Interactive="{Binding Header.CanToggleTemporary}" AccessibleName="{Binding Header.TemporaryAccessibleName}" Tooltip="Temporary Chat changes only after its owning conversation accepts the request" />

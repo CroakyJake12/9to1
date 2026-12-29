@@ -29,6 +29,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 {
     private readonly ChatSpaceController _controller;
     private readonly Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? _collaborativeRoster;
+    private readonly Func<CancellationToken, Task<HavenOS.Apps.Assistants.Contracts.AssistantCatalogueObservation>>? _catalogueReader;
     private readonly AssistantTeamsPanel? _teamEditor;
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiSceneHost _host;
@@ -55,15 +56,18 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         Func<MessageRole, (bool Visible, string? Source)>? avatarResolver = null,
         Func<Guid, CancellationToken, Task<CollaborativeConversation?>>? collaborativeRoster = null,
         AssistantTeamsPanel? teamEditor = null,
-        RemediationCoordinator? remediations = null)
+        RemediationCoordinator? remediations = null,
+        Func<CancellationToken, Task<HavenOS.Apps.Assistants.Contracts.AssistantCatalogueObservation>>? catalogueReader = null)
     {
         _collaborativeRoster = collaborativeRoster;
+        _catalogueReader = catalogueReader;
         _clipboard = clipboard is null or Haven.Infrastructure.PlatformShellService
             ? new AvaloniaTopLevelClipboardService(this, clipboard)
             : clipboard;
         _teamEditor = teamEditor;
         _teamEditor?.SetConversationId(conversationId);
         _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), _clipboard, avatarResolver, remediations);
+        _teamEditor?.BindCoordination(_controller.ReadCoordinationAsync, _controller.SaveCoordinationAsync);
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         _bindings = new ChatSpaceCuiBindings(
@@ -336,19 +340,28 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 }
                 break;
             case "chat.set-mode" when parameter is string modeKey:
-                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ApplyConversationMode(modeKey))).GetTask()).ConfigureAwait(false);
+                await original.AwaitAsync(InvokeOriginalSource(() => ApplyConversationModeAsync(modeKey, token))).ConfigureAwait(false);
                 break;
             case "chat.toggle-roster":
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
                 {
                     _rosterOpen = !_rosterOpen;
                     _bindings.Refresh();
-                    if (_rosterOpen && _activeRoster is null && _rosterConversationId is not null)
-                        _ = RefreshActiveRosterAsync(_rosterConversationId);
+                    if (_rosterOpen && (_coordination is null || _activeRoster is null) && _rosterConversationId is not null)
+                        _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
                 })).GetTask()).ConfigureAwait(false);
                 break;
             case "chat.toggle-advanced-editor":
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => { _advancedEditorOpen = !_advancedEditorOpen; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.toggle-participant" when parameter is string participantId:
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ToggleDraftParticipant(participantId))).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.select-leader" when parameter is string leaderId:
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => SelectDraftLeader(leaderId))).GetTask()).ConfigureAwait(false);
+                break;
+            case "chat.save-coordination":
+                await original.AwaitAsync(InvokeOriginalSource(() => SaveDraftCoordinationAsync(token))).ConfigureAwait(false);
                 break;
             case "chat.insert-mention" when parameter is string participantId:
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => InsertMention(participantId))).GetTask()).ConfigureAwait(false);
@@ -412,17 +425,28 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         }
     }
 
-    /// <summary>Resolves the team roster for a collaborative send: an explicitly supplied
-    /// conversation wins, otherwise the injected roster factory builds one for the open
-    /// conversation. No factory configured is an explicit failure, never a silent ordinary send.</summary>
+    /// <summary>Resolves the team roster strictly from the conversation's saved coordination
+    /// snapshot and current personal Assistants catalogue. Never falls back to a catalogue-wide
+    /// roster when no team is bound.</summary>
     private async Task<CollaborativeConversation> ResolveCollaborativeRosterAsync(object? parameter, CancellationToken token)
     {
         if (parameter is CollaborativeConversation supplied) return supplied;
+        if (_catalogueReader is not null)
+        {
+            var snapshot = await _controller.ReadCoordinationAsync(token).ConfigureAwait(false);
+            if (snapshot.IsSingleModel || snapshot.Roster is not { } team)
+                throw new InvalidOperationException("Choose and save a Team or Swarm roster for this conversation before sending.");
+            var catalogue = await _catalogueReader(token).ConfigureAwait(false);
+            var active = ChatSpaceCollaborativeRoster.Build(snapshot.Conversation.Id, catalogue, team)
+                ?? throw new InvalidOperationException("No eligible enabled Assistants remain in this conversation's saved roster.");
+            snapshot.DemandRoster(active);
+            return active;
+        }
         var conversationId = _controller.State.Conversation?.Id
             ?? throw new InvalidOperationException("Open a conversation before sending to a team.");
         var roster = _collaborativeRoster is null ? null : await _collaborativeRoster(conversationId, token).ConfigureAwait(false);
         return roster ?? throw new InvalidOperationException(
-            "No collaborative team roster is available for this conversation (no roster factory configured, or no enabled Assistants).");
+            "No collaborative team roster is available for this conversation (no saved bound team or no eligible Assistants).");
     }
 
     private string? ResolveModelName(object? parameter)
@@ -642,6 +666,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         if (_teamEditor is not null)
         {
             _teamEditor.TeamSaved -= OnTeamRosterSaved;
+            _teamEditor.TeamCoordinationSaved -= OnTeamCoordinationSaved;
             _teamEditor.TeamDeleted -= OnTeamRosterDeleted;
         }
         // Start the shared child closes now (withdraw producers and detach watchers); the
