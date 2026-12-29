@@ -3253,7 +3253,9 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             ]);
         }
 
-        contextual.Add(new("Open Team Chat", "chat", () => _ = OpenChatSpacePageAsync(), Category: "Tools", Description: "Open multi-agent Team Chat and Assistant Teams from any surface."));
+        if (_nativeChatSidebar?.CanOfferTeamChat == true)
+            contextual.Add(new("Open Team Chat", "chat", () => _ = OpenChatSpacePageAsync(), Category: "Tools",
+                Description: "Open multi-agent Team Chat in the current built-in Chat Space."));
         contextual.Add(new("Action Graph", "commands", OpenActionGraph, Category: "View", Description: "Inspect what 9to1 actually did for a request in Graph or List form."));
 
         var catalogue = AllCommandItems
@@ -4100,6 +4102,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             StoredChatLabel.Text = storedChat.IsTemporary ? "Temporary Chat" : "Saved Chat";
         CheckPendingOriginalFilesPublication();
         GoModeLabel.Text = CurrentPage is NewDashboardPage ? "Dashboard" : CurrentPage is NewChatPage ? "Chat" : "Go";
+        CheckPendingOriginalFilesPublication();
+        _nativeChatSidebar?.RefreshTeamChatAvailability();
         CheckPendingOriginalFilesPublication();
         TopRail.SetModelSummary(ReadShellModelName(), EffortPercentage(_preferences.DefaultEffort));
         CheckPendingOriginalFilesPublication();

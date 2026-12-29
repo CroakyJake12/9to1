@@ -40,7 +40,10 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
     private long _refreshGeneration;
     private long _publishedGeneration = -1;
     private long _scopeRevision;
+    private long _publishedScopeRevision = -1;
     private bool _scopeReady;
+    private Func<bool>? _teamChatOwnerAvailable;
+    private bool _teamChatOffered;
     private IReadOnlyDictionary<Guid, DateTimeOffset> _groupUpdates = new Dictionary<Guid, DateTimeOffset>();
 
     private sealed record RefreshRequest(HavenMode Mode, Guid? SpaceId, long Generation);
@@ -97,11 +100,51 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
 
     /// <summary>Raised when the user asks to open multi-agent Team Chat from the sidebar.</summary>
     internal event EventHandler? TeamChatRequested;
+    internal event EventHandler? TeamChatAvailabilityChanged;
+
+    // Exact observed selection, not an arbitrary Space ID or a second history owner.
+    internal sealed record TeamChatSelection(long ScopeRevision, long HistoryGeneration, long SpaceRevision);
+
+    internal TeamChatSelection? CaptureTeamChatSelection()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed || !_scopeReady || _currentMode != HavenMode.Chat ||
+            _currentSpaceId != SpaceRegistry.ChatSpaceId || _publishedScopeRevision != _scopeRevision ||
+            _publishedGeneration != _refreshGeneration)
+            return null;
+        var rows = _spaceRows.Where(space => space.Id == SpaceRegistry.ChatSpaceId).Take(2).ToArray();
+        return rows.Length == 1 && rows[0] is { IsBuiltIn: true, IsArchived: false }
+            ? new(_scopeRevision, _refreshGeneration, rows[0].Revision) : null;
+    }
+
+    internal bool CanOfferTeamChat => CaptureTeamChatSelection() is not null &&
+        _teamChatOwnerAvailable?.Invoke() == true;
+
+    internal void BindTeamChatOwner(Func<bool> ownerAvailable)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(ownerAvailable);
+        if (_teamChatOwnerAvailable is not null)
+            throw new InvalidOperationException("The original Team Chat shell owner is already bound.");
+        _teamChatOwnerAvailable = ownerAvailable;
+        RefreshTeamChatAvailability();
+    }
+
+    internal void RefreshTeamChatAvailability()
+    {
+        if (_disposed) return;
+        var available = CanOfferTeamChat;
+        if (available == _teamChatOffered) return;
+        _teamChatOffered = available;
+        _scene.SetTeamChatAvailable(available);
+        TeamChatAvailabilityChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private async Task LoadSpaceScopeAsync()
     {
         if (_spaces is null || _disposed) return;
         var revision = ++_scopeRevision;
+        RefreshTeamChatAvailability();
         var token = _lifetime.Token;
         try
         {
@@ -113,8 +156,10 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
             _spaceRows = spaces;
             _currentSpaceId = selected;
             _scopeReady = ready;
+            _publishedScopeRevision = revision;
             ApplySpaceScopeToScene();
             if (changed && _currentMode == HavenMode.Chat) InvalidateHistory();
+            RefreshTeamChatAvailability();
             if (!_scopeReady && _currentMode == HavenMode.Chat)
                 _scene.SetStatus("The saved Space is unavailable. Select a Space to load its history.");
         }
@@ -183,6 +228,7 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
     {
         if (_disposed || _currentMode != HavenMode.Chat) return;
         var revision = ++_scopeRevision;
+        RefreshTeamChatAvailability();
         var token = _lifetime.Token;
         try
         {
@@ -196,6 +242,7 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
             if (_disposed || revision != _scopeRevision) return;
             _currentSpaceId = spaceId;
             _scopeReady = spaceId is null || _spaceRows.Any(space => space.Id == spaceId);
+            _publishedScopeRevision = revision;
             ApplySpaceScopeToScene();
             if (_currentMode != HavenMode.Chat) return;
             InvalidateHistory();
@@ -315,6 +362,7 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
                         if (_disposed || request.Generation != _refreshGeneration) return;
                         _publishedGeneration = -1;
                         _scene.SetStatus("Chat history could not be refreshed: " + exception.Message);
+                        RefreshTeamChatAvailability();
                     });
                 }
             }
@@ -341,6 +389,7 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
         _groupUpdates = new Dictionary<Guid, DateTimeOffset>();
         _scene.SetRows([], [], [], [], []);
         _scene.SetStatus("Loading history…");
+        RefreshTeamChatAvailability();
     }
 
     internal HavenMode CurrentMode => _currentMode;
@@ -424,6 +473,7 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
             .ToArray();
 
         _scene.SetRows(pinned, unread, groupEntries, files, chats);
+        RefreshTeamChatAvailability();
         _scene.SetStatus(conversations.Length == 0 && groups.Length == 0 && files.Length == 0
             ? $"No saved {ModeName(_currentMode)} chats or {GroupName(_currentMode, plural: true)} yet."
             : null);
@@ -467,7 +517,15 @@ internal sealed partial class NativeChatSidebar : UserControl, IDisposable
         if (_publishedGeneration == _refreshGeneration) Render();
     }
 
-    private void OnTeamChatRequested(object? sender, EventArgs e) => TeamChatRequested?.Invoke(this, EventArgs.Empty);
+    private void OnTeamChatRequested(object? sender, EventArgs e)
+    {
+        if (!CanOfferTeamChat)
+        {
+            if (!_disposed) _scene.SetStatus("Team Chat requires the current built-in Chat Space and authenticated Home.");
+            return;
+        }
+        TeamChatRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private async void OnNewChatRequested(object? sender, EventArgs e)
     {

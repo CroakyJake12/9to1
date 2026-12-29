@@ -64,6 +64,7 @@ public sealed partial class App
                 throw new InvalidOperationException("The original native Dev factory must retain the SAME Task, Dev and Files owners.");
             original.DemandPublication();
             actualShell.ConfigureOriginalSpaceRegistry(spaces);
+            actualShell.ConfigureOriginalTeamChatRoute(provider, home, actualWindow, appLifetime, windowLifetime);
             actualShell.ConfigureCanonicalSpaceTaskRoutes(spaces, canonical,
                 page => NativeCanonicalTaskSceneReadiness.BindOriginalSameProcess(page, provider, home,
                     taskActors, appLifetime, windowLifetime), development,
