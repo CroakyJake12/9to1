@@ -282,6 +282,9 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
         public bool HasQueueAction => false;
         public bool IsSafetyLocked => owner._disposed;
         public bool HasAdd => false;
+        public string SendAccessibleName => "Apply AI structural edit to selection";
+        public string SendTooltip => "Apply AI structural edit to selection";
+        public string SendShelfLabel => "Apply AI structural edit to selection";
         public bool HasSettings => false;
         public bool HasFormatting => false;
         public bool HasSendModePreference => false;

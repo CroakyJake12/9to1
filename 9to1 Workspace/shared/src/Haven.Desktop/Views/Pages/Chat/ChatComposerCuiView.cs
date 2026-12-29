@@ -100,6 +100,12 @@ public interface IChatComposerSource
     bool CanQueue => IsSending && CanStop && HasPendingMessage && CanSend && !IsEditing;
     bool IsSafetyLocked { get; }
     bool HasAdd { get; }
+    string AddAccessibleName => "Add files or actions";
+    string AddTooltip => "Add files or actions";
+    string AddIconSource => "avares://Haven/Assets/plus.svg";
+    string SendAccessibleName => IsEditing ? "Update message" : "Send message";
+    string SendTooltip => IsEditing ? "Update the message being edited" : "Send message";
+    string SendShelfLabel => IsEditing ? "Update message" : "Send";
     /// <summary>Observe and dismiss the actual Attach presentation; no draft or catalogue is cloned.</summary>
     bool IsAttachOpen => false;
     ValueTask CloseAttach() => ValueTask.CompletedTask;
@@ -212,8 +218,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 actions.Add(new("send-help", "composer.explain-send", "Why can’t I send?",
                     "avares://Haven/Assets/info.svg", reason, ContextIdentity: _source.ActionIdentity));
             else
-                actions.Add(Item("send", "composer.send", _source.IsEditing ? "Update message" : "Send", "send",
-                    _source.IsEditing ? "Update the message being edited" : "Send message"));
+                actions.Add(Item("send", "composer.send", _source.SendShelfLabel, "send", _source.SendTooltip));
         }
         // Don't put an unavailable action ahead of Stop. As soon as there is
         // a follow-up, honour the same live preference that determines Enter.
@@ -357,6 +362,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 value = !_source.IsSafetyLocked && !_source.IsSending && _source.HasPendingMessage && _source.CanSend;
                 return true;
             case "Composer.HasAdd": value = _source.HasAdd; return true;
+            case "Composer.AddAccessibleName": value = _source.AddAccessibleName; return true;
+            case "Composer.AddTooltip": value = _source.AddTooltip; return true;
+            case "Composer.AddIconSource": value = _source.AddIconSource; return true;
             case "Composer.FileDropLabel":
                 value = _source.ConversationActions?.Current?.IsTemporary == true
                     ? "Turn off Temporary to attach files" : "Drop to attach";
@@ -400,10 +408,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 value = _source.IsEditing ? "Update" : "Send";
                 return true;
             case "Composer.SendAccessibleName":
-                value = _source.IsEditing ? "Update message" : "Send message";
+                value = _source.SendAccessibleName;
                 return true;
             case "Composer.SendTooltip":
-                value = _source.IsEditing ? "Update the message being edited" : "Send message";
+                value = _source.SendTooltip;
                 return true;
             case "Composer.ShowFormatting":
                 value = _settingsOpen ? _optionsFormatting : ShowFormatting;

@@ -164,8 +164,8 @@
       <Container id="left-controls" Row="0" Column="0" VerticalAlignment="Bottom" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
         <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Selected="{Binding Composer.IsAttachOpen}" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="6" CornerRadius="{Binding Composer.ActionRadius}"
                 Background="Transparent" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Chromeless="true"
-                accessible-name="Add files or actions" tooltip="Add files or actions">
-          <Image Source="avares://Haven/Assets/plus.svg" Width="17" Height="17" />
+                accessible-name="{Binding Composer.AddAccessibleName}" tooltip="{Binding Composer.AddTooltip}">
+          <Image Source="{Binding Composer.AddIconSource}" Width="17" Height="17" />
         </Button>
         <Button id="format-button" action="composer.toggle-formatting" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="0" BorderWidth="0"
                 CornerRadius="{Binding Composer.ActionRadius}" Background="Transparent" Chromeless="true" IsVisible="{Binding Composer.ShowFormatting}"

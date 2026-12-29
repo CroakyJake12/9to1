@@ -1,6 +1,7 @@
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.ViewModels;
+using Haven.Desktop.Views.Pages.Chat;
 using Haven.UI;
 using Haven.UI.Components;
 using HavenButton = Haven.UI.Components.Button;
@@ -13,10 +14,13 @@ internal sealed partial class ProjectHavenScene : IDisposable
 {
     private readonly HavenPrefabCatalog _prefabs;
     private readonly DynamicUI _dynamicUi;
+    private readonly ChatGenUiNativeControlResolver _nativeResolver = new();
+    private readonly ProjectComposerSource _composerSource;
     private StudioSceneState? _state;
     private string _query = string.Empty;
     private string _rowsSignature = string.Empty;
     private bool _syncingSearch;
+    private bool _disposed;
 
     public ProjectHavenScene()
     {
@@ -146,18 +150,15 @@ internal sealed partial class ProjectHavenScene : IDisposable
         ChatHistoryEmpty.SetValue(HavenProperties.Row, 1);
         AssistantPanel.Add(ChatHistoryEmpty);
 
-        Composer = _prefabs.Create("Chatbox", "Project-Chatbox");
+        _composerSource = new ProjectComposerSource(this);
+        ComposerView = ChatComposerCuiView.CreateDeferred(_composerSource, "project");
+        Composer = new global::Haven.UI.Components.NativeHost { Name = "Project.AssistantComposer" };
         Composer.SetValue(HavenProperties.Row, 2);
+        Composer.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        Composer.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
+        Composer.Accessibility.AccessibleName = "Project chat composer";
+        _nativeResolver.Register(Composer, ComposerView);
         AssistantPanel.Add(Composer);
-        ComposerInput = Composer.GetComponent<Input>("Instruction");
-        ComposerInput.Placeholder = "Ask 9to1 about this project";
-        ComposerInput.Multiline = true;
-        ComposerInput.SubmitOnEnter = true;
-        ContextButton = Composer.GetComponent<HavenButton>("AddMenu");
-        ContextButton.Accessibility.AccessibleName = "Show included project context";
-        SendButton = Composer.GetComponent<HavenButton>("Send");
-        SendButton.Accessibility.AccessibleName = "Start project chat";
-        Composer.GetComponent<HavenButton>("ChatSettings").Accessibility.AccessibleName = "Manage project chat response settings";
         WorkArea.Add(AssistantPanel);
 
         ToolDock = Vertical("Project.ToolDock", 6);
@@ -218,8 +219,6 @@ internal sealed partial class ProjectHavenScene : IDisposable
         Wire("Project.Settings.Save", () => SaveSettingsRequested?.Invoke(this, EventArgs.Empty));
         Wire("Project.Settings.Cancel", () => CancelSettingsRequested?.Invoke(this, EventArgs.Empty));
         Wire("Project.Settings.GenerateContext", () => GenerateContextRequested?.Invoke(this, EventArgs.Empty));
-        Wire(ContextButton, () => ContextRequested?.Invoke(this, EventArgs.Empty));
-        Wire(SendButton, SubmitComposer);
         ExplorerSearch.TextChanged += (_, _) => SyncSearch(ExplorerSearch, CompactSearch);
         CompactSearch.TextChanged += (_, _) => SyncSearch(CompactSearch, ExplorerSearch);
         SettingsName.TextChanged += (_, _) => ProjectNameChanged?.Invoke(SettingsName.Text);
@@ -260,10 +259,9 @@ internal sealed partial class ProjectHavenScene : IDisposable
     public HavenText ExplorerFilesEmpty { get; }
     public HavenText ChatHistoryEmpty { get; }
     public HavenText CompactFilesEmpty { get; }
-    public Prefab Composer { get; }
-    public Input ComposerInput { get; }
-    public HavenButton ContextButton { get; }
-    public HavenButton SendButton { get; }
+    public global::Haven.UI.Components.NativeHost Composer { get; }
+    internal ChatComposerCuiView ComposerView { get; }
+    internal IHavenAvaloniaNativeControlResolver NativeControlResolver => _nativeResolver;
     public Container SettingsOverlay { get; }
     public Input SettingsName { get; private set; } = null!;
     public Input SettingsContext { get; private set; } = null!;
@@ -306,8 +304,7 @@ internal sealed partial class ProjectHavenScene : IDisposable
         DecisionCount.Content = $"Decisions · {state.DecisionCount}";
         AutomationCount.Content = $"Automations · {state.AutomationCount}";
         SettingsOverlay.SetValue(HavenProperties.Visibility, state.IsInConfigureMode ? HavenVisibility.Visible : HavenVisibility.Collapsed);
-        ComposerInput.SetValue(HavenProperties.Enabled, !state.IsInConfigureMode);
-        SendButton.SetValue(HavenProperties.Enabled, !state.IsInConfigureMode);
+        if (!_disposed) ComposerView.RefreshSurface();
         if (SettingsName.Text != state.ProjectNameDraft) SettingsName.Text = state.ProjectNameDraft;
         if (SettingsContext.Text != state.ProjectContextDraft) SettingsContext.Text = state.ProjectContextDraft;
         ConfigureStatus.Content = state.ConfigureStatus;
@@ -335,12 +332,59 @@ internal sealed partial class ProjectHavenScene : IDisposable
 
     public void SetTransientStatus(string value) => Status.Content = value;
 
+    internal Task InitializeComposerAsync() => _disposed ? Task.CompletedTask : ComposerView.InitializeAsync();
+
     public void SubmitComposer()
     {
-        if (_state?.IsInConfigureMode == true) return;
-        var prompt = ComposerInput.Text.Trim();
+        if (_disposed || _state?.IsInConfigureMode == true) return;
+        var prompt = _composerSource.Draft.Trim();
         SubmitRequested?.Invoke(prompt);
-        ComposerInput.Text = string.Empty;
+        _composerSource.Draft = string.Empty;
+        ComposerView.RefreshSurface();
+    }
+
+    private sealed class ProjectComposerSource(ProjectHavenScene owner) : IChatComposerSource
+    {
+        private string _draft = string.Empty;
+        public string Draft { get => _draft; set => _draft = value ?? string.Empty; }
+        public string Placeholder => "Ask 9to1 about this project";
+        public bool IsSending => false;
+        public bool CanStop => false;
+        public bool HasPendingMessage => true;
+        public bool HasSendAction => true;
+        public bool HasSteerAction => false;
+        public bool HasQueueAction => false;
+        public bool IsSafetyLocked => owner._disposed || owner._state?.IsInConfigureMode == true;
+        public bool HasAdd => true;
+        public string AddAccessibleName => "Show included project context";
+        public string AddTooltip => "Show included project context";
+        public string AddIconSource => "icon:info";
+        public string SendAccessibleName => "Start project chat";
+        public string SendTooltip => "Start project chat";
+        public string SendShelfLabel => "Start project chat";
+        public bool HasSettings => false;
+        public bool HasFormatting => false;
+        public bool HasSendModePreference => false;
+        public bool CanSend => !owner._disposed && owner._state?.IsInConfigureMode != true;
+        public bool IsEditing => false;
+        public IReadOnlyList<ChatComposerChip> Chips => [];
+        public ValueTask Send() { owner.SubmitComposer(); return ValueTask.CompletedTask; }
+        public ValueTask Stop() => ValueTask.CompletedTask;
+        public ValueTask Add()
+        {
+            if (!owner._disposed && owner._state?.IsInConfigureMode != true)
+                owner.ContextRequested?.Invoke(owner, EventArgs.Empty);
+            return ValueTask.CompletedTask;
+        }
+        public ValueTask OpenSettings() => ValueTask.CompletedTask;
+        public ValueTask CloseSettings() => ValueTask.CompletedTask;
+        public ValueTask SetActionMode(string mode) => ValueTask.CompletedTask;
+        public ValueTask SetResponseMode(string mode) => ValueTask.CompletedTask;
+        public ValueTask InvokeChip(string id) => ValueTask.CompletedTask;
+        public ValueTask RemoveChip(string id) => ValueTask.CompletedTask;
+        public ValueTask FormatSelection(string command) => ValueTask.CompletedTask;
+        public ValueTask InsertEmoji(string emoji) => ValueTask.CompletedTask;
+        public ValueTask CancelEdit() => ValueTask.CompletedTask;
     }
 
     public void SetViewportWidth(double width)
@@ -532,5 +576,12 @@ internal sealed partial class ProjectHavenScene : IDisposable
     private static HavenButton IconButton(string name, string icon, string accessible) { var b = new HavenButton { Name = name, IconKey = icon, Content = string.Empty, Variant = ButtonVariant.Icon }; b.Accessibility.AccessibleName = accessible; b.SetValue(HavenProperties.Width, HavenLength.Px(40)); b.SetValue(HavenProperties.Height, HavenLength.Px(40)); b.SetValue(HavenProperties.MinHeight, HavenLength.Px(40)); return b; }
     private static void Full(HavenElement element) { element.SetValue(HavenProperties.Width, HavenLength.Percent(100)); element.SetValue(HavenProperties.Height, HavenLength.Percent(100)); }
 
-    public void Dispose() => ClearRows();
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _ = ComposerView.CloseAsync(); } catch { /* Best-effort synchronous teardown. */ }
+        _nativeResolver.Unregister(Composer, ComposerView);
+        ClearRows();
+    }
 }

@@ -17,17 +17,17 @@ using HavenText = Haven.UI.Components.Text;
 namespace Haven.Desktop.Views;
 
 /// <summary>Avalonia hosts one Haven scene; all visible Studio product UI is Haven.UI.</summary>
-public sealed class StudioProjectHavenView : UserControl
+public sealed class StudioProjectHavenView : UserControl, IDisposable
 {
     private readonly ProjectHavenScene _scene = new();
     private readonly HavenSceneControl _host;
     private StudioProjectPage? _page;
+    private bool _disposed;
 
     public StudioProjectHavenView()
     {
-        _host = new HavenSceneControl { Root = _scene.Root };
+        _host = new HavenSceneControl(new HavenDesktopImageResolver(), _scene.NativeControlResolver) { Root = _scene.Root };
         Content = _host;
-        _host.InputSubmitted += input => { if (ReferenceEquals(input, _scene.ComposerInput)) _scene.SubmitComposer(); };
         WireScene();
         DataContextChanged += (_, _) => AttachPage();
         AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(AttachPage);
@@ -76,6 +76,8 @@ public sealed class StudioProjectHavenView : UserControl
     private void AttachPage()
     {
         if (ReferenceEquals(_page, DataContext)) { RefreshAll(); return; }
+        if (_disposed) return;
+        _ = _scene.InitializeComposerAsync();
         DetachPage();
         _page = DataContext as StudioProjectPage;
         if (_page is not null)
@@ -128,6 +130,14 @@ public sealed class StudioProjectHavenView : UserControl
         _page.CancelProjectSettingsCommand.Execute(null);
         RefreshAll();
         e.Handled = true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        DetachPage();
+        _scene.Dispose();
     }
 
     private static async Task ExecuteAsync(AsyncRelayCommand? command)
