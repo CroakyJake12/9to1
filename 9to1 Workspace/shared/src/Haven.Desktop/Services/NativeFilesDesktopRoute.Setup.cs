@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using CakeOS.Cui.Themes;
 using Haven.Application;
 using HavenOS.Files.NativeHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,7 @@ internal sealed partial class NativeFilesDesktopRoute
     // Setup is owned by the real in-process Home composition. Installed IPC routes
     // continue to require their existing authenticated domain operation.
     internal bool SupportsOriginalWorkspaceSetup => _sameProcessHome is not null;
+    internal CuiThemePreferenceContext? WorkspaceTheme => _interfaceTheme;
     internal bool IsOriginalRouteAlive
     {
         get

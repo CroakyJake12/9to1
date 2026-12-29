@@ -195,11 +195,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             ? $"Move ‘{cut.Item.Name}’ here?"
             : $"‘{cut.Item.Name}’ cut. Choose another folder.";
     private bool _showTechnicalDetails;
-    private readonly ComboBox _sort = new()
-    {
-        ItemsSource = new[] { "Name A–Z", "Name Z–A", "Newest first", "Oldest first", "Largest first", "Smallest first" },
-        SelectedIndex = 0, Width = 152
-    };
+    private static readonly string[] SortChoices =
+        ["Name A–Z", "Name Z–A", "Newest first", "Oldest first", "Largest first", "Smallest first"];
+    // A tab with no user choice follows the destination's default. Visiting Recent
+    // must not change the sort order of the next ordinary folder.
+    private int? _sortOverride;
+    private int DisplayedSortIndex => _sortOverride ?? (_page?.PageKind == "Recent" ? 2 : 0);
+    private bool CanSortDisplayedPage => Available && _page is not null && !IsPendingShareReview;
     private CuiSceneHost? _scene;
     private FilesNativeBrowserPage? _page;
     private Func<CancellationToken, ValueTask<bool>>? _originalPageCurrent;
@@ -262,7 +264,6 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         _originalHostLifetime = hostLifetime;
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(hostLifetime);
         _search.Width = double.NaN;
-        _sort.Width = 146;
         InitializeFilesPresentation();
         _items.ContainerPrepared += (_, args) =>
         {
@@ -279,17 +280,6 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _selectionEpoch++;
             if (!OriginalAlive()) { Changed(); return; }
             RunOriginalNativeMutation(() => { ClearOriginalTextPreview(); SharingSelectionChanged(); Changed(); });
-        };
-        _sort.SelectionChanged += (_, _) =>
-        {
-            if (!_suppressSortTouch) _sortTouched = true;
-            if (!Available || _page is null || _sort.SelectedIndex is < 0 or > 5) return;
-            RunOriginalNativeMutation(() =>
-            {
-                ApplyDisplayedNameSort();
-                RequireOriginalAlive(CancellationToken.None);
-                Changed();
-            });
         };
         _items.DoubleTapped += async (_, _) => await InvokeFromNativeEventAsync("9to1.Files.Open");
         // Drive-style right-click menu. Avalonia raises ContextRequested from the
@@ -500,6 +490,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 InDrive && _page is { IsTrash: false } remote && remote.Items.Any(row => row.Kind == HostedItemKind.Folder)),
             "Trail" => (_page?.Ancestors ?? []).TakeLast(TrailLength).ToArray(),
             "FolderTitle" => AtRoot ? "This device" : _page?.FolderTitle ?? "Files",
+            "SortChoices" => SortChoices,
+            "SortIndex" => DisplayedSortIndex,
+            "CanSort" => CanSortDisplayedPage,
             "ShowRootLink" => !InDrive && !AtRoot,
             "AccessPanelVisible" => SharingVisible,
             "CanonicalSharingVisible" => CanonicalSharingVisible && (SharingVisible ||
@@ -569,7 +562,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         };
         return path is "SidebarHeading" or "SidebarFolders" or "ShowLibraryFolders" or "Trail" or "SelectedDetails" or "FolderTitle" or "ShowRootLink" or "Status" or "CanonicalSearchVisible" or "CanonicalSearchSummary" or "AccessPanelVisible" or "CanonicalSharingVisible" or "CanonicalGrantSummary" or "CanonicalGrantLatest" or "CanGrantV10Share" or "CanRevokeV10Share" or "CanonicalSearchResults" or "CanonicalSearchPrimary" or "HasDocumentResult" or "CanonicalSearchPrimaryAvailable" or "CanonicalSearchPrimaryTitle" or "CanonicalSearchPrimaryAnchor" or "CanonicalSearchPrimaryOpenName" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
             or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanCreateTree" or "CanCreateSmart" or "CanCreateTimeline" or "CanCreatePipeline" or "CanCreateCatalogue" or "CanCreateStash" or "CanCreateMatrix" or "CanCreateSheet" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "CanColorFolder" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
-            or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel";
+            or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel"
+            or "SortChoices" or "SortIndex" or "CanSort";
     }
     private string SelectedDetails
     {
@@ -1592,8 +1586,20 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         { _history.Clear(); _history.Add((null, "Files", false)); _historyIndex = 0; }
         Changed();
     }
-    private bool _sortTouched;
-    private bool _suppressSortTouch;
+
+    private bool TrySelectSort(object? value)
+    {
+        if (!CanSortDisplayedPage || value is not int index || index < 0 || index >= SortChoices.Length) return false;
+        if (index == DisplayedSortIndex) return true;
+        RunOriginalNativeMutation(() =>
+        {
+            _sortOverride = index;
+            ApplyDisplayedNameSort();
+            RequireOriginalAlive(CancellationToken.None);
+            Changed();
+        });
+        return true;
+    }
 
     private void ApplyDisplayedNameSort()
     {
@@ -1604,11 +1610,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         // Recent is a recency projection: until the user explicitly picks a sort, keep
         // genuine newest-first order (the service already applied it) instead of the
         // folder-list name default flattening it away.
-        if (!_sortTouched && _page.PageKind == "Recent")
+        if (_sortOverride is null && _page.PageKind == "Recent")
         {
-            _suppressSortTouch = true;
-            try { if (_sort.SelectedIndex != 2) _sort.SelectedIndex = 2; }
-            finally { _suppressSortTouch = false; }
             _items.ItemsSource = _page.Items.OrderByDescending(item => item.ModifiedAt)
                 .ThenBy(item => item.Name, StringComparer.Ordinal)
                 .ThenBy(item => item.Id.Value).ToArray();
@@ -1621,7 +1624,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         }
         // Folders first for every key; identity is never changed by presentation order.
         var group = _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder);
-        var ordered = _sort.SelectedIndex switch
+        var ordered = DisplayedSortIndex switch
         {
             1 => group.ThenByDescending(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
             2 => group.ThenByDescending(item => item.ModifiedAt),
@@ -1652,7 +1655,6 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _folderTabsOwnerCurrent = _originalPageCurrent;
             _activeFolderTab!.LastError = null;
         }
-        _sort.IsEnabled = Available && _page is not null && !IsPendingShareReview;
         _items.IsEnabled = !_busy && !IsPendingShareReview && OriginalAlive();
         _search.IsEnabled = Available && _pendingMutation is null;
         if (publishing) RequireOriginalAlive(CancellationToken.None);

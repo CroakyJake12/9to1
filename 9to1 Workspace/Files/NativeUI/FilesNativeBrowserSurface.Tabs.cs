@@ -11,7 +11,7 @@ public sealed partial class FilesNativeBrowserSurface
     // Every activation obtains a fresh privately issued page from the SAME native owner.
     private sealed record FolderTabState(Guid StoreId,
         IReadOnlyList<(Guid? ID, string Title, bool IsTrash)> History, int HistoryIndex,
-        string Query, string SearchText, int SortIndex, HostedItemId? Selection);
+        string Query, string SearchText, int? SortOverride, HostedItemId? Selection);
     private sealed class FolderTab(long id, FolderTabState state)
     {
         internal readonly long Id = id;
@@ -53,7 +53,7 @@ public sealed partial class FilesNativeBrowserSurface
             "FolderTabSummary" => $"{_folderTabs.Count} of {MaximumFolderTabs} tabs",
             "FolderTabHint" => _pendingMutation is not null ? "Finish or cancel the current change before changing tabs."
                 : !string.IsNullOrWhiteSpace(_editName.Text) ? "Finish or clear the item name before changing tabs."
-                : "Tabs keep separate history and search. Switching reloads the first page of current items.",
+                : "Tabs keep separate history, search and sort order. Switching reloads the first page of current items.",
             _ => null
         };
         return path is "FolderTabs" or "CanNewFolderTab" or "CanOpenFolderTab" or "FolderTabSummary" or "FolderTabHint";
@@ -100,7 +100,7 @@ public sealed partial class FilesNativeBrowserSurface
         var selected = _page is { } page && _items.SelectedItem is HostedItemMetadata item
             && page.Items.Any(row => ReferenceEquals(row, item)) ? item.Id : (HostedItemId?)null;
         return new(store, Array.AsReadOnly(_history.ToArray()), _historyIndex, _query, _search.Text ?? "",
-            _sort.SelectedIndex == 1 ? 1 : 0, selected);
+            _sortOverride, selected);
     }
 
     private void InitializeFolderTabs()
@@ -122,7 +122,7 @@ public sealed partial class FilesNativeBrowserSurface
         if (state.StoreId != _boundStoreId) throw new UnauthorizedAccessException("The original tab store changed.");
         _ = TabLocation(state);
         _history.Clear(); _history.AddRange(state.History); _historyIndex = state.HistoryIndex;
-        _query = state.Query; _search.Text = state.SearchText; _sort.SelectedIndex = state.SortIndex;
+        _query = state.Query; _search.Text = state.SearchText; _sortOverride = state.SortOverride;
     }
 
     // Only an alternate standalone Files owner may retain these old local shortcuts.
@@ -187,7 +187,7 @@ public sealed partial class FilesNativeBrowserSurface
                 || !ReferenceEquals(_items.SelectedItem, originalSelection) || _pendingMutation is not null
                 || !string.IsNullOrWhiteSpace(_editName.Text) || _folderTabs.Count != originalRows.Length
                 || !_folderTabs.SequenceEqual(originalRows) || _query != originalState.Query
-                || (_search.Text ?? "") != originalState.SearchText || _sort.SelectedIndex != originalState.SortIndex
+                || (_search.Text ?? "") != originalState.SearchText || _sortOverride != originalState.SortOverride
                 || _historyIndex != originalState.HistoryIndex || !_history.SequenceEqual(originalState.History)
                 || !ReferenceEquals(_moveSource, originalMove))
                 throw new InvalidOperationException("The original Files tab changed before navigation.");
@@ -223,7 +223,7 @@ public sealed partial class FilesNativeBrowserSurface
                     RequireOriginalTab();
                     history.Add((originalSelection.Id.Value, originalSelection.Name, false));
                 }
-                targetState = new(originalState.StoreId, Array.AsReadOnly(history.ToArray()), history.Count - 1, "", "", originalState.SortIndex, null);
+                targetState = new(originalState.StoreId, Array.AsReadOnly(history.ToArray()), history.Count - 1, "", "", originalState.SortOverride, null);
             }
             else
             {
@@ -266,7 +266,7 @@ public sealed partial class FilesNativeBrowserSurface
             _page = page; _originalPageCurrent = current;
             _history.Clear(); _history.AddRange(targetState.History); _historyIndex = targetState.HistoryIndex;
             _history[_historyIndex] = (destination.ID, page.FolderTitle, destination.IsTrash);
-            _query = targetState.Query; _search.Text = targetState.SearchText; _sort.SelectedIndex = targetState.SortIndex;
+            _query = targetState.Query; _search.Text = targetState.SearchText; _sortOverride = targetState.SortOverride;
             _items.SelectedItem = null; ApplyDisplayedNameSort();
             _items.SelectedItem = targetState.Selection is { } selection
                 ? page.Items.SingleOrDefault(row => row.Id == selection) : null;

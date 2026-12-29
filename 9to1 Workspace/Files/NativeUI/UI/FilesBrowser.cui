@@ -199,7 +199,9 @@
             </Button>
             </Container>
             <Container id="files-view-group" Column="1" Type="Horizontal Stack" CellGap="5" Padding="4" CornerRadius="11" Background="{Resource CuiPanel2Brush}" VerticalAlignment="Center">
-              <Input id="files-displayed-sort" Type="Select" IsVisible="{Binding ShowSortControl}" Width="146" Height="34" MinHeight="34" Padding="9 4" FontSize="13" CornerRadius="8" AccessibleName="Sort this page" ToolTip="Sort this page" />
+              <Input id="files-displayed-sort" Type="Select" ItemsSource="{Binding SortChoices}" SelectedIndex="{Binding SortIndex, Mode=TwoWay}"
+                     Interactive="{Binding CanSort}" IsVisible="{Binding ShowSortControl}" Width="146" MinHeight="34" Padding="9 4" FontSize="13" CornerRadius="8"
+                     AccessibleName="Sort this page" ToolTip="Sort this page" />
               <Button id="files-view-list" Action="9to1.Files.View.List" AccessibleName="List view" ToolTip="List view" Interactive="{Binding CanChangeView}" Selected="{Binding ListView}" IsVisible="{Binding ShowViewControls}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" CornerRadius="7" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
               <Image id="files-view-list-artwork" Source="icon:view-list" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Button>

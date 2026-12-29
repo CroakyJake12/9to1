@@ -331,6 +331,7 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
     public bool TrySetValue(string path, object? value)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (path == "SortIndex") return TrySelectSort(value);
         if (path != "ShareScopeExpiryEnabled" || value is not bool enabled || !CanEditShareScopeDraft) return false;
         RunOriginalNativeMutation(() => { _shareScopeExpiryEnabled = enabled; Changed(); });
         return true; // Draft only; actual grant requires Home's separate review/claim/fence.
