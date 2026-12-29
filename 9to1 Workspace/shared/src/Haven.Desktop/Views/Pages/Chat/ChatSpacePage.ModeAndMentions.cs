@@ -968,8 +968,21 @@ public sealed partial class ChatSpacePage
         var emptyReason = showingCatalogueNoticeInSummary
             ? string.Empty
             : _catalogueNotice
-                ?? _catalogue?.HostCapabilities.Select(item => item.Reason).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
-                ?? "No assistants are configured for this conversation yet. Choose enabled assistants or open Edit roster.";
+                ?? _catalogue?.HostCapabilities
+                    .Where(item => item.State != AssistantSupportState.Available)
+                    .Select(item => item.Reason)
+                    .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
+                ?? "No enabled Assistants are available yet. Add or enable one in Assistants.";
+        var statusBadge = _savingCoordination
+            ? "Saving…"
+            : !aligned || !hasRoster
+                ? _mode == ChatConversationMode.Swarm && hasEligibleChoices && _draftParticipantIds.Count > 0 && string.IsNullOrWhiteSpace(_draftLeaderId)
+                    ? "Lead needed"
+                    : "Setup needed"
+                : _draftDirty
+                    ? "Unsaved changes"
+                    : "Saved";
+        var draftSummary = BuildDraftSelectionSummary(hasRoster, aligned, hasEligibleChoices);
         var setupSummary = _modeNotice ?? (_controller.State.Conversation is null
             ? !string.IsNullOrWhiteSpace(_catalogueNotice)
                 ? _catalogueNotice
@@ -1022,15 +1035,19 @@ public sealed partial class ChatSpacePage
             "Roster.ShowPanel" => isCollaborative && (_rosterOpen || !hasRoster || !aligned),
             "Roster.IsOpen" => _rosterOpen || !hasRoster || !aligned,
             "Roster.ToggleLabel" => hasRoster ? $"Roster ({_activeRoster!.Participants.Count})" : "Set up roster",
+            "Roster.StatusBadge" => statusBadge,
+            "Roster.HasDraftSummary" => !string.IsNullOrWhiteSpace(draftSummary),
+            "Roster.DraftSummary" => draftSummary,
+            "Roster.MemberRoleTag" => _mode == ChatConversationMode.Swarm ? "Worker" : "Peer",
             "Roster.HasMembers" => hasRoster,
             "Roster.IsEmpty" => !hasRoster,
-            "Roster.ShowEmptyHint" => !hasRoster && !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
+            "Roster.ShowEmptyHint" => !hasRoster && !hasEligibleChoices && !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
             "Roster.EmptyHint" => emptyReason,
             "Roster.HasEligibleChoices" => isCollaborative && hasEligibleChoices,
             "Roster.EligibleChoices" => _eligibleChoices,
             "Roster.PickerHeading" => _mode == ChatConversationMode.Swarm
-                ? "Choose lead and workers"
-                : "Choose team peers",
+                ? "Choose lead coordinator and workers"
+                : "Add or remove team peers",
             "Roster.ShowSaveButton" => isCollaborative && _catalogueReader is not null && (hasEligibleChoices || _draftDirty || !aligned || !hasRoster),
             "Roster.CanSaveDraft" => CanSaveDraftSelection,
             "Roster.SaveLabel" => _mode == ChatConversationMode.Swarm ? "Save swarm" : "Save team",
@@ -1043,15 +1060,39 @@ public sealed partial class ChatSpacePage
             "Roster.LeaderRole" => _leaderMember?.Role ?? string.Empty,
             "Roster.HasLeaderModel" => !string.IsNullOrWhiteSpace(_leaderMember?.Model),
             "Roster.LeaderModel" => _leaderMember?.Model ?? string.Empty,
-            "Roster.MembersHeading" => _mode == ChatConversationMode.Swarm ? "Workers" : "Team members",
+            "Roster.MembersHeading" => _mode == ChatConversationMode.Swarm ? "Workers" : "Team peers",
             "Roster.Members" => _rosterMembers,
-            "Roster.EditorToggleLabel" => _advancedEditorOpen ? "Hide roster editor" : "Edit roster",
+            "Roster.EditorToggleLabel" => _advancedEditorOpen ? "Hide advanced" : "Advanced editor",
             "Roster.ShowAdvancedEditor" => _teamEditor is not null && _advancedEditorOpen,
             "Mentions.IsOpen" => isCollaborative && _mentionSuggestions.Count > 0,
             "Mentions.Suggestions" => _mentionSuggestions,
             _ => null
         };
         return (value is not null, value);
+    }
+
+    private string BuildDraftSelectionSummary(bool hasRoster, bool aligned, bool hasEligibleChoices)
+    {
+        if (_savingCoordination) return "Saving roster to this branch…";
+        if (!hasEligibleChoices) return string.Empty;
+        var selected = _eligibleChoices.Where(item => item.IsSelected).ToArray();
+        if (selected.Length == 0)
+            return _mode == ChatConversationMode.Swarm
+                ? "Select at least one assistant and choose a lead coordinator to save."
+                : "Select at least one peer assistant to save.";
+        if (_mode == ChatConversationMode.Swarm)
+        {
+            var lead = selected.FirstOrDefault(item => item.IsLead);
+            var workers = selected.Where(item => !item.IsLead).Select(item => item.DisplayName).ToArray();
+            if (lead is null)
+                return $"Selected: {string.Join(", ", selected.Select(item => item.DisplayName))} — choose a lead coordinator to enable saving.";
+            var workerText = workers.Length == 0 ? "No workers added yet" : $"Workers: {string.Join(", ", workers)}";
+            var suffix = _draftDirty || !aligned || !hasRoster ? "ready to save." : "saved to this branch.";
+            return $"Lead: {lead.DisplayName} · {workerText} — {suffix}";
+        }
+        var peers = string.Join(", ", selected.Select(item => item.DisplayName));
+        var teamSuffix = _draftDirty || !aligned || !hasRoster ? "ready to save." : "saved to this branch.";
+        return $"Peers: {peers} — {teamSuffix}";
     }
 
     private (bool Handled, object? Value) TryGetModeExtensionItemValue(object item, string path)
@@ -1079,6 +1120,9 @@ public sealed partial class ChatSpacePage
                 "HasRole" => !string.IsNullOrWhiteSpace(choice.Role),
                 "Role" => choice.Role,
                 "IsSelected" => choice.IsSelected,
+                "ActionGlyph" => choice.IsSelected ? "×" : "+",
+                "HasSelectionRoleLabel" => choice.IsSelected && !choice.IsLead,
+                "SelectionRoleLabel" => _mode == ChatConversationMode.Swarm ? "Worker" : "Peer",
                 "IsLead" => choice.IsLead,
                 "ShowSetLead" => choice.ShowSetLead,
                 "LeadButtonLabel" => choice.IsLead ? "Lead" : "Set lead",

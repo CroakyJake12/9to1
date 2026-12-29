@@ -455,15 +455,13 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 return true;
             }
         }
-        // The mounted collaboration destination owns New, not the generic task/sidebar label.
-        if (_spaceWorkspace?.Content is Haven.Desktop.Views.Pages.Chat.ChatSpacePage &&
-            (path is "spaces.newConversationLabel" or "spaces.newConversationAccessibleLabel"))
-        { value = path == "spaces.newConversationLabel" ? "New team chat" : "Start a new Team chat"; return true; }
         if (TryGetTaskSidebarValue(path, out value)) return true;
         if (path == "spaces.hasOrganisationDestinations")
         { value = _workspaceCommandHost is not null && _controller.State.Selection is { } selection && SupportsOrganisationDestinations(selection.Id); return true; }
+        // Team and Swarm are entered directly from New chat / the top-middle mode switcher;
+        // keep the compatibility route parser, action command, and deep link handler intact.
         if (path == "spaces.hasTeamChatDestination")
-        { value = _workspaceCommandHost is not null && _controller.State.Selection is { } selection && SupportsTeamChatDestination(selection.Id); return true; }
+        { value = false; return true; }
         if (path == "spaces.teamChatSelected")
         { value = _spaceWorkspace?.Content is Haven.Desktop.Views.Pages.Chat.ChatSpacePage; return true; }
         if (path is "spaces.groupsSelected" or "spaces.specialistsSelected")
