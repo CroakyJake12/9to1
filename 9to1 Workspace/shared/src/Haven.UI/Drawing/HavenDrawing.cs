@@ -54,6 +54,11 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
     public HavenParagraphAlignment Alignment { get; init; }
     public bool Underline { get; init; }
     public int? EditingCaret { get; init; }
+    // The retained input has one finite wrapped origin for text, selection,
+    // caret and hit testing. The legacy single-line editing descriptor stays
+    // unchanged and does not participate in this vertical viewport.
+    public bool BoundedMultilineViewport { get; init; }
+    public double MultilineViewportOffsetY { get; init; }
     public HavenParagraphLayout? Paragraph { get; init; }
     public int ParagraphStart { get; init; }
     public int ParagraphLength { get; init; }
@@ -68,6 +73,7 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
         HavenElement? fontOwner = element;
         while (fontOwner is not null && fontOwner.GetValueSource(HavenProperties.FontFamily) <= HavenValueSource.SystemClass)
             fontOwner = fontOwner.Parent;
+        var boundedInput = element is Components.Input { UsesBoundedMultilineViewport: true } input ? input : null;
         return new HavenTextLayout(text, (fontOwner ?? element).GetValue(HavenProperties.FontFamily),
             element.GetValue(HavenProperties.FontSize), element.GetValue(HavenProperties.FontWeight),
             maxWidth, centerVertically, Italic: element.GetValue(HavenProperties.Italic))
@@ -78,7 +84,9 @@ public sealed record HavenTextLayout(string Text, string FontFamily, double Font
             SingleLineEllipsis = element is Components.Input { Multiline: false }
                 || element is Components.Button && element.GetValue(HavenProperties.MaxHeight) is { Unit: HavenLengthUnit.Pixel, Value: <= 38 },
             EditingCaret = element is Components.Input { Multiline: false } field &&
-                field.State.HasFlag(HavenElementState.Focused) && !string.IsNullOrEmpty(field.Text) ? field.CaretIndex : null
+                field.State.HasFlag(HavenElementState.Focused) && !string.IsNullOrEmpty(field.Text) ? field.CaretIndex : null,
+            BoundedMultilineViewport = boundedInput is not null,
+            MultilineViewportOffsetY = boundedInput?.MultilineViewportOffsetY ?? 0d
         };
     }
 }
