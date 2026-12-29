@@ -469,15 +469,24 @@ public sealed class GeminiModelProvider(
     /// <summary>
     /// Performs the enumerate candidate parts step owned by this component.
     /// </summary>
-    private static IEnumerable<JsonElement> EnumerateCandidateParts(JsonElement root)
+    private static IEnumerable<JsonElement> EnumerateCandidateParts(JsonElement root) =>
+        ReadCandidateParts(root, publicTextOnly: false);
+
+    private static IEnumerable<JsonElement> ReadCandidateParts(JsonElement root, bool publicTextOnly)
     {
+        if (publicTextOnly && !ProviderHttp.IsPublicTextChannel(root, "model")) yield break;
         if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array) yield break;
         foreach (var candidate in candidates.EnumerateArray())
         {
-            if (!candidate.TryGetProperty("content", out var content)
-                || !content.TryGetProperty("parts", out var parts)
-                || parts.ValueKind != JsonValueKind.Array) continue;
-            foreach (var part in parts.EnumerateArray()) yield return part;
+            if (publicTextOnly && !ProviderHttp.IsPublicTextChannel(candidate, "model")) continue;
+            if (!candidate.TryGetProperty("content", out var content) ||
+                publicTextOnly && !ProviderHttp.IsPublicTextChannel(content, "model") ||
+                !content.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array) continue;
+            foreach (var part in parts.EnumerateArray())
+            {
+                if (publicTextOnly && !ProviderHttp.IsPublicTextChannel(part, "model", part: true)) continue;
+                yield return part;
+            }
         }
     }
 
@@ -485,7 +494,7 @@ public sealed class GeminiModelProvider(
     /// Performs the read text step owned by this component.
     /// </summary>
     private static string ReadText(JsonElement root) => string.Concat(
-        EnumerateCandidateParts(root)
+        ReadCandidateParts(root, publicTextOnly: true)
             .Where(part => part.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
             .Select(part => part.GetProperty("text").GetString()));
 }
