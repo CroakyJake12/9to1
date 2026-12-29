@@ -1463,8 +1463,8 @@ public sealed partial class App
                             {
                                 var commit = Interlocked.Increment(ref _chatRouteCommitGeneration);
                                 var applied = ApplyCommittedProfileRouteAsync(source, originalChrome,
-                                    actor, commit, savedRoute.Candidates.Any(candidate => candidate.Enabled),
-                                    originalChat is { Assistant: true } ? originalChat : null, ModelProjectionToken);
+                                    actor, commit, savedRoute,
+                                    originalChat is { ReceivesPickerCommit: true } ? originalChat : null, ModelProjectionToken);
                                 await Track(applied).ConfigureAwait(false);
                             }
                         });
@@ -1522,8 +1522,8 @@ public sealed partial class App
                         bool CurrentTarget() => ActivityCurrent() && outcomes.Current(actor) &&
                             originalChrome.State.SelectedTabId == outcomeTab &&
                             ReferenceEquals(originalChrome.ObserveOriginalAppContent(outcomeTab), originalSession) &&
-                            (originalSession is null || NativeAppContentRegistry.CaptureOriginalChatModelTarget(
-                                originalSession, outcomeTab, actor.ProfileId)?.ConversationId == originalChat?.ConversationId);
+                            (originalSession is null || Equals(NativeAppContentRegistry.CaptureOriginalChatModelTarget(
+                                originalSession, outcomeTab, actor.ProfileId)?.PickerIdentity, originalChat?.PickerIdentity));
                         if (!CurrentTarget()) return new(HavenSharedOpenResult.Denied);
                         outcome = new HomeOutcomePicker(outcomes, store, controller.Surface, actor, outcomeTab,
                             originalChat?.ConversationId, CurrentTarget, EnsureLayoutStoreAsync);
@@ -1602,11 +1602,12 @@ public sealed partial class App
 
         private async Task ApplyCommittedProfileRouteAsync(HomeModelSelectionSource source,
             HavenOS.Apps.Browse.BrowseChrome chrome, AuthenticatedResourceActor actor,
-            long commit, bool hasConfiguredModel, NativeAppContentRegistry.IOriginalChatModelTarget? assistant,
+            long commit, HomeModelRouteContract savedRoute, NativeAppContentRegistry.IOriginalChatModelTarget? pickerTarget,
             CancellationToken token)
         {
             try
             {
+                var hasConfiguredModel = savedRoute.Candidates.Any(candidate => candidate.Enabled);
                 var snapshot = await source.ResolveAsync(commit, token);
                 // A saved route whose provider/model cannot currently resolve still owns the
                 // configured presentation identity; keep its name visible without enabling Send.
@@ -1615,6 +1616,8 @@ public sealed partial class App
                 // A temporary provider/catalogue failure is not an explicit clear.
                 // Keep the original selection when a committed candidate still exists.
                 if (snapshot is null && hasConfiguredModel) return;
+                if (snapshot is not null && (snapshot.RouteId != savedRoute.RouteId ||
+                    snapshot.RouteRevision != savedRoute.Version || snapshot.ScopeId != savedRoute.ScopeId)) return;
                 var currentActor = await ObserveActorAsync(token);
                 if (currentActor is null || currentActor != actor ||
                     snapshot is not null && snapshot.Actor != actor) return;
@@ -1624,9 +1627,9 @@ public sealed partial class App
                         commit != Volatile.Read(ref _chatRouteCommitGeneration) ||
                         !ReferenceEquals(_chrome, chrome)) return;
                     ApplyProfileSelection(snapshot, actor);
-                    if (assistant != null && ReferenceEquals(chrome.ObserveOriginalAppContent(chrome.State.SelectedTabId),
-                        assistant.OriginalSession))
-                        assistant.Apply(snapshot, actor);
+                    if (pickerTarget != null && ReferenceEquals(chrome.ObserveOriginalAppContent(chrome.State.SelectedTabId),
+                        pickerTarget.OriginalSession))
+                        pickerTarget.Apply(snapshot, actor);
                     _workspace?.PublishModelProjectionChanged();
                 });
             }

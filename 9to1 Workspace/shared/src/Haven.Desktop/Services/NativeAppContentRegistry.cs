@@ -60,8 +60,9 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
     internal interface IOriginalChatModelTarget
     {
         IBrowseAppContentSession OriginalSession { get; }
-        Guid ConversationId { get; }
-        bool Assistant => false;
+        Guid? ConversationId { get; }
+        object? PickerIdentity => ConversationId;
+        bool ReceivesPickerCommit => false;
         HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor, HavenModelProjectionSnapshot? homeSnapshot = null);
         void Apply(HavenModelProjectionSnapshot? snapshot, AuthenticatedResourceActor actor);
         HavenOS.Home.Core.IHomeModelPickerConversationSource CreateConversationPickerSource(AuthenticatedResourceActor actor);
@@ -301,6 +302,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 var target = WithinOriginal(spaces.CaptureSelectedChatModelTarget);
                 if (!IsExactOwnerCurrent(spaces, address)) return null;
                 if (target != null) return new RegisteredChatModelTarget(this, spaces, address, target, tabId, profileId);
+                if (WithinOriginal(spaces.CaptureTeamModelTarget) is { } team && IsExactOwnerCurrent(spaces, address))
+                    return new TeamModelTarget(this, spaces, address, team, tabId, profileId);
 #if !ANDROID
                 if (WithinOriginal(() => spaces.CurrentAssistantWork()) is { } page &&
                     page.OriginalSurface is { CurrentConversationBinding: { } binding } surface &&
@@ -318,7 +321,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             : IOriginalChatModelTarget
         {
             public IBrowseAppContentSession OriginalSession => owner;
-            public Guid ConversationId => target.ConversationId;
+            public Guid? ConversationId => target.ConversationId;
 
             public HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor,
                 HavenModelProjectionSnapshot? homeSnapshot = null)

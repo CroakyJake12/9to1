@@ -145,7 +145,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         }
         candidates = candidates.Where(model => required.All(model.Supports)).ToArray();
         var preferred = string.IsNullOrWhiteSpace(policy.Model.DefaultModelId)
-            ? candidates.FirstOrDefault(model => StringComparer.OrdinalIgnoreCase.Equals(model.Name, result.PreferredModelName))?.Name
+            ? candidates.FirstOrDefault(model => model.Name == result.PreferredModelName)?.Name
             : candidates.FirstOrDefault(model =>
                 StringComparer.OrdinalIgnoreCase.Equals(model.Name, policy.Model.DefaultModelId) ||
                 model.ProviderIdentity is { } identity &&
@@ -158,7 +158,13 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             : configured && candidates.Count == 0
                 ? "No currently available model satisfies this Space's effective model policy."
                 : null;
-        return new(candidates, preferred, missingConfiguredDefault || configured && candidates.Count == 0, notice);
+        // A known Home choice filtered out by this Space is not permission
+        // to start using the first unrelated provider in the list.
+        var missingHomeChoice = string.IsNullOrWhiteSpace(policy.Model.DefaultModelId) &&
+            !string.IsNullOrWhiteSpace(result.PreferredModelName) && preferred is null;
+        return new(candidates, preferred, result.PreventImplicitFallback || missingHomeChoice ||
+            missingConfiguredDefault || configured && candidates.Count == 0, notice ?? (missingHomeChoice
+                ? "The selected model is unavailable in this Space. Choose an eligible model." : result.PolicyNotice));
     }
 
     private async Task<ModelDescriptor> RequireEligibleModelAsync(ModelDescriptor selected, CancellationToken cancellationToken)
