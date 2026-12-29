@@ -54,14 +54,32 @@ public sealed partial class ChatComposerBindings
         switch (path)
         {
             case "Composer.PermissionsExpanded": value = _permissionsExpanded; return true;
+            case "Composer.ShowMainOptions": value = !_permissionsExpanded; return true;
+            case "Composer.ActionChoiceLabel":
+                value = _draftActionMode switch
+                {
+                    Haven.Core.ChatActionMode.JustChat => "Just chat",
+                    Haven.Core.ChatActionMode.AllowBasicActions => "Basic actions",
+                    Haven.Core.ChatActionMode.AllowAllActions => "All actions",
+                    _ => "Unavailable"
+                };
+                return true;
+            case "Composer.PresentationScope":
+                value = _source is ChatSpaceComposerSource
+                    ? _openingBranchOptions is not null
+                        ? "This preference applies in Single Model. Team and Swarm use text."
+                        : "Visual replies are available in Single Model."
+                    : "Applies to future responses in this chat.";
+                return true;
             case "Composer.ShowApprovalMenu": value = HasApprovalMenu; return true;
             case "Composer.ShowConversationOptions": value = !HasApprovalMenu; return true;
-            // Keep the warning and save controls visible for pending edits, even
-            // after the permissions section is collapsed. An untouched collapsed
-            // section should not occupy the bottom of the conversation panel.
+            // Both views share the original staged choices and save action.
+            // Back only changes what is shown, never the opening receipt.
             case "Composer.ShowPermissionFooter":
                 value = !HasApprovalMenu && (_permissionsExpanded || PendingOptions || _optionsSaveProblem is not null); return true;
-            case "Composer.OptionsTitle": value = HasApprovalMenu ? "Permissions" : "Options"; return true;
+            case "Composer.OptionsTitle":
+                value = HasApprovalMenu ? "Permissions" : _permissionsExpanded ? "Allowed actions" : "Options";
+                return true;
             case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 348d : 400d; return true;
             case "Composer.CanSetApproval": value = CanSetApproval; return true;
             case "Composer.ApprovalStatus":
@@ -83,7 +101,9 @@ public sealed partial class ChatComposerBindings
                     }
                     : "avares://Haven/Assets/composer-permissions.svg";
                 return true;
-            case "Composer.PermissionsHeading": value = _permissionsExpanded ? "Permissions  ▾" : "Permissions  ▸"; return true;
+            case "Composer.PermissionsHeading":
+                value = _permissionsExpanded ? "Back to options" : "Allowed actions";
+                return true;
             case "Composer.PermissionLabel":
                 if (_source.ConversationActions?.Current is { SupportsApprovalPolicy: true } current)
                 {
