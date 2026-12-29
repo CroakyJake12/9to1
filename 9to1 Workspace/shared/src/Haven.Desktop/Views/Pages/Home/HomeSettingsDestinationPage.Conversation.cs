@@ -16,11 +16,20 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("ContentWidthAvailable", ConversationPreferences is not null);
         _bindings.Set("ContentWidthValue", (double)selected);
         _bindings.Set("CanSetContentWidth", CanSetContentWidth);
-        foreach (var option in Enum.GetValues<ConversationWidth>())
-            _bindings.Set("ContentWidth" + option, selected == option);
         _bindings.Set("ContentWidthHint", _widthMessage.Length != 0 ? _widthMessage :
             ConversationPreferences?.Current is null ? "Reopen Settings to read this preference." :
             "Adjust the width of pages, editors and conversations across 9to1.");
+    }
+
+    private void ShowWidthChoice(double value)
+    {
+        if (!double.IsFinite(value)) return;
+        var selected = (ConversationWidth)(int)Math.Clamp(Math.Round(value), 0, 2);
+        HomeSettingsInputs.SetChoices(_bindings, "ContentWidthOptions", Enum.GetValues<ConversationWidth>().Select(width =>
+            new Dictionary<string, object?>
+            {
+                ["Name"] = width.ToString(), ["Target"] = width.ToString(), ["IsSelected"] = selected == width
+            }).ToArray());
     }
 
     private void PublishWidth()

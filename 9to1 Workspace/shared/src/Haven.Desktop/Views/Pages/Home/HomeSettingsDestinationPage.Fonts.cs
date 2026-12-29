@@ -166,9 +166,14 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("FontRevertLabel", FontConflict ? "Reload saved fonts" : "Cancel");
         _bindings.Set("FontCanReset", FontActionAvailable("Fonts.Default"));
         _bindings.Set("FontSelectLabel", "Choose a font for " + _fontSlot.ToLowerInvariant() + " text");
-        _bindings.Set("FontsAll", _fontScope == "All");
-        _bindings.Set("FontsInstalled", _fontScope == "Installed");
-        _bindings.Set("FontsAdded", _fontScope == "Added");
+        _bindings.Set("FontCanFilter", CanEditFonts);
+        HomeSettingsInputs.SetChoices(_bindings, "FontSources", new[] { "All", "Installed", "Added" }.Select(source =>
+            new Dictionary<string, object?>
+            {
+                ["Name"] = source == "Added" ? "Added to 9to1" : source,
+                ["Target"] = "Fonts." + source,
+                ["IsSelected"] = _fontScope == source
+            }).ToArray());
         if (!visible)
         {
             _bindings.Set("FontRoles", Array.Empty<object>());

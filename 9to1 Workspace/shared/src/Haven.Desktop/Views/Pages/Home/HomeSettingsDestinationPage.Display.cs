@@ -16,6 +16,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void AttachLiveDisplay()
     {
+        if (_bindings.Get("ContentWidthValue") is double width) ShowWidthChoice(width);
         _bindings.Set("HomeDisplaySaveFailed", false);
         _bindings.Set("HomeDisplaySaveAction", "Retry saving display settings");
         _bindings.Set("HomeDisplayStatus", "Changes preview immediately and save when you finish adjusting.");
@@ -28,6 +29,11 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void OnDisplayDraftChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == "ContentWidthValue" && _bindings.Get("ContentWidthValue") is double width)
+        {
+            ShowWidthChoice(width);
+            return;
+        }
         if (_applyingDisplayBindings || !_active || !IsAlive || IsBusy || _unavailable ||
             args.PropertyName is not ("HomeBrightness" or "HomeColourContrast") ||
             _bindings.Get("HomeDisplayLevelsAvailable") is not true) return;
