@@ -128,19 +128,29 @@ internal sealed class SpaceLayoutEditorPage : UserControl, IDisposable
         root.SetValue(HavenProperties.Gap, HavenLength.Px(10));
         root.SetValue(HavenProperties.Background, "Surface");
 
-        var header = new Container { Name = "Spaces.Layout.Header", Layout = HavenLayout.Horizontal };
+        // The graph is also embedded in the Builder's width-constrained content column.
+        // Keep long Space names independent of the commands, and let the same commands
+        // reflow within the available width instead of clipping at the scene's edge.
+        var header = new Container { Name = "Spaces.Layout.Header", Layout = HavenLayout.Vertical };
         header.SetValue(HavenProperties.Row, 0);
         header.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         header.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        var title = new HavenText($"{space.Name} · user-message logic") { Level = TextLevel.H1 };
-        title.SetValue(HavenProperties.Width, HavenLength.Fr(1));
+        var title = new HavenText($"{space.Name} · user-message logic")
+        {
+            Level = onDraftChanged is null ? TextLevel.H1 : TextLevel.H2
+        };
+        title.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        var actions = new Container { Name = "Spaces.Layout.HeaderActions", Layout = HavenLayout.Wrap };
+        actions.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        actions.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         DeleteSelection = ActionButton("Spaces.Layout.Delete", "trash", "Delete selected");
         ResetView = ActionButton("Spaces.Layout.ResetView", "maximize", "Reset view");
         Save = ActionButton("Spaces.Layout.Save", "save", onDraftChanged is null ? "Save layout" : "Validate graph", ButtonVariant.Primary);
         header.Add(title);
-        header.Add(DeleteSelection);
-        header.Add(ResetView);
-        header.Add(Save);
+        actions.Add(DeleteSelection);
+        actions.Add(ResetView);
+        actions.Add(Save);
+        header.Add(actions);
         root.Add(header);
 
         var palette = new Container { Name = "Spaces.Layout.UserMessagePalette", Layout = HavenLayout.Wrap };
