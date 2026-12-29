@@ -26,6 +26,7 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable,
     private readonly Guid? _containerId;
     private readonly Func<Task> _startOneTimeTask;
     private readonly Func<string, Task> _runTask;
+    private readonly Func<NativeAutomationsPage, Func<bool>, Task<string?>>? _openOriginalTasks;
     private readonly DeviceActionRouter? _deviceActions;
     private readonly IAutomationGraphAiEditor? _graphAiEditor;
     private readonly ReusableDeviceWorkflowRunner? _workflowRunner;
@@ -58,12 +59,23 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable,
         Func<Task> startOneTimeTask,
         Func<string, Task> runTask,
         IVersionedSettingsStore? versionedSettings = null)
+        : this(tasks, automations, containerId, startOneTimeTask, runTask, versionedSettings, null) { }
+
+    internal NativeAutomationsPage(
+        IWorkspaceStateRepository tasks,
+        IAutomationRepository automations,
+        Guid? containerId,
+        Func<Task> startOneTimeTask,
+        Func<string, Task> runTask,
+        IVersionedSettingsStore? versionedSettings,
+        Func<NativeAutomationsPage, Func<bool>, Task<string?>>? openOriginalTasks)
     {
         _tasks = tasks ?? throw new ArgumentNullException(nameof(tasks));
         _automations = automations ?? throw new ArgumentNullException(nameof(automations));
         _containerId = containerId;
         _startOneTimeTask = startOneTimeTask ?? throw new ArgumentNullException(nameof(startOneTimeTask));
         _runTask = runTask ?? throw new ArgumentNullException(nameof(runTask));
+        _openOriginalTasks = openOriginalTasks;
         _originalTestHistorySettings = versionedSettings;
         _historySettings = versionedSettings ?? Haven.Desktop.App.Services?.GetService(typeof(IVersionedSettingsStore)) as IVersionedSettingsStore;
         _deviceActions = Haven.Desktop.App.Services?.GetService(typeof(DeviceActionRouter)) as DeviceActionRouter;
@@ -76,7 +88,7 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable,
         // exact protected ownership read or atomic paired reusable/schedule commit.
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         _scene = new AutomationsHavenScene(DefinitionWriteRefusal, OwnOriginalSceneCallback,
-            DemandOriginalScenePublication, CanConfirmLocalDiscard);
+            DemandOriginalScenePublication, CanConfirmLocalDiscard, _openOriginalTasks is not null);
         _sceneHost = new HavenSceneControl { Root = _scene.Root };
         Content = _sceneHost;
         Background = Brushes.Transparent;
@@ -736,11 +748,24 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable,
         var epoch = _scene.DashboardEpoch;
         bool Current() => CanPublish() && _scene.IsCurrentDashboard(epoch);
         if (!Current()) return;
-        try { await ObserveAsync(_startOneTimeTask); }
+        try
+        {
+            if (_openOriginalTasks is { } open)
+            {
+                // This explicitly named navigation only opens the genuine Tasks
+                // dashboard; its own Blank/Delegate actions retain new-work
+                // admission. Never substitute the old raw task handoff after
+                // this bound owner's refusal or loss of source.
+                var refusal = await ObserveAsync(() => open(this, Current));
+                if (refusal is not null && Current()) _scene.SetStatus(refusal, true);
+            }
+            else await ObserveAsync(_startOneTimeTask); // Unbound legacy behavior is unchanged.
+        }
         catch (Exception error)
         {
             RequireOriginal().Retain(error);
-            if (Current()) _scene.SetStatus("The one-time task could not be opened: " + error.Message, true);
+            if (Current()) _scene.SetStatus((_openOriginalTasks is null
+                ? "The one-time task could not be opened: " : "The Tasks dashboard could not be opened: ") + error.Message, true);
         }
     }
 

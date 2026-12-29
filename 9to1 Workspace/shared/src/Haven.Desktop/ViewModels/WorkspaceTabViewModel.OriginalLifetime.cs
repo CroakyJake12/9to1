@@ -29,6 +29,12 @@ public sealed partial class WorkspaceTabViewModel
         .Concat(_abandonedOriginalPages).Concat(_admittedNavigationPages)
         .Distinct(ReferenceEqualityComparer.Instance).ToArray();
 
+    // Observe the actual navigation seal, not a late child token or UI flag.
+    internal bool IsOriginalNavigationCurrent
+    {
+        get { lock (_originalRetirementGate) return _originalRetirementPages is null; }
+    }
+
     private void DemandOriginalNavigationAdmission()
     {
         lock (_originalRetirementGate)

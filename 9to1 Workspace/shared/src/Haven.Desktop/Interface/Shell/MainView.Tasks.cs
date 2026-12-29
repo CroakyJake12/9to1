@@ -52,13 +52,22 @@ public sealed partial class MainView
             return;
         }
 
+        Func<NativeAutomationsPage, Func<bool>, Task<string?>>? openOriginalTasks = null;
+#if !ANDROID
+        // Only the actual primary Home composition has this maintained route.
+        // Keep the old unbound behavior until those hosts have real admission.
+        if (_canonicalSpaceRoutes is { } routes && _originalTeamChatHost is { } host &&
+            ReferenceEquals(host.Registry, _spaceRegistry))
+            openOriginalTasks = (source, current) => OpenOriginalTasksFromAutomationAsync(routes, host, source, current);
+#endif
         var page = new NativeAutomationsPage(
             _workspaceState,
             _automations,
             containerId,
             StartOneTimeTaskAsync,
             InvokeTaskAsync,
-            _versionedSettings);
+            _versionedSettings,
+            openOriginalTasks);
 
         AddOrSelectTab(
             key,

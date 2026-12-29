@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
@@ -6,6 +7,8 @@ using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.Development;
 using Haven.Desktop.Views.Pages.Tasks;
+using Haven.Desktop.Views.Shell.NativePresentation;
+using Haven.Desktop.ViewModels;
 using HavenOS.Apps.Dev;
 using HavenOS.Apps.Spaces.Development;
 using HavenOS.Apps.Spaces.Tasks;
@@ -54,26 +57,37 @@ public sealed partial class MainView
     private Task OpenOriginalCanonicalTaskDashboardAsync(DesktopOriginalWorkLifetime.Original original) =>
         OpenOriginalCanonicalTaskDashboardAsync(original, SpaceRegistry.TasksSpaceId);
 
-    private async Task OpenOriginalCanonicalTaskDashboardAsync(DesktopOriginalWorkLifetime.Original original, Guid actualSpaceId)
+    // An already admitted caller may explicitly navigate to the canonical
+    // dashboard without issuing a new-work intent. Its source-specific checks
+    // never replace the enclosing shell owner's lifetime guard.
+    private sealed record OriginalTaskDashboardNavigation(CanonicalSpaceRoutes Routes, SpaceDefinition Space,
+        Func<bool> SourceCurrent, Func<Task<bool>> RevalidateBeforeMount,
+        Func<SpaceTasksDashboardPage, bool> DestinationOwnerCurrent);
+
+    private async Task<bool> OpenOriginalCanonicalTaskDashboardAsync(DesktopOriginalWorkLifetime.Original original,
+        Guid actualSpaceId, OriginalTaskDashboardNavigation? navigation = null)
     {
         var routes = _canonicalSpaceRoutes ?? throw new InvalidOperationException("The original Space task services are unconfigured.");
-        original.BindPublicationGuard(() => !IsDisposed);
+        if (navigation is null) original.BindPublicationGuard(() => !IsDisposed);
+        else if (!ReferenceEquals(navigation.Routes, routes) || navigation.Space.Id != actualSpaceId ||
+            !navigation.SourceCurrent()) return false;
         original.DemandPublication();
         // A maintained built-in ID selects an existing stored Space, never a ContextId.
-        var actualSpace = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+        var actualSpace = navigation?.Space ?? await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
             () => SpacesRegistry.ReadExistingAsync(actualSpaceId, original.Token)));
         if (actualSpace is null || actualSpace.IsArchived)
             throw new InvalidOperationException("The actual stored Tasks Space is unavailable; initialize it through its existing owner.");
-        await PublishOriginalCanonicalTabAsync(original, () =>
+
+        // Both navigation routes acquire the same actual dashboard and
+        // existing explicit new-work binding; neither creates a Task or chat.
+        SpaceTasksDashboardPage CreateDashboard(Action<SpaceTasksDashboardPage>? capture = null)
         {
-            var key = $"space-tasks-{actualSpace.Id:N}";
-            var existing = OpenTabs.FirstOrDefault(tab => tab.Key == key);
-            if (existing is not null) { SelectedTab = existing; return; }
             DemandCanonicalPageAcquisition();
             var page = new SpaceTasksDashboardPage(routes.Source, routes.Canonical, actualSpace.Id,
                 observation => OpenOriginalCanonicalTaskAsync(observation), null, null, _preferences,
                 observation => OpenOriginalAuthorizedTaskAsync(observation));
             RetainOriginalCanonicalPage(page); // Before any tab/property/activation callback.
+            capture?.Invoke(page);
 #if !ANDROID
             // The originating dashboard's actual registered Space is a fixed
             // creation witness, including when its list displays All Tasks.
@@ -84,11 +98,204 @@ public sealed partial class MainView
                 page.BindOriginalScopedNewWork((dashboard, intent) =>
                     OpenOriginalExplicitTaskAsync(routes, actualSpace, dashboard, intent));
 #endif
+            return page;
+        }
+
+        var key = $"space-tasks-{actualSpace.Id:N}";
+        if (navigation is null)
+        {
+            // Preserve the maintained Tasks rail/Space-manager entry unchanged.
+            await PublishOriginalCanonicalTabAsync(original, () =>
+            {
+                var existing = OpenTabs.FirstOrDefault(tab => tab.Key == key);
+                if (existing is not null) { SelectedTab = existing; return; }
+                var page = CreateDashboard();
+                original.DemandPublication();
+                AddOrSelectTab(key, "9to1 Tasks", page, true, HavenSurface.Tasks, forceNewTab: true);
+                // ApplySelectedTab owns the one actual ActivateAsync; never activate twice.
+            });
+            return true;
+        }
+
+        Dispatcher.UIThread.VerifyAccess();
+        bool SameKey(WorkspaceTabViewModel tab) => tab.Key.Equals(key, StringComparison.OrdinalIgnoreCase);
+        bool SameBinding(SpaceTasksDashboardPage page) =>
+            _canonicalSpaceTaskPages.Any(retained => ReferenceEquals(retained, page)) &&
+            page.HasOriginalDashboardBinding(routes.Source, routes.Canonical, actualSpace.Id, _preferences);
+        bool SameTab(WorkspaceTabViewModel tab, SpaceTasksDashboardPage page) =>
+            OpenTabs.Contains(tab) && tab.IsOriginalNavigationCurrent && !ReferenceEquals(_secondaryTab, tab) &&
+            SameKey(tab) && tab.Surface == HavenSurface.Tasks && ReferenceEquals(tab.Page, page) && SameBinding(page);
+        bool DestinationCurrent(WorkspaceTabViewModel tab, SpaceTasksDashboardPage page) =>
+            original.IsPublicationCurrent && navigation.DestinationOwnerCurrent(page) && SameTab(tab, page) &&
+            OpenTabs.Count(SameKey) == 1 && ReferenceEquals(SelectedTab, tab) && ReferenceEquals(CurrentPage, page) &&
+            ReferenceEquals(PageContent?.Content, page);
+
+        if (!await navigation.RevalidateBeforeMount() || !navigation.SourceCurrent()) return false;
+        var matching = OpenTabs.Where(SameKey).ToArray();
+        if (matching.Length > 1) return false;
+        if (matching.Length == 1)
+        {
+            var tab = matching[0];
+            if (tab.Page is not SpaceTasksDashboardPage page || !SameTab(tab, page)) return false;
             original.DemandPublication();
-            AddOrSelectTab(key, "9to1 Tasks", page, true, HavenSurface.Tasks, forceNewTab: true);
-            // ApplySelectedTab owns the one actual ActivateAsync; never activate twice.
+            // Select only this actual unsealed retained dashboard, never the
+            // similarly named unrelated tab that AddOrSelectTab could replace.
+            AcquireOriginalShellSynchronous(original, () => { SelectedTab = tab; return true; });
+            return DestinationCurrent(tab, page);
+        }
+
+        SpaceTasksDashboardPage? acquired = null;
+        bool publicationAttempted = false;
+        try
+        {
+            if (!navigation.SourceCurrent()) return false;
+            var page = AcquireOriginalShellSynchronous(original, () => CreateDashboard(actual => acquired = actual));
+            // Construction can reenter. Join fresh scope/profile/Task actor
+            // observations again before the same synchronous UI mount.
+            if (!await navigation.RevalidateBeforeMount() || !navigation.SourceCurrent() ||
+                !SameBinding(page) || OpenTabs.Any(SameKey)) return false;
+            original.DemandPublication();
+            publicationAttempted = true;
+            AcquireOriginalShellSynchronous(original, () =>
+            {
+                AddOrSelectTab(key, "9to1 Tasks", page, true, HavenSurface.Tasks, forceNewTab: true);
+                return true;
+            });
+            return SelectedTab is { } destination && DestinationCurrent(destination, page);
+        }
+        finally
+        {
+            // Only a definitely unpublished control is retired here. A
+            // partially attempted mount stays in the actual shell cohort.
+            if (acquired is { } page && !publicationAttempted)
+                await original.AwaitAsync(AcquireOriginalShellSynchronous(original, page.CloseAndDrainAsync));
+        }
+    }
+
+#if !ANDROID
+    private Task<string?> OpenOriginalTasksFromAutomationAsync(CanonicalSpaceRoutes routes, OriginalTeamChatHost host,
+        NativeAutomationsPage source, Func<bool> intentCurrent)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        const string unavailable = "Tasks navigation is unavailable or the original view changed. No new task was created. Check Home and reopen Automations.";
+        if (IsDisposed || _originalShellWork.IsRetiring || !intentCurrent()) return Task.FromResult<string?>(unavailable);
+        return _originalShellWork.RunAsync<string?>(async original =>
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (SelectedTab is not { } sourceTab ||
+                host.Provider.GetService<HostLocalTaskActorSource>() is not { } actorSource ||
+                host.Provider.GetService<TaskRunPermissionAuthority>() is not { } authority)
+                return unavailable;
+            var edition = _edition;
+            // This guard remains valid across the intended change of tab.
+            // Withdrawn presentation is an expected refusal checked separately
+            // before each read and mount, not a synthetic original-work fault.
+            original.BindPublicationGuard(() => !IsDisposed && !host.AppLifetime.IsCancellationRequested &&
+                !host.WindowLifetime.IsCancellationRequested);
+            using var linked = original.CreateOwnedLinkedScope(host.AppLifetime, host.WindowLifetime);
+            var token = linked.Token;
+            bool CompositionCurrent()
+            {
+                Dispatcher.UIThread.VerifyAccess();
+                return original.IsPublicationCurrent && !IsSplitView && _edition == edition &&
+                    IsOriginalTeamChatHomeCurrent(host) && ReferenceEquals(_canonicalSpaceRoutes, routes) &&
+                    ReferenceEquals(_spaceRegistry, host.Registry) && host.Registry.HasOriginalSettingsStore(_versionedSettings) &&
+                    ReferenceEquals(host.Provider.GetService<SpaceRegistry>(), host.Registry) &&
+                    ReferenceEquals(host.Provider.GetService<IConversationRepository>(), _conversations) &&
+                    ReferenceEquals(host.Provider.GetService<UserPreferencesService>(), _preferences) &&
+                    ReferenceEquals(host.Provider.GetService<TaskExecutionCoordinator>(), routes.Canonical) &&
+                    ReferenceEquals(host.Provider.GetService<HostLocalTaskActorSource>(), actorSource) &&
+                    ReferenceEquals(host.Provider.GetService<TaskRunPermissionAuthority>(), authority) &&
+                    routes.Canonical.HasAttemptAuthority && routes.Canonical.HasOriginalAdmissionAuthority(authority);
+            }
+            bool SourceCurrent() => CompositionCurrent() && intentCurrent() && sourceTab.IsOriginalNavigationCurrent &&
+                OpenTabs.Contains(sourceTab) && ReferenceEquals(SelectedTab, sourceTab) &&
+                sourceTab.Surface == HavenSurface.Automations && ReferenceEquals(sourceTab.Page, source) &&
+                ReferenceEquals(CurrentPage, source) && ReferenceEquals(PageContent?.Content, source) &&
+                ReferenceEquals(TopLevel.GetTopLevel(source), host.Window);
+
+            if (!SourceCurrent()) return unavailable;
+            var homeRevision = host.Home.Runtime.Current.Revision;
+            void OwnSource(Action action) => AcquireOriginalShellSynchronous(original, () => { action(); return true; });
+            void RetainSource(Task actual) => _ = original.AwaitAsync(actual);
+            static bool ValidLocalActor(AuthenticatedResourceActor? actor) => actor is not null &&
+                actor.AccountId is null && actor.OrganisationId is null &&
+                !string.IsNullOrWhiteSpace(actor.ActorId) && !string.IsNullOrWhiteSpace(actor.ProfileId) &&
+                !string.IsNullOrWhiteSpace(actor.AuthenticationRevision);
+
+            async Task<AuthenticatedResourceActor?> ReadHomeActorAsync()
+            {
+                if (!SourceCurrent() || host.Home.Runtime.Current.Revision != homeRevision) return null;
+                var stored = await original.AwaitAsync(AcquireOriginalShellSynchronous(original, () => host.Home.StateStore.ReadAsync(token)));
+                if (!stored.IsSuccess || stored.State is null)
+                    throw new InvalidDataException("The original Home profile state is unavailable; preserve it for recovery.");
+                // The same existing-profile admission as the scoped Tasks
+                // owner. Never create an absent local identity for navigation.
+                if (!SourceCurrent() || stored.State.Records.Count(row => row.RecordId == "home.local-profile") != 1) return null;
+                var actor = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Home.Profiles.GetCurrentAsync(OwnSource, RetainSource, token).AsTask()));
+                if (!ValidLocalActor(actor) || !SourceCurrent()) return null;
+                var allowed = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Home.Profiles.CheckAsync(stored.State, actor!, HomeStateCommitPhase.Publication,
+                        OwnSource, RetainSource, token).AsTask()));
+                return allowed && SourceCurrent() && host.Home.Runtime.Current.Revision == homeRevision ? actor : null;
+            }
+
+            var homeActor = await ReadHomeActorAsync();
+            if (homeActor is null || !SourceCurrent()) return unavailable;
+            var taskObservation = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => routes.Canonical.ObserveOriginalTaskActorWithinSourceAsync(OwnSource, RetainSource, token)));
+            if (!SourceCurrent() || !taskObservation.IsConfigured || !ValidLocalActor(taskObservation.Actor) ||
+                !routes.Canonical.IsIssuedOriginalTaskActorObservation(taskObservation, actorSource)) return unavailable;
+            var taskActor = taskObservation.Actor!;
+            var readiness = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => WindowsHomeSameProcessRuntimeObservation.CheckAsync(host.Provider, host.Home,
+                    host.AppLifetime, host.WindowLifetime, OwnSource, original.DemandPublication, token)));
+            bool ReadyNow() => CompositionCurrent() && readiness.State == CuiSceneAvailabilityState.Ready &&
+                host.Home.Runtime.Current.Revision == homeRevision &&
+                WindowsHomeSameProcessRuntimeObservation.RevalidateBeforePublication(host.Provider, host.Home, readiness).State
+                    == CuiSceneAvailabilityState.Ready;
+            async Task<bool> SameTaskActorAtBoundaryAsync()
+            {
+                if (!SourceCurrent() || !ReadyNow()) return false;
+                // The actual configured OS actor observation is synchronous.
+                // A delayed observation is joined/refused, not a later hidden
+                // tab publication after the user changed the presentation.
+                var actual = AcquireOriginalShellSynchronous(original, () => actorSource.GetCurrentAsync(token).AsTask());
+                var synchronous = actual.IsCompletedSuccessfully;
+                var actor = await original.AwaitAsync(actual);
+                return synchronous && actor == taskActor && SourceCurrent() && ReadyNow();
+            }
+            if (!SourceCurrent() || !ReadyNow() || await ReadHomeActorAsync() != homeActor ||
+                !await SameTaskActorAtBoundaryAsync()) return unavailable;
+
+            // The named Open Tasks action chooses the maintained built-in
+            // dashboard, not a Task/Run, container or inferred conversation.
+            var observedSpace = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => host.Registry.ReadExistingAsync(SpaceRegistry.TasksSpaceId, token)));
+            if (observedSpace is not { IsBuiltIn: true, IsArchived: false, Kind: SpaceKind.Tasks } ||
+                observedSpace.Id != SpaceRegistry.TasksSpaceId || !SourceCurrent() || !ReadyNow()) return unavailable;
+
+            async Task<bool> RevalidateBeforeMount()
+            {
+                if (!SourceCurrent() || !ReadyNow() || await ReadHomeActorAsync() != homeActor ||
+                    !await SameTaskActorAtBoundaryAsync()) return false;
+                var fresh = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                    () => host.Registry.ReadExistingAsync(observedSpace.Id, token)));
+                if (fresh is not { IsBuiltIn: true, IsArchived: false, Kind: SpaceKind.Tasks } ||
+                    fresh.Id != observedSpace.Id || fresh.Revision != observedSpace.Revision ||
+                    !SourceCurrent() || !ReadyNow()) return false;
+                return await SameTaskActorAtBoundaryAsync();
+            }
+
+            var navigation = new OriginalTaskDashboardNavigation(routes, observedSpace,
+                () => SourceCurrent() && ReadyNow(), RevalidateBeforeMount,
+                page => ReadyNow() && ReferenceEquals(TopLevel.GetTopLevel(page), host.Window));
+            return await OpenOriginalCanonicalTaskDashboardAsync(original, observedSpace.Id, navigation)
+                ? null : unavailable;
         });
     }
+#endif
 
     private Task OpenOriginalCanonicalTaskAsync(SpaceTaskObservation captured) =>
         _originalShellWork.RunAsync(original => OpenOriginalCanonicalTaskAsync(original, captured));

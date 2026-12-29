@@ -37,6 +37,7 @@ internal sealed partial class AutomationsHavenScene : IDisposable
     private readonly Action<Action>? _originalCallbackOwner;
     private readonly Action? _demandOriginalPublication;
     private readonly Func<bool>? _canConfirmLocalDiscard;
+    private readonly bool _opensOriginalTaskDashboard;
 
     public AutomationsHavenScene() : this(null) { }
 
@@ -45,11 +46,16 @@ internal sealed partial class AutomationsHavenScene : IDisposable
 
     internal AutomationsHavenScene(string? definitionWriteRefusal, Action<Action>? originalCallbackOwner,
         Action? demandOriginalPublication, Func<bool>? canConfirmLocalDiscard)
+        : this(definitionWriteRefusal, originalCallbackOwner, demandOriginalPublication, canConfirmLocalDiscard, false) { }
+
+    internal AutomationsHavenScene(string? definitionWriteRefusal, Action<Action>? originalCallbackOwner,
+        Action? demandOriginalPublication, Func<bool>? canConfirmLocalDiscard, bool opensOriginalTaskDashboard)
     {
         _definitionWriteRefusal = definitionWriteRefusal;
         _originalCallbackOwner = originalCallbackOwner;
         _demandOriginalPublication = demandOriginalPublication;
         _canConfirmLocalDiscard = canConfirmLocalDiscard;
+        _opensOriginalTaskDashboard = opensOriginalTaskDashboard;
         Root = new Page { Name = "Automations.Root", Layout = HavenLayout.Overlay };
         Root.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         Root.SetValue(HavenProperties.Height, HavenLength.Percent(100));
@@ -203,7 +209,8 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         var headerActions = new Container { Layout = HavenLayout.Wrap };
         headerActions.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         headerActions.Add(refresh);
-        var oneTime = ActionButton("Automations.OpenTasks", "One-time task", ButtonVariant.Secondary, (_, _) => OpenTasksRequested?.Invoke(this, EventArgs.Empty));
+        var oneTime = ActionButton("Automations.OpenTasks", _opensOriginalTaskDashboard ? "Open Tasks" : "One-time task",
+            ButtonVariant.Secondary, (_, _) => OpenTasksRequested?.Invoke(this, EventArgs.Empty));
         headerActions.Add(oneTime);
         headerActions.Add(ActionButton("Automations.New", _definitionWriteRefusal is null ? "+ New workflow" : "Test new graph",
             ButtonVariant.Primary, (_, _) => NewWorkflowRequested?.Invoke(this, EventArgs.Empty)));

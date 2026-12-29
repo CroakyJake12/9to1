@@ -102,6 +102,19 @@ public sealed class SpaceTasksDashboardPage : UserControl, IActivatablePage, IDi
         _shownScope = actualSpaceId == SpaceRegistry.TasksSpaceId ? actualPreferences.ShownTasks : TaskShownScope.TaskSpaceOnly;
     }
 
+    // Observe the exact retained dashboard owner without activating, changing
+    // selection, or issuing a new-work intent. A similarly named tab is not
+    // sufficient evidence of this native composition.
+    internal bool HasOriginalDashboardBinding(SpaceTaskWorkspaceService source, TaskExecutionCoordinator canonical,
+        Guid actualSpaceId, UserPreferencesService preferences)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+            return !_work.IsRetiring && ReferenceEquals(Content, Scene) &&
+                ReferenceEquals(_source, source) && ReferenceEquals(_canonical, canonical) &&
+                _spaceId == actualSpaceId && ReferenceEquals(_preferences, preferences);
+    }
+
     internal void BindOriginalScopedNewWork(Func<SpaceTasksDashboardPage, OriginalNewWorkIntent, Task<string?>> opener)
     {
         Dispatcher.UIThread.VerifyAccess();
