@@ -93,6 +93,25 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private int _lastMouseModifiers;
     private readonly HashSet<string> _suppressedKeyUps = new(StringComparer.Ordinal);
 
+    // Popup diagnostics observe only the exact existing owner and never mint
+    // admission. Browser-root counts are deliveries to THIS tab's observer,
+    // not browser popup counts; openerless or foreign targets are unattributed.
+    // Retain only bounded IDs whose original targetCreated named our opener;
+    // never retain or print URL text, names, feature strings or actor guesses.
+    private const int MaxObservedPopupTargets = 64;
+    private const int MaxPopupObservationReports = 24;
+    private readonly object _popupObservationGate = new();
+    private readonly HashSet<string> _observedPopupTargets = new(StringComparer.Ordinal);
+    private enum PopupUrlKind { Missing, Empty, Blank, WebScheme, Other, Malformed, Oversize, Count }
+    private readonly long[] _popupCreatedUrl = new long[(int)PopupUrlKind.Count];
+    private readonly long[] _popupChangedUrl = new long[(int)PopupUrlKind.Count];
+    private long _popupIntent, _popupRootCreated, _popupRootMalformed, _popupRootSelf;
+    private long _popupNoOpenerPage, _popupNoOpenerOther, _popupForeignOpener, _popupExactOpener;
+    private long _popupExactPage, _popupExactOtherType, _popupExactMissingType, _popupUntracked, _popupDuplicate;
+    private long _popupKnownChanged, _popupKnownChangedNoOpener, _popupKnownChangedOtherOpener, _popupKnownDestroyed;
+    private long _popupCloseIssued, _popupCloseTrue, _popupCloseFalse, _popupCloseResultUnknown, _popupCloseFault;
+    private int _popupObservationReports;
+
     // Bounded set of known lifecycle events we care about for stall diagnosis. Only
     // these are recorded/emitted, so the diagnostic dictionary never grows with
     // arbitrary/unrelated method keys.
@@ -564,10 +583,32 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if (e.SessionId is null)
         {
             // Browser-level events are not attached to a page session.
-            if (e.Method == "Target.targetCreated") HandleTargetCreated(e.Params);
+            if (e.Method == "Target.targetCreated")
+            {
+                // The existing original handling/close is not held behind
+                // diagnostic parsing or logging. Never mask its real failure.
+                try { HandleTargetCreated(e.Params); }
+                finally
+                {
+                    try { ObservePopupTargetCreated(e.Params); }
+                    catch { /* observation alone cannot affect the original handling */ }
+                }
+            }
+            else if (e.Method is "Target.targetInfoChanged" or "Target.targetDestroyed")
+            {
+                try { ObserveKnownPopupLifetime(e.Method, e.Params); }
+                catch { /* observation alone cannot fault the shared receive loop */ }
+            }
             return;
         }
         if (e.SessionId != _sessionId) return;
+        if (e.Method == "Page.windowOpen")
+        {
+            // This is an intent event on the original page session only; it
+            // supplies no target receipt or trusted actor and does not admit one.
+            lock (_popupObservationGate) ++_popupIntent;
+            ReportPopupObservation("page-intent");
+        }
         // Record the first occurrence of each known owned lifecycle event (name +
         // count only; never URL/params/body) so a white-viewport stall can be pinned
         // to whether navigation/load/commit events ever arrive on our session. The
@@ -771,6 +812,125 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         catch { /* history refresh is best-effort and never fatal */ }
     }
 
+    private static string? PopupObservationString(JsonElement value, string property) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(property, out var field) &&
+        field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+
+    private static PopupUrlKind ObservePopupUrlKind(JsonElement info)
+    {
+        var url = PopupObservationString(info, "url");
+        if (url is null) return PopupUrlKind.Missing;
+        if (url.Length == 0) return PopupUrlKind.Empty;
+        if (url.Length > 4096) return PopupUrlKind.Oversize;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address)) return PopupUrlKind.Malformed;
+        if (address.Scheme is "http" or "https") return PopupUrlKind.WebScheme;
+        return string.Equals(address.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase)
+            ? PopupUrlKind.Blank : PopupUrlKind.Other;
+    }
+
+    private void ObservePopupTargetCreated(JsonElement parameters)
+    {
+        lock (_popupObservationGate)
+        {
+            ++_popupRootCreated;
+            if (parameters.ValueKind != JsonValueKind.Object ||
+                !parameters.TryGetProperty("targetInfo", out var info) || info.ValueKind != JsonValueKind.Object)
+                ++_popupRootMalformed;
+            else
+            {
+                var type = PopupObservationString(info, "type");
+                var target = PopupObservationString(info, "targetId");
+                var opener = PopupObservationString(info, "openerId");
+                if (_targetId is not null && target == _targetId) ++_popupRootSelf;
+                else if (string.IsNullOrEmpty(opener))
+                {
+                    // A no-opener page can be a managed bootstrap or something
+                    // else. Count the delivery, not an attributed popup.
+                    if (type == "page") ++_popupNoOpenerPage;
+                    else ++_popupNoOpenerOther;
+                }
+                else if (opener != _targetId) ++_popupForeignOpener;
+                else
+                {
+                    ++_popupExactOpener;
+                    if (type == "page") ++_popupExactPage;
+                    else if (type is null) ++_popupExactMissingType;
+                    else ++_popupExactOtherType;
+                    ++_popupCreatedUrl[(int)ObservePopupUrlKind(info)];
+                    // No unknown or overly large ID is retained; this set has
+                    // no role in the existing closing or adoption decision.
+                    if (string.IsNullOrEmpty(target) || target.Length > 128) ++_popupUntracked;
+                    else if (_observedPopupTargets.Contains(target)) ++_popupDuplicate;
+                    else if (_observedPopupTargets.Count >= MaxObservedPopupTargets) ++_popupUntracked;
+                    else _observedPopupTargets.Add(target);
+                }
+            }
+        }
+        ReportPopupObservation("root-created");
+    }
+
+    private void ObserveKnownPopupLifetime(string method, JsonElement parameters)
+    {
+        if (parameters.ValueKind != JsonValueKind.Object) return;
+        lock (_popupObservationGate)
+        {
+            if (method == "Target.targetDestroyed")
+            {
+                var target = PopupObservationString(parameters, "targetId");
+                if (target is null || !_observedPopupTargets.Remove(target)) return;
+                ++_popupKnownDestroyed;
+            }
+            else
+            {
+                if (!parameters.TryGetProperty("targetInfo", out var info) || info.ValueKind != JsonValueKind.Object) return;
+                var target = PopupObservationString(info, "targetId");
+                if (target is null || !_observedPopupTargets.Contains(target)) return;
+                ++_popupKnownChanged;
+                var opener = PopupObservationString(info, "openerId");
+                if (!string.IsNullOrEmpty(opener) && opener != _targetId)
+                {
+                    ++_popupKnownChangedOtherOpener;
+                    _observedPopupTargets.Remove(target);
+                    // No further attribution after a conflicting owner report.
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(opener)) ++_popupKnownChangedNoOpener;
+                    ++_popupChangedUrl[(int)ObservePopupUrlKind(info)];
+                }
+            }
+        }
+        ReportPopupObservation(method == "Target.targetDestroyed" ? "known-destroyed" : "known-changed");
+    }
+
+    private void ReportPopupObservation(string reason, bool retirement = false)
+    {
+        // Like the existing frame diagnostics, this must not replace an
+        // original protocol outcome, fault the receive loop or stop retirement.
+        try
+        {
+            string line;
+            lock (_popupObservationGate)
+            {
+                if (!retirement && _popupObservationReports >= MaxPopupObservationReports) return;
+                if (!retirement) ++_popupObservationReports;
+                // Only the existing original session/target IDs plus fixed counters.
+                // URL array order: missing, empty, blank, web scheme, other, malformed,
+                // oversize. Web scheme is a category, NOT a policy approval.
+                line = $"Chromium popup observation reason={reason} ownerTarget={_targetId ?? "-"} ownerSession={_sessionId ?? "-"} " +
+                    $"pageIntent={_popupIntent} rootCreatedDeliveries={_popupRootCreated} rootMalformed={_popupRootMalformed} rootSelf={_popupRootSelf} " +
+                    $"rootNoOpenerPage={_popupNoOpenerPage} rootNoOpenerOther={_popupNoOpenerOther} rootForeignOpener={_popupForeignOpener} " +
+                    $"rootExactOpener={_popupExactOpener} exactPage={_popupExactPage} exactOtherType={_popupExactOtherType} exactMissingType={_popupExactMissingType} " +
+                    $"createdUrlKinds={string.Join(",", _popupCreatedUrl)} changedUrlKinds={string.Join(",", _popupChangedUrl)} " +
+                    $"known={_observedPopupTargets.Count} untracked={_popupUntracked} duplicate={_popupDuplicate} " +
+                    $"knownChanged={_popupKnownChanged} changedNoOpener={_popupKnownChangedNoOpener} changedOtherOpener={_popupKnownChangedOtherOpener} knownDestroyed={_popupKnownDestroyed} " +
+                    $"closeIssued={_popupCloseIssued} closeTrue={_popupCloseTrue} closeFalse={_popupCloseFalse} closeResultUnknown={_popupCloseResultUnknown} closeFault={_popupCloseFault}";
+            }
+            EmitDiagnostic(line);
+        }
+        catch { /* diagnostics are best-effort only */ }
+    }
+
     private void HandleTargetCreated(JsonElement parameters)
     {
         if (_targetId is null || _disposed || !parameters.TryGetProperty("targetInfo", out var info)) return;
@@ -838,8 +998,33 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             new Dictionary<string, object?> { ["requestId"] = requestId, ["errorReason"] = reason }, CancellationToken.None));
 
     private void CloseUnmanagedTarget(string targetId) =>
-        _ = QueueInputAsync(() => SendBrowserAsync("Target.closeTarget",
-            new Dictionary<string, object?> { ["targetId"] = targetId }, CancellationToken.None));
+        _ = QueueInputAsync(async () =>
+        {
+            // Observe the SAME existing correlated close command. Success is
+            // a command response, not a Target.targetDestroyed receipt.
+            lock (_popupObservationGate) ++_popupCloseIssued;
+            try
+            {
+                var result = await SendBrowserAsync("Target.closeTarget",
+                    new Dictionary<string, object?> { ["targetId"] = targetId }, CancellationToken.None).ConfigureAwait(false);
+                lock (_popupObservationGate)
+                {
+                    if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("success", out var success))
+                    {
+                        if (success.ValueKind == JsonValueKind.True) ++_popupCloseTrue;
+                        else if (success.ValueKind == JsonValueKind.False) ++_popupCloseFalse;
+                        else ++_popupCloseResultUnknown;
+                    }
+                    else ++_popupCloseResultUnknown;
+                }
+            }
+            catch
+            {
+                lock (_popupObservationGate) ++_popupCloseFault;
+                throw; // preserve the existing original source failure and close behavior
+            }
+            finally { ReportPopupObservation("unmanaged-close-result"); }
+        });
 
     // CDP sometimes associates the new CSS metadata with a frame from the
     // old compositor on resize. Check PNG geometry before decoding. Allow
@@ -1546,7 +1731,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         else if (method == "Page.stopScreencast") Interlocked.Increment(ref _streamStops);
     }
 
-    private async Task SendBrowserAsync(string method, object? parameters, CancellationToken cancellationToken)
+    private async Task<JsonElement> SendBrowserAsync(string method, object? parameters, CancellationToken cancellationToken)
     {
         // Browser-level commands have no page session; they still carry target and
         // stage provenance so a failure is observable in context. Covered by the
@@ -1554,8 +1739,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         EmitInitCommand("begin", method, null);
         try
         {
-            _ = await _connection.SendAsync(null, method, parameters, cancellationToken).ConfigureAwait(false);
+            var result = await _connection.SendAsync(null, method, parameters, cancellationToken).ConfigureAwait(false);
             EmitInitCommand("ok", method, null);
+            return result;
         }
         catch (ChromiumCdpException original) { throw Enrich(original, method, sessionId: null); }
     }
@@ -1722,6 +1908,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         ChromiumFrameScope? finalScope;
         lock (_gate) finalScope = FrameScopeLocked(_frameViewport);
         if (finalScope is not null) ReportFrameSummary("retirement", finalScope);
+        ReportPopupObservation("retirement", retirement: true);
         await _lease.DisposeAsync().ConfigureAwait(false);
         lock (_gate) _disposed = true;
         _clipboardSerial.Dispose();
