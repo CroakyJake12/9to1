@@ -151,7 +151,7 @@ internal sealed partial class ProjectHavenScene : IDisposable
         AssistantPanel.Add(ChatHistoryEmpty);
 
         _composerSource = new ProjectComposerSource(this);
-        ComposerView = ChatComposerCuiView.CreateDeferred(_composerSource, "project");
+        ComposerView = ChatComposerCuiView.CreateDeferred(_composerSource, "project", theme: null);
         Composer = new global::Haven.UI.Components.NativeHost { Name = "Project.AssistantComposer" };
         Composer.SetValue(HavenProperties.Row, 2);
         Composer.SetValue(HavenProperties.Width, HavenLength.Percent(100));

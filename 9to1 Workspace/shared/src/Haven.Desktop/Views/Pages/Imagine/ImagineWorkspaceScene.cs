@@ -111,7 +111,7 @@ internal sealed partial class ImagineWorkspaceScene : IDisposable
         Status = Muted("Imagine.Status", "Loading…"); Right.Add(Status);
 
         _assistantComposerSource = new ImagineAssistantComposerSource(this);
-        AssistantComposer = ChatComposerCuiView.CreateDeferred(_assistantComposerSource, "imagine");
+        AssistantComposer = ChatComposerCuiView.CreateDeferred(_assistantComposerSource, "imagine", theme: null);
         Assistant = new global::Haven.UI.Components.NativeHost { Name = "Imagine.AssistantComposer" };
         Assistant.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         Assistant.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
