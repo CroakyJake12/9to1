@@ -96,9 +96,7 @@ internal static class ProviderHttp
     {
         ToolCapability.Text,
         ToolCapability.Streaming,
-        ToolCapability.Tools,
         ToolCapability.StructuredOutput,
-        ToolCapability.Vision,
         ToolCapability.UsageReporting
     };
 }
@@ -184,9 +182,10 @@ public abstract class OpenAiCompatibleModelProviderBase(
         {
             var title = configuration.Metadata.TryGetValue("specifiedTitle", out var label) &&
                 !string.IsNullOrWhiteSpace(label) ? label : specified;
-            var capacity = await ReadConfiguredCapacityAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false);
+            var reported = await ReadConfiguredModelAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false);
+            var capacity = reported.Capacity;
             var descriptor = new ModelDescriptor(specified, 0, DisplayName, string.Empty, string.Empty,
-                new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }, DateTimeOffset.UtcNow);
+                reported.Capabilities(specified, configured: true), DateTimeOffset.UtcNow);
             // The Add model form supplies an initial budget, not a provider capability.
             if (int.TryParse(configuration.Metadata.GetValueOrDefault("contextBudget"), out var budget) && budget > 0)
                 descriptor = descriptor with { InitialCloudBudget = Math.Min(budget, capacity ?? int.MaxValue) };
@@ -195,18 +194,12 @@ public abstract class OpenAiCompatibleModelProviderBase(
         using var response = await client.GetAsync("models", cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-        if (!document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return [];
         var result = new List<ProviderModelDescriptor>();
-        foreach (var item in data.EnumerateArray())
+        foreach (var (name, report) in ReadModelReports(document.RootElement))
         {
-            if (item.ValueKind != JsonValueKind.Object) continue;
-            var name = item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
-            if (string.IsNullOrWhiteSpace(name)) continue;
-            int? context = ReadCapacity(item);
-            var capabilities = InferCapabilities(name, item);
             result.Add(new ProviderModelDescriptor(Id, false,
-                new ModelDescriptor(name, 0, DisplayName, string.Empty, string.Empty, capabilities, DateTimeOffset.UtcNow),
-                context, name));
+                new ModelDescriptor(name, 0, DisplayName, string.Empty, string.Empty,
+                    report.Capabilities(name, configured: false), DateTimeOffset.UtcNow), report.Capacity, name));
         }
         return result;
     }
@@ -524,22 +517,21 @@ public abstract class OpenAiCompatibleModelProviderBase(
         return string.Concat(content.EnumerateArray().Where(item => item.TryGetProperty("text", out _)).Select(item => item.GetProperty("text").GetString()));
     }
 
-    /// <summary>
-    /// Performs the infer capabilities step owned by this component.
-    /// </summary>
-    private readonly object _capacityGate = new();
-    private (string Endpoint, DateTimeOffset Revision, string Id, DateTimeOffset Until, int? Limit)? _lastCapacity;
+    private readonly object _catalogueGate = new();
+    private (string Endpoint, DateTimeOffset Revision, string Id, DateTimeOffset Until, ModelReport Report)? _lastReport;
 
-    // A supplied model ID must remain usable even on providers without a listing endpoint.
-    // Only trust a positive window attached to that exact ID. Never use an output-token cap.
-    private async Task<int?> ReadConfiguredCapacityAsync(HttpClient client, ProviderConfiguration cfg, string id,
+    // A manually entered ID may work without a listing endpoint. Reuse the
+    // existing bounded context lookup. Never infer tools or image input from
+    // the provider, a title, the context budget or a neighbouring entry.
+    private async Task<ModelReport> ReadConfiguredModelAsync(HttpClient client, ProviderConfiguration cfg, string id,
         CancellationToken token)
     {
-        lock (_capacityGate)
-            if (_lastCapacity is { } previous && previous.Endpoint == cfg.Endpoint && previous.Id == id &&
+        token.ThrowIfCancellationRequested();
+        lock (_catalogueGate)
+            if (_lastReport is { } previous && previous.Endpoint == cfg.Endpoint && previous.Id == id &&
                 previous.Revision == cfg.UpdatedAt && previous.Until > DateTimeOffset.UtcNow)
-                return previous.Limit;
-        int? limit = null;
+                return previous.Report;
+        ModelReport report = default;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(4));
         try
@@ -548,25 +540,15 @@ public abstract class OpenAiCompatibleModelProviderBase(
             if (response.IsSuccessStatusCode)
             {
                 using var data = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false));
-                if (data.RootElement.ValueKind == JsonValueKind.Object && data.RootElement.TryGetProperty("data", out var rows) &&
-                    rows.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var row in rows.EnumerateArray())
-                        if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty("id", out var key) &&
-                            key.ValueKind == JsonValueKind.String && key.GetString() == id)
-                        {
-                            limit = ReadCapacity(row);
-                            break;
-                        }
-                }
+                report = ReadModelReports(data.RootElement, id).GetValueOrDefault(id);
             }
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException) { }
         token.ThrowIfCancellationRequested();
-        lock (_capacityGate)
-            _lastCapacity = (cfg.Endpoint, cfg.UpdatedAt, id, DateTimeOffset.UtcNow.AddMinutes(limit.HasValue ? 15 : 1), limit);
-        return limit;
+        lock (_catalogueGate)
+            _lastReport = (cfg.Endpoint, cfg.UpdatedAt, id, DateTimeOffset.UtcNow.AddMinutes(report.Capacity.HasValue ? 15 : 1), report);
+        return report;
     }
 
     private static int? ReadCapacity(JsonElement row)
@@ -588,18 +570,94 @@ public abstract class OpenAiCompatibleModelProviderBase(
         return null;
     }
 
-    private static IReadOnlySet<ToolCapability> InferCapabilities(string name, JsonElement model)
+    // These facts describe the request format. Every proposed action still
+    // goes through model, role, Space, Home and per-invocation permission checks.
+    private readonly record struct ModelReport(int? Capacity, bool Tools, bool Vision)
     {
-        var capabilities = new HashSet<ToolCapability>(ProviderHttp.DefaultCapabilities());
-        if (name.Contains("embed", StringComparison.OrdinalIgnoreCase))
+        public IReadOnlySet<ToolCapability> Capabilities(string name, bool configured)
         {
-            capabilities.Clear();
-            capabilities.Add(ToolCapability.Embeddings);
+            if (!configured && name.Contains("embed", StringComparison.OrdinalIgnoreCase))
+                return new HashSet<ToolCapability> { ToolCapability.Embeddings };
+            var result = configured
+                ? new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }
+                : new HashSet<ToolCapability>(ProviderHttp.DefaultCapabilities());
+            if (Tools) result.Add(ToolCapability.Tools);
+            if (Vision) result.Add(ToolCapability.Vision);
+            return result;
         }
-        if (model.TryGetProperty("architecture", out var architecture) && architecture.ValueKind == JsonValueKind.Object &&
-            architecture.TryGetProperty("modality", out var modality) && modality.GetString()?.Contains("image", StringComparison.OrdinalIgnoreCase) == false)
-            capabilities.Remove(ToolCapability.Vision);
-        return capabilities;
+    }
+
+    private static Dictionary<string, ModelReport> ReadModelReports(JsonElement root, string? exactId = null)
+    {
+        var reports = new Dictionary<string, ModelReport>(StringComparer.Ordinal);
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data) ||
+            data.ValueKind != JsonValueKind.Array || root.EnumerateObject().Count(item => item.NameEquals("data")) != 1)
+            return reports;
+        foreach (var row in data.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("id", out var key) ||
+                key.ValueKind != JsonValueKind.String || key.GetString() is not { } id ||
+                string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl) || exactId is not null && id != exactId)
+                continue;
+            // Duplicate identities cannot identify a unique capability owner.
+            if (!reports.TryAdd(id, ReadReport(row))) reports[id] = default;
+        }
+        return reports;
+    }
+
+    private static ModelReport ReadReport(JsonElement row)
+    {
+        bool? tools = null, vision = null;
+        // A negative or malformed explicit declaration always wins. A
+        // tool_choice flag alone does not establish the tools request format.
+        static void Observe(ref bool? prior, bool supported) => prior = prior != false && supported;
+        static bool Lists(JsonElement list, string name) =>
+            list.ValueKind == JsonValueKind.Array && list.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String) &&
+            list.EnumerateArray().Any(item => item.ValueEquals(name));
+
+        void ReadFields(JsonElement fields)
+        {
+            foreach (var property in fields.EnumerateObject())
+            {
+                var value = property.Value;
+                switch (property.Name)
+                {
+                    case "supported_parameters": Observe(ref tools, Lists(value, "tools")); break;
+                    case "tools": case "supports_tools": case "supports_tool_calls":
+                        Observe(ref tools, value.ValueKind == JsonValueKind.True); break;
+                    case "input_modalities": Observe(ref vision, Lists(value, "image")); break;
+                    case "vision": case "supports_vision": Observe(ref vision, value.ValueKind == JsonValueKind.True); break;
+                }
+            }
+        }
+
+        ReadFields(row);
+        if (row.EnumerateObject().Count(item => item.NameEquals("id")) != 1) return default;
+        foreach (var field in row.EnumerateObject())
+        {
+            if (field.NameEquals("capabilities"))
+            {
+                if (field.Value.ValueKind == JsonValueKind.Object) ReadFields(field.Value);
+                else
+                {
+                    Observe(ref tools, Lists(field.Value, "tools"));
+                    Observe(ref vision, Lists(field.Value, "vision"));
+                }
+            }
+            if (!field.NameEquals("architecture") || field.Value.ValueKind != JsonValueKind.Object) continue;
+            foreach (var item in field.Value.EnumerateObject())
+            {
+                if (item.NameEquals("input_modalities")) Observe(ref vision, Lists(item.Value, "image"));
+                if (item.NameEquals("modality"))
+                {
+                    var modality = item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString() : null;
+                    // Only the input side can establish image comprehension.
+                    Observe(ref vision, modality?.Split("->", 2)[0]
+                        .Split('+', StringSplitOptions.TrimEntries).Contains("image", StringComparer.Ordinal) == true);
+                }
+            }
+        }
+        return new(ReadCapacity(row), tools == true, vision == true);
     }
 }
 
