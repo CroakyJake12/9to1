@@ -1928,6 +1928,18 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             if (originalConversation.Kind == ConversationKind.Chat)
             {
+                // The Chat owns these files. Current draft evidence cannot
+                // transfer its rows or extracted content to a different Task.
+                bool KeepFilesInChat()
+                {
+                    if (_pendingAttachmentIds.Count == 0 && _persistedAttachments.Count == 0 &&
+                        !_attachedContext.ContainsKey("persisted-attachments") &&
+                        (_messageAttachments is null || _attachedImages.Count == 0)) return false;
+                    SetProjectionStatus("These files belong to this chat. Keep working here, or start a task separately and add the files there.");
+                    return true;
+                }
+
+                if (KeepFilesInChat()) return;
                 if (taskOrigin is null || !taskOrigin.IsCurrent())
                 {
                     SetProjectionStatus(!CanUseSelectedModel ? "Choose an available model before starting a task." :
@@ -1940,6 +1952,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                         () => verify(RequireChatOriginal().Token)));
                     if (_conversation.Id != originalConversation.Id || _originalPresentationGeneration != originalGeneration) return;
                     DemandOriginalChatPublication();
+                    if (KeepFilesInChat()) return;
                     if (refusal is not null || !taskOrigin.IsCurrent())
                     {
                         SetProjectionStatus(refusal ?? "The chat changed. Check your draft before starting a task.");
