@@ -31,7 +31,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         }, token);
     }
     private sealed record StudyCommand(StudyWorkspaceView Owner, StudyWorkspaceIntent Intent, string SubjectName,
-        StudyTopicEditRequest? TopicEdit = null, StudyTopicImportRequest? Import = null);
+        StudyTopicEditRequest? TopicEdit = null, StudyTopicImportRequest? Import = null, StudyPlanningRequest? Planning = null);
     private sealed record StudyAuthority(HistoryHomeAuthority Home, SpacesHomeSelection Selection, long Epoch);
 
     private async Task<StudyAuthority> ReadStudyAuthorityAsync(CancellationToken token)
@@ -112,6 +112,11 @@ internal sealed partial class SpacesBrowseAppContentSession
         if (subjectId is not null && selected is null) throw new SpacesWorkspaceActionRefusal("That Study subject is no longer available.");
         var generation = _studyGeneration + 1;
         var rows = new List<StudyWorkspaceRow>();
+        var planningSubjects = new List<StudyPlanningSubject>();
+        var planningService = route == StudyWorkspaceRoute.Planner ? _services.GetRequiredService<IStudyPlannerService>() : null;
+        var capturedPlanning = planningService as IStudyPlannerCapturedOperations;
+        var planningLists = capturedPlanning is null ? Array.Empty<PlannerCollection>() :
+            (await capturedPlanning.ReadActiveListsAsync(token)).Where(list => !list.IsArchived).ToArray();
         var topicCount = 0;
         var recordedMinutes = 0;
         var rated = 0;
@@ -179,10 +184,17 @@ internal sealed partial class SpacesBrowseAppContentSession
             }
             else if (route == StudyWorkspaceRoute.Planner)
             {
-                var assignments = await _services.GetRequiredService<IStudyPlannerService>().GetAssignmentsAsync(subject.Id, includeCompleted: true, token);
-                rows.AddRange(assignments.Select(item => new StudyWorkspaceRow(item.PlanTaskId.ToString("N"), item.Task.Title,
-                    subject.Name + " · " + item.Task.Status + " · " + (item.Task.DueAt?.ToLocalTime().ToString("g") ?? "No deadline"),
-                    "Start linked Study session", new(generation, StudyWorkspaceRoute.StartSession, subject.Id, item.Link.LessonId))));
+                var topics = lessons.Where(item => item.SubjectId == subject.Id)
+                    .OrderBy(item => item.TopicGroup).ThenBy(item => item.Name).ToArray();
+                planningSubjects.Add(new(subject, topics));
+                var assignments = await planningService!.GetAssignmentsAsync(subject.Id, includeCompleted: true, token);
+                foreach (var item in assignments)
+                {
+                    var list = planningLists.SingleOrDefault(actual => actual.Id == item.Task.CollectionId);
+                    var topic = item.Link.LessonId is { } topicId ? topics.SingleOrDefault(actual => actual.Id == topicId) : null;
+                    var validLink = item.Link.SubjectId == subject.Id && (item.Link.LessonId is null || topic is not null);
+                    rows.Add(StudyPlanningRow(generation, subject, topic, item, list, validLink, capturedPlanning is not null));
+                }
             }
         }
         await DemandStudyAuthorityAsync(authority, token);
@@ -199,7 +211,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         {
             StudyWorkspaceRoute.Progress => "Open Subjects and add a topic to track your confidence.",
             StudyWorkspaceRoute.RevisionBank => "Attach PDFs, notes or links to a subject to collect revision materials here.",
-            StudyWorkspaceRoute.Planner => "Create a Study task in Planner or start a Study session to track upcoming deadlines here.",
+            StudyWorkspaceRoute.Planner => "Add an assignment or schedule revision to create a task shared with Planner.",
             _ => "Add a topic or import your course outline to get started."
         };
         var snapshot = new StudyWorkspaceSnapshot(generation, title, summary, emptyMessage,
@@ -208,6 +220,9 @@ internal sealed partial class SpacesBrowseAppContentSession
             new(generation, StudyWorkspaceRoute.StartSession, subjectId), new(generation, StudyWorkspaceRoute.CreateSubject))
         {
             ShowsProgress = route == StudyWorkspaceRoute.Progress,
+            Planning = route == StudyWorkspaceRoute.Planner ? new(capturedPlanning is not null, planningSubjects, planningLists,
+                new(generation, StudyWorkspaceRoute.PlanAssignment), new(generation, StudyWorkspaceRoute.PlanRevision),
+                new(generation, StudyWorkspaceRoute.Planner)) : null,
             RecentActivity = recentActivity,
             AddTopic = route == StudyWorkspaceRoute.Subject && canEditTopics ? new(generation, StudyWorkspaceRoute.AddTopic, selected!.Id)
                 { OriginalSubject = selected } : null
@@ -217,7 +232,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             var page = new StudyWorkspaceView(snapshot, ExecuteStudyCommandAsync, IsStudyMountedCurrent,
                 () => !_closing && !_token.IsCancellationRequested && _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.StudySpaceId,
                 ExecuteStudyTopicCommandAsync, ExecuteStudyImportCommandAsync,
-                _services.GetService<Haven.Desktop.Services.V10StudyService>());
+                _services.GetService<Haven.Desktop.Services.V10StudyService>(), ExecuteStudyPlanningCommandAsync);
             _studyPage = page;
             var available = await page.ShowAsync(Haven.Desktop.Views.Pages.Spaces.SpacesHomePage.ImmediateReadinessInstance, token);
             if (available.State != CuiSceneAvailabilityState.Ready)
@@ -267,7 +282,10 @@ internal sealed partial class SpacesBrowseAppContentSession
         => AdmitStudyCommandAsync(edit.Intent, "", edit, token);
     private Task ExecuteStudyImportCommandAsync(StudyTopicImportRequest request, CancellationToken token)
         => AdmitStudyCommandAsync(request.Intent, "", null, token, request);
-    private Task AdmitStudyCommandAsync(StudyWorkspaceIntent intent, string subjectName, StudyTopicEditRequest? edit, CancellationToken token, StudyTopicImportRequest? import = null)
+    private Task ExecuteStudyPlanningCommandAsync(StudyPlanningRequest request, CancellationToken token)
+        => AdmitStudyCommandAsync(request.Intent, "", null, token, planning: request);
+    private Task AdmitStudyCommandAsync(StudyWorkspaceIntent intent, string subjectName, StudyTopicEditRequest? edit, CancellationToken token,
+        StudyTopicImportRequest? import = null, StudyPlanningRequest? planning = null)
     {
         lock (_gate)
         {
@@ -276,13 +294,19 @@ internal sealed partial class SpacesBrowseAppContentSession
                 throw new SpacesWorkspaceActionRefusal("Finish the current close preparation before changing Study.");
             if (!IsStudyMountedCurrent() || _studyPage is null || !_studyPage.Owns(intent) || intent.Generation != _studyGeneration)
             {
-                if (edit is not null || import is not null) throw new SpacesWorkspaceActionRefusal("This topic editor belongs to an older Study view. Reopen the subject before saving.");
+                if (edit is not null || import is not null || planning is not null)
+                    throw new SpacesWorkspaceActionRefusal("This editor belongs to an older Study view. Reopen it before saving.");
                 ReportWorkspaceActionRefusal("This Study action belongs to an older workspace.");
                 return Task.CompletedTask;
             }
             if (import is not null && !_studyPage.OwnsImport(import))
                 throw new SpacesWorkspaceActionRefusal("The reviewed import no longer belongs to this subject view.");
-            var command = new StudyCommand(_studyPage, intent, subjectName, edit, import);
+            if (planning is not null && !_studyPage.OwnsPlanning(planning))
+                throw new SpacesWorkspaceActionRefusal("This Study task draft is no longer current. Refresh the list before saving.");
+            if (planning is null && intent.Route is (StudyWorkspaceRoute.PlanAssignment or StudyWorkspaceRoute.PlanRevision or
+                StudyWorkspaceRoute.PlanDeadline or StudyWorkspaceRoute.PlanComplete))
+                throw new SpacesWorkspaceActionRefusal("Open the corresponding Study task editor before saving.");
+            var command = new StudyCommand(_studyPage, intent, subjectName, edit, import, planning);
             return AdmitWorkspaceDriver((start, execution) => ExecuteStudyDriverAsync(start, execution, command, token));
         }
     }
@@ -303,7 +327,9 @@ internal sealed partial class SpacesBrowseAppContentSession
                         var authority = await ReadStudyAuthorityAsync(linked.Token);
                         if (!IsStudyMountedCurrent() || !ReferenceEquals(_studyPage, command.Owner) || !command.Owner.Owns(command.Intent) || command.Intent.Generation != _studyGeneration)
                             throw new SpacesWorkspaceActionRefusal("This Study action is stale.");
-                        if (command.Import is { } import)
+                        if (command.Planning is { } planning)
+                            await ExecuteStudyPlanningAsync(command.Owner, authority, planning, linked.Token);
+                        else if (command.Import is { } import)
                         {
                             async Task DemandCurrent(CancellationToken token)
                             {
@@ -381,7 +407,8 @@ internal sealed partial class SpacesBrowseAppContentSession
                     }
                     catch (SpacesWorkspaceActionRefusal refusal)
                     {
-                        if (command.Import is { } import) command.Owner.ReportImportFailure(import, refusal.Message);
+                        if (command.Planning is { } planning) command.Owner.ReportPlanningFailure(planning, refusal.Message);
+                        else if (command.Import is { } import) command.Owner.ReportImportFailure(import, refusal.Message);
                         else if (command.TopicEdit is { } edit) command.Owner.ReportTopicFailure(edit, refusal.Message);
                         else ReportWorkspaceActionRefusal(refusal.Message);
                     }
