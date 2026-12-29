@@ -163,12 +163,20 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
                     return;
                 }
                 if (!Current()) return;
-                if (overview is null)
+                switch (overview.Availability)
                 {
-                    Message("The configured store cannot supply one coherent saved connection metadata snapshot. Use the existing service connections panel.");
-                    return;
+                    case DesktopCloudModels.ConnectionOverviewAvailability.ActorChanged:
+                        Message("Reopen Settings for the current profile.");
+                        return;
+                    case DesktopCloudModels.ConnectionOverviewAvailability.UnsupportedStore:
+                        Message("The configured store cannot supply one coherent saved connection metadata snapshot. Use the existing service connections panel.");
+                        return;
+                    case DesktopCloudModels.ConnectionOverviewAvailability.Ready:
+                        break;
+                    default:
+                        throw new InvalidDataException("The original connection metadata disposition is invalid.");
                 }
-                _bindings.Set("ConnectionRows", overview.Select(Describe).ToArray());
+                _bindings.Set("ConnectionRows", overview.Rows.Select(Describe).ToArray());
                 Message("Saved metadata only. No model provider requests were sent.");
             }, original.Token));
             if (!entered && Current()) Message("The current workspace did not admit this connection metadata read.");

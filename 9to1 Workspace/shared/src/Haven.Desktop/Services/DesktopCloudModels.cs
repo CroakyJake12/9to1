@@ -81,24 +81,37 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
     internal sealed record ConnectionOverview(string Id, ConnectionOverviewState State,
         string? Endpoint = null, string? ModelId = null, int? ContextBudget = null);
 
-    private async Task DemandConnectionsOverviewActorAsync(CancellationToken token)
+    internal enum ConnectionOverviewAvailability { Ready, UnsupportedStore, ActorChanged }
+    internal sealed record ConnectionOverviewBatch(ConnectionOverviewAvailability Availability,
+        IReadOnlyList<ConnectionOverview> Rows)
+    {
+        internal static ConnectionOverviewBatch Unavailable(ConnectionOverviewAvailability availability) =>
+            new(availability, Array.Empty<ConnectionOverview>());
+    }
+
+    private async Task<bool> IsConnectionsOverviewActorCurrentAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var actor = _connectionsOverviewActor;
         if (actor is null || string.IsNullOrWhiteSpace(profile) || actor.ProfileId != profile ||
-            string.IsNullOrWhiteSpace(actor.ActorId) || string.IsNullOrWhiteSpace(actor.AuthenticationRevision) ||
-            await services.GetRequiredService<IAuthenticatedResourceActorSource>().GetCurrentAsync(token) != actor)
-            throw new UnauthorizedAccessException("The original Home settings actor changed.");
+            string.IsNullOrWhiteSpace(actor.ActorId) || string.IsNullOrWhiteSpace(actor.AuthenticationRevision))
+            return false;
+        // A returned null/different actor is an expected admission refusal, not a
+        // fault of the owning source. Actual source exceptions/cancellation escape.
+        var current = await services.GetRequiredService<IAuthenticatedResourceActorSource>().GetCurrentAsync(token);
         token.ThrowIfCancellationRequested();
+        return current == actor;
     }
 
     // One actual canonical-store observation, not three independent generations.
-    // Null means the installed store does not expose the coherent typed capability.
+    // Expected unavailable outcomes carry no rows; real source failures propagate.
     // No compatibility read loop, credential lookup, catalogue or network operation.
-    internal async Task<IReadOnlyList<ConnectionOverview>?> ReadConnectionsOverviewAsync(CancellationToken token)
+    internal async Task<ConnectionOverviewBatch> ReadConnectionsOverviewAsync(CancellationToken token)
     {
-        await DemandConnectionsOverviewActorAsync(token);
-        if (Settings is not IProviderConfigurationMutations originalStore) return null;
+        if (!await IsConnectionsOverviewActorCurrentAsync(token))
+            return ConnectionOverviewBatch.Unavailable(ConnectionOverviewAvailability.ActorChanged);
+        if (Settings is not IProviderConfigurationMutations originalStore)
+            return ConnectionOverviewBatch.Unavailable(ConnectionOverviewAvailability.UnsupportedStore);
         var snapshots = await originalStore.ReadAllSnapshotsAsync(token);
         token.ThrowIfCancellationRequested();
         if (snapshots is null || snapshots.Count is < 1 or > 128)
@@ -168,8 +181,9 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
         }
         // The same full actor must still own this historical snapshot when it
         // returns. The outer Settings page independently re-admits publication.
-        await DemandConnectionsOverviewActorAsync(token);
-        return Array.AsReadOnly(overview.ToArray());
+        if (!await IsConnectionsOverviewActorCurrentAsync(token))
+            return ConnectionOverviewBatch.Unavailable(ConnectionOverviewAvailability.ActorChanged);
+        return new(ConnectionOverviewAvailability.Ready, Array.AsReadOnly(overview.ToArray()));
     }
 
     private static bool UnsafeLabel(string text) => text.Any(c => char.IsControl(c) ||
