@@ -180,7 +180,8 @@ public sealed partial class ChatSessionService
         // assignment. A coordinator message ID is only unique within this turn.
         private readonly record struct ReplyKey(Guid InputId, Guid BranchId, Guid TeamId, long Revision,
             string Participant, string? TaskId, string Trigger);
-        private sealed record Measurement(Guid Operation, int Round, ChatStageDuration[] Stages, double? Rate);
+        private sealed record Measurement(Guid Operation, int Round, ChatStageDuration[] Stages, double? Rate,
+            ChatAssistantUpdates? Updates);
         private readonly ConcurrentDictionary<ReplyKey, Measurement?> _measurements = new();
         private string? _inputTrigger;
 
@@ -198,7 +199,8 @@ public sealed partial class ChatSessionService
             return new ReplyKey(input.Id, scope.BranchId, team.TeamId, team.Revision, participant, task, trigger);
         }
 
-        internal void RecordProgress(CollaborativeRunRequest request, ChatExecutionTracker execution, ChatGenerationRate rate)
+        internal void RecordProgress(CollaborativeRunRequest request, ChatExecutionTracker execution, ChatGenerationRate rate,
+            ChatAssistantUpdates? updates)
         {
             var snapshot = execution.Snapshot;
             if (snapshot.Stage != ChatExecutionStage.Completed || snapshot.OperationId == Guid.Empty ||
@@ -224,7 +226,7 @@ public sealed partial class ChatSessionService
             // Ambiguous observations and already consumed keys remain unusable
             // for this turn. Never guess a run from the participant or sequence.
             var measurement = new Measurement(snapshot.OperationId, request.Round,
-                ChatStageDuration.Capture(snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond);
+                ChatStageDuration.Capture(snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond, updates);
             _measurements.AddOrUpdate(key, measurement, static (_, _) => null);
         }
 
@@ -237,6 +239,11 @@ public sealed partial class ChatSessionService
                 return;
             metadata["teamExecutionOperationId"] = observation.Operation.ToString("D");
             metadata["teamExecutionRound"] = observation.Round;
+            if (observation.Updates is { } updates && key.TaskId is null &&
+                updates.OperationId == observation.Operation && updates.UserMessageId == key.InputId &&
+                updates.ParticipantId == key.Participant && _replyIds.TryGetValue(key.Participant, out var replyId) &&
+                updates.Matches(Input.ConversationId, key.BranchId, replyId))
+                updates.AppendTo(metadata);
             metadata["stages"] = JsonSerializer.SerializeToNode(observation.Stages);
             if (observation.Rate is > 0) metadata["tokensPerSecond"] = observation.Rate.Value;
         }

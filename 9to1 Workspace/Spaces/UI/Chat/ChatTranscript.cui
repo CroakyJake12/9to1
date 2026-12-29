@@ -36,6 +36,12 @@
             </Container>
 
             <Container id="chat-message-body-stack" Type="Vertical Stack" CellGap="0" MaxWidth="{Binding message.MessageMaxWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
+              <If Condition="{Binding message.HasAssistantUpdates}">
+                <Container id="chat-public-updates" Type="Grid" ColumnSizes="2 1fr" CellGap="10" Margin="0 0 0 10" HorizontalAlignment="Stretch" AccessibleName="Assistant updates">
+                  <Container id="chat-public-update-rule" Type="Vertical Stack" Background="{Resource CuiLineBrush}" VerticalAlignment="Stretch" />
+                  <Text id="chat-public-update-text" Column="1" Text="{Binding message.AssistantUpdates}" FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </If>
               <If Condition="{Binding message.HasProgressSteps}">
                 <Container id="chat-message-progress-steps" Type="Vertical Stack" CellGap="2" Margin="0 0 0 8" HorizontalAlignment="Stretch" AccessibleName="Observed response stages">
                   <Repeat Source="{Binding message.ProgressSteps}" As="step" Key="{Binding step.Id}">

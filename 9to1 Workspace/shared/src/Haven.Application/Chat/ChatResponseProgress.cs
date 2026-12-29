@@ -34,7 +34,8 @@ public sealed class ChatProgressClock
         if (Volatile.Read(ref _current) is not { } current) return default;
         var elapsed = Math.Max(0, (long)(DateTimeOffset.UtcNow - current.At).TotalMilliseconds);
         var scopePrefix = messageId != Guid.Empty ? $"msg:{messageId:N}" : $"op:{current.OperationId:N}";
-        return ChatResponseProgress.Format(current.Times, current.Stage, content, elapsed, scopePrefix);
+        return ChatResponseProgress.Format(current.Times, current.Stage, content, elapsed, scopePrefix)
+            with { LiveOperation = current.OperationId };
     }
 }
 
@@ -45,6 +46,12 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
 
     /// <summary>Typed canonical stage for the currently active live observation, or null when inactive or legacy.</summary>
     public ChatExecutionStage? ActiveStage { get; init; }
+
+    // An assistant note is independent of the machine's stage clock.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatAssistantUpdates? Updates { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? LiveOperation { get; init; }
 
     public bool Active => !string.IsNullOrEmpty(Current);
 
@@ -76,6 +83,8 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             if (data.TryGetValue("tokensPerSecond", out var rate) && rate.ValueKind == JsonValueKind.Number &&
                 rate.TryGetDouble(out var speed) && speed is > 0 and < 1_000_000)
                 result = result with { Rate = speed < .05 ? "<0.1 t/s" : $"{speed:0.0} t/s" };
+            if (ChatAssistantUpdates.Read(message, data) is { } updates)
+                result = result with { Updates = updates };
         }
         catch (JsonException) { /* Older timing metadata is optional. */ }
         return result;

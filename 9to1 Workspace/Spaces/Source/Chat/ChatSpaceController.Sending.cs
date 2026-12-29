@@ -401,6 +401,9 @@ public sealed partial class ChatSpaceController
                 {
                     if (value.Kind == ChatStreamEventKind.PreflightFailed)
                         terminalRefusal = "Capability check failed. " + string.Join("; ", value.PreflightResult?.Missing.Select(requirement => requirement.Reason) ?? []);
+                    if (value.Kind == ChatStreamEventKind.AssistantUpdate &&
+                        (operationToken.IsCancellationRequested || value.Updates is not { } update ||
+                            Volatile.Read(ref acceptedUserInput)?.Id != update.UserMessageId)) return;
                     // PermissionRequired is a non-terminal inline card. Stream publishes it while
                     // the original tool call remains pending for the user's approval action.
                     Stream(queue, item, value);
@@ -607,6 +610,25 @@ public sealed partial class ChatSpaceController
                 overlay[started] = new(started, MessageRole.Assistant, string.Empty, value.Agent ?? "Haven", "Now", value.Model,
                     [], [], [], false, IsStreaming: true, ProgressLabel: "Preparing response…")
                 { Progress = value.DisplayProgress?.Read(started, string.Empty) ?? default };
+            else if (value.Kind == ChatStreamEventKind.AssistantUpdate)
+            {
+                if (value.Updates is not { } updates || value.MessageId != updates.MessageId ||
+                    value.ProgressOperation != updates.OperationId ||
+                    !updates.Matches(conversation.Id, conversation.CurrentBranchId, updates.MessageId) ||
+                    !overlay.TryGetValue(updates.MessageId, out var pending) || !pending.IsStreaming ||
+                    pending.Role != MessageRole.Assistant || pending.Progress.LiveOperation != updates.OperationId ||
+                    !overlay.TryGetValue(updates.UserMessageId, out var input) || input.Role != MessageRole.User)
+                    return state;
+                if (submission.Team is { } team)
+                {
+                    if (updates.ParticipantId is not { } participant ||
+                        team.Coordination.BranchId != conversation.CurrentBranchId ||
+                        team.Coordination.Roster?.ParticipantIds.Contains(participant, StringComparer.Ordinal) != true)
+                        return state;
+                }
+                else if (updates.ParticipantId is not null) return state;
+                overlay[pending.Id] = pending with { Progress = pending.Progress with { Updates = updates } };
+            }
             else if (value.MessageId is { } id && overlay.TryGetValue(id, out var current))
                 overlay[id] = value.Kind switch
                 {
@@ -614,7 +636,8 @@ public sealed partial class ChatSpaceController
                     // Only the producer’s public stage belongs in the transcript.
                     ChatStreamEventKind.ThinkingDelta => current with { ProgressLabel = "Thinking…" },
                     ChatStreamEventKind.StageChanged when value.DisplayProgress is { } clock =>
-                        current with { Progress = clock.Read(id, current.Content) },
+                        current with { Progress = clock.Read(id, current.Content) with
+                            { Updates = current.Progress.Updates?.OperationId == value.ProgressOperation ? current.Progress.Updates : null } },
                     ChatStreamEventKind.ToolActivity when value.ToolActivity is { } activity => current with
                         { ToolActivities = ChatTranscriptMetadata.MergeToolActivity(current.ToolActivities, activity), ProgressLabel = activity.Title },
                     _ => current
