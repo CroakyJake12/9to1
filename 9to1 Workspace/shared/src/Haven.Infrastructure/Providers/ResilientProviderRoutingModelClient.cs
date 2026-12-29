@@ -424,8 +424,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
             await CaptureOriginalAttemptAsync(state, cancellationToken).ConfigureAwait(false);
             var candidates = await GetCandidatesAsync(request.Model, required, cancellationToken, restrictions, state.Context,
                 constraints: routing, privateContextOptions: request.Options).ConfigureAwait(false);
-            if (pinnedContinuation && (candidates.Count != 1 || candidates[0].Descriptor is null ||
-                !string.Equals(candidates[0].Key, request.Model, StringComparison.Ordinal)))
+            if (pinnedContinuation && (candidates.Count != 1 || !MatchesPinnedToolModel(candidates[0], request.Model)))
                 throw new InvalidOperationException("The original model is no longer available for this tool result.");
             Exception? firstFailure = null;
             for (var index = 0; index < candidates.Count; index++)
@@ -588,6 +587,21 @@ public sealed partial class ResilientProviderRoutingModelClient(
         public OriginalRequestFailureBody? OriginalRequestFailure { get; set; }
         public TaskRunOriginalResponseActionAcknowledgment? ResponseAcknowledgment { get; set; }
         public List<Task> OriginalResponseTasks { get; } = [];
+    }
+
+    private bool MatchesPinnedToolModel(SelectedProvider candidate, string requestedModel)
+    {
+        if (candidate.Descriptor is not { } actual) return false;
+        if (!requestedModel.StartsWith("ollama:", StringComparison.OrdinalIgnoreCase))
+            return string.Equals(candidate.Key, requestedModel, StringComparison.Ordinal);
+
+        // A participant names the provider explicitly. Ollama's catalogue
+        // uses the full native name (including any tag) as its request key.
+        // Require both identities from the same freshly eligible descriptor.
+        return actual is { ProviderId: "ollama", IsLocal: true } &&
+            string.Equals(requestedModel, actual.Key, StringComparison.Ordinal) &&
+            string.Equals(candidate.Key, actual.Name, StringComparison.Ordinal) &&
+            providers.Find(actual.ProviderId) is { Id: "ollama", Kind: ModelProviderKind.Ollama, IsLocal: true };
     }
 
     private static string RequestKey(ProviderModelDescriptor descriptor) =>
