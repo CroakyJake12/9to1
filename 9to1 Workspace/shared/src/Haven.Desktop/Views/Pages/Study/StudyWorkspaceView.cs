@@ -130,7 +130,7 @@ internal static class StudyTopicEditing
 internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
-    private readonly CuiSceneHost _host = new();
+    private readonly CuiSceneHost _host;
     private readonly Func<StudyWorkspaceIntent, string, CancellationToken, Task> _execute;
     private readonly Func<StudyTopicEditRequest, CancellationToken, Task>? _editTopic;
     private readonly Func<bool> _current;
@@ -162,6 +162,9 @@ internal sealed partial class StudyWorkspaceView : UserControl, ICuiWritableBind
         Haven.Desktop.Services.V10StudyService? v10Study = null,
         Func<StudyPlanningRequest, CancellationToken, Task>? planTask = null)
     {
+        var registry = new CuiControlRegistry();
+        NineToOne.Web.BrowserCanonicalIcons.Register(registry);
+        _host = new CuiSceneHost(registry);
         _snapshot = snapshot; _execute = execute; _current = current; _lifetime = lifetime; _editTopic = editTopic; _importTopics = importTopics; _v10Study = v10Study; _planTask = planTask; Content = _host;
         AddHandler(InputElement.KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         LayoutUpdated += OnEditorLayout;
