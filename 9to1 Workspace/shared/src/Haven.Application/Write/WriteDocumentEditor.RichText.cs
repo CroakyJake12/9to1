@@ -227,6 +227,7 @@ public sealed partial class WriteDocumentEditor
             page.Blocks.Insert(at, new NotesBlock { Kind = NotesBlockKind.Image, Media = media });
             Renumber(page);
             _typingFormat = null;
+            EnsureRuns(after); // Retain the original admitted picture edit's run initialization.
             SetCaretState(new(after.Id, 0));
         }, "Pasted picture");
         return true;

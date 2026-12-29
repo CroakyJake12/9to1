@@ -31,7 +31,13 @@ public sealed partial class WriteDocumentEditor
         if (Blocks().FirstOrDefault() is { } first)
         {
             if (initializeWithoutNormalization) SelectWithoutNormalization(first, 0, 0);
-            else SelectBlock(first.Id); // Existing constructor behavior remains unchanged.
+            else
+            {
+                // Ordinary editor initialization retains its intentional first-run creation.
+                // Subsequent selection is observational and never initializes authored runs.
+                EnsureRuns(first);
+                SelectBlock(first.Id);
+            }
         }
     }
 
@@ -112,7 +118,7 @@ public sealed partial class WriteDocumentEditor
         var end = Math.Clamp(selectionEnd ?? CaretIndex, 0, length);
         SelectionStart = Math.Min(start, end);
         SelectionEnd = Math.Max(start, end);
-        ActiveRunIndex = RunIndexAtCaret(block, CaretIndex);
+        ActiveRunIndex = ObservedRunIndexAtCaret(block, CaretIndex);
         _documentCaret = new WriteDocumentPosition(block.Id, CaretIndex);
         _documentAnchor = null;
     }
@@ -632,12 +638,7 @@ public sealed partial class WriteDocumentEditor
     {
         SelectedBlockId = block.Id; SelectedTableCellId = null;
         CaretIndex = end; SelectionStart = start; SelectionEnd = end;
-        ActiveRunIndex = 0; var offset = 0;
-        for (var index = 0; index < block.Runs.Count; index++)
-        {
-            offset += block.Runs[index].Text.Length; ActiveRunIndex = index;
-            if (end <= offset) break;
-        }
+        ActiveRunIndex = ObservedRunIndexAtCaret(block, end);
         _documentCaret = new WriteDocumentPosition(block.Id, end); _documentAnchor = null;
     }
 
@@ -942,7 +943,24 @@ public sealed partial class WriteDocumentEditor
     private static string JoinSearchText(params string?[] values) => string.Join(Environment.NewLine, values.Where(value => !string.IsNullOrWhiteSpace(value)));
     private static void EnsureRuns(NotesBlock block) => WriteNamedStyleOperations.EnsureRuns(block);
     private static NotesTextRun RunAt(NotesBlock block, int index) { EnsureRuns(block); return block.Runs[Math.Clamp(index, 0, block.Runs.Count - 1)]; }
-    private static int RunIndexAtCaret(NotesBlock block, int caret) { EnsureRuns(block); var offset = 0; for (var index = 0; index < block.Runs.Count; index++) { offset += block.Runs[index].Text.Length; if (caret <= offset) return index; } return block.Runs.Count - 1; }
+    private static int RunIndexAtCaret(NotesBlock block, int caret)
+    {
+        EnsureRuns(block);
+        return ObservedRunIndexAtCaret(block, caret);
+    }
+
+    // Selection owns an index, not a run. A legacy block with no authored runs
+    // has the logical index zero; creation belongs to explicit initialization or editing.
+    private static int ObservedRunIndexAtCaret(NotesBlock block, int caret)
+    {
+        var offset = 0;
+        for (var index = 0; index < block.Runs.Count; index++)
+        {
+            offset += block.Runs[index].Text.Length;
+            if (caret <= offset) return index;
+        }
+        return Math.Max(0, block.Runs.Count - 1);
+    }
     private static void ReplaceTextPreservingRuns(NotesBlock block, string newText)
     {
         EnsureRuns(block);
