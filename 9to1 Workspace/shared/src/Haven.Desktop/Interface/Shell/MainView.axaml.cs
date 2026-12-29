@@ -1243,6 +1243,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             }
             ClearActiveProject();
 
+            NativeProjectsPage? projects = null;
             var source = new WorkspaceHomePageViewModel(
                 HavenMode.Studio,
                 _containers,
@@ -1250,9 +1251,14 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 _automations,
                 _workspaceState,
                 _projectIntelligence,
-                OpenContainerDefinitionAsync,
-                OpenProjectCreatorAsync);
-            var projects = CreateNativeProjectsPage(source);
+                OpenContainerDefinitionCoreAsync,
+                OpenProjectCreatorAsync,
+                refreshImmediately: false);
+            // The actual Projects page is the tab/history owner. Its typed
+            // controller is not a second hidden/overlay presentation.
+            projects = new NativeProjectsPage(source, _nativeProjectUiStateStore,
+                () => !IsDisposed && projects is not null &&
+                    ReferenceEquals(CurrentPage, projects) && ReferenceEquals(SelectedTab?.Page, projects));
             AddOrSelectTab("studio-home", "Projects", projects, false, HavenSurface.Studio);
             return;
         }
@@ -2383,8 +2389,16 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         RaiseShellProperties();
     }
 
-    private async Task OpenContainerDefinitionAsync(ContainerDefinition definition)
+    private Task OpenContainerDefinitionAsync(ContainerDefinition definition) =>
+        OpenContainerDefinitionCoreAsync(definition, null);
+
+    // Only the native Projects owner supplies the issued mounted-page guard.
+    // Preserve every other existing caller and scope; never treat a return from
+    // a refused original route as a successful project open.
+    private async Task<bool> OpenContainerDefinitionCoreAsync(ContainerDefinition definition, Func<bool>? current)
     {
+        if (current is not null && (!current() || definition.Mode != HavenMode.Studio)) return false;
+        var opened = true;
         if (definition.Mode == HavenMode.Chat)
         {
             await OpenChatGroupAsync(definition);
@@ -2392,10 +2406,16 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         else if (definition.Mode == HavenMode.Studio)
         {
             var chat = await GetOrCreateProjectChatAsync(definition);
+            if (current is not null && !current()) return false;
             CurrentChat = chat;
+            if (current is not null && !current()) return false;
             var page = GetOrCreateProjectPage(definition);
+            if (current is not null && !current()) return false;
             ActivateProject(definition, page);
+            if (current is not null && !current()) return false;
             AddOrSelectTab("project-" + definition.Id.ToString("N"), definition.Name, page, true);
+            if (current is not null)
+                opened = ReferenceEquals(CurrentPage, page) && ReferenceEquals(SelectedTab?.Page, page);
         }
         else
         {
@@ -2410,6 +2430,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         }
         await RefreshRecentsAsync(CancellationToken.None);
         RaiseShellProperties();
+        return opened;
     }
 
     private async Task StartProjectChatAsync(string prompt)

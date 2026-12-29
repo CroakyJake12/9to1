@@ -67,7 +67,7 @@ public sealed partial class MainView
     private object[] CaptureCurrentOriginalShellChildren() => new object?[]
         { _homePage, _newDashboardPage, _goPage, _newChatPage, _planPage, _terminalPage,
           _mailPage, _playPage, _currentPage, _currentChat, _activeProjectPage, _previousContent,
-          _studyAssignmentsSidebar, _nativeChatSidebar, _nativeProjectsPage, _spacesPage, _companionDockVm }
+          _studyAssignmentsSidebar, _nativeChatSidebar, _spacesPage, _companionDockVm }
         .OfType<object>().Concat(_chats.Values).Concat(_projectChats.Values).Concat(_projectPages.Values)
         .Concat(_groupChats.Values).Concat(_groupPages.Values).Concat(_modeWorkspaces.Values)
         .Concat(_canonicalSpaceTaskPages)

@@ -1,58 +1,52 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Security.Cryptography;
-using System.Text;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
+using Haven.Desktop.Services;
 using Haven.Desktop.ViewModels;
 using Haven.Desktop.Views.Pages.Projects;
 
 namespace Haven.Desktop.Views.Shell.NativePresentation;
 
 /// <summary>
-/// Compatibility host for the shell's historical Projects route.
-/// All visible Projects UI is owned by Haven.UI through one HavenSceneControl.
+/// The shell's actual Projects tab. The typed WorkspaceHomePageViewModel
+/// owns project identity and existing actions; the scene owns their visible
+/// projection. The tab retains this page across hide/back/forward and joins
+/// its actual admitted work on retirement.
 /// </summary>
-internal sealed class NativeProjectsPage : ContentControl, IDisposable
+internal sealed class NativeProjectsPage : ContentControl, IDisposable,
+    IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard
 {
-    private readonly object _source;
-    private readonly WorkspaceHomePageViewModel? _workspace;
-    private readonly Func<IEnumerable<object>> _fallbackProjects;
-    private readonly Func<Task> _openCreator;
-    private readonly Func<object, Task> _openProjectFallback;
-    private readonly Func<object, Task> _archiveProjectFallback;
+    private readonly WorkspaceHomePageViewModel _workspace;
     private readonly NativeProjectUiStateStore _stateStore;
-    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Func<bool> _isCurrentTab;
+    private readonly DesktopOriginalWorkLifetime _originalWork;
     private readonly ProjectsHavenScene _scene;
     private readonly HavenSceneControl _sceneHost;
-    private readonly Dictionary<Guid, object> _sources = [];
+    private readonly Dictionary<Guid, WorkspaceHomeCardViewModel> _sources = [];
 
-    private INotifyPropertyChanged? _notifySource;
-    private INotifyCollectionChanged? _notifyCollection;
-    private bool _disposed;
+    private bool _mounted;
+    private long _mountEpoch;
     private bool _refreshing;
     private bool _refreshPending;
+    private bool _refreshSourcePending;
+    private bool _refreshPosted;
+    private bool _actionPending;
 
-    public NativeProjectsPage(
-        object legacySurface,
-        Func<IEnumerable<object>> fallbackProjects,
-        Func<Task> openCreator,
-        Func<object, Task> openProjectFallback,
-        Func<object, Task> archiveProjectFallback,
-        NativeProjectUiStateStore? stateStore = null)
+    internal NativeProjectsPage(WorkspaceHomePageViewModel workspace,
+        NativeProjectUiStateStore stateStore, Func<bool> isCurrentTab)
     {
-        ArgumentNullException.ThrowIfNull(legacySurface);
-        _source = NativePresentationReflection.Get(legacySurface, "DataContext") ?? legacySurface;
-        _workspace = _source as WorkspaceHomePageViewModel;
-        _fallbackProjects = fallbackProjects ?? throw new ArgumentNullException(nameof(fallbackProjects));
-        _openCreator = openCreator ?? throw new ArgumentNullException(nameof(openCreator));
-        _openProjectFallback = openProjectFallback ?? throw new ArgumentNullException(nameof(openProjectFallback));
-        _archiveProjectFallback = archiveProjectFallback ?? throw new ArgumentNullException(nameof(archiveProjectFallback));
-        _stateStore = stateStore ?? new NativeProjectUiStateStore();
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        if (!_workspace.IsStudio)
+            throw new ArgumentException("Projects needs the actual Studio workspace owner.", nameof(workspace));
+        _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
+        _isCurrentTab = isCurrentTab ?? throw new ArgumentNullException(nameof(isCurrentTab));
+        _originalWork = new DesktopOriginalWorkLifetime(StopOriginalsAsync, CleanupOriginalsAsync);
 
         _scene = new ProjectsHavenScene();
         _sceneHost = new HavenSceneControl { Root = _scene.Root };
@@ -66,7 +60,6 @@ internal sealed class NativeProjectsPage : ContentControl, IDisposable
         _scene.PinRequested += OnPinRequested;
         _scene.ReadStateRequested += OnReadStateRequested;
         _scene.ArchiveRequested += OnArchiveRequested;
-
         AttachedToVisualTree += OnAttached;
         DetachedFromVisualTree += OnDetached;
     }
@@ -74,602 +67,272 @@ internal sealed class NativeProjectsPage : ContentControl, IDisposable
     internal ProjectsHavenScene Scene => _scene;
     internal HavenSceneControl SceneHost => _sceneHost;
 
-    public event EventHandler<object>? ProjectOpened;
-    public event EventHandler? ProjectCreatorOpened;
+    private bool CanRender(long epoch) => _mounted && _mountEpoch == epoch && !_originalWork.IsRetiring;
+    private bool IsIssuedOwner(long epoch) => CanRender(epoch) && _isCurrentTab();
 
-    private async void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    private void OnAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
-        AttachNotifications();
-        await RefreshProjectsAsync(refreshSource: false);
+        if (_originalWork.IsRetiring || _mounted) return;
+        _mounted = true;
+        ++_mountEpoch;
+        _workspace.PropertyChanged += OnSourcePropertyChanged;
+        _workspace.Items.CollectionChanged += OnProjectCollectionChanged;
+        // First attach and resumed tab obtain the current canonical catalogue,
+        // not stale rows or an object graph guessed from another page.
+        RequestRefresh(refreshSource: true);
     }
 
-    private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e)
+    private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => WithdrawProjection();
+
+    private void WithdrawProjection()
     {
-        DetachNotifications();
+        if (!_mounted) return;
+        _mounted = false;
+        ++_mountEpoch;
+        _workspace.PropertyChanged -= OnSourcePropertyChanged;
+        _workspace.Items.CollectionChanged -= OnProjectCollectionChanged;
     }
 
-    private void AttachNotifications()
+    private void OnSourcePropertyChanged(object? sender, PropertyChangedEventArgs e) => QueueProjection();
+    private void OnProjectCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueProjection();
+
+    private void QueueProjection()
     {
-        DetachNotifications();
-
-        _notifySource = _workspace ?? NativePresentationReflection.NotifySource(_source);
-        if (_notifySource is not null)
+        if (!_mounted || _originalWork.IsRetiring || _refreshPosted) return;
+        _refreshPosted = true;
+        Dispatcher.UIThread.Post(() =>
         {
-            _notifySource.PropertyChanged += OnSourcePropertyChanged;
-        }
-
-        _notifyCollection = _workspace?.Items;
-        if (_notifyCollection is null)
-        {
-            _notifyCollection = FindFallbackProjectCollection() as INotifyCollectionChanged;
-        }
-
-        if (_notifyCollection is not null)
-        {
-            _notifyCollection.CollectionChanged += OnProjectCollectionChanged;
-        }
+            _refreshPosted = false;
+            if (_mounted && !_originalWork.IsRetiring) RequestRefresh(refreshSource: false);
+        }, DispatcherPriority.Background);
     }
 
-    private void DetachNotifications()
-    {
-        if (_notifySource is not null)
-        {
-            _notifySource.PropertyChanged -= OnSourcePropertyChanged;
-            _notifySource = null;
-        }
-
-        if (_notifyCollection is not null)
-        {
-            _notifyCollection.CollectionChanged -= OnProjectCollectionChanged;
-            _notifyCollection = null;
-        }
-    }
-
-    private void OnSourcePropertyChanged(object? sender, PropertyChangedEventArgs e) => QueueRefresh();
-
-    private void OnProjectCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueRefresh();
-
-    private void QueueRefresh()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        Dispatcher.UIThread.Post(
-            () => _ = RefreshProjectsAsync(refreshSource: false),
-            DispatcherPriority.Background);
-    }
-
-    private void OnRefreshRequested(object? sender, EventArgs e) => _ = RefreshProjectsAsync(refreshSource: true);
-
-    private void OnCreateRequested(object? sender, EventArgs e) => _ = OpenCreatorAsync();
-
-    private void OnConnectRequested(object? sender, EventArgs e) => _ = ConnectExistingAsync();
-
-    private void OnOpenRequested(object? sender, ProjectActionEventArgs e) => _ = OpenProjectAsync(e.ProjectId);
-
+    private void OnRefreshRequested(object? sender, EventArgs e) => RequestRefresh(refreshSource: true);
+    private void OnCreateRequested(object? sender, EventArgs e) => StartAction(OpenCreatorAsync);
+    private void OnConnectRequested(object? sender, EventArgs e) => StartAction(ConnectExistingAsync);
+    private void OnOpenRequested(object? sender, ProjectActionEventArgs e) =>
+        StartAction((original, epoch) => OpenProjectAsync(e.ProjectId, original, epoch));
     private void OnPinRequested(object? sender, ProjectToggleActionEventArgs e) =>
-        _ = SetPinnedAsync(e.ProjectId, e.Value);
-
+        StartAction((original, epoch) => SetPinnedAsync(e.ProjectId, e.Value, original, epoch));
     private void OnReadStateRequested(object? sender, ProjectToggleActionEventArgs e) =>
-        _ = SetReadStateAsync(e.ProjectId, e.Value);
+        StartAction((original, epoch) => SetReadStateAsync(e.ProjectId, e.Value, original, epoch));
+    private void OnArchiveRequested(object? sender, ProjectActionEventArgs e) =>
+        StartAction((original, epoch) => ArchiveProjectAsync(e.ProjectId, original, epoch));
 
-    private void OnArchiveRequested(object? sender, ProjectActionEventArgs e) => _ = ArchiveProjectAsync(e.ProjectId);
-
-    private async Task OpenCreatorAsync()
+    private void StartAction(Func<DesktopOriginalWorkLifetime.Original, long, Task> action)
     {
-        if (_disposed)
+        var epoch = _mountEpoch;
+        if (!CanRender(epoch)) return;
+        if (!IsIssuedOwner(epoch))
         {
+            _scene.SetStatus("Select this Projects tab before performing an action.", isError: true);
             return;
         }
-
-        _scene.SetStatus("Opening the project creator…");
-
-        try
+        if (_actionPending || _refreshing)
         {
-            if (_workspace is not null)
+            _scene.SetStatus("Wait for the current Projects operation to finish.");
+            return;
+        }
+        _ = _originalWork.RunAsync(async original =>
+        {
+            _actionPending = true;
+            try
             {
-                await _workspace.CreateBlankCommand.ExecuteAsync();
+                if (IsIssuedOwner(epoch)) await action(original, epoch);
             }
-            else
+            catch (OperationCanceledException) when (_originalWork.IsRetiring) { }
+            catch (Exception error)
             {
-                var handled = await NativePresentationReflection.ExecuteCommandAsync(
-                    _source,
-                    null,
-                    "NewProjectCommand",
-                    "CreateProjectCommand",
-                    "OpenProjectCreatorCommand",
-                    "SwitchToCreateCommand");
-
-                if (!handled)
-                {
-                    var invocation = await NativePresentationReflection.InvokeAsync(
-                        _source,
-                        ["OpenProjectCreatorAsync", "OpenProjectCreator", "CreateProjectAsync", "SwitchToCreate"],
-                        Array.Empty<object?>());
-                    handled = invocation.Invoked;
-                }
-
-                if (!handled)
-                {
-                    await _openCreator();
-                }
+                original.Retain(error);
+                if (CanRender(epoch)) _scene.SetStatus($"Projects action failed: {error.Message}", isError: true);
             }
-
-            _scene.SetStatus(string.Empty);
-            ProjectCreatorOpened?.Invoke(this, EventArgs.Empty);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"The project creator could not be opened: {ex.Message}", isError: true);
-        }
+            finally
+            {
+                _actionPending = false;
+                if (_mounted && !_originalWork.IsRetiring && _refreshPending) RequestRefresh(refreshSource: false);
+            }
+        });
     }
 
-    private async Task ConnectExistingAsync()
+    private async Task OpenCreatorAsync(DesktopOriginalWorkLifetime.Original original, long epoch)
     {
-        if (_disposed)
-        {
-            return;
-        }
+        if (!IsIssuedOwner(epoch) || !_workspace.CreateBlankCommand.CanExecute(null)) return;
+        _scene.SetStatus("Opening the project creator…");
+        await original.AwaitAsync(_workspace.CreateBlankCommand.ExecuteAsync());
+        // The existing controller owns creator navigation. Do not emit a second
+        // fabricated opened event or change a replacement page's presentation.
+        if (CanRender(epoch)) _scene.SetStatus(_workspace.Status);
+    }
 
+    private async Task ConnectExistingAsync(DesktopOriginalWorkLifetime.Original original, long epoch)
+    {
         var topLevel = TopLevel.GetTopLevel(this);
         if (topLevel?.StorageProvider is null)
         {
             _scene.SetStatus("Folder selection is unavailable on this device.", isError: true);
             return;
         }
-
+        var folders = await original.AwaitAsync(topLevel.StorageProvider.OpenFolderPickerAsync(
+            new FolderPickerOpenOptions { Title = "Connect an existing project folder", AllowMultiple = false }));
+        // Always release the actual returned storage item, even if the issuing
+        // Projects tab was replaced while the native chooser was open.
         try
         {
-            var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(
-                new FolderPickerOpenOptions
-                {
-                    Title = "Connect an existing project folder",
-                    AllowMultiple = false
-                });
-
             var folder = folders.FirstOrDefault();
-            if (folder is null)
+            if (folder is null || !IsIssuedOwner(epoch)) return;
+            var path = folder.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(path))
             {
+                _scene.SetStatus("The selected folder does not expose a local path and cannot be connected.", isError: true);
                 return;
             }
-
-            using (folder)
-            {
-                var path = folder.TryGetLocalPath();
-                if (string.IsNullOrWhiteSpace(path))
-                {
-                    _scene.SetStatus("The selected folder does not expose a local path and cannot be connected.", isError: true);
-                    return;
-                }
-
-                _scene.SetStatus("Connecting the selected project folder…");
-
-                if (_workspace is not null)
-                {
-                    await _workspace.AddPathAsync(path);
-                }
-                else
-                {
-                    var handled = await NativePresentationReflection.ExecuteCommandAsync(
-                        _source,
-                        path,
-                        "ConnectExistingFolderCommand",
-                        "ConnectFolderCommand",
-                        "AddExistingProjectCommand",
-                        "ImportProjectCommand");
-
-                    if (!handled)
-                    {
-                        var invocation = await NativePresentationReflection.InvokeAsync(
-                            _source,
-                            ["AddPathAsync", "ConnectExistingAsync", "ConnectFolderAsync", "AddExistingProjectAsync", "ImportProjectAsync"],
-                            path);
-                        handled = invocation.Invoked;
-                    }
-
-                    if (!handled)
-                    {
-                        await _openCreator();
-                        _scene.SetStatus("The project creator was opened. Choose the existing-folder option to finish connecting it.");
-                        ProjectCreatorOpened?.Invoke(this, EventArgs.Empty);
-                        return;
-                    }
-                }
-            }
-
-            AttachNotifications();
-            await RefreshProjectsAsync(refreshSource: false);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"The folder could not be connected: {ex.Message}", isError: true);
-        }
-    }
-
-    private async Task OpenProjectAsync(Guid projectId)
-    {
-        if (!_sources.TryGetValue(projectId, out var source))
-        {
-            return;
-        }
-
-        try
-        {
-            _scene.SetStatus("Opening project…");
-
-            if (_workspace is not null && source is WorkspaceHomeCardViewModel item)
-            {
-                await _workspace.OpenCommand.ExecuteAsync(item);
-            }
-            else
-            {
-                var handled = await NativePresentationReflection.ExecuteCommandAsync(
-                    source,
-                    null,
-                    "OpenCommand",
-                    "OpenProjectCommand",
-                    "SelectCommand");
-
-                if (!handled)
-                {
-                    handled = await NativePresentationReflection.ExecuteCommandAsync(
-                        _source,
-                        source,
-                        "OpenProjectCommand",
-                        "SelectProjectCommand",
-                        "OpenCommand",
-                        "SelectCommand");
-                }
-
-                if (!handled)
-                {
-                    await _openProjectFallback(source);
-                }
-            }
-
-            await _stateStore.MarkReadAsync(projectId, DateTimeOffset.UtcNow, CancellationToken.None);
-            ProjectOpened?.Invoke(this, source);
-            await RefreshProjectsAsync(refreshSource: false);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"The project could not be opened: {ex.Message}", isError: true);
-        }
-    }
-
-    private async Task ArchiveProjectAsync(Guid projectId)
-    {
-        if (!_sources.TryGetValue(projectId, out var source))
-        {
-            return;
-        }
-
-        try
-        {
-            _scene.SetStatus("Archiving project…");
-
-            if (_workspace is not null && source is WorkspaceHomeCardViewModel item)
-            {
-                await _workspace.ArchiveCommand.ExecuteAsync(item);
-            }
-            else
-            {
-                var handled = await NativePresentationReflection.ExecuteCommandAsync(
-                    source,
-                    null,
-                    "ArchiveCommand",
-                    "ArchiveProjectCommand");
-
-                if (!handled)
-                {
-                    handled = await NativePresentationReflection.ExecuteCommandAsync(
-                        _source,
-                        source,
-                        "ArchiveProjectCommand",
-                        "ArchiveCommand");
-                }
-
-                if (!handled)
-                {
-                    await _archiveProjectFallback(source);
-                }
-            }
-
-            await RefreshProjectsAsync(refreshSource: false);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"The project could not be archived: {ex.Message}", isError: true);
-        }
-    }
-
-    private async Task SetPinnedAsync(Guid projectId, bool isPinned)
-    {
-        try
-        {
-            await _stateStore.SetPinnedAsync(projectId, isPinned, _lifetime.Token);
-            await RefreshProjectsAsync(refreshSource: false);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"The pinned state could not be saved: {ex.Message}", isError: true);
-        }
-    }
-
-    private async Task SetReadStateAsync(Guid projectId, bool markUnread)
-    {
-        try
-        {
-            if (markUnread)
-            {
-                await _stateStore.MarkUnreadAsync(projectId, _lifetime.Token);
-            }
-            else
-            {
-                await _stateStore.MarkReadAsync(projectId, DateTimeOffset.UtcNow, _lifetime.Token);
-            }
-
-            await RefreshProjectsAsync(refreshSource: false);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"The read state could not be saved: {ex.Message}", isError: true);
-        }
-    }
-
-    private async Task RefreshProjectsAsync(bool refreshSource)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        if (_refreshing)
-        {
-            _refreshPending = true;
-            return;
-        }
-
-        _refreshing = true;
-
-        try
-        {
-            do
-            {
-                _refreshPending = false;
-
-                if (refreshSource)
-                {
-                    _scene.SetStatus("Refreshing projects…");
-                    await RefreshSourceAsync();
-                    refreshSource = false;
-                    AttachNotifications();
-                }
-
-                var items = await ReadItemsAsync(_lifetime.Token);
-                _scene.SetItems(items);
-                _scene.SetStatus(_workspace?.Status ?? (items.Count == 0
-                    ? "No projects yet."
-                    : $"{items.Count} projects available locally."));
-            }
-            while (_refreshPending && !_disposed);
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"Projects could not be refreshed: {ex.Message}", isError: true);
+            _scene.SetStatus("Connecting the selected project folder…");
+            await original.AwaitAsync(_workspace.AddPathAsync(path));
+            if (CanRender(epoch)) RequestRefresh(refreshSource: false);
         }
         finally
         {
-            _refreshing = false;
+            foreach (var item in folders) item.Dispose();
         }
     }
 
-    private async Task RefreshSourceAsync()
+    private bool TryResolveProject(Guid id, long epoch, out WorkspaceHomeCardViewModel item)
     {
-        if (_workspace is not null)
+        if (IsIssuedOwner(epoch) && id != Guid.Empty && _sources.TryGetValue(id, out var actual) &&
+            _workspace.Items.Contains(actual) && actual.Definition.Id == id &&
+            actual.Definition.Mode == HavenMode.Studio && !actual.Definition.IsArchived)
         {
-            await _workspace.RefreshCommand.ExecuteAsync();
-            return;
+            item = actual;
+            return true;
         }
-
-        var handled = await NativePresentationReflection.ExecuteCommandAsync(
-            _source,
-            null,
-            "RefreshProjectsCommand",
-            "RefreshCommand",
-            "ReloadCommand",
-            "LoadProjectsCommand");
-
-        if (handled)
-        {
-            return;
-        }
-
-        await NativePresentationReflection.InvokeAsync(
-            _source,
-            ["RefreshAsync", "ReloadAsync", "LoadProjectsAsync", "LoadAsync"],
-            Array.Empty<object?>());
+        if (CanRender(epoch)) _scene.SetStatus("That project is no longer available in this Projects list.", isError: true);
+        item = null!;
+        return false;
     }
 
-    private async Task<IReadOnlyList<ProjectsHavenItem>> ReadItemsAsync(CancellationToken cancellationToken)
+    private async Task OpenProjectAsync(Guid id, DesktopOriginalWorkLifetime.Original original, long epoch)
     {
-        var uiStates = await _stateStore.GetAllAsync(cancellationToken);
-        var items = new List<ProjectsHavenItem>();
-        _sources.Clear();
-
-        if (_workspace is not null)
+        if (!TryResolveProject(id, epoch, out var item)) return;
+        _scene.SetStatus("Opening project…");
+        var opened = await original.AwaitAsync(_workspace.OpenAdmittedProjectAsync(
+            item, () => IsIssuedOwner(epoch) && _workspace.Items.Contains(item)));
+        if (!opened)
         {
-            foreach (var card in _workspace.Items)
+            if (CanRender(epoch)) _scene.SetStatus("The original project route was not opened.", isError: true);
+            return;
+        }
+        // Only the shell's actual acknowledged opening marks this exact project
+        // read. The successful route normally detaches this page.
+        await original.AwaitAsync(_stateStore.MarkReadAsync(id, DateTimeOffset.UtcNow, CancellationToken.None));
+        if (CanRender(epoch)) RequestRefresh(refreshSource: false);
+    }
+
+    private async Task ArchiveProjectAsync(Guid id, DesktopOriginalWorkLifetime.Original original, long epoch)
+    {
+        if (!TryResolveProject(id, epoch, out var item) || !_workspace.ArchiveCommand.CanExecute(item)) return;
+        _scene.SetStatus("Archiving project…");
+        await original.AwaitAsync(_workspace.ArchiveCommand.ExecuteAsync(item));
+        if (CanRender(epoch)) RequestRefresh(refreshSource: false);
+    }
+
+    private async Task SetPinnedAsync(Guid id, bool value, DesktopOriginalWorkLifetime.Original original, long epoch)
+    {
+        if (!TryResolveProject(id, epoch, out _)) return;
+        await original.AwaitAsync(_stateStore.SetPinnedAsync(id, value, original.Token));
+        if (CanRender(epoch)) RequestRefresh(refreshSource: false);
+    }
+
+    private async Task SetReadStateAsync(Guid id, bool markUnread, DesktopOriginalWorkLifetime.Original original, long epoch)
+    {
+        if (!TryResolveProject(id, epoch, out _)) return;
+        if (markUnread)
+            await original.AwaitAsync(_stateStore.MarkUnreadAsync(id, original.Token));
+        else
+            await original.AwaitAsync(_stateStore.MarkReadAsync(id, DateTimeOffset.UtcNow, original.Token));
+        if (CanRender(epoch)) RequestRefresh(refreshSource: false);
+    }
+
+    private void RequestRefresh(bool refreshSource)
+    {
+        if (!_mounted || _originalWork.IsRetiring) return;
+        _refreshPending = true;
+        _refreshSourcePending |= refreshSource;
+        if (_refreshing || _actionPending) return;
+        _ = _originalWork.RunAsync(RefreshProjectsAsync);
+    }
+
+    private async Task RefreshProjectsAsync(DesktopOriginalWorkLifetime.Original original)
+    {
+        _refreshing = true;
+        var epoch = _mountEpoch;
+        try
+        {
+            while (_refreshPending && CanRender(_mountEpoch))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var definition = card.Definition;
-                uiStates.TryGetValue(definition.Id, out var uiState);
-                uiState ??= ProjectUiState.Empty;
-                _sources[definition.Id] = card;
-                items.Add(new ProjectsHavenItem(
-                    definition.Id,
-                    card.Name,
-                    card.Path,
-                    card.LastTask,
-                    card.Branch,
-                    card.WorkState,
-                    card.BuildState,
-                    card.RecommendedAction,
-                    definition.UpdatedAt,
-                    uiState.IsPinned,
-                    uiState.IsUnread(definition.UpdatedAt)));
+                epoch = _mountEpoch;
+                var refreshSource = _refreshSourcePending;
+                _refreshPending = _refreshSourcePending = false;
+                if (refreshSource)
+                {
+                    _scene.SetStatus("Refreshing projects…");
+                    await original.AwaitAsync(_workspace.RefreshCommand.ExecuteAsync());
+                }
+                var states = await original.AwaitAsync(_stateStore.GetAllAsync(original.Token));
+                if (!CanRender(epoch)) continue;
+                var items = new List<ProjectsHavenItem>();
+                var exact = new Dictionary<Guid, WorkspaceHomeCardViewModel>();
+                foreach (var card in _workspace.Items)
+                {
+                    original.Token.ThrowIfCancellationRequested();
+                    var definition = card.Definition;
+                    if (definition.Mode != HavenMode.Studio)
+                        throw new InvalidOperationException("Projects returned an unrelated workspace scope.");
+                    if (definition.IsArchived) continue;
+                    if (definition.Id == Guid.Empty || !exact.TryAdd(definition.Id, card))
+                        throw new InvalidOperationException("Projects returned a missing or ambiguous canonical project identity.");
+                    var uiState = states.GetValueOrDefault(definition.Id) ?? ProjectUiState.Empty;
+                    items.Add(new ProjectsHavenItem(definition.Id, card.Name, card.Path,
+                        card.LastTask, card.Branch, card.WorkState, card.BuildState, card.RecommendedAction,
+                        definition.UpdatedAt, uiState.IsPinned, uiState.IsUnread(definition.UpdatedAt)));
+                }
+                // Publish the same issued rows and their typed identities together.
+                if (!CanRender(epoch)) continue;
+                _sources.Clear();
+                foreach (var (id, card) in exact) _sources.Add(id, card);
+                _scene.SetItems(items);
+                if (CanRender(epoch)) _scene.SetStatus(_workspace.Status);
             }
-
-            return items;
         }
-
-        var fallback = FindFallbackProjectCollection().ToArray();
-        if (fallback.Length == 0)
+        catch (OperationCanceledException) when (_originalWork.IsRetiring) { }
+        catch (Exception error)
         {
-            fallback = _fallbackProjects().Where(item => item is not null).ToArray();
+            original.Retain(error);
+            if (CanRender(epoch)) _scene.SetStatus($"Projects could not be refreshed: {error.Message}", isError: true);
         }
-
-        foreach (var project in fallback)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (NativePresentationReflection.Boolean(project, false, "IsArchived", "Archived"))
-            {
-                continue;
-            }
-
-            var name = NativePresentationReflection.Text(
-                project,
-                "Untitled project",
-                "Name",
-                "Title",
-                "ProjectName");
-            var path = NativePresentationReflection.Text(
-                project,
-                "No folder connected",
-                "RootPath",
-                "Path",
-                "FolderPath",
-                "WorkspacePath");
-            var id = NativePresentationReflection.Identifier(
-                         project,
-                         "Id",
-                         "ProjectId",
-                         "WorkspaceId",
-                         "ContainerId")
-                     ?? CreateStableIdentifier(project, name, path);
-            var updatedAt = NativePresentationReflection.Timestamp(
-                                project,
-                                "UpdatedAt",
-                                "LastActivityAt",
-                                "LastUpdatedAt",
-                                "ModifiedAt",
-                                "CreatedAt")
-                            ?? DateTimeOffset.MinValue;
-
-            uiStates.TryGetValue(id, out var uiState);
-            uiState ??= ProjectUiState.Empty;
-
-            var sourcePinned = NativePresentationReflection.Boolean(project, false, "IsPinned", "Pinned");
-            var sourceUnread = NativePresentationReflection.Boolean(project, false, "IsUnread", "Unread", "HasUnreadActivity");
-            _sources[id] = project;
-
-            items.Add(new ProjectsHavenItem(
-                id,
-                name,
-                path,
-                NativePresentationReflection.Text(
-                    project,
-                    "No meaningful task recorded yet",
-                    "LastMeaningfulTask",
-                    "RecentTask",
-                    "LastTask",
-                    "Summary",
-                    "Description"),
-                NativePresentationReflection.Text(
-                    project,
-                    "No Git branch",
-                    "Branch",
-                    "BranchName",
-                    "GitBranch"),
-                NativePresentationReflection.Text(
-                    project,
-                    "Not inspected",
-                    "WorkState",
-                    "WorkingTreeState",
-                    "State",
-                    "Status"),
-                NativePresentationReflection.Text(
-                    project,
-                    "Build not run",
-                    "BuildState",
-                    "LastBuildResult",
-                    "BuildResult"),
-                NativePresentationReflection.Text(
-                    project,
-                    "Open the project to inspect its next useful action.",
-                    "RecommendedAction",
-                    "NextAction",
-                    "AdaptiveHelp"),
-                updatedAt,
-                sourcePinned || uiState.IsPinned,
-                sourceUnread || uiState.IsUnread(updatedAt)));
-        }
-
-        return items;
+        finally { _refreshing = false; }
     }
 
-    private IEnumerable<object> FindFallbackProjectCollection() =>
-        NativePresentationReflection.ReadCollection(
-            _source,
-            "Projects",
-            "ProjectItems",
-            "ProjectCards",
-            "Workspaces",
-            "Containers",
-            "Items");
-
-    private static Guid CreateStableIdentifier(object source, string name, string rootPath)
+    public void RequestRetirement() => _originalWork.RequestRetirement();
+    public void DemandExternalOriginalRetirementJoin()
     {
-        var input = $"{source.GetType().FullName}|{rootPath}|{name}";
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(input));
-        return new Guid(hash.AsSpan(0, 16));
+        _originalWork.DemandExternalClose();
+        _workspace.RefreshCommand.DemandExternalOriginalRetirementJoin();
+        _workspace.CreateBlankCommand.DemandExternalOriginalRetirementJoin();
+        _workspace.OpenCommand.DemandExternalOriginalRetirementJoin();
+        _workspace.ArchiveCommand.DemandExternalOriginalRetirementJoin();
     }
-
-    public void Dispose()
+    public Task CloseAndDrainAsync()
     {
-        if (_disposed)
-        {
-            return;
-        }
+        DemandExternalOriginalRetirementJoin();
+        return _originalWork.CloseAndDrainAsync();
+    }
+    public void Dispose() => RequestRetirement();
 
-        _disposed = true;
+    private Task StopOriginalsAsync()
+    {
+        WithdrawProjection();
         AttachedToVisualTree -= OnAttached;
         DetachedFromVisualTree -= OnDetached;
-
         _scene.RefreshRequested -= OnRefreshRequested;
         _scene.CreateRequested -= OnCreateRequested;
         _scene.ConnectRequested -= OnConnectRequested;
@@ -677,11 +340,20 @@ internal sealed class NativeProjectsPage : ContentControl, IDisposable
         _scene.PinRequested -= OnPinRequested;
         _scene.ReadStateRequested -= OnReadStateRequested;
         _scene.ArchiveRequested -= OnArchiveRequested;
+        return Task.CompletedTask;
+    }
 
-        _lifetime.Cancel();
-        DetachNotifications();
+    private async Task CleanupOriginalsAsync()
+    {
+        // Initial read and every admitted mutation are retained through the
+        // page original. Join the exact command owners before releasing visuals.
+        var commands = new IDesktopOriginalRetirementParticipant[] {
+            _workspace.RefreshCommand, _workspace.CreateBlankCommand,
+            _workspace.OpenCommand, _workspace.ArchiveCommand };
+        foreach (var command in commands) command.RequestRetirement();
+        await Task.WhenAll(commands.Select(command => command.CloseAndDrainAsync()));
+        _sources.Clear();
         _sceneHost.Root = null;
         _scene.Dispose();
-        _lifetime.Dispose();
     }
 }
