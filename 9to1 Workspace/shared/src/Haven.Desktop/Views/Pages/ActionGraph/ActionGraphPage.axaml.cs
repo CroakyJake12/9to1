@@ -512,7 +512,7 @@ public sealed partial class ActionGraphPage : UserControl, IDisposable
             // This tool card has no actor-bound connection setup intent. Offer no secret field,
             // Save & replay, or forced catalogue navigation. The actual setup owner is explicit.
             card.Add(BodyText(RemediationCoordinator.ProviderConnectionSetupRequired, "ActionGraph.Remediation.ProviderSetupRequired"));
-            if (RemediationCoordinator.CanCancel(request))
+            if (_remediationCoordinator.CanCancelProviderConnectionSetup(request))
             {
                 var cancel = NewButton("ActionGraph.Remediation.Cancel", "Cancel");
                 cancel.Invoked += async (_, _) => await ResolvePermissionAsync(request.Id, cancel: true);

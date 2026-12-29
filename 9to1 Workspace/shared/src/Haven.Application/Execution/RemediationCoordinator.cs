@@ -267,6 +267,18 @@ public sealed class RemediationCoordinator(
         request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended &&
         request.AllowedActions.Any(action => action.Equals("Cancel", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// The blocked connection-setup card cannot save or resume a provider credential. Its
+    /// explicitly declared cancellation is still meaningful. This is not generic SecretInput
+    /// cancellation or a permission approval: reclassify the same actual stored target.
+    /// </summary>
+    public bool CanCancelProviderConnectionSetup(RemediationRequest request) =>
+        request.Type == RemediationType.SecretInput
+        && (request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended)
+        && request.AllowedActions.Any(action => action.Equals("Cancel", StringComparison.OrdinalIgnoreCase))
+        && RequiresProviderConnectionSetup(request,
+            request.RequiredInputs.FirstOrDefault(input => input.Sensitivity == RemediationSensitivity.Secret)?.Key ?? string.Empty);
+
     public async Task<RemediationRequest> CancelAsync(Guid remediationId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
@@ -280,7 +292,7 @@ public sealed class RemediationCoordinator(
                 _continuations.TryCancel(request.Id);
                 return request;
             }
-            if (!CanCancel(request))
+            if (!CanCancel(request) && !CanCancelProviderConnectionSetup(request))
                 throw new InvalidOperationException("This pending remediation does not expose cancellation.");
             var now = _time.GetUtcNow();
             var cancelled = request with { State = RemediationState.Cancelled, LastActivityAt = now, ExpiresAt = null };
