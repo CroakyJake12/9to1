@@ -59,6 +59,9 @@ public sealed partial class NewChatPage
 {
     private ChatBranchOptionsOwner? _chatOptionsOwner;
     private ChatBranchOptions? _chatOptions;
+    // Some older hosts have no Home options owner. Remember only an actual
+    // no-row observation. It cannot bind controls or authorise an action.
+    private (OriginalConversationTarget Target, ChatBranchOptions Source)? _legacyTaskOrigin;
 
     internal void BindHostedOptions(ChatBranchOptionsOwner owner)
     {
@@ -92,10 +95,101 @@ public sealed partial class NewChatPage
     private void RestoreHostedOptions(ConversationPresentationSnapshot original)
     {
         _chatOptions = _chatOptionsOwner?.Read(original);
+        _legacyTaskOrigin = _chatOptionsOwner is null && original.CanonicalBranchSequence &&
+            original.ComposerOptions is { } saved &&
+            saved == ConversationComposerOptions.Initial(original.Conversation.Id, original.CurrentBranch.Id)
+            ? (CaptureOriginalConversationTarget(), new ChatBranchOptions(original.Conversation, original.CurrentBranch, saved))
+            : null;
         if (_chatOptions is not { } target) return;
         _chatActionModeOverride = target.Saved.ActionMode;
         _chatGenerativeUiResponseModeOverride = target.Saved.ResponseMode;
         RefreshResponseControls();
+    }
+
+    private sealed record ChatTaskOrigin(Func<bool> IsCurrent,
+        Func<CancellationToken, Task>? VerifySaved);
+
+    // Capture before the first asynchronous Home check. A Task gets a new
+    // identity, so the usual saved Chat message transaction will never see
+    // the branch we are about to leave.
+    private ChatTaskOrigin? CaptureChatTaskOrigin(Conversation chat, long generation,
+        string instruction, ModelOutcome? outcome, ChatBranchOptions? displayed)
+    {
+        var target = new OriginalConversationTarget(chat.Id, generation);
+        var owner = _chatOptionsOwner;
+        var source = owner is null
+            ? _legacyTaskOrigin is { } legacy && legacy.Target == target ? legacy.Source : null
+            : displayed;
+        var unpublished = _unpublishedFreshChat.TryGetValue(chat.Id, out var lifecycle);
+        var writes = Volatile.Read(ref _originalDraftWriteVersion);
+        var captured = CaptureOriginalDraftTransition();
+        var input = captured.Outgoing;
+        var model = _selectedModel;
+        var mode = EffectiveChatActionMode;
+        var queue = _scene.QueuedComposerMessages;
+        var attachments = _taskAttachments.Snapshot();
+        var chips = BuildAttachmentChips();
+        var work = WorkContext;
+        var detached = WorkContextDetached;
+        var references = _appReferences.ToArray();
+        Task? pending;
+        lock (_originalDraftGate) pending = _originalDraftChain;
+
+        bool IsCurrent()
+        {
+            if (!RequireChatOriginal().IsPublicationCurrent || target != CaptureOriginalConversationTarget() ||
+                !ReferenceEquals(chat, _conversation) || !ReferenceEquals(owner, _chatOptionsOwner) ||
+                !ReferenceEquals(model, _selectedModel) || _readOutcome?.Invoke(chat.Id) != outcome ||
+                chat.IsArchived || IsSafetyLocked || _isSending || _choosingFiles || _dual is { IsActive: true } ||
+                Volatile.Read(ref _temporarySaveInProgress) != 0 || Volatile.Read(ref _originalDraftDetachInFlight) != 0 ||
+                mode == ChatActionMode.JustChat || mode != EffectiveChatActionMode ||
+                string.IsNullOrWhiteSpace(instruction) || captured.ComposerText.Trim() != instruction ||
+                input.Target.Id != chat.Id || !_scene.QueuedComposerMessages.SequenceEqual(queue) ||
+                WorkContext != work || WorkContextDetached != detached || !_appReferences.SequenceEqual(references) ||
+                !BuildAttachmentChips().SequenceEqual(chips)) return false;
+            var active = _taskAttachments.Snapshot();
+            if (!active.Apps.SequenceEqual(attachments.Apps) || !active.Files.SequenceEqual(attachments.Files) ||
+                !active.Capabilities.SequenceEqual(attachments.Capabilities) ||
+                !active.ExplicitAppIds.SetEquals(attachments.ExplicitAppIds)) return false;
+            var live = CaptureOriginalDraftTransition();
+            if (live.Revision != captured.Revision || live.ComposerText != captured.ComposerText ||
+                !ReferenceEquals(live.Outgoing.Target, input.Target) || live.Outgoing.BranchId != input.BranchId ||
+                !ReferenceEquals(live.Outgoing.WriteOwner, input.WriteOwner) || !live.Outgoing.HasSameInputAs(input) ||
+                Volatile.Read(ref _originalDraftWriteVersion) != writes) return false;
+
+            if (unpublished)
+                return !HasStarted && live.Outgoing.LocallyMinted &&
+                    _unpublishedFreshChat.TryGetValue(chat.Id, out var now) && now == FreshChatOwnership.Eligible;
+            if (!HasSavedConversationRoute || !CanUseSelectedModel) return false;
+            if (owner is not null) return source is not null && OwnsHostedOptions(source);
+            return mode == ChatActionMode.AllowBasicActions && _legacyTaskOrigin is { } current &&
+                current.Target == target && ReferenceEquals(source, current.Source);
+        }
+
+        // The unpublished lifecycle is the only route with no saved read.
+        // A just-published chat without a restored receipt must be reopened.
+        if (unpublished)
+            return lifecycle == FreshChatOwnership.Eligible && source is null && input.LocallyMinted
+                ? new(IsCurrent, null) : null;
+        if (source is null || source.Conversation.Id != chat.Id || source.Branch.Id != input.BranchId ||
+            input.WriteOwner is not { } writer || !UsesExactOriginalDraftWrite(chat) ||
+            _conversations is not IChatTaskOriginReader reader) return null;
+
+        async Task VerifySavedAsync(CancellationToken token)
+        {
+            // Join only work already admitted. Do not flush, import or adopt
+            // another view's newer draft as the baseline for this one.
+            if (pending is not null) await pending;
+            if (!IsCurrent()) throw new ConversationComposerOptionsConflictException();
+            lock (_originalDraftGate)
+                if (_originalDraftQueued is { Conflict: not null } changed && ReferenceEquals(writer, changed.WriteOwner))
+                    throw new ConversationComposerOptionsConflictException();
+            await reader.DemandCurrentTaskOriginAsync(chat, source.Branch, source.Saved, writer, token);
+            // The ordinary send already checked this exact owner and receipt
+            // before this probe. Check them again after the read.
+            if (owner is not null) await owner.DemandCurrentAsync(source, token);
+        }
+        return new(IsCurrent, VerifySavedAsync);
     }
 
     private Task<string?> SaveHostedOptionsAsync(ChatBranchOptions expected, ChatActionMode action,

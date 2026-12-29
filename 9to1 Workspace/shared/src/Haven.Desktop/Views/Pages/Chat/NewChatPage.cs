@@ -361,6 +361,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         TrackUnpublishedFreshChat(_conversation);
         RecordOriginalConversationTransition();
         _chatOptions = null;
+        _legacyTaskOrigin = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _scene.SetComposerPlaceholder(mode.Key switch
@@ -390,6 +391,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _conversation = CreateConversation(HavenMode.Tasks);
         RecordOriginalConversationTransition();
         _chatOptions = null;
+        _legacyTaskOrigin = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _scene.SetComposerPlaceholder("Describe your task");
@@ -869,6 +871,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _activeAgent = null;
         _activeInstructions.Clear();
         _chatOptions = null;
+        _legacyTaskOrigin = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _registeredContextOverride = null;
@@ -1850,6 +1853,19 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         var instruction = originalInstruction;
         var originalOptions = CurrentHostedOptions();
+        // Classify once against the admitted input and tool selection. Only
+        // a real handoff needs to capture the original composer.
+        var translation = originalConversation.SpaceId == SpaceRegistry.TranslateSpaceId;
+        var wantsTask = !translation && (outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction));
+        var routeToTask = !translation && regeneration is null && originalConversation.Mode == HavenMode.Chat &&
+            !originalConversation.IsTemporary && (wantsTask || (outcome is null &&
+            // Do not convert a selected Chat read into a detached task solely
+            // because the question starts with a verb such as "compare".
+            (_taskAttachments.Capabilities.Count == 0 ||
+                !_taskAttachments.Capabilities.All(item => item.Key is "web-search" or "current-time")) &&
+            SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false)));
+        var taskOrigin = routeToTask && originalConversation.Kind == ConversationKind.Chat
+            ? CaptureChatTaskOrigin(originalConversation, originalGeneration, instruction, outcome, originalOptions) : null;
         if (_chatOptionsOwner is { } optionsOwner && UsesSharedPersistedChatSnapshot(originalConversation))
         {
             var inputRevision = Volatile.Read(ref _originalComposerRevision);
@@ -1888,7 +1904,6 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // identity. A temporary chat or a Just Chat restriction must never
         // become a persisted tool-using task through this shortcut.
         var startsNewTask = false;
-        var translation = originalConversation.SpaceId == SpaceRegistry.TranslateSpaceId;
         var translationTargets = translation
             ? regeneration?.TranslationTargets ?? _scene.ComposerSource.Translation?.Snapshot() : null;
         if (translation && _dual is { IsActive: true })
@@ -1896,7 +1911,6 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             SetProjectionStatus("Leave model comparison to translate into the selected languages.");
             return;
         }
-        var wantsTask = !translation && (outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction));
         if (PlanOnly && (originalConversation.Mode == HavenMode.Tasks || wantsTask))
         {
             SetProjectionStatus("Plan only needs a response. Choose a response level or remove Plan only before starting a task.");
@@ -1910,14 +1924,29 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 : "Choose a response on the model slider, or leave comparison and Just Chat to start a task.");
             return;
         }
-        if (!translation && regeneration is null && originalConversation.Mode == HavenMode.Chat &&
-            !originalConversation.IsTemporary && (wantsTask || (outcome is null &&
-            // Do not convert a selected Chat read into a detached task solely
-            // because the question starts with a verb such as "compare".
-            (_taskAttachments.Capabilities.Count == 0 ||
-                !_taskAttachments.Capabilities.All(item => item.Key is "web-search" or "current-time")) &&
-            SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false))))
+        if (routeToTask)
         {
+            if (originalConversation.Kind == ConversationKind.Chat)
+            {
+                if (taskOrigin is null || !taskOrigin.IsCurrent())
+                {
+                    SetProjectionStatus(!CanUseSelectedModel ? "Choose an available model before starting a task." :
+                        "Reopen this chat in Spaces before starting a task. Your draft is still here.");
+                    return;
+                }
+                if (taskOrigin.VerifySaved is { } verify)
+                {
+                    var refusal = await AwaitChatOriginalAsync(HostedOptionsPort.AttemptAsync(
+                        () => verify(RequireChatOriginal().Token)));
+                    if (_conversation.Id != originalConversation.Id || _originalPresentationGeneration != originalGeneration) return;
+                    DemandOriginalChatPublication();
+                    if (refusal is not null || !taskOrigin.IsCurrent())
+                    {
+                        SetProjectionStatus(refusal ?? "The chat changed. Check your draft before starting a task.");
+                        return;
+                    }
+                }
+            }
             var routedNow = DateTimeOffset.UtcNow;
             var routedTaskConversation = new Conversation(
                 Guid.NewGuid(),
@@ -3673,6 +3702,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _activeAgent = null;
         _activeInstructions.Clear();
         _chatOptions = null;
+        _legacyTaskOrigin = null;
         _chatActionModeOverride = null;
         _chatGenerativeUiResponseModeOverride = null;
         _registeredContextOverride = null;

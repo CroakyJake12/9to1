@@ -85,6 +85,16 @@ public sealed class ConversationDraftWriteOwner
         _expected = expected;
     }
 
+    // Read only after closing the database transaction. A concurrent commit
+    // also needs that database and may hold this semaphore. Equal text alone
+    // cannot attest to the original revision, catalogue and attachment IDs.
+    public async Task<bool> MatchesExpectedAsync(ConversationDraft? observed, CancellationToken cancellationToken)
+    {
+        await _writes.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return observed == _expected; }
+        finally { _writes.Release(); }
+    }
+
     public Task<ConversationDraftWriteReceipt> CommitAsync(IConversationDraftCompareExchangeRepository repository,
         string content, IReadOnlyList<Guid> attachmentIds, string? catalogueReferencesJson,
         bool preserveCatalogueReferences, IReadOnlyList<Guid> removePendingAttachmentIds,
