@@ -222,16 +222,21 @@
               </If>
             </Container>
             <If Condition="{Binding message.ReviewingDelete}">
-              <Container id="chat-delete-review" Type="Wrap" CellGap="8" Padding="12 8" CornerRadius="12"
-                         Background="{Resource CuiPanelBrush}" HorizontalAlignment="{Binding message.ActionAlignment}"
+              <!-- At the scroll end the new line can rise under the pointer.
+                   Keep Cancel first in tab order and under the original trigger. -->
+              <Container id="chat-delete-review" Type="Grid" ColumnSizes="1fr Auto Auto" RowSizes="Auto"
+                         CellGap="8" Padding="12 8" CornerRadius="12" MaxWidth="590"
+                         Background="{Resource CuiPanelBrush}" HorizontalAlignment="Right"
                          AccessibleName="Confirm message deletion">
                 <Text Text="Delete this message and all its versions from every branch?" FontSize="12" FontWeight="600"
                       TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextBrush}" />
-                <Button id="chat-delete-cancel" Action="transcript.cancel-delete" Content="Cancel"
+                <Button id="chat-delete-cancel" Column="2" MinWidth="104" VerticalAlignment="Center"
+                        Action="transcript.cancel-delete" Content="Cancel"
                         MinHeight="{Binding ActionHeight}" Padding="10 4" CornerRadius="10" BorderWidth="0"
                         Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiTextBrush}"
                         AccessibleName="Cancel message deletion" />
-                <Button id="chat-delete-confirm" Action="transcript.confirm-delete" Content="Delete"
+                <Button id="chat-delete-confirm" Column="1" VerticalAlignment="Center"
+                        Action="transcript.confirm-delete" Content="Delete"
                         MinHeight="{Binding ActionHeight}" Padding="10 4" CornerRadius="10" BorderWidth="0"
                         Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiErrorBrush}"
                         AccessibleName="Delete this message and all versions from every branch" />
