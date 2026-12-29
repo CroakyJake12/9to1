@@ -125,7 +125,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private Exception? _modelAvailabilityCause;
     private ChatCanonicalPermissionWaitingObservation? _canonicalPermissionWaiting;
     private long _canonicalPermissionWaitingGeneration;
-    private sealed record OrdinaryPermissionOwner(RemediationRequest Request, OriginalConversationTarget Target, Guid AssistantMessageId);
+    private sealed record OrdinaryPermissionOwner(RemediationRequest Request, OriginalConversationTarget Target,
+        Guid AssistantMessageId, CancellationTokenSource? OriginalSend = null);
+    private const string WaitingForToolApproval = "Permission required for the next tool action. Review the available actions.";
     private ChatPermissionPresentation? _inlinePermissionPresentation;
     private readonly HashSet<Guid> _submittedInlinePermissionRequests = [];
     private readonly ChatPermissionCardCuiView _inlinePermissionCard;
@@ -222,6 +224,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _sendProgressTimer.Tick += (_, _) => RunOriginalChatNotification(() =>
         {
             if (_originalWork.IsRetiring || !_isSending) return;
+            RetireSettledApproval();
             var followLatest = IsFollowingLatest();
             foreach (var messageId in _streamingMessages.ToArray())
             {
@@ -2818,6 +2821,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var followLatest = IsFollowingLatest();
                 _streamingMessages.Remove(streamEvent.Message.Id);
                 _progressOperations.Remove(streamEvent.Message.Id);
+                RetireSettledApproval(streamEvent.Message.Id);
                 if (_liveAssistantUpdates?.Batch.MessageId == streamEvent.Message.Id) _liveAssistantUpdates = null;
                 if (_thinkingStartTick.ContainsKey(streamEvent.Message.Id) && !_thinkingEndTick.ContainsKey(streamEvent.Message.Id))
                     _thinkingEndTick[streamEvent.Message.Id] = Environment.TickCount64;
@@ -2836,6 +2840,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             {
                 var followLatest = IsFollowingLatest();
                 
+                RetireSettledApproval(toolMessageId, activity);
                 var toolMessageIndex = _messages.FindIndex(message => message.Id == toolMessageId);
                 if (toolMessageIndex >= 0)
                 {
@@ -2885,8 +2890,33 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var presentation = _inlinePermissionPresentation;
         return !_disposed && !_originalWork.IsRetiring &&
             presentation?.OwnerReceipt is OrdinaryPermissionOwner receipt &&
-            receipt.Target == CaptureOriginalConversationTarget()
+            receipt.Target == CaptureOriginalConversationTarget() && IsOriginalApprovalPending(receipt)
             ? presentation : null;
+    }
+
+    private bool IsOriginalApprovalPending(OrdinaryPermissionOwner receipt)
+    {
+        if (receipt.OriginalSend is null) return true; // Existing unbound presentation.
+        return _isSending && ReferenceEquals(_sendCancellation, receipt.OriginalSend) &&
+            !receipt.OriginalSend.IsCancellationRequested && _streamingMessages.Contains(receipt.AssistantMessageId) &&
+            _progressOperations.TryGetValue(receipt.AssistantMessageId, out var operation) &&
+            operation == receipt.Request.ExecutionId && _sessions.Remediations?.CanResume(receipt.Request.Id) == true;
+    }
+
+    // Refreshing the display never resolves, cancels or reissues a request.
+    // Older cards and other calls on the same reply cannot close this one.
+    private void RetireSettledApproval(Guid? assistantId = null, ToolActivity? activity = null)
+    {
+        if (_disposed || _originalWork.IsRetiring ||
+            _inlinePermissionPresentation?.OwnerReceipt is not OrdinaryPermissionOwner { OriginalSend: not null } receipt ||
+            receipt.Target != CaptureOriginalConversationTarget() ||
+            assistantId is { } id && receipt.AssistantMessageId != id ||
+            activity is not null && activity.InvocationEvidence?.Any(row => row.InvocationId == receipt.Request.ActionId) != true ||
+            IsOriginalApprovalPending(receipt)) return;
+        _inlinePermissionPresentation = null;
+        _inlinePermissionCard.Refresh();
+        if (_inlinePermissionPresentation is null && _projectionStatus == WaitingForToolApproval)
+            SetProjectionStatus(null);
     }
 
     private void PresentInlinePermissionObservation(ChatStreamEvent actualEvent)
@@ -2897,12 +2927,17 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             actualEvent.PermissionRequest is not { } request ||
             !ChatPermissionPresentation.IsInlinePermission(request) ||
             _submittedInlinePermissionRequests.Contains(request.Id)) return;
-        var owner = new OrdinaryPermissionOwner(request, CaptureOriginalConversationTarget(), assistantId);
+        var active = actualEvent.ProgressOperation;
+        if (active is not null && (active != request.ExecutionId || request.ActionId == Guid.Empty || _sendCancellation is null))
+            return;
+        var owner = new OrdinaryPermissionOwner(request, CaptureOriginalConversationTarget(), assistantId,
+            active is null ? null : _sendCancellation);
+        if (!IsOriginalApprovalPending(owner)) return;
         _inlinePermissionPresentation = new(request.Id, request.Title, request.Explanation,
             Array.AsReadOnly(request.AllowedActions.ToArray()),
             _sessions.Remediations is not null && ChatPermissionPresentation.IsWaiting(request), owner);
         _inlinePermissionCard.Refresh();
-        SetProjectionStatus("Permission required for the next tool action. Review the available actions.");
+        SetProjectionStatus(WaitingForToolApproval);
     }
 
     private Task ResolveInlinePermissionAsync(ChatPermissionIntent intent, CancellationToken cancellationToken)
@@ -3998,6 +4033,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void RefreshVisualState()
     {
         DemandOriginalChatCurrent();
+        RetireSettledApproval();
         _scene.SetSending(_isSending, CanUseSelectedModel);
         DemandOriginalChatCurrent();
         RefreshMessages();

@@ -1780,7 +1780,7 @@ public sealed partial class ChatSessionService(
             async Task<WorkspaceToolResult> ExecuteToolAsync(OllamaToolCall call,
                 TaskRunOriginalResponseOperation? sourceResponse = null,
                 TaskCompletionSource<RemediationRequest>? permissionSignal = null,
-                CancellationToken? approvalLifetime = null)
+                CancellationToken? approvalLifetime = null, ObservedChatApproval? observedApproval = null)
             {
                 if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
                 // A constrained request offers only its fresh maintained intersection.
@@ -1876,12 +1876,16 @@ public sealed partial class ChatSessionService(
                                 await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
                         })
                         : null;
+                    if (liveChat is not null) observedApproval?.Bind(invocationId);
                     using var approval = available && approvalOwner is not null
                         ? await approvalOwner.AcquireForDispatchAsync(conversation, call, selectedRuntime, execution.OperationId,
                             invocationId, DescribeTool(call), approvalLifetime ?? token,
                             request => permissionSignal?.TrySetResult(request), requireOnce, liveChat).ConfigureAwait(false) : null;
+                    observedApproval?.Settle();
                     if (approval is { Allowed: false })
                     {
+                        if (observedApproval is not null && execution.Snapshot.Stage == ChatExecutionStage.WaitingForApproval)
+                            execution.Update(ChatExecutionStage.Preparing, "Approval withheld", succeeded: false);
                         var detail = approval.Refusal!;
                         invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
                             ToolInvocationObservationStatus.DeniedBeforeDispatch, null, startedAt, DateTimeOffset.UtcNow,
@@ -1895,6 +1899,14 @@ public sealed partial class ChatSessionService(
                                 Retryable: false));
                     }
                     if (approval is not null) token = approval.Token;
+                    if (available && observedApproval is not null)
+                    {
+                        // Keep the existing checks after publishing the action
+                        // stage. An observer cannot bypass a final revalidation.
+                        token.ThrowIfCancellationRequested();
+                        execution.Update(StageForTool(call.Name, selectedRuntime), StatusForTool(call.Name), DescribeTool(call));
+                        token.ThrowIfCancellationRequested();
+                    }
                     WorkspaceToolResult observed;
                     var currentProviderContext = await ProviderContextAsync(invocationId).ConfigureAwait(false);
                     if (originalSpacePolicy is not null)
@@ -2017,7 +2029,8 @@ public sealed partial class ChatSessionService(
                 if (modelPlan.TryGetRuntime(call.Name, out var runtime))
                 {
                     runtimeKind = runtime;
-                    execution.Update(StageForTool(call.Name, runtime), StatusForTool(call.Name), DescribeTool(call));
+                    if (observedApproval is null)
+                        execution.Update(StageForTool(call.Name, runtime), StatusForTool(call.Name), DescribeTool(call));
                     originalResult = await ObserveRuntimeAsync(runtime, commandPermission, cancellationToken, toolActionId).ConfigureAwait(false);
                 }
                 else
@@ -2359,16 +2372,28 @@ public sealed partial class ChatSessionService(
                     lastToolCall = call;
                     var permissionSignal = new TaskCompletionSource<RemediationRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
                     using var pending = chatTools is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    var progressWait = pending is not null && ordinaryOriginal is not null &&
+                        !canonicalIntent && !translating && !conversation.IsTemporary && resumedInput is null &&
+                        admittedInput is not null && originalBranch is IConversationAdmittedChatInputInvocation &&
+                        originalBranch.BranchId == admittedInput.BranchId && originalBranch.ConversationId == conversation.Id
+                        ? new ObservedChatApproval() : null;
                     var executionTask = ordinaryOriginal is null
                         ? ExecuteToolAsync(call, originalResponse, permissionSignal)
-                        : ordinaryOriginal.Read(() => ExecuteToolAsync(call, originalResponse, permissionSignal, pending!.Token),
-                            cancellationToken);
+                        : ordinaryOriginal.Read(() => ExecuteToolAsync(call, originalResponse, permissionSignal, pending!.Token,
+                            progressWait), cancellationToken);
                     WorkspaceToolResult result;
                     try
                     {
                         var completed = await Task.WhenAny(executionTask, permissionSignal.Task).ConfigureAwait(false);
                         if (completed == permissionSignal.Task && !executionTask.IsCompleted)
-                            yield return ChatStreamEvent.PermissionRequired(assistantId, permissionSignal.Task.Result);
+                        {
+                            var request = permissionSignal.Task.Result;
+                            if (progressWait is null)
+                                yield return ChatStreamEvent.PermissionRequired(assistantId, request);
+                            else if (progressWait.TryShow(request, execution, remediations, cancellationToken))
+                                yield return ChatStreamEvent.PermissionRequired(assistantId, request) with
+                                    { ProgressOperation = execution.OperationId };
+                        }
                         result = await executionTask.ConfigureAwait(false);
                     }
                     finally
@@ -2915,6 +2940,38 @@ public sealed partial class ChatSessionService(
             try { originalCustody.DeferredCompletionPublication?.Invoke(); }
             catch (Exception observerFailure) { taskCoordinator!.ReportAcknowledgedCompletionObservationFailure(originalCustody, observerFailure); }
             yield return completed;
+        }
+    }
+
+    // Presentation state for one call only. The original approval owner
+    // alone decides and dispatches. A late signal cannot resurrect its wait.
+    private sealed class ObservedChatApproval
+    {
+        private readonly object _gate = new();
+        private Guid _invocation;
+        private bool _settled;
+
+        internal void Bind(Guid invocation)
+        {
+            lock (_gate) _invocation = invocation;
+        }
+
+        internal void Settle()
+        {
+            lock (_gate) _settled = true;
+        }
+
+        internal bool TryShow(RemediationRequest request, ChatExecutionTracker execution,
+            RemediationCoordinator? owner, CancellationToken token)
+        {
+            lock (_gate)
+            {
+                if (_settled || _invocation == Guid.Empty || request.ActionId != _invocation ||
+                    request.ExecutionId != execution.OperationId || token.IsCancellationRequested ||
+                    owner?.CanResume(request.Id) != true) return false;
+                execution.Update(ChatExecutionStage.WaitingForApproval);
+                return true;
+            }
         }
     }
 
