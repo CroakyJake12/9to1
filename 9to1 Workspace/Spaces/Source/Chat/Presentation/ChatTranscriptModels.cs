@@ -56,11 +56,16 @@ public sealed record ChatTranscriptProgressStep(
     /// <summary>Canonical stage enum for registered monochrome icon resolution; null for icon-less notices.</summary>
     public ChatExecutionStage? Stage { get; init; }
 
-    public static IReadOnlyList<ChatTranscriptProgressStep> From(ChatResponseProgress progress) =>
+    /// <summary>True only when the host supplied a branch-qualified scope permitting isolated disclosure toggling.
+    /// Defaults to false so unscoped structured steps render read-only without persisting cross-branch state.</summary>
+    public bool CanExpand { get; init; }
+
+    public static IReadOnlyList<ChatTranscriptProgressStep> From(ChatResponseProgress progress, bool canExpand = false) =>
         progress.Steps?.Select(step => new ChatTranscriptProgressStep(step.OccurrenceKey, step.Icon, step.Title,
             step.Detail ?? string.Empty, step.IsActive, step.Succeeded)
         {
-            Stage = string.IsNullOrEmpty(step.Icon) ? null : step.Stage
+            Stage = string.IsNullOrEmpty(step.Icon) ? null : step.Stage,
+            CanExpand = canExpand
         }).ToArray() ?? [];
 }
 
@@ -112,4 +117,7 @@ public sealed record ChatTranscriptMessage(
 
     /// <summary>Ordered per-occurrence public progress steps with independent disclosure state.</summary>
     public IReadOnlyList<ChatTranscriptProgressStep> ProgressSteps { get; init; } = [];
+
+    /// <summary>Typed canonical stage for a standalone live stage indicator; null when inactive or untyped.</summary>
+    public ChatExecutionStage? ActiveStage { get; init; }
 }

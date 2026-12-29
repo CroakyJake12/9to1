@@ -581,6 +581,13 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             var scope = isAssistant && displayed is { CurrentBranchId: { } branch } &&
                 displayed.Id != Guid.Empty && branch != Guid.Empty && message.Id != Guid.Empty
                 ? $"team:{displayed.Id:N}:{branch:N}:{message.Id:N}" : null;
+            // Only live streaming state belongs in StageText ("Current response stage").
+            // Non-streaming ProgressLabel carries exact terminal stop/interrupt notices.
+            var hasActiveProgress = isAssistant && message.IsStreaming && message.Progress.Active;
+            var stageText = hasActiveProgress
+                ? message.Progress.Current
+                : isAssistant && message.IsStreaming && message.HasProgress ? message.ProgressLabel : null;
+            var terminalStatus = isAssistant && !message.IsStreaming && message.HasProgress ? message.ProgressLabel : null;
             projected[i] = new ChatTranscriptMessage(
                 message.Id,
                 message.Role,
@@ -591,8 +598,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 message.AvatarSource,
                 message.IsStreaming,
                 ProgressHistory: message.Progress.History,
-                StageIcon: message.Progress.Symbol,
-                StageText: message.Progress.Current ?? (message.IsStreaming || message.HasProgress ? message.ProgressLabel : null),
+                StageIcon: hasActiveProgress ? message.Progress.Symbol : null,
+                StageText: stageText,
                 Rate: message.Progress.Rate,
                 attachments,
                 citations,
@@ -607,8 +614,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
                 ShowForget: true, CanForget: canForget && !message.IsStreaming)
             {
-                ProgressSteps = scope is null ? [] : ChatTranscriptProgressStep.From(message.Progress),
-                ScopeKey = scope
+                ActivityStatus = terminalStatus,
+                ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
+                ScopeKey = scope,
+                ActiveStage = hasActiveProgress ? message.Progress.ActiveStage : null
             };
         }
         _transcriptView.SetMessages(projected);

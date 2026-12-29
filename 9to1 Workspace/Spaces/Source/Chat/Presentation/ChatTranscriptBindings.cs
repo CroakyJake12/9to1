@@ -48,9 +48,10 @@ internal sealed class ChatTranscriptBindings :
         internal bool Expanded(int count) => count > 0 && (UserExpanded ?? DefaultExpanded);
     }
 
-    private sealed class ProgressStepItem(string toggleKey, ChatTranscriptProgressStep step)
+    private sealed class ProgressStepItem(string toggleKey, bool canToggle, ChatTranscriptProgressStep step)
     {
         internal readonly string ToggleKey = toggleKey;
+        internal readonly bool CanToggle = canToggle;
         internal readonly ChatTranscriptProgressStep Step = step;
     }
 
@@ -110,16 +111,21 @@ internal sealed class ChatTranscriptBindings :
             nextActivities.UnionWith(message.ToolActivities);
             if (message.ProgressSteps.Count > 0)
             {
-                var scope = string.IsNullOrWhiteSpace(message.ScopeKey) ? message.Id.ToString("N") : message.ScopeKey;
+                var hasScope = !string.IsNullOrWhiteSpace(message.ScopeKey);
                 var items = new ProgressStepItem[message.ProgressSteps.Count];
                 for (var i = 0; i < message.ProgressSteps.Count; i++)
                 {
                     var step = message.ProgressSteps[i];
-                    var toggleKey = $"{scope}|{step.Id}";
-                    var item = new ProgressStepItem(toggleKey, step);
+                    var canToggle = hasScope && step.CanExpand && !string.IsNullOrWhiteSpace(step.Detail);
+                    // Unscoped rows render read-only with a repeat-local key and are never
+                    // registered in _stepsByToggleKey or stored in _expandedProgressSteps.
+                    var itemKey = hasScope && step.CanExpand
+                        ? $"{message.ScopeKey}|{step.Id}"
+                        : $"readonly:{message.Id:N}:{i}:{step.Id}";
+                    var item = new ProgressStepItem(itemKey, canToggle, step);
                     items[i] = item;
                     nextStepItems.Add(item);
-                    _stepsByToggleKey[toggleKey] = item;
+                    if (canToggle) _stepsByToggleKey[itemKey] = item;
                 }
                 _stepsByMessage[message.Id] = items;
             }
@@ -216,6 +222,7 @@ internal sealed class ChatTranscriptBindings :
             var hasLegacyProgressHistory = !hasProgressSteps && !string.IsNullOrWhiteSpace(message.ProgressHistory);
             var hasLiveStage = !string.IsNullOrWhiteSpace(message.StageText);
             var hasStandaloneLiveStage = hasLiveStage && !hasActiveProgressStep;
+            var liveStageIconSource = StageIconSource(message.ActiveStage);
             var hasTools = message.ToolActivities.Count > 0;
             var activityExpanded = hasTools && _activityDisclosures.TryGetValue(message.Id, out var state) && state.Expanded(message.ToolActivities.Count);
             var activityOutcome = hasTools ? FormatActivityOutcome(message.ToolActivities) : string.Empty;
@@ -250,6 +257,8 @@ internal sealed class ChatTranscriptBindings :
                 "HasStandaloneLiveStage" => hasStandaloneLiveStage,
                 "HasStageIcon" => !string.IsNullOrWhiteSpace(message.StageIcon),
                 "StageIcon" => message.StageIcon ?? string.Empty,
+                "HasLiveStageIconSource" => liveStageIconSource.Length > 0,
+                "LiveStageIconSource" => liveStageIconSource,
                 "StageText" => message.StageText ?? string.Empty,
                 "HasGeneratedContent" => message.HasGeneratedContent,
                 "HasAttachments" => message.Attachments.Count > 0,
@@ -295,7 +304,8 @@ internal sealed class ChatTranscriptBindings :
         {
             var step = stepItem.Step;
             var hasDetail = !string.IsNullOrWhiteSpace(step.Detail);
-            var expanded = hasDetail && _expandedProgressSteps.Contains(stepItem.ToggleKey);
+            var canToggle = stepItem.CanToggle;
+            var expanded = canToggle && _expandedProgressSteps.Contains(stepItem.ToggleKey);
             var iconSource = StageIconSource(step.Stage);
             value = path switch
             {
@@ -307,6 +317,7 @@ internal sealed class ChatTranscriptBindings :
                 "IconSource" => iconSource,
                 "Title" => step.Title,
                 "HasDetail" => hasDetail,
+                "CanToggle" => canToggle,
                 "Detail" => step.Detail,
                 "Expanded" => expanded,
                 "ChevronIcon" => expanded ? "icon:chevron-down" : "icon:chevron-right",
@@ -378,6 +389,7 @@ internal sealed class ChatTranscriptBindings :
         {
             if (parameter is not string toggleKey ||
                 !_stepsByToggleKey.TryGetValue(toggleKey, out var stepItem) ||
+                !stepItem.CanToggle ||
                 string.IsNullOrWhiteSpace(stepItem.Step.Detail))
                 return ValueTask.CompletedTask;
             if (!_expandedProgressSteps.Add(toggleKey)) _expandedProgressSteps.Remove(toggleKey);

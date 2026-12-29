@@ -38,11 +38,16 @@ public sealed partial class AssistantsNativeCuiSurface
         foreach (var row in rows)
         {
             var progress = row.Progress;
+            var isLiveAssistant = !row.IsUser && progress.Active;
+            var scope = !row.IsUser && conversation is { } cid && cid != Guid.Empty &&
+                _displayedBranch is { } bid && bid != Guid.Empty && row.Id != Guid.Empty
+                ? $"{cid:N}|{bid:N}|{row.Id:N}" : null;
             var original = branchable.Contains((row.Id, row.Content));
             messages.Add(new ChatTranscriptMessage(row.Id, row.IsUser ? MessageRole.User : MessageRole.Assistant,
                 row.Content, row.RoleLabel, ModelByline: null, AvatarVisible: false, AvatarSource: null,
-                IsStreaming: progress.Active, ProgressHistory: progress.History, StageIcon: progress.Symbol,
-                StageText: progress.Current, Rate: progress.Rate,
+                IsStreaming: progress.Active, ProgressHistory: progress.History,
+                StageIcon: isLiveAssistant ? progress.Symbol : null,
+                StageText: isLiveAssistant ? progress.Current : null, Rate: progress.Rate,
                 Attachments: attachments?[row.Id].Select(file => new ChatTranscriptAttachment(file.Id, file.OriginalName)).ToArray() ?? [],
                 Citations: [], ToolActivities: [], HasGeneratedContent: false,
                 ShowCopy: false, CanCopy: false, ShowEdit: false, CanEdit: false,
@@ -53,8 +58,9 @@ public sealed partial class AssistantsNativeCuiSurface
             {
                 OriginalRow = row,
                 ActivityStatus = row.Activity,
-                ScopeKey = $"{conversation:N}|{_displayedBranch:N}|{row.Id:N}",
-                ProgressSteps = ChatTranscriptProgressStep.From(progress)
+                ScopeKey = scope,
+                ProgressSteps = !row.IsUser ? ChatTranscriptProgressStep.From(progress, canExpand: scope is not null) : [],
+                ActiveStage = isLiveAssistant ? progress.ActiveStage : null
             });
         }
         _transcript.SetMessages(messages);

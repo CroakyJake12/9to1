@@ -97,12 +97,12 @@ public sealed partial class AssistantConversationPresentation
         var replacement = observed.Kind switch
         {
             ChatStreamEventKind.AssistantStarted => current with
-            { RoleLabel = observed.Agent ?? "Assistant", Progress = new(null, "🧠", "Thinking") },
+            { RoleLabel = observed.Agent ?? "Assistant", Progress = new(null, "🧠", "Thinking") { ActiveStage = ChatExecutionStage.Thinking } },
             ChatStreamEventKind.AssistantDelta => current with { Content = current.Content + observed.Delta,
-                Progress = new(null, "✍️", "Writing") },
+                Progress = new(null, "✍️", "Writing") { ActiveStage = ChatExecutionStage.Generating } },
             // Reasoning deltas are signals. Only the producer's public stage
             // and duration are display data.
-            ChatStreamEventKind.ThinkingDelta => current with { Progress = new(null, "🧠", "Thinking") },
+            ChatStreamEventKind.ThinkingDelta => current with { Progress = new(null, "🧠", "Thinking") { ActiveStage = ChatExecutionStage.Thinking } },
             ChatStreamEventKind.ToolActivity when observed.ToolActivity is { } activity => current with
             { Activity = $"{activity.Title}: {activity.Detail}" },
             ChatStreamEventKind.PermissionRequired => current with { Activity = "Waiting for an authorized approval." },
