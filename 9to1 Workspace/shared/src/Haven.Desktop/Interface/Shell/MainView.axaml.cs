@@ -40,6 +40,7 @@ using Haven.Desktop.Views.Pages.Terminal;
 using Haven.Desktop.Views.Pages.Training;
 using Haven.Desktop.Views.Pages.WorkspaceEditor;
 using Haven.Desktop.Views.Shell.TopRail;
+using NativeProjectsPage = Haven.Desktop.Views.Shell.NativePresentation.NativeProjectsPage;
 using Haven.Infrastructure;
 using HavenOS.Home;
 using HavenOS.Home.Core;
