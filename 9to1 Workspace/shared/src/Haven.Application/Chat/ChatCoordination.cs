@@ -7,6 +7,8 @@ namespace Haven.Application;
 public sealed record ChatCoordinationSnapshot(
     Conversation Conversation, Guid BranchId, AssistantTeam? Roster, bool IsSingleModel)
 {
+    public IReadOnlyList<ChatAssignmentObservation> Assignments { get; init; } = [];
+
     public void DemandSameRevision(ChatCoordinationSnapshot current)
     {
         ConversationPresentationReader.DemandSameScope(Conversation, current.Conversation);
