@@ -16,6 +16,8 @@ namespace Haven.Desktop.Views.Shell.NativePresentation;
 internal sealed class NativeAutomationsPage : ContentControl, IDisposable
 {
     private const string GraphHistorySettingsKey = "automations.graph-run-history.v1";
+    private const string DefinitionWriteRefusal =
+        "Save, pause/resume and delete are unavailable in this legacy view. Review definitions in the protected Automations library on a supported Home host.";
     private readonly IWorkspaceStateRepository _tasks;
     private readonly IAutomationRepository _automations;
     private readonly Guid? _containerId;
@@ -57,7 +59,9 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         var builtInExecutor = Haven.Desktop.App.Services?.GetService(typeof(BuiltInAutomationActionNodeExecutor)) as BuiltInAutomationActionNodeExecutor;
         _workflowRunner = deviceExecutor is null && builtInExecutor is null ? null : new ReusableDeviceWorkflowRunner(deviceExecutor, builtInExecutor);
 
-        _scene = new AutomationsHavenScene();
+        // This compatibility presentation has no canonical definition writer,
+        // exact protected ownership read or atomic paired reusable/schedule commit.
+        _scene = new AutomationsHavenScene(DefinitionWriteRefusal);
         _sceneHost = new HavenSceneControl { Root = _scene.Root };
         Content = _sceneHost;
         Background = Brushes.Transparent;
@@ -93,13 +97,21 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
     private void OnRunWorkflowRequested(Guid id) => _ = RunWorkflowAsync(id);
     private void OnEditWorkflowRequested(Guid id) => OpenWorkflow(id);
     private void OnTestWorkflowRequested(Guid id) => _ = TestWorkflowAsync(id);
-    private void OnDeleteWorkflowRequested(Guid id) => _ = DeleteWorkflowAsync(id);
-    private void OnSetWorkflowEnabledRequested(Guid id, bool enabled) => _ = SetWorkflowEnabledAsync(id, enabled);
-    private void OnOpenScheduledRequested(Guid id) => OpenScheduled(id);
+    private void OnDeleteWorkflowRequested(Guid id) => RefuseDefinitionWrite();
+    private void OnSetWorkflowEnabledRequested(Guid id, bool enabled) => RefuseDefinitionWrite();
+    private void OnOpenScheduledRequested(Guid id) => _ = OpenScheduled(id);
     private void OnBackRequested(object? sender, EventArgs e) => _scene.ShowDashboard();
-    private void OnSaveRequested(object? sender, EventArgs e) => _ = SaveEditorAsync();
+    private void OnSaveRequested(object? sender, EventArgs e) => RefuseDefinitionWrite();
     private void OnTestGraphRequested(object? sender, EventArgs e) => _ = TestEditorAsync();
     private void OnAiEditRequested(string instruction) => _ = ApplyAiEditAsync(instruction);
+
+    private void RefuseDefinitionWrite()
+    {
+        // The ordinary repositories omit protected owner descriptors and
+        // disabled reusable rows. Even a fresh detached read cannot grant a
+        // subsequent blind Upsert/Delete or prove a linked atomic commit.
+        if (!_disposed) _scene.SetStatus(DefinitionWriteRefusal + " No definition was changed.", true);
+    }
 
     private async Task RefreshAsync()
     {
@@ -209,56 +221,6 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
     {
         OpenWorkflow(id);
         if (_scene.EditingWorkflow?.Id == id) await TestEditorAsync();
-    }
-
-    private async Task SaveEditorAsync()
-    {
-        if (string.IsNullOrWhiteSpace(_scene.WorkflowName))
-        {
-            _scene.SetStatus("Workflow name is required.", true);
-            return;
-        }
-        if (!_scene.TryGetGraph(out var graph, out var graphError))
-        {
-            _scene.SetStatus(graphError ?? "The graph is not ready to save.", true);
-            return;
-        }
-
-        var graphJson = graph.Nodes.Count == 0 && graph.Edges.Count == 0 ? null : AutomationGraphCodec.Serialize(graph);
-        AutomationGraphScheduleBinding? scheduleBinding = null;
-        if (!string.IsNullOrWhiteSpace(graphJson) && !AutomationGraphScheduleBinder.TryBind(graph, DateTimeOffset.UtcNow, out scheduleBinding, out var scheduleError))
-        {
-            _scene.SetStatus(scheduleError ?? "The graph schedule is not ready to save.", true);
-            return;
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        var existing = _scene.EditingWorkflow;
-        var workflow = new ReusableTaskDefinition(
-            existing?.Id ?? Guid.NewGuid(),
-            _scene.WorkflowName,
-            _scene.WorkflowGoal,
-            _scene.BuildInstructions(),
-            _containerId,
-            existing?.IsEnabled ?? true,
-            existing?.CreatedAt ?? now,
-            now,
-            graphJson);
-        try
-        {
-            await _tasks.UpsertReusableTaskAsync(workflow, _lifetime.Token);
-            var scheduleDescription = await SyncScheduledGraphAsync(workflow, graphJson, scheduleBinding);
-            _scene.SetStatus(scheduleDescription is null ? $"Saved {workflow.Name}." : $"Saved {workflow.Name} · {scheduleDescription}.");
-            await RefreshAsync();
-            _scene.ShowDashboard();
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus("The workflow could not be fully saved: " + ex.Message, true);
-        }
     }
 
     private async Task TestEditorAsync()
@@ -375,58 +337,6 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
         }
     }
 
-    private async Task SetWorkflowEnabledAsync(Guid id, bool enabled)
-    {
-        var workflow = _workflows.FirstOrDefault(item => item.Id == id);
-        if (workflow is null)
-        {
-            _scene.SetStatus("That workflow no longer exists.", true);
-            return;
-        }
-
-        try
-        {
-            var now = DateTimeOffset.UtcNow;
-            await _tasks.UpsertReusableTaskAsync(workflow with { IsEnabled = enabled, UpdatedAt = now }, _lifetime.Token);
-
-            var linked = _scheduled.FirstOrDefault(item => item.Id == id);
-            if (linked is not null && ScheduledGraphAutomationPayloadCodec.IsPayload(linked.Instruction))
-            {
-                var updated = linked with { IsEnabled = enabled, UpdatedAt = now, NextRunAt = null };
-                if (enabled)
-                    updated = updated with { NextRunAt = new ScheduledTaskScheduleCalculator().GetNextRun(updated, now.AddTicks(-1)) };
-                await _automations.UpsertAsync(updated, _lifetime.Token);
-            }
-
-            await RefreshAsync();
-            _scene.SetStatus(enabled ? $"Resumed {workflow.Name}." : $"Paused {workflow.Name}.");
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _scene.SetStatus($"{(enabled ? "Resume" : "Pause")} failed: {ex.Message}", true);
-        }
-    }
-
-    private async Task DeleteWorkflowAsync(Guid id)
-    {
-        var workflow = _workflows.FirstOrDefault(item => item.Id == id);
-        if (workflow is null) return;
-        try
-        {
-            await DeleteLinkedScheduledGraphAsync(id);
-            await _tasks.DeleteReusableTaskAsync(id, _lifetime.Token);
-            await RefreshAsync();
-            _scene.SetStatus($"Deleted {workflow.Name}.");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _scene.SetStatus("The workflow could not be deleted: " + ex.Message, true);
-        }
-    }
-
     private static string? ScheduledGraphReviewNotice(AutomationDefinition automation, out ScheduledGraphAutomationPayload? payload)
     {
         payload = null;
@@ -436,15 +346,22 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
             return "This is a saved scheduled instruction, not an editable graph. Use the protected Automations review on a supported Home host.";
         if (!ScheduledGraphAutomationPayloadCodec.TryDeserialize(automation.Instruction, out var legacy))
             return "This scheduled graph payload is invalid. Review the saved automation.";
+        if (automation.Id == Guid.Empty || legacy.WorkflowId != automation.Id)
+            return "The scheduled graph and workflow identities do not match. Review the saved automation.";
         payload = legacy;
         return null;
     }
 
-    private void OpenScheduled(Guid id)
+    private async Task OpenScheduled(Guid id)
     {
         if (_disposed) return;
-        var automation = _scheduled.FirstOrDefault(item => item.Id == id);
-        if (automation is null) return;
+        var observedSchedules = _scheduled.Where(item => item.Id == id).Take(2).ToArray();
+        if (observedSchedules.Length != 1 || observedSchedules[0].ContainerId != _containerId)
+        {
+            _scene.SetStatus("The exact scoped scheduled automation is unavailable.", true);
+            return;
+        }
+        var automation = observedSchedules[0];
         // Opening is inspection only, not a Run or an invitation to submit a
         // stored instruction. The canonical graph owner never falls back here.
         var refusal = ScheduledGraphReviewNotice(automation, out var payload);
@@ -453,58 +370,62 @@ internal sealed class NativeAutomationsPage : ContentControl, IDisposable
             _scene.SetStatus((refusal ?? "This scheduled graph is unavailable.") + " Opening did not start a task.", true);
             return;
         }
-        var linked = _workflows.FirstOrDefault(workflow => workflow.Id == automation.Id);
-        if (linked is not null)
+
+        var observedLinked = _workflows.Where(workflow => workflow.Id == id).Take(2).ToArray();
+        try
         {
-            if (linked.Id != payload.WorkflowId)
+            if (observedLinked.Length > 1 || observedLinked.Any(row => row.ContainerId != automation.ContainerId))
+                throw new InvalidOperationException("The linked workflow does not belong to this exact scheduled graph scope.");
+            async Task<bool> SameScheduleAsync()
             {
-                _scene.SetStatus("The scheduled graph and linked workflow do not match. Review the saved automation; no task was started.", true);
+                var rows = (await _automations.GetAllAsync(_lifetime.Token))
+                    .Where(row => row.Id == id).Take(2).ToArray();
+                return !_disposed && rows.Length == 1 && rows[0] == automation &&
+                    _scheduled.Where(row => row.Id == id).Take(2).SequenceEqual(observedSchedules);
+            }
+
+            if (!await SameScheduleAsync())
+                throw new InvalidOperationException("This saved schedule changed. Refresh Automations before inspecting it.");
+            var currentLinked = (await _tasks.GetReusableTasksAsync(_containerId, _lifetime.Token))
+                .Where(row => row.Id == id).Take(2).ToArray();
+            if (!currentLinked.SequenceEqual(observedLinked) ||
+                !await SameScheduleAsync() ||
+                !_workflows.Where(row => row.Id == id).Take(2).SequenceEqual(observedLinked))
+                throw new InvalidOperationException("This saved schedule or linked workflow changed. Refresh before inspecting it.");
+
+            if (_disposed) return;
+            if (currentLinked.Length == 1)
+            {
+                var linked = currentLinked[0];
+                if (linked.Id != payload.WorkflowId || linked.ContainerId != automation.ContainerId ||
+                    linked.GraphJson != payload.GraphJson)
+                    throw new InvalidOperationException("The scheduled graph and linked workflow no longer match.");
+                _scene.ShowEditor(linked);
+                _scene.SetStatus($"Inspecting scheduled graph {linked.Name}. Definition changes are unavailable here.");
                 return;
             }
-            _scene.ShowEditor(linked);
-            _scene.SetStatus($"Opened scheduled graph {linked.Name}.");
-            return;
-        }
-        var captured = new ReusableTaskDefinition(
-            payload.WorkflowId,
-            string.IsNullOrWhiteSpace(payload.WorkflowName) ? automation.Name : payload.WorkflowName,
-            "Captured scheduled graph snapshot",
-            string.Empty,
-            automation.ContainerId,
-            automation.IsEnabled,
-            automation.CreatedAt,
-            automation.UpdatedAt,
-            payload.GraphJson);
-        _scene.ShowEditor(captured);
-        _scene.SetStatus($"Opened captured scheduled graph {captured.Name}.");
-    }
 
-    private async Task<string?> SyncScheduledGraphAsync(ReusableTaskDefinition workflow, string? graphJson, AutomationGraphScheduleBinding? binding)
-    {
-        var existing = (await _automations.GetAllAsync(_lifetime.Token)).FirstOrDefault(item => item.Id == workflow.Id);
-        if (binding is null || string.IsNullOrWhiteSpace(graphJson))
+            // The actual validated schedule contains this captured graph.
+            // An enabled-row list proves no absence of a disabled workflow;
+            // show only the stored snapshot, without a definition write path.
+            var captured = new ReusableTaskDefinition(
+                payload.WorkflowId,
+                string.IsNullOrWhiteSpace(payload.WorkflowName) ? automation.Name : payload.WorkflowName,
+                "Captured scheduled graph snapshot",
+                string.Empty,
+                automation.ContainerId,
+                automation.IsEnabled,
+                automation.CreatedAt,
+                automation.UpdatedAt,
+                payload.GraphJson);
+            _scene.ShowEditor(captured);
+            _scene.SetStatus($"Inspecting captured scheduled graph {captured.Name}. Definition changes are unavailable here.");
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or System.Data.Common.DbException)
         {
-            if (existing is not null && ScheduledGraphAutomationPayloadCodec.IsPayload(existing.Instruction))
-                await _automations.DeleteAsync(existing.Id, _lifetime.Token);
-            return null;
+            if (!_disposed) _scene.SetStatus(error.Message + " Opening did not start a task.", true);
         }
-        if (existing is not null && !ScheduledGraphAutomationPayloadCodec.IsPayload(existing.Instruction))
-            throw new InvalidOperationException("A legacy automation already uses this workflow ID. 9to1 left it unchanged instead of overwriting it.");
-        var now = DateTimeOffset.UtcNow;
-        var payload = ScheduledGraphAutomationPayloadCodec.Serialize(workflow.Id, binding.TriggerNodeId, workflow.Name, graphJson, binding.WatchCondition);
-        var definition = new AutomationDefinition(
-            workflow.Id, workflow.Name, HavenMode.Tasks, payload, binding.ScheduleKind, binding.ScheduleJson, null,
-            workflow.ContainerId, workflow.IsEnabled, existing?.CreatedAt ?? workflow.CreatedAt, now);
-        definition = definition with { NextRunAt = new ScheduledTaskScheduleCalculator().GetInitialRun(binding.ScheduleKind, binding.ScheduleJson, now) };
-        await _automations.UpsertAsync(definition, _lifetime.Token);
-        return binding.Description;
-    }
-
-    private async Task DeleteLinkedScheduledGraphAsync(Guid workflowId)
-    {
-        var existing = (await _automations.GetAllAsync(_lifetime.Token)).FirstOrDefault(item => item.Id == workflowId);
-        if (existing is not null && ScheduledGraphAutomationPayloadCodec.IsPayload(existing.Instruction))
-            await _automations.DeleteAsync(existing.Id, _lifetime.Token);
     }
 
     private async Task EnsureHistoryLoadedAsync(CancellationToken cancellationToken)
