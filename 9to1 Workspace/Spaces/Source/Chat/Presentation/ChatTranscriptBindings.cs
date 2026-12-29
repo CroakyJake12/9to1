@@ -296,12 +296,15 @@ internal sealed class ChatTranscriptBindings :
             var step = stepItem.Step;
             var hasDetail = !string.IsNullOrWhiteSpace(step.Detail);
             var expanded = hasDetail && _expandedProgressSteps.Contains(stepItem.ToggleKey);
+            var iconSource = StageIconSource(step.Stage);
             value = path switch
             {
                 "Id" => stepItem.ToggleKey,
                 "ToggleKey" => stepItem.ToggleKey,
                 "HasIcon" => !string.IsNullOrWhiteSpace(step.Icon),
                 "Icon" => step.Icon,
+                "HasIconSource" => iconSource.Length > 0,
+                "IconSource" => iconSource,
                 "Title" => step.Title,
                 "HasDetail" => hasDetail,
                 "Detail" => step.Detail,
@@ -456,6 +459,25 @@ internal sealed class ChatTranscriptBindings :
         if (deferred > 0) parts.Add(deferred == 1 ? "1 follow-up registered" : $"{deferred} follow-ups registered");
         return string.Join(" · ", parts);
     }
+
+    private static string StageIconSource(ChatExecutionStage? stage) => stage switch
+    {
+        ChatExecutionStage.Thinking => "icon:sparkles",
+        ChatExecutionStage.LoadingContext => "icon:book",
+        ChatExecutionStage.LoadingModel => "icon:cpu",
+        ChatExecutionStage.Searching => "icon:search",
+        ChatExecutionStage.Browsing => "icon:globe",
+        ChatExecutionStage.InspectingCode => "icon:file-code",
+        ChatExecutionStage.EditingFiles => "icon:code",
+        ChatExecutionStage.Testing => "icon:test",
+        ChatExecutionStage.Generating => "icon:pen",
+        ChatExecutionStage.WaitingForApproval => "icon:pause",
+        ChatExecutionStage.Speaking => "icon:volume",
+        ChatExecutionStage.Recovering or ChatExecutionStage.RunningTool => "icon:tools",
+        ChatExecutionStage.RunningCommand => "icon:terminal",
+        ChatExecutionStage.Preparing or ChatExecutionStage.SelectingCapabilities => "icon:monitor",
+        _ => string.Empty
+    };
 
     private void NotifyAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
 }
