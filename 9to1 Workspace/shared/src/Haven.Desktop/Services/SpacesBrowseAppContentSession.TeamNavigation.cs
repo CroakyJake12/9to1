@@ -152,7 +152,44 @@ internal sealed partial class SpacesBrowseAppContentSession
         finally { _teamNavigationInFlight = false; }
     }
 
-    private async Task PrepareMountedTeamDepartureAsync(CancellationToken token)
+    private Task AdmitInitialCoordinationOnUiAsync(ChatSpacePage teamPage, CancellationToken scope) => OnUiAsync(async () =>
+    {
+        if (_publishedTeamRoute is not { } route || !ReferenceEquals(route.Page, teamPage) ||
+            _spacesPage?.Controller.State.Selection is not { } selection || selection.Id != route.Space.Id)
+            throw new SpacesWorkspaceActionRefusal("The Team chat selection changed before saving the roster.");
+        try { await DemandTeamHistoryTargetAsync(route, null, selection, _routeEpoch, scope); }
+        catch (SpacesHistoryAuthorityRefusal denial) { throw new SpacesWorkspaceActionRefusal(denial.Message); }
+    });
+
+    private async Task ClearTeamChatToEmptyOnUiAsync(TeamNavigationRoute route, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        var selection = _spacesPage?.Controller.State.Selection
+            ?? throw new SpacesWorkspaceActionRefusal("The original Team sidebar selection is unavailable.");
+        var epoch = _routeEpoch;
+        await DemandTeamHistoryTargetAsync(route, null, selection, epoch, token);
+        var original = route.Navigation.Observe();
+        _teamNavigationInFlight = true;
+        try
+        {
+            Task AdmitCurrent(CancellationToken scope) => OnUiAsync(async () =>
+            {
+                try { await DemandTeamHistoryTargetAsync(route, null, selection, epoch, scope); }
+                catch (SpacesHistoryAuthorityRefusal denial) { throw new SpacesWorkspaceActionRefusal(denial.Message); }
+            });
+            ChatSpaceController.NavigationReceipt result;
+            try { result = await route.Navigation.ClearToEmptyAsync(original, AdmitCurrent, token); }
+            catch (InvalidOperationException failure) { throw new SpacesWorkspaceActionRefusal(failure.Message); }
+            if (result.ConversationId is not null || route.Navigation.Observe() != result)
+                throw new SpacesWorkspaceActionRefusal("The Team chat could not be reset for a new conversation.");
+            await DemandTeamHistoryTargetAsync(route, null, selection, epoch, token);
+            PublishTeamNavigation(route, null);
+            await RefreshSpacesConversationsAsync(token);
+        }
+        finally { _teamNavigationInFlight = false; }
+    }
+
+    private async Task PrepareMountedTeamDepartureAsync(CancellationToken token, bool allowUnboundDraft = false)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_publishedTeamRoute is not { } route) return;
@@ -168,7 +205,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             !ReferenceEquals(_publishedTeamRoute, route) || _routeEpoch != epoch ||
             !ReferenceEquals(_spacesPage?.Controller.State.Selection, selection))
             throw new SpacesWorkspaceActionRefusal("The original Team draft owner changed before leaving.");
-        try { await route.Navigation.PrepareDepartureAsync(token); }
+        try { await route.Navigation.PrepareDepartureAsync(token, allowUnboundDraft); }
         catch (InvalidOperationException refusal) { throw new SpacesWorkspaceActionRefusal(refusal.Message); }
         if (await ReadHistoryHomeAuthorityAsync(token) != authority ||
             !ReferenceEquals(_publishedTeamRoute, route) || _routeEpoch != epoch ||

@@ -115,6 +115,7 @@ public sealed partial class ChatSpacePage
     private string? _catalogueNotice;
     private long _rosterLoadVersion;
     private Func<Guid?, ValueTask>? _hostedSingleModelReturn;
+    private Func<CancellationToken, Task>? _hostedInitialCoordinationAdmit;
 
     private bool IsModeAlignedWithSavedRoster =>
         _mode == ChatConversationMode.SingleModel ||
@@ -126,9 +127,11 @@ public sealed partial class ChatSpacePage
     {
         get
         {
-            if (_savingCoordination || _controller.State.Composer.IsSending || _controller.State.IsSafetyLocked)
+            if (_savingCoordination || _controller.State.Composer.IsSending || _controller.State.IsSafetyLocked ||
+                _controller.State.IsLoading)
                 return false;
-            if (_coordination is null || _catalogue is null) return false;
+            if (_catalogue is null || (_coordination is null && _controller.State.Conversation is not null))
+                return false;
             if (_mode == ChatConversationMode.SingleModel) return false;
             if (_draftParticipantIds.Count == 0) return false;
             var eligible = EligibleAssistantIds();
@@ -141,10 +144,12 @@ public sealed partial class ChatSpacePage
         }
     }
 
-    private HashSet<string> EligibleAssistantIds() =>
-        _catalogue is null
+    private HashSet<string> EligibleAssistantIds() => EligibleAssistantIds(_catalogue);
+
+    private static HashSet<string> EligibleAssistantIds(AssistantCatalogueObservation? catalogue) =>
+        catalogue is null
             ? new(StringComparer.Ordinal)
-            : _catalogue.Definitions
+            : catalogue.Definitions
                 .Where(d => d.Kind == ConfiguredIdentityKind.Assistant && d.Configuration.Enabled && !d.Configuration.Archived)
                 .Select(d => $"{d.Identity.NamespaceId}:{d.Identity.DefinitionId}")
                 .ToHashSet(StringComparer.Ordinal);
@@ -154,12 +159,18 @@ public sealed partial class ChatSpacePage
     internal void BindHostedSingleModelReturn(Func<Guid?, ValueTask> onReturnToSingleModel) =>
         _hostedSingleModelReturn = onReturnToSingleModel ?? throw new ArgumentNullException(nameof(onReturnToSingleModel));
 
+    /// <summary>Allows the owning Spaces host to admit initial 0-message conversation
+    /// creation against the live Space, profile authority, and published Team route.</summary>
+    internal void BindHostedInitialCoordinationAdmit(Func<CancellationToken, Task> admit) =>
+        _hostedInitialCoordinationAdmit = admit ?? throw new ArgumentNullException(nameof(admit));
+
     internal void ApplyHostedInitialMode(ChatConversationMode? initialMode)
     {
         if (initialMode is not { } mode || mode == ChatConversationMode.SingleModel) return;
         Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_work.IsRetiring) return;
+            SyncModeAndRosterState(_controller.State);
             _mode = mode;
             _modeChosenByUser = true;
             _modeNotice = null;
@@ -167,6 +178,8 @@ public sealed partial class ChatSpacePage
             RebuildPresentationFromCoordination();
             if (_rosterConversationId is not null)
                 _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
+            else
+                _ = RefreshCatalogueForEmptyChatAsync();
         });
     }
 
@@ -226,6 +239,15 @@ public sealed partial class ChatSpacePage
         var branchId = state.Conversation?.CurrentBranchId;
         if (conversationId != _rosterConversationId || branchId != _rosterBranchId)
         {
+            if (_savingCoordination && _rosterConversationId is null && conversationId is not null)
+            {
+                // SaveInitialCoordinationAsync is minting and binding this exact conversation;
+                // retain the user's chosen mode and draft selection until it completes or fails.
+                _rosterConversationId = conversationId;
+                _rosterBranchId = branchId;
+                UpdateMentionSuggestions(state.Composer.Draft);
+                return;
+            }
             _rosterConversationId = conversationId;
             _rosterBranchId = branchId;
             _modeChosenByUser = false;
@@ -241,9 +263,47 @@ public sealed partial class ChatSpacePage
             _modeNotice = null;
             _dismissedMentionDraft = null;
             RebuildEligibleChoices();
-            _ = RefreshCoordinationAsync(conversationId, branchId);
+            if (conversationId is not null)
+                _ = RefreshCoordinationAsync(conversationId, branchId);
+            else if (_mode != ChatConversationMode.SingleModel && _catalogue is null)
+                _ = RefreshCatalogueForEmptyChatAsync();
         }
         UpdateMentionSuggestions(state.Composer.Draft);
+    }
+
+    private async Task RefreshCatalogueForEmptyChatAsync()
+    {
+        var version = Interlocked.Increment(ref _rosterLoadVersion);
+        AssistantCatalogueObservation? catalogue = null;
+        string? notice = null;
+        try
+        {
+            if (_catalogueReader is not null)
+                catalogue = await _catalogueReader(CancellationToken.None).ConfigureAwait(false);
+            else
+                notice = "The canonical Assistants catalogue is unavailable.";
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            notice = error.Message;
+        }
+        if (Interlocked.Read(ref _rosterLoadVersion) != version) return;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_work.IsRetiring || Interlocked.Read(ref _rosterLoadVersion) != version) return;
+            if (_rosterConversationId is not null) return;
+            if (catalogue is not null)
+            {
+                _catalogue = catalogue;
+                _catalogueNotice = null;
+            }
+            else
+            {
+                _catalogueNotice = notice;
+            }
+            RebuildEligibleChoices();
+            _bindings.Refresh();
+        });
     }
 
     private async Task RefreshCoordinationAsync(Guid? conversationId, Guid? branchId)
@@ -489,35 +549,78 @@ public sealed partial class ChatSpacePage
             });
             return;
         }
+        var selectedIds = _draftParticipantIds.Distinct(StringComparer.Ordinal).ToArray();
+        var selectedLeader = mode == ChatConversationMode.Swarm ? _draftLeaderId : null;
+        var creatingNew = _controller.State.Conversation is null;
         _savingCoordination = true;
         await Dispatcher.UIThread.InvokeAsync(() => { _modeNotice = null; _bindings.Refresh(); });
+        AssistantCatalogueObservation? catalogue = null;
         try
         {
-            var expected = _coordination ?? await _controller.ReadCoordinationAsync(token).ConfigureAwait(false);
-            var catalogue = await _catalogueReader(token).ConfigureAwait(false);
-            var existing = expected.Roster;
-            var name = existing?.Name;
-            if (string.IsNullOrWhiteSpace(name))
-                name = mode == ChatConversationMode.Swarm ? "Swarm roster" : "Team roster";
-            var desired = AssistantTeam.Create(
-                name,
-                _draftParticipantIds.Distinct(StringComparer.Ordinal).ToArray(),
-                conversationId: expected.Conversation.Id,
-                coordinationMode: mode == ChatConversationMode.Swarm
-                    ? CollaborativeCoordinationMode.DesignatedLeader
-                    : CollaborativeCoordinationMode.Automatic,
-                leaderParticipantId: mode == ChatConversationMode.Swarm ? _draftLeaderId : null,
-                assistantAssistantVisibility: existing?.AssistantAssistantVisibility ?? AssistantAssistantChatVisibility.Relevant,
-                maximumRounds: existing?.MaximumRounds ?? 8,
-                teamId: existing?.TeamId) with
+            catalogue = await _catalogueReader(token).ConfigureAwait(false);
+            var eligible = EligibleAssistantIds(catalogue);
+            if (selectedIds.Any(id => !eligible.Contains(id)) ||
+                (mode == ChatConversationMode.Swarm && (string.IsNullOrWhiteSpace(selectedLeader) || !eligible.Contains(selectedLeader))))
             {
-                Revision = existing?.Revision ?? 0,
-                CreatedAt = existing?.CreatedAt ?? default
-            };
-            var saved = await _controller.SaveCoordinationAsync(expected, desired, token).ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (_work.IsRetiring) return;
+                    _catalogue = catalogue;
+                    _catalogueNotice = null;
+                    _modeNotice = "One or more selected Assistants are no longer eligible. Refresh your selection before saving.";
+                    _rosterOpen = true;
+                    RebuildEligibleChoices();
+                    _bindings.Refresh();
+                });
+                return;
+            }
+            ChatCoordinationSnapshot saved;
+            if (creatingNew)
+            {
+                var initialName = mode == ChatConversationMode.Swarm ? "Swarm roster" : "Team roster";
+                var unbound = AssistantTeam.Create(
+                    initialName,
+                    selectedIds,
+                    conversationId: null,
+                    coordinationMode: mode == ChatConversationMode.Swarm
+                        ? CollaborativeCoordinationMode.DesignatedLeader
+                        : CollaborativeCoordinationMode.Automatic,
+                    leaderParticipantId: selectedLeader,
+                    assistantAssistantVisibility: AssistantAssistantChatVisibility.Relevant,
+                    maximumRounds: 8);
+                var expectedNav = _controller.ObserveNavigation();
+                saved = await _controller.SaveInitialCoordinationAsync(
+                    unbound, expectedNav, _hostedInitialCoordinationAdmit, token).ConfigureAwait(false);
+            }
+            else
+            {
+                var expected = _coordination ?? await _controller.ReadCoordinationAsync(token).ConfigureAwait(false);
+                var existing = expected.Roster;
+                var name = existing?.Name;
+                if (string.IsNullOrWhiteSpace(name))
+                    name = mode == ChatConversationMode.Swarm ? "Swarm roster" : "Team roster";
+                var desired = AssistantTeam.Create(
+                    name,
+                    selectedIds,
+                    conversationId: expected.Conversation.Id,
+                    coordinationMode: mode == ChatConversationMode.Swarm
+                        ? CollaborativeCoordinationMode.DesignatedLeader
+                        : CollaborativeCoordinationMode.Automatic,
+                    leaderParticipantId: selectedLeader,
+                    assistantAssistantVisibility: existing?.AssistantAssistantVisibility ?? AssistantAssistantChatVisibility.Relevant,
+                    maximumRounds: existing?.MaximumRounds ?? 8,
+                    teamId: existing?.TeamId) with
+                {
+                    Revision = existing?.Revision ?? 0,
+                    CreatedAt = existing?.CreatedAt ?? default
+                };
+                saved = await _controller.SaveCoordinationAsync(expected, desired, token).ConfigureAwait(false);
+            }
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (_work.IsRetiring) return;
+                _rosterConversationId = saved.Conversation.Id;
+                _rosterBranchId = saved.BranchId;
                 _modeChosenByUser = false;
                 _draftDirty = false;
                 _modeNotice = null;
@@ -530,11 +633,16 @@ public sealed partial class ChatSpacePage
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (_work.IsRetiring) return;
+                if (catalogue is not null) _catalogue = catalogue;
                 _modeNotice = error.Message;
                 _rosterOpen = true;
+                RebuildEligibleChoices();
                 _bindings.Refresh();
             });
-            _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
+            if (_rosterConversationId is not null)
+                _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
+            else if (catalogue is null)
+                _ = RefreshCatalogueForEmptyChatAsync();
         }
         finally
         {
@@ -776,6 +884,8 @@ public sealed partial class ChatSpacePage
             _modeNotice = null;
             _rosterOpen = true;
             RebuildPresentationFromCoordination();
+            if (_rosterConversationId is null && _catalogue is null)
+                _ = RefreshCatalogueForEmptyChatAsync();
         });
     }
 
@@ -846,8 +956,7 @@ public sealed partial class ChatSpacePage
         var showSwarmLeader = _mode == ChatConversationMode.Swarm && _leaderMember is not null;
         var hasEligibleChoices = _eligibleChoices.Count > 0;
         var showingCatalogueNoticeInSummary = string.IsNullOrWhiteSpace(_modeNotice) &&
-            _controller.State.Conversation is not null &&
-            _coordination is null &&
+            (_controller.State.Conversation is null ? _catalogue is null : _coordination is null) &&
             !string.IsNullOrWhiteSpace(_catalogueNotice);
         var emptyReason = showingCatalogueNoticeInSummary
             ? string.Empty
@@ -855,7 +964,11 @@ public sealed partial class ChatSpacePage
                 ?? _catalogue?.HostCapabilities.Select(item => item.Reason).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
                 ?? "No assistants are configured for this conversation yet. Choose enabled assistants or open Edit roster.";
         var setupSummary = _modeNotice ?? (_controller.State.Conversation is null
-            ? "Open or start a saved chat before saving a Team or Swarm roster."
+            ? !string.IsNullOrWhiteSpace(_catalogueNotice)
+                ? _catalogueNotice
+                : _mode == ChatConversationMode.Swarm
+                    ? "Choose an eligible lead coordinator and workers, then save to start this Swarm chat."
+                    : "Choose enabled assistants, then save to start this Team chat."
             : _coordination is null && !string.IsNullOrWhiteSpace(_catalogueNotice)
                 ? _catalogueNotice
                 : !hasRoster
