@@ -19,6 +19,25 @@ public sealed partial class App
 {
     internal sealed partial class UnifiedWorkspaceHost
     {
+        // This pure projection names only the original saved folder. The same
+        // canonical Files factory still observes the authenticated actor, store,
+        // folder and actual publication lifetime; the URI conveys no authority.
+        private AppContentAddress? ResolveMissingSavedBoardFolder(BrowseAppContentRequest origin,
+            AuthenticatedResourceActor originalActor)
+        {
+            if (!IsCurrent || _actor != originalActor || origin.ProfileId != originalActor.ProfileId ||
+                origin.Privacy != BrowserTabPrivacy.Standard || origin.Address.Namespace != AppContentNamespace.NativeApp ||
+                origin.Address.Authority != BoardsBrowseAppContentAddress.Authority ||
+                origin.Address.ResourceSegments is not (["files-open", ..] or ["files-edit", ..]))
+                return null;
+            BoardsBrowseAppContentAddress saved;
+            try { saved = BoardsBrowseAppContentAddress.Parse(origin.Address); }
+            catch (FormatException) { return null; }
+            if (saved.ReadToken is not null || saved.FileId is null || saved.RevisionId is null ||
+                saved.StoreId is not { } store || saved.ParentFolderId is not { } folder) return null;
+            return FilesBrowseAppContentAddress.For(store, folder);
+        }
+
         private async Task<IReadOnlyList<RecentBoardCard>> ReadRecentFilesBoardsAsync(
             BrowseAppContentRequest origin, CancellationToken token)
         {
