@@ -283,13 +283,16 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private Popup? _tabDragPreview;
     private readonly TextBlock _unavailableHeading = new()
     {
-        Text = "Couldn’t open this tab",
+        // The scene root can attach before BrowseNativeWorkspace observes the
+        // completed Show. Until that readiness arrives we have no tab failure.
+        Text = "Opening your workspace…",
         FontSize = 18,
         FontWeight = Avalonia.Media.FontWeight.Bold,
         TextWrapping = TextWrapping.Wrap
     };
     private readonly TextBlock _unavailable = new()
     {
+        Text = "Getting the selected tab ready.",
         TextWrapping = TextWrapping.Wrap,
         FontSize = 13,
         LineHeight = 20
@@ -304,6 +307,9 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _surfaces.RowDefinitions = new RowDefinitions("*,1,*");
         _unavailableCard = new Border
         {
+            // Pending presentation is informational only. The real unavailable
+            // detail keeps its existing scrolling after readiness is observed.
+            IsHitTestVisible = false,
             MaxWidth = 560,
             Margin = new Thickness(24),
             Padding = new Thickness(24),
@@ -331,6 +337,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _unavailableCard.Bind(Border.BorderBrushProperty, _unavailableCard.GetResourceObservable("CuiLineBrush"));
         _unavailableHeading.Bind(TextBlock.ForegroundProperty, _unavailableHeading.GetResourceObservable("CuiTextBrush"));
         _unavailable.Bind(TextBlock.ForegroundProperty, _unavailable.GetResourceObservable("CuiTextSoftBrush"));
+        // Before real pane placement is known, center across the whole viewport.
+        Grid.SetColumnSpan(_unavailableCard, 3); Grid.SetRowSpan(_unavailableCard, 3);
         _surfaces.Children.Add(_unavailableCard); _surfaces.Children.Add(_splitDivider);
         AttachedToVisualTree += OnAttached; DetachedFromVisualTree += OnDetached;
     }
@@ -1105,6 +1113,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         // Inactive views remain mounted: selecting a tab does not destroy its
         // native adapter, authentication state or navigation history.
         var selected = state.SelectedTab;
+        _unavailableCard.IsHitTestVisible = true;
         _unavailableCard.IsVisible = !selectedHasView && selected.NativePage == Haven.Browser.BrowserNativePage.None
             && !BrowseNativeWorkspace.NeedsEngineCard(selected);
         _unavailableHeading.Text = selected.EngineState == BrowseEngineState.Crashed
