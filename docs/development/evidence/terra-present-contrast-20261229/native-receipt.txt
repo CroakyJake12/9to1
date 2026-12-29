@@ -1,0 +1,7 @@
+Combined guarded source 266c3a9c: exit0, 172.3s, min16904MiB floor8192.
+885/885 immutable artifact manifest entries verified at freeze and before/after actual native proof.
+Combined fresh blank→library ordinary shell close exit0; author dirty-confirm exit0; cold tab+shell exit0; display retirement exit0.
+Exact combined current+previous closed bytes unchanged across cold readback.
+Baseline exact e336 artifact Haven.dll SHA3ca13a8922317860fad06eeda3bac9d52c61a8314e5faffb856b0b3b4d19dcc9 verified before and after.
+Baseline process actual environment gate passed PID2936192, private DISPLAY :29353, exact existing synthetic HOME/XDG/HAVEN_DATA_DIR, empty CUDA/HIP vars, one actual private visible Haven window before interaction.
+Baseline ordinary recovered library close exit0; own display retired; all four exact prior synthetic closed document records unchanged.
