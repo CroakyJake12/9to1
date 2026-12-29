@@ -1,0 +1,8 @@
+Actual process exit receipts collected from independent launches of the exact candidate in one freshly created owner-only synthetic profile. All are exit code 0 (ordinary app/user controls only). Private Xvfb :29349 stopped after the final actual app exit; no force/termination of application processes.
+fresh: 45846, directly from initially created blank -> File -> library -> top-right close.
+tab-close: 7071, actual library tab X -> Apps, reopen exact first deck, pin/unpin, create sibling, dirty close prompt, Keep editing, re-edit, Save and close.
+cold-pins: 39324, cold positive pin projection, exact notes, direct library shell close.
+explicit-save-close: 98290, real dirty close prompt and Keep editing, then confirmed Save and close with yellow dirty indication captured; stored reason was Autosave rather than close-specific reason.
+unpin-cold-setup: 91680, actual Pinned group pointer Unpin, direct library shell close.
+cold-unpin: 34163, actual cold False projection, exact note, library tab X -> Apps then shell close.
+Private display session 97330 exited0 after stop marker and final ordinary app exit. No remaining X29349 socket.

@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "captureId": "e068fc0037394c52bac713a3668dd5a5",
+  "timestamp": "2026-12-29T03:16:51.9303+00:00",
+  "platform": "Linux",
+  "build": {
+    "type": "Haven.Desktop.App",
+    "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+    "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9"
+  },
+  "entryProduct": "haven",
+  "mounted": {
+    "shell": "UnifiedWorkspaceHost",
+    "edition": "Unified",
+    "routeCategory": "ModeWorkspace",
+    "appKey": "present",
+    "factoryOwner": {
+      "type": "Haven.Desktop.Services.PresentBrowseAppContentFactory",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9"
+    },
+    "sessionOwner": {
+      "type": "Haven.Desktop.Services.PresentBrowseAppContentSession",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9"
+    },
+    "status": "mounted",
+    "pageOwner": {
+      "type": "Haven.Desktop.Views.Pages.Present.PresentPage",
+      "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9"
+    },
+    "directChildOwner": {
+      "type": "Avalonia.Controls.ContentControl",
+      "assembly": "Avalonia.Controls, Version=12.0.1.0, Culture=neutral, PublicKeyToken=c8d484a7012f9a8b",
+      "moduleVersionId": "9b836a61-7b69-41e5-ab07-d47c9e424cec"
+    },
+    "layout": {
+      "truncated": false,
+      "sources": [
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Present.PresentPage+FreehandBindings",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "Haven.Desktop.Present.PresentFreehandTools.cui",
+              "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9",
+              "sha256": "D3FA2B8B2694779F3E4146170A7F3AE7AB5EE642D45229827D8C1B35BE5D7925",
+              "size": 2183
+            }
+          }
+        },
+        {
+          "dispatcher": "Haven.Desktop.Views.Pages.Present.PresentPage+FreehandBindings",
+          "resource": {
+            "status": "matched-embedded-text",
+            "match": {
+              "name": "Haven.Desktop.Present.PresentFreehandInput.cui",
+              "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+              "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9",
+              "sha256": "9AF38DCA817EA7B192796A92E138267E64DE9D6B04FDE84887772FDE3545DF7B",
+              "size": 333
+            }
+          }
+        }
+      ],
+      "status": "observed-cui-roots"
+    },
+    "sharedOverlay": {
+      "owner": {
+        "type": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+        "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+        "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9"
+      },
+      "layout": {
+        "truncated": false,
+        "sources": [
+          {
+            "dispatcher": "Haven.Desktop.App+UnifiedWorkspaceHost+WorkChatWidget",
+            "resource": {
+              "status": "matched-embedded-text",
+              "match": {
+                "name": "Haven.Desktop.Work.WorkChat.cui",
+                "assembly": "Haven, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null",
+                "moduleVersionId": "a56f1222-6121-4173-bdac-5a761928a7c9",
+                "sha256": "927EA6A788C5F5C9AF64522C27B389687D9D8F198C1971A95D9C7B2876534C58",
+                "size": 3378
+              }
+            }
+          }
+        ],
+        "status": "observed-cui-roots"
+      }
+    }
+  }
+}
