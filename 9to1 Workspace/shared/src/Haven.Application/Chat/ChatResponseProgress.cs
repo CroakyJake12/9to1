@@ -136,6 +136,7 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
                 ChatExecutionStage.Generating when InsideCode(content) => ("⌨️", "Writing Code", "Wrote code"),
                 ChatExecutionStage.Generating => ("✍️", "Writing", "Wrote"),
                 ChatExecutionStage.WaitingForApproval => ("⏸️", "Waiting for approval", "Waited"),
+                ChatExecutionStage.WaitingForAnswer => ("⏸️", "Waiting for answer", "Waited for answer"),
                 ChatExecutionStage.Speaking => ("🔊", "Speaking", "Spoke"),
                 ChatExecutionStage.Recovering => ("🛠️", "Recovering", "Recovered"),
                 ChatExecutionStage.RunningCommand or ChatExecutionStage.RunningTool or

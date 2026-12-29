@@ -138,13 +138,12 @@ public sealed class RemediationCoordinator(
     /// Chat must join the actual operation and validate its original input, authenticated
     /// Space actor/policy, provider call and Ready native presentation in validateOriginalOwner.
     /// The input receipt and non-content metadata alone are not authority.</summary>
-    internal async Task<OriginalUserChoice> RequestUserChoiceAsync(PersistedChatInputReceipt input,
+    internal async Task<OriginalUserChoiceIssueOutcome> RequestUserChoiceAsync(PersistedChatInputReceipt input,
         IConversationPendingInput originalBranch, Guid executionId, Guid actionId, Guid assistantMessageId,
-        object originalOwner, string providerCallId, OriginalUserChoiceDefinition definition,
-        Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task> validateOriginalOwner,
+        ChatOrdinaryOriginalInvocation originalOwner, string providerCallId, OriginalUserChoiceDefinition definition,
+        Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task<OriginalUserChoiceAdmission>> validateOriginalOwner,
         CancellationToken originalCancellation, CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(originalBranch);
         ArgumentNullException.ThrowIfNull(originalOwner);
@@ -156,25 +155,31 @@ public sealed class RemediationCoordinator(
             input.BranchId == Guid.Empty || input.TurnId == Guid.Empty ||
             input.Message is not { Role: MessageRole.User } message || message.ConversationId != conversation.Id ||
             message.Id == Guid.Empty || assistantMessageId == Guid.Empty || assistantMessageId == message.Id ||
-            executionId == Guid.Empty || actionId == Guid.Empty || !originalCancellation.CanBeCanceled ||
+            executionId == Guid.Empty || actionId == Guid.Empty || !originalOwner.OwnsOriginalQuestionToken(originalCancellation) ||
             string.IsNullOrWhiteSpace(providerCallId) || providerCallId.Length > 512 ||
             providerCallId != providerCallId.Trim() || providerCallId.Any(char.IsControl))
             throw new InvalidOperationException("An exact live saved built-in Chat input and provider question call are required.");
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(originalCancellation, cancellationToken);
         var token = linked.Token;
+        if (token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
         var id = Guid.NewGuid();
         var gate = RequestLock(id);
-        await gate.WaitAsync(token).ConfigureAwait(false);
+        if (!await TryEnterOriginalQuestionGateAsync(gate, token).ConfigureAwait(false))
+            return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
         OriginalUserChoice? original = null;
         var registered = false;
         try
         {
+            if (token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+                return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
             if (await repository.GetAsync(id, token).ConfigureAwait(false) is not null)
                 throw new InvalidOperationException("The original question identity is already occupied.");
-            await validateOriginalOwner(originalBranch, input, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+            if (token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1
+                || await validateOriginalOwner(originalBranch, input, token).ConfigureAwait(false) != OriginalUserChoiceAdmission.Current
+                || token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+                return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
             var now = _time.GetUtcNow();
             var idle = RecoveryPolicyDefaults.InitialUserInteractionTimeout;
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.UserChoice,
@@ -190,8 +195,11 @@ public sealed class RemediationCoordinator(
                 validateOriginalOwner, originalCancellation);
             _continuations.RegisterUserChoice(original);
             registered = true;
-            token.ThrowIfCancellationRequested();
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+            if (token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
+            {
+                RetireUserChoice(original, OriginalUserChoiceDisposition.Withdrawn);
+                return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
+            }
             await repository.UpsertAsync(request, token).ConfigureAwait(false);
             if (Volatile.Read(ref _disposed) == 1 || !_continuations.ContainsUserChoice(original))
                 throw new InvalidOperationException("The original question owner ended before publication.");
@@ -201,7 +209,7 @@ public sealed class RemediationCoordinator(
                 ExecutionOrigin.Haven, ExecutionActionType.UserActionRequired, ExecutionActionStatus.UserActionRequired,
                 request.Title, null, request.Explanation, request.RequestingComponentId, now, RemediationId: request.Id));
             StartIdleWatch(request, original);
-            return original;
+            return OriginalUserChoiceIssueOutcome.Acknowledged(original);
         }
         catch
         {
@@ -242,14 +250,20 @@ public sealed class RemediationCoordinator(
             request.CredentialReference is null && request.SecretProviderId is null && request.SecretName is null;
     }
 
-    private void DemandLiveUserChoice(OriginalUserChoice original, CancellationToken token)
+    // Only cancellation of this actual semaphore wait with this exact token is a
+    // known no-write refusal. No repository or callback exception is reclassified.
+    private static async Task<bool> TryEnterOriginalQuestionGateAsync(SemaphoreSlim gate, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
-        original.OriginalCancellation.ThrowIfCancellationRequested();
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
-        if (!_continuations.ContainsUserChoice(original) || original.Request.ExpiresAt is not { } deadline || deadline <= _time.GetUtcNow())
-            throw new InvalidOperationException("The original question is no longer waiting for an answer.");
+        var actual = gate.WaitAsync(token);
+        try { await actual.ConfigureAwait(false); return true; }
+        catch (OperationCanceledException cause) when (actual.IsCanceled && token.IsCancellationRequested && cause.CancellationToken == token)
+        { return false; }
     }
+
+    private bool IsLiveUserChoice(OriginalUserChoice original, CancellationToken token) =>
+        !token.IsCancellationRequested && !original.OriginalCancellation.IsCancellationRequested &&
+        Volatile.Read(ref _disposed) != 1 && _continuations.ContainsUserChoice(original) &&
+        original.Request.ExpiresAt is { } deadline && deadline > _time.GetUtcNow();
 
     private void RetireUserChoice(OriginalUserChoice original, OriginalUserChoiceDisposition disposition)
     {
@@ -259,7 +273,7 @@ public sealed class RemediationCoordinator(
 
     /// <summary>Only the first durable answer can reach this exact original waiter.
     /// No generic permission resolution, provider output, replay or Applied claim.</summary>
-    internal async Task<RemediationRequest> AnswerUserChoiceAsync(OriginalUserChoice original,
+    internal async Task<OriginalUserChoiceDecisionOutcome> AnswerUserChoiceAsync(OriginalUserChoice original,
         object originalOwner, IConversationPendingInput originalBranch, OriginalUserChoiceAnswer answer,
         CancellationToken cancellationToken)
     {
@@ -271,25 +285,27 @@ public sealed class RemediationCoordinator(
         RemediationRequest received;
         var writing = false;
         var claimed = false;
-        await gate.WaitAsync(token).ConfigureAwait(false);
+        if (!await TryEnterOriginalQuestionGateAsync(gate, token).ConfigureAwait(false))
+            return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
         try
         {
-            DemandLiveUserChoice(original, token);
+            if (!IsLiveUserChoice(original, token)) return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
             if (!SameWaitingUserChoice(original, await repository.GetAsync(original.Request.Id, token).ConfigureAwait(false)))
             {
                 RetireUserChoice(original, OriginalUserChoiceDisposition.Unavailable);
                 StopWaiter(original.Request.Id);
-                throw new InvalidOperationException("The saved question no longer matches this live original.");
+                return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
             }
-            await original.ValidateOriginalAsync(token).ConfigureAwait(false);
-            DemandLiveUserChoice(original, token);
+            if (!IsLiveUserChoice(original, token) ||
+                await original.ValidateOriginalAsync(token).ConfigureAwait(false) != OriginalUserChoiceAdmission.Current ||
+                !IsLiveUserChoice(original, token)) return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
             if (!SameWaitingUserChoice(original, await repository.GetAsync(original.Request.Id, token).ConfigureAwait(false)))
             {
                 RetireUserChoice(original, OriginalUserChoiceDisposition.Unavailable);
                 StopWaiter(original.Request.Id);
-                throw new InvalidOperationException("The saved question changed before the answer was recorded.");
+                return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
             }
-            DemandLiveUserChoice(original, token);
+            if (!IsLiveUserChoice(original, token)) return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
             var now = _time.GetUtcNow();
             received = original.Request with { State = RemediationState.Completed, LastActivityAt = now, ExpiresAt = null };
             writing = true;
@@ -328,10 +344,10 @@ public sealed class RemediationCoordinator(
             ExecutionOrigin.Haven, ExecutionActionType.UserActionRequired, ExecutionActionStatus.Completed,
             "Answer received", "The user answered the original question. Provider consumption is not yet confirmed.",
             null, received.RequestingComponentId, received.LastActivityAt, RemediationId: received.Id));
-        return received;
+        return OriginalUserChoiceDecisionOutcome.Acknowledged(received);
     }
 
-    internal Task CancelUserChoiceAsync(OriginalUserChoice original, object originalOwner,
+    internal Task<OriginalUserChoiceDecisionOutcome> CancelUserChoiceAsync(OriginalUserChoice original, object originalOwner,
         IConversationPendingInput originalBranch, CancellationToken token) =>
         CloseUserChoiceAsync(original, originalOwner, originalBranch, userCancelled: true, token);
 
@@ -341,7 +357,7 @@ public sealed class RemediationCoordinator(
         IConversationPendingInput originalBranch, CancellationToken token) =>
         CloseUserChoiceAsync(original, originalOwner, originalBranch, userCancelled: false, token);
 
-    private async Task CloseUserChoiceAsync(OriginalUserChoice original, object originalOwner,
+    private async Task<OriginalUserChoiceDecisionOutcome> CloseUserChoiceAsync(OriginalUserChoice original, object originalOwner,
         IConversationPendingInput originalBranch, bool userCancelled, CancellationToken cancellationToken)
     {
         DemandUserChoiceIdentity(original, originalOwner, originalBranch);
@@ -349,22 +365,25 @@ public sealed class RemediationCoordinator(
         using var linked = userCancelled
             ? CancellationTokenSource.CreateLinkedTokenSource(original.OriginalCancellation, cancellationToken) : null;
         var token = linked?.Token ?? cancellationToken;
-        await gate.WaitAsync(token).ConfigureAwait(false);
+        if (userCancelled)
+        {
+            if (!await TryEnterOriginalQuestionGateAsync(gate, token).ConfigureAwait(false))
+                return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
+        }
+        else await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             if (!_continuations.ContainsUserChoice(original))
-            {
-                if (userCancelled) throw new InvalidOperationException("The original question is no longer waiting.");
-                return; // An acknowledged answer is never rewritten by joined cleanup.
-            }
+                return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit(); // Never rewrite acknowledged answer on cleanup.
+
             // A stale caller cannot cancel another original's request. Source withdrawal
             // itself needs no affirmative authority or live actor validation.
             if (userCancelled)
             {
-                DemandLiveUserChoice(original, token);
                 // A failed or withdrawn UI admission is not itself a cancellation.
-                await original.ValidateOriginalAsync(token).ConfigureAwait(false);
-                DemandLiveUserChoice(original, token);
+                if (!IsLiveUserChoice(original, token) ||
+                    await original.ValidateOriginalAsync(token).ConfigureAwait(false) != OriginalUserChoiceAdmission.Current ||
+                    !IsLiveUserChoice(original, token)) return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
             }
             var disposition = OriginalUserChoiceDisposition.Unavailable;
             var closing = !userCancelled;
@@ -373,9 +392,10 @@ public sealed class RemediationCoordinator(
                 if (!SameWaitingUserChoice(original, await repository.GetAsync(original.Request.Id, token).ConfigureAwait(false)))
                 {
                     closing = true; // The actual persisted request is gone or changed.
-                    throw new InvalidOperationException("The saved question no longer matches this live original.");
+                    return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
                 }
-                if (userCancelled) DemandLiveUserChoice(original, token);
+                if (userCancelled && !IsLiveUserChoice(original, token))
+                    return OriginalUserChoiceDecisionOutcome.RefusedBeforeCommit();
                 var now = _time.GetUtcNow();
                 closing = true;
                 var cancelled = original.Request with { State = RemediationState.Cancelled, LastActivityAt = now, ExpiresAt = null };
@@ -385,6 +405,7 @@ public sealed class RemediationCoordinator(
                     ExecutionOrigin.Haven, ExecutionActionType.UserActionRequired, ExecutionActionStatus.Cancelled,
                     "Question closed without an answer", null, "No answer was submitted to the original turn.",
                     cancelled.RequestingComponentId, now, RemediationId: cancelled.Id));
+                return OriginalUserChoiceDecisionOutcome.Acknowledged(cancelled);
             }
             finally
             {

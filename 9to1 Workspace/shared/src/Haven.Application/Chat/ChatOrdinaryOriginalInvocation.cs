@@ -60,6 +60,14 @@ public sealed class ChatOrdinaryOriginalInvocation
     internal Task<T> ProviderCall<T>(Func<Task<T>> source) => Capture(source, Role.ProviderMove, _business);
     internal Task Write(Func<Task> source) => Capture(source, Role.DurableWrite, _business);
     internal Task<T> WriteResult<T>(Func<Task<T>> source) => Capture(source, Role.DurableWrite, _business);
+    // The question decision acquires exactly one original outer task while the
+    // owner still holds its start gate. Even a scope failure after acquisition
+    // must publish/retain the same actual task before it can be drained.
+    internal Task<T> CaptureQuestionDecision<T>(Func<Task<T>> source, Action<Task<T>> actual) =>
+        Capture(source, Role.DurableWrite, _business, actual);
+    internal Task CleanupOriginalQuestionAsync(Func<Task> source) => Capture(source, Role.Cleanup, default);
+    internal bool OwnsOriginalQuestionToken(CancellationToken token) => token.CanBeCanceled && token == _business;
+
     // Child memory originals include independent owner cleanup. Their role is unknown
     // here, so never normalize cancellation merely because a read wrapper was requested.
     internal void RetainUnknownMemoryOriginal(Task actual)
