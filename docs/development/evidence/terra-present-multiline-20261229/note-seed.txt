@@ -1,0 +1,22 @@
+PRIVATE line 01 - horizon speaking cue
+PRIVATE line 02 - horizon speaking cue
+PRIVATE line 03 - horizon speaking cue
+PRIVATE line 04 - horizon speaking cue
+PRIVATE line 05 - horizon speaking cue
+PRIVATE line 06 - horizon speaking cue
+PRIVATE line 07 - horizon speaking cue
+PRIVATE line 08 - horizon speaking cue
+PRIVATE line 09 - horizon speaking cue
+PRIVATE line 10 - wrapped shaping: café, é, naïve, Ω. The bounded author viewport must wrap the same glyph advances for drawing, caret placement, and selection. The bounded author viewport must wrap the same glyph advances for drawing, caret placement, and selection.
+PRIVATE line 11 - horizon speaking cue
+PRIVATE line 12 - horizon speaking cue
+PRIVATE line 13 - horizon speaking cue
+PRIVATE line 14 - horizon speaking cue
+PRIVATE line 15 - horizon speaking cue
+PRIVATE line 16 - horizon speaking cue
+PRIVATE line 17 - horizon speaking cue
+PRIVATE line 18 - horizon speaking cue
+PRIVATE line 19 - horizon speaking cue
+PRIVATE line 20 - horizon speaking cue
+PRIVATE line 21 - horizon speaking cue
+PRIVATE line 22 - last grapheme é

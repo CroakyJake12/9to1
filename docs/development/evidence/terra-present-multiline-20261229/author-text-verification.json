@@ -1,0 +1,25 @@
+{
+  "documentId": "6db61579-41af-47c2-9b84-15b59f5a34ca",
+  "version": 7,
+  "exactRecordHashes": {
+    "6db61579-41af-47c2-9b84-15b59f5a34ca/current.json": "aeb02946377de809d494108783af18d6aa3cf3220bc0422abc78493ca8420ba5",
+    "6db61579-41af-47c2-9b84-15b59f5a34ca/previous.json": "93bda8f9b8741b20e6d53f5bff170b98fed3b901333cbf83dcc24d870062d19d"
+  },
+  "slides": [
+    {
+      "slideId": "888218c4-4520-44ce-b2cc-4e9fa65c5c82",
+      "notesId": "e2019dfb-7a80-4451-97fd-806802f1bab4",
+      "title": "Horizon",
+      "noteSha256": "8c17baeda92c589c7ba4216f5ad1df65150f5ee9d2f30196e962c6286ffaf311",
+      "lines": 22
+    },
+    {
+      "slideId": "538701cc-9040-435d-9cb1-c336a9e4b556",
+      "notesId": "792e9e78-2132-4955-9f1f-75ced1a8e6c2",
+      "title": "Valley",
+      "noteSha256": "88287abab4cd46d4dacf134ef1a6ba75dd9801eaf637780a9511367f87a70a40",
+      "lines": 1
+    }
+  ],
+  "exactSyntheticTextMatch": true
+}
