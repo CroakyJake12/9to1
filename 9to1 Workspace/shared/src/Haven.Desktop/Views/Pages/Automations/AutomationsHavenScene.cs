@@ -31,13 +31,25 @@ internal sealed partial class AutomationsHavenScene : IDisposable
     private DashboardSection _section = DashboardSection.Running;
     private string _query = string.Empty;
     private bool _disposed;
+    private bool _buildingScene = true;
+    private long _dashboardEpoch;
     private readonly string? _definitionWriteRefusal;
+    private readonly Action<Action>? _originalCallbackOwner;
+    private readonly Action? _demandOriginalPublication;
+    private readonly Func<bool>? _canConfirmLocalDiscard;
 
     public AutomationsHavenScene() : this(null) { }
 
     internal AutomationsHavenScene(string? definitionWriteRefusal)
+        : this(definitionWriteRefusal, null, null, null) { }
+
+    internal AutomationsHavenScene(string? definitionWriteRefusal, Action<Action>? originalCallbackOwner,
+        Action? demandOriginalPublication, Func<bool>? canConfirmLocalDiscard)
     {
         _definitionWriteRefusal = definitionWriteRefusal;
+        _originalCallbackOwner = originalCallbackOwner;
+        _demandOriginalPublication = demandOriginalPublication;
+        _canConfirmLocalDiscard = canConfirmLocalDiscard;
         Root = new Page { Name = "Automations.Root", Layout = HavenLayout.Overlay };
         Root.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         Root.SetValue(HavenProperties.Height, HavenLength.Percent(100));
@@ -54,7 +66,22 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         SetVisible(EditorLayer, false);
         SetVisible(NodePickerLayer, false);
         RefreshDashboard();
+        _buildingScene = false;
     }
+
+    private void OwnOriginalCallback(Action callback)
+    {
+        if (_disposed) return;
+        if (_buildingScene || _originalCallbackOwner is null) callback();
+        else _originalCallbackOwner(callback);
+    }
+    private void DemandOriginalPublication()
+    {
+        if (!_buildingScene) _demandOriginalPublication?.Invoke();
+    }
+    internal long DashboardEpoch => Volatile.Read(ref _dashboardEpoch);
+    internal bool IsCurrentDashboard(long epoch) => !_disposed && DashboardLayer is not null &&
+        DashboardLayer.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible && epoch == DashboardEpoch;
 
     public Page Root { get; }
     public Container DashboardLayer { get; }
@@ -85,33 +112,53 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         IEnumerable<AutomationsRunCard> runs,
         IEnumerable<AutomationGraphHistoryEntry> graphHistory)
     {
+        DemandOriginalPublication();
         _workflows.Clear();
         _workflows.AddRange(workflows ?? []);
+        DemandOriginalPublication();
         _scheduled.Clear();
         _scheduled.AddRange(scheduled ?? []);
         _runs.Clear();
         _runs.AddRange(runs ?? []);
         _graphHistory.Clear();
         _graphHistory.AddRange(graphHistory ?? []);
+        DemandOriginalPublication();
         RefreshDashboard();
+        DemandOriginalPublication();
     }
 
     public void SetStatus(string text, bool isError = false)
     {
+        DemandOriginalPublication();
         StatusText.Content = text ?? string.Empty;
         StatusText.SetValue(HavenProperties.Foreground, isError ? "Danger" : "TextSecondary");
         // The editor is a separate visible layer: keep the real result/error in sight.
+        DemandOriginalPublication();
         _editorStatus.Content = StatusText.Content;
         _editorStatus.SetValue(HavenProperties.Foreground, isError ? "Danger" : "TextSecondary");
+        DemandOriginalPublication();
     }
 
     public void ShowDashboard()
     {
+        DemandOriginalPublication();
+        if (_originalCallbackOwner is not null && HasDirtyOriginalEditor)
+        {
+            SetStatus(DirtyEditorStatus, true);
+            return;
+        }
+        ShowDashboardCore();
+    }
+
+    private void ShowDashboardCore()
+    {
         AdvanceEditorEpoch();
+        _editorBaseline = null;
         CloseNodePicker();
         SetVisible(EditorLayer, false);
         SetVisible(DashboardLayer, true);
         RefreshDashboard();
+        DemandOriginalPublication();
     }
 
     private Container BuildDashboard()
@@ -209,7 +256,9 @@ internal sealed partial class AutomationsHavenScene : IDisposable
 
     private void RefreshDashboard()
     {
+        DemandOriginalPublication();
         if (DashboardContent is null) return;
+        Interlocked.Increment(ref _dashboardEpoch);
         RunningTab.Variant = _section == DashboardSection.Running ? ButtonVariant.Primary : ButtonVariant.Tertiary;
         HistoryTab.Variant = _section == DashboardSection.History ? ButtonVariant.Primary : ButtonVariant.Tertiary;
         ScheduledTab.Variant = _section == DashboardSection.Scheduled ? ButtonVariant.Primary : ButtonVariant.Tertiary;
@@ -307,15 +356,19 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         var actions = new Container { Layout = HavenLayout.Wrap };
         actions.SetValue(HavenProperties.Row, 1);
         actions.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-        var run = ActionButton($"Automations.Workflow.{item.Id:N}.Run", "Run", ButtonVariant.Primary, (_, _) => RunWorkflowRequested?.Invoke(item.Id));
+        var epoch = DashboardEpoch;
+        var run = ActionButton($"Automations.Workflow.{item.Id:N}.Run", "Run", ButtonVariant.Primary,
+            (_, _) => { if (IsCurrentDashboard(epoch)) RunWorkflowRequested?.Invoke(item.Id); });
         run.SetState(HavenElementState.Disabled, !item.IsEnabled);
         actions.Add(run);
-        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Test", "Test", ButtonVariant.Secondary, (_, _) => TestWorkflowRequested?.Invoke(item.Id)));
-        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Edit", _definitionWriteRefusal is null ? "Edit" : "Inspect", ButtonVariant.Tertiary, (_, _) => EditWorkflowRequested?.Invoke(item.Id)));
+        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Test", "Test", ButtonVariant.Secondary, (_, _) => { if (IsCurrentDashboard(epoch)) TestWorkflowRequested?.Invoke(item.Id); }));
+        actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Edit", _definitionWriteRefusal is null ? "Edit" : "Inspect", ButtonVariant.Tertiary, (_, _) => { if (IsCurrentDashboard(epoch)) EditWorkflowRequested?.Invoke(item.Id); }));
         if (_definitionWriteRefusal is null)
         {
-            actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Enabled", item.IsEnabled ? "Pause" : "Resume", ButtonVariant.Tertiary, (_, _) => SetWorkflowEnabledRequested?.Invoke(item.Id, !item.IsEnabled)));
-            actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Delete", "Delete", ButtonVariant.Danger, (_, _) => DeleteWorkflowRequested?.Invoke(item.Id)));
+            actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Enabled", item.IsEnabled ? "Pause" : "Resume", ButtonVariant.Tertiary,
+                (_, _) => { if (IsCurrentDashboard(epoch)) SetWorkflowEnabledRequested?.Invoke(item.Id, !item.IsEnabled); }));
+            actions.Add(ActionButton($"Automations.Workflow.{item.Id:N}.Delete", "Delete", ButtonVariant.Danger,
+                (_, _) => { if (IsCurrentDashboard(epoch)) DeleteWorkflowRequested?.Invoke(item.Id); }));
         }
         row.Add(actions);
         card.Add(row);
@@ -330,7 +383,11 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         if (item.GraphReviewNotice is { } notice)
             card.Add(Muted(null, notice));
         else
-            card.Add(ActionButton(null, "Open scheduled graph", ButtonVariant.Secondary, (_, _) => OpenScheduledRequested?.Invoke(item.Id)));
+        {
+            var epoch = DashboardEpoch;
+            card.Add(ActionButton(null, "Open scheduled graph", ButtonVariant.Secondary,
+                (_, _) => { if (IsCurrentDashboard(epoch)) OpenScheduledRequested?.Invoke(item.Id); }));
+        }
         return card;
     }
 
@@ -368,13 +425,13 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         return values.Any(value => (value ?? string.Empty).Contains(_query, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void OnSearchInvalidated(object? sender, EventArgs e)
+    private void OnSearchInvalidated(object? sender, EventArgs e) => OwnOriginalCallback(() =>
     {
         var value = SearchInput.Text.Trim();
         if (string.Equals(value, _query, StringComparison.Ordinal)) return;
         _query = value;
         RefreshDashboard();
-    }
+    });
 
     private static Container Card(string? name)
     {
@@ -390,7 +447,7 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         return card;
     }
 
-    private static HavenButton ActionButton(string? name, string content, ButtonVariant variant, EventHandler handler)
+    private HavenButton ActionButton(string? name, string content, ButtonVariant variant, EventHandler handler)
     {
         var button = new HavenButton { Name = name, Content = content, Variant = variant };
         button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
@@ -398,7 +455,7 @@ internal sealed partial class AutomationsHavenScene : IDisposable
         button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(9)));
         button.SetValue(HavenProperties.FontSize, 12d);
         button.SetValue(HavenProperties.FontWeight, 600);
-        button.Invoked += handler;
+        button.Invoked += (sender, args) => OwnOriginalCallback(() => handler(sender, args));
         return button;
     }
 

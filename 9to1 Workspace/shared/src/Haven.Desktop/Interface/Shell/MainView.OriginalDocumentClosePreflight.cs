@@ -1,4 +1,7 @@
 using Avalonia.Threading;
+using Avalonia.Controls;
+using Haven.Core;
+using Haven.Desktop.Views.Shell.NativePresentation;
 using Haven.Desktop.ViewModels;
 using Haven.Desktop.Views.Pages.Present;
 using Haven.Desktop.Views.Pages.Write;
@@ -37,6 +40,36 @@ public sealed partial class MainView
 
     internal static object?[] CaptureOriginalDocumentTabCloseSubjects(WorkspaceTabViewModel tab) =>
         new object?[] { tab, tab.Page }.Concat(tab.CaptureOriginalPageCohort()).ToArray();
+
+    // Explicit local editor discard only. The same real original window owns
+    // the existing confirmation; an ordinary close never calls this method.
+    internal bool CanConfirmOriginalNativeAutomationDiscard(NativeAutomationsPage source)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return !IsDisposed && !_originalShellWork.IsRetiring && CurrentSurface == HavenSurface.Automations &&
+            SelectedTab is { } tab && OpenTabs.Contains(tab) && ReferenceEquals(tab.Page, source) &&
+            ReferenceEquals(CurrentPage, source) && ReferenceEquals(PageContent?.Content, source) &&
+            TopLevel.GetTopLevel(this) is Window { DataContext: MainView actual } window &&
+            ReferenceEquals(actual, this) && ReferenceEquals(TopLevel.GetTopLevel(source), window);
+    }
+
+    internal Task<bool> ConfirmOriginalNativeAutomationDiscardAsync(NativeAutomationsPage source, Func<bool> sameDirtyWitness)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(sameDirtyWitness);
+        if (!CanConfirmOriginalNativeAutomationDiscard(source) || !sameDirtyWitness()) return Task.FromResult(false);
+        var tab = SelectedTab;
+        return _originalShellWork.RunAsync(async original =>
+        {
+            original.BindPublicationGuard(() => !IsDisposed);
+            bool Current() => original.IsPublicationCurrent && ReferenceEquals(SelectedTab, tab) &&
+                CanConfirmOriginalNativeAutomationDiscard(source) && sameDirtyWitness();
+            if (!Current()) return false;
+            var accepted = await original.AwaitAsync(AcquireOriginalShellSynchronous(original,
+                () => ConfirmDiscardAsync("Automations local graph")));
+            return accepted && Current(); // No stale approval or unbound fallback.
+        });
+    }
 }
 
 // A finite pre-close observation of actual native document references. This is
@@ -82,6 +115,7 @@ internal sealed class OriginalDocumentClosePreflight
                 PresentPage present => await present.PrepareToCloseAsync("Save before closing Present", caller),
                 NativeSpacesPage spaces => await spaces.PrepareToCloseAsync(caller),
                 NativeTasksSpacePage tasks => await tasks.PrepareToCloseAsync(caller),
+                NativeAutomationsPage automations => await automations.PrepareToCloseAsync(caller),
 #if !ANDROID
                 NativeAssistantsDesktopPage assistants => await assistants.PrepareToCloseAsync(caller),
                 NativeAssistantsSetupDesktopPage setup => await setup.PrepareToCloseAsync(caller),
@@ -111,6 +145,7 @@ internal sealed class OriginalDocumentClosePreflight
                     PresentPage present => !present.IsOriginalDocumentClosePrepared,
                     NativeSpacesPage spaces => !spaces.IsOriginalClosePrepared,
                     NativeTasksSpacePage tasks => !tasks.IsOriginalClosePrepared,
+                    NativeAutomationsPage automations => !automations.IsOriginalClosePrepared,
 #if !ANDROID
                     NativeAssistantsDesktopPage assistants => !assistants.IsOriginalClosePrepared,
                     NativeAssistantsSetupDesktopPage setup => !setup.IsOriginalClosePrepared,
@@ -135,7 +170,7 @@ internal sealed class OriginalDocumentClosePreflight
         }
     }
 
-    private static bool IsPreflightDocument(object? document) => document is WritePage or PresentPage or NativeSpacesPage or NativeTasksSpacePage
+    private static bool IsPreflightDocument(object? document) => document is WritePage or PresentPage or NativeSpacesPage or NativeTasksSpacePage or NativeAutomationsPage
 #if !ANDROID
         || document is NativeAssistantsDesktopPage or NativeAssistantsSetupDesktopPage
 #endif
@@ -147,6 +182,7 @@ internal sealed class OriginalDocumentClosePreflight
         PresentPage present => present.OriginalClose,
         NativeSpacesPage spaces => spaces.OriginalClose,
         NativeTasksSpacePage tasks => tasks.OriginalClose,
+        NativeAutomationsPage automations => automations.OriginalClose,
 #if !ANDROID
         NativeAssistantsDesktopPage assistants => assistants.OriginalClose,
         NativeAssistantsSetupDesktopPage setup => setup.OriginalClose,
