@@ -72,6 +72,11 @@ public sealed record WorkspaceClosedTabSnapshot(
     DateTimeOffset ClosedAt)
 {
     public string? TitleOverride { get; init; }
+    /// <summary>Optional navigation-only metadata of the same previously admitted Board tab.
+    /// It never admits or updates the original saved Files revision.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(ClosedBoardPageHintJsonConverter))]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BoardPageRestoreHint? BoardPageRestoreHint { get; init; }
 }
 
 public sealed record WorkspaceSessionSnapshot(
