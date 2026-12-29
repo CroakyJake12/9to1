@@ -40,6 +40,7 @@ public sealed class CuiDisclosureButton : Button
         }
 
         public ExpandCollapseState ExpandCollapseState => ToState(_owner.IsExpanded);
+        public bool ShowsMenu => false;
 
         public void Expand() => InvokeOnce(wantExpanded: true);
 
