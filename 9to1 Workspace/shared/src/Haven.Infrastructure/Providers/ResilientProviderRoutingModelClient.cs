@@ -34,7 +34,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
     ITaskRunProviderContextAuthority? taskContextAuthority = null,
     IProviderCatalogueEligibility? catalogueEligibility = null,
     IManagedDulcheOriginalModelRequestConsumer? originalModelRequests = null,
-    ITaskRunColdRecoveryJournal? coldRecoveryJournal = null) : IProviderModelClient, IOrdinaryProviderStream, IOriginalPrivateContextModelClient, ITaskRunOriginalRequestFailureSource, ITaskRunOriginalToolCheckpointSelectionSource, ITaskRunOriginalToolResponseDispatchWitnessSource, ITaskRunColdToolCheckpointSelectionSource
+    ITaskRunColdRecoveryJournal? coldRecoveryJournal = null) : IProviderModelClient, IProviderScopedModelInventory, IOrdinaryProviderStream, IOriginalPrivateContextModelClient, ITaskRunOriginalRequestFailureSource, ITaskRunOriginalToolCheckpointSelectionSource, ITaskRunOriginalToolResponseDispatchWitnessSource, ITaskRunColdToolCheckpointSelectionSource
 {
     // Preserve the original six-argument CLR entry for already compiled ordinary clients.
     // Its absence of canonical owners conveys no Task/Run, cloud context or tool authority.
@@ -84,6 +84,9 @@ public sealed partial class ResilientProviderRoutingModelClient(
     /// Retrieves models async for the current operation.
     /// </summary>
     public Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(CancellationToken cancellationToken) => primary.GetModelsAsync(cancellationToken);
+
+    public Task<IReadOnlyList<ModelDescriptor>> GetProviderModelsAsync(string providerId, CancellationToken token) =>
+        primary.GetProviderModelsAsync(providerId, token);
     /// <summary>
     /// Performs pull model asynchronously so I/O does not block the caller's thread.
     /// </summary>

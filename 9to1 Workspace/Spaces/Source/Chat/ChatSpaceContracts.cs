@@ -232,6 +232,9 @@ public interface IChatSpaceTurnExecutor
 public interface IChatSpaceModelCatalog
 {
     Task<ChatSpaceModelInventory> GetInventoryAsync(CancellationToken cancellationToken);
+    Task<ChatSpaceModelInventory> GetProviderInventoryAsync(string providerId, CancellationToken token) =>
+        Task.FromResult(new ChatSpaceModelInventory([], null, PreventImplicitFallback: true,
+            PolicyNotice: "This host cannot query the specified provider alone."));
 }
 
 public interface IChatSpaceBackend

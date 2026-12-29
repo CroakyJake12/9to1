@@ -18,7 +18,16 @@ public sealed class HavenChatSpaceTurnExecutor(
     UserPreferencesService preferences,
     ICapabilityRepository? capabilities = null,
     IMessageAttachmentService? attachments = null) : IChatSpaceTurnExecutor, IChatSpaceRosterSource
+#if !ANDROID
+    , IChatReservedConversationSource
+#endif
 {
+#if !ANDROID
+    public Task<IReadOnlySet<Guid>> ReadReservedChatIdsAsync(CancellationToken token) =>
+        global::Avalonia.Application.Current is global::Haven.Desktop.App app
+            ? app.ReadAssistantChatIdsAsync(token)
+            : throw new InvalidOperationException("The current Home profile is unavailable.");
+#endif
     private readonly ChatSessionService _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
     private readonly UserPreferencesService _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
     private readonly ICapabilityRepository? _capabilities = capabilities;

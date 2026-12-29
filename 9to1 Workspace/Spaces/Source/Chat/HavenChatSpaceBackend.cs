@@ -66,16 +66,28 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         // Explicitly scoped queries filter by Space BEFORE the repository applies LIMIT.
         // Legacy unassigned general Chats remain readable only in built-in Chat. Neither
         // selecting Chat nor reading its history migrates or rewrites their saved IDs.
-        var rows = registry is null
-            ? await conversations.GetRecentInScopeAsync(ConversationScope.GeneralChat, maximum, cancellationToken).ConfigureAwait(false)
+        // Exclude only real memberships, before the page limit. A conversation
+        // named "Main" is still a normal chat when no Assistant owns its ID.
+        IReadOnlySet<Guid>? reserved = null;
+        async Task<IReadOnlyList<Conversation>> ReadOlderAsync(int count) => registry is null
+            ? await conversations.GetRecentInScopeAsync(ConversationScope.GeneralChat, count, cancellationToken).ConfigureAwait(false)
+            : await conversations.GetUnassignedGeneralChatsAsync(count, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Conversation> rows = registry is null ? []
             : await conversations.GetBySpaceAsync(SpaceId, maximum, cancellationToken).ConfigureAwait(false);
-        if (registry is not null && SpaceId == SpaceRegistry.ChatSpaceId)
+        if (registry is null || SpaceId == SpaceRegistry.ChatSpaceId)
         {
-            var legacy = await conversations.GetUnassignedGeneralChatsAsync(maximum, cancellationToken).ConfigureAwait(false);
-            rows = rows.Concat(legacy).DistinctBy(item => item.Id).ToArray();
+            var older = await ReadOlderAsync(maximum).ConfigureAwait(false);
+            if (older.Any(item => item.SpaceId is null) && turns is IChatReservedConversationSource owner)
+            {
+                reserved = await owner.ReadReservedChatIdsAsync(cancellationToken).ConfigureAwait(false);
+                if (older.Count == maximum && older.Any(item => reserved.Contains(item.Id)))
+                    older = await ReadOlderAsync(checked(maximum + reserved.Count)).ConfigureAwait(false);
+            }
+            rows = rows.Concat(older).DistinctBy(item => item.Id).ToArray();
         }
         var result = new List<Conversation>();
-        foreach (var row in rows.Where(IsMember).Where(item => !item.IsArchived && !item.IsTemporary))
+        foreach (var row in rows.Where(IsMember).Where(item => !item.IsArchived && !item.IsTemporary &&
+            reserved?.Contains(item.Id) != true))
         {
             var current = await conversations.GetAsync(row.Id, cancellationToken).ConfigureAwait(false);
             if (current is not null && IsMember(current) && !current.IsArchived && !current.IsTemporary)
@@ -94,11 +106,11 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var policy = await resolver.ResolveAsync(SpaceId, cancellationToken).ConfigureAwait(false);
         await RequireActiveSpaceAsync(cancellationToken).ConfigureAwait(false);
         // Do not contact a provider when the current policy already excludes this catalogue.
-        if (policy.ModelsCategoryDisabled || !string.IsNullOrWhiteSpace(policy.Model.ProviderConstraint) &&
-            !StringComparer.OrdinalIgnoreCase.Equals(policy.Model.ProviderConstraint, "ollama"))
-            return FilterInventoryByPolicy(policy, new([], null));
-
-        var result = await models.GetInventoryAsync(cancellationToken).ConfigureAwait(false);
+        if (policy.ModelsCategoryDisabled) return FilterInventoryByPolicy(policy, new([], null));
+        var provider = policy.Model.ProviderConstraint;
+        var result = string.IsNullOrWhiteSpace(provider)
+            ? await models.GetInventoryAsync(cancellationToken).ConfigureAwait(false)
+            : await models.GetProviderInventoryAsync(provider, cancellationToken).ConfigureAwait(false);
         // Provider discovery can suspend. Use the policy in force after it returns, not
         // the earlier snapshot, so revocation during discovery is not silently ignored.
         await RequireActiveSpaceAsync(cancellationToken).ConfigureAwait(false);
@@ -115,12 +127,13 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             return new([], null, PreventImplicitFallback: true,
                 PolicyNotice: "Models are disabled by this Space or an ancestor policy.");
 
-        if (!string.IsNullOrWhiteSpace(policy.Model.ProviderConstraint) &&
-            !StringComparer.OrdinalIgnoreCase.Equals(policy.Model.ProviderConstraint, "ollama"))
-            return new([], null, PreventImplicitFallback: true,
-                PolicyNotice: $"This Chat Space's current model catalogue contains Ollama models only; provider '{policy.Model.ProviderConstraint}' is unavailable here.");
-
-        var candidates = result.Models;
+        var provider = policy.Model.ProviderConstraint;
+        var candidates = string.IsNullOrWhiteSpace(provider) ? result.Models
+            : result.Models.Where(model => model.ProviderIdentity is { } identity &&
+                StringComparer.OrdinalIgnoreCase.Equals(identity.ProviderId, provider)).ToArray();
+        if (!string.IsNullOrWhiteSpace(provider) && candidates.Count == 0)
+            return new([], null, PreventImplicitFallback: true, PolicyNotice: result.PolicyNotice ??
+                $"No eligible models are available from the provider required by this Space ({provider}).");
 
         var required = new List<ToolCapability>();
         foreach (var name in policy.Model.RequiredCapabilities ?? [])
@@ -135,7 +148,9 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
             ? candidates.FirstOrDefault(model => StringComparer.OrdinalIgnoreCase.Equals(model.Name, result.PreferredModelName))?.Name
             : candidates.FirstOrDefault(model =>
                 StringComparer.OrdinalIgnoreCase.Equals(model.Name, policy.Model.DefaultModelId) ||
-                StringComparer.OrdinalIgnoreCase.Equals("ollama:" + model.Name, policy.Model.DefaultModelId))?.Name;
+                model.ProviderIdentity is { } identity &&
+                (StringComparer.OrdinalIgnoreCase.Equals($"{identity.ProviderId}:{identity.ModelId}", policy.Model.DefaultModelId) ||
+                 !string.IsNullOrWhiteSpace(provider) && StringComparer.Ordinal.Equals(identity.ModelId, policy.Model.DefaultModelId)))?.Name;
 
         var missingConfiguredDefault = !string.IsNullOrWhiteSpace(policy.Model.DefaultModelId) && preferred is null;
         var notice = missingConfiguredDefault
@@ -149,7 +164,8 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
     private async Task<ModelDescriptor> RequireEligibleModelAsync(ModelDescriptor selected, CancellationToken cancellationToken)
     {
         var inventory = await GetModelInventoryAsync(cancellationToken).ConfigureAwait(false);
-        return inventory.Models.FirstOrDefault(item => item.Name.Equals(selected.Name, StringComparison.OrdinalIgnoreCase))
+        return inventory.Models.SingleOrDefault(item => item.Name.Equals(selected.Name, StringComparison.Ordinal) &&
+            (selected.ProviderIdentity is null || selected.ProviderIdentity == item.ProviderIdentity))
             ?? throw new InvalidOperationException("The selected model is no longer available in the governed inventory." +
                 (inventory.PolicyNotice is null ? string.Empty : " " + inventory.PolicyNotice));
     }
@@ -569,7 +585,9 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var current = await conversations.GetAsync(conversationId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Chat '{conversationId}' was not found.");
         cancellationToken.ThrowIfCancellationRequested();
-        if (current.Id != conversationId || !IsMember(current) || current.IsArchived)
+        if (current.Id != conversationId || !IsMember(current) || current.IsArchived ||
+            current.SpaceId is null && turns is IChatReservedConversationSource owner &&
+            (await owner.ReadReservedChatIdsAsync(cancellationToken).ConfigureAwait(false)).Contains(current.Id))
             throw new InvalidOperationException("The conversation is not available in the selected Space.");
         await RequireActiveSpaceAsync(cancellationToken).ConfigureAwait(false);
         return current;
