@@ -45,6 +45,11 @@ public sealed partial class MainView
             .FirstOrDefault(candidate => candidate.Children.Contains(ContentArea))
             ?? throw new InvalidOperationException("9to1's main content grid was not found.");
 
+        // AndroidHavenBootstrap has migrated SQLite and selected the real startup
+        // page. Attaching earlier redirects the temporary Classic page to a new
+        // chat and reads its agent catalogue before the schema exists.
+        AttachBetaOverlays();
+
         TopRail.IsVisible = false;
         SidebarControl.IsVisible = false;
         NativeSidebarHost.IsVisible = false;

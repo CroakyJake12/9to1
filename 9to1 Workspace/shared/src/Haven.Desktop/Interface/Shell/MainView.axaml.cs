@@ -408,7 +408,11 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
         _callCoordinator.StateChanged += OnCallStateChanged;
         BuildCommandPalette();
+#if !ANDROID
+        // Android mounts this view before SQLite startup. Its mobile layout attaches
+        // the overlays after the dashboard replaces the initial Classic chat.
         AttachBetaOverlays();
+#endif
     }
 
     public event EventHandler<string>? CopyRequested;
@@ -3083,7 +3087,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             Command("App Library", "Discover, pin, and create 9to1 apps.", string.Empty, NavigateModeLibraryCommand),
             Command("Build Browse extension", "Create a scoped 9to1 extension manifest and content script in Tasks or Studio.", string.Empty, BuildBrowserExtensionCommand),
             Command("Toggle sidebar", "Show or hide the current product sidebar.", string.Empty, ToggleSidebarCommand),
-            Command("Refresh models", "Reload the installed Ollama model list.", string.Empty, RefreshModelsCommand),
+            Command("Refresh models", "Reload the list of available models.", string.Empty, RefreshModelsCommand),
             Command("Settings", "Appearance, models, permissions, context, and browser options.", string.Empty, NavigateSettingsCommand)
         ];
         FilterCommands();
@@ -3608,12 +3612,13 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                 string CurrentModelName() => ReadShellModelName() ?? "Model";
                 static string ModelSourceLabel(ModelDescriptor model)
                 {
-                    var head = model.Name.Split(':', 2)[0].ToLowerInvariant();
-                    return head switch
+                    if (model.ProviderIdentity is not { } source) return "Source unknown";
+                    if (source.IsLocal) return "Local";
+                    return source.ProviderId.ToLowerInvariant() switch
                     {
                         "openrouter" or "anthropic" or "openai" or "gemini" => "Cloud",
                         "openai-compatible" => "Remote app",
-                        _ => "Local"
+                        _ => "Remote"
                     };
                 }
                 IReadOnlyList<ModelDescriptor> RoleModels() => role switch
@@ -3725,7 +3730,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                         if (list.Children.Count == 0)
                             list.Children.Add(new TextBlock
                             {
-                                Text = models.Count == 0 ? "No local models are available." : "No models match.",
+                                Text = models.Count == 0 ? "No models are available." : "No models match.",
                                 Classes = { "muted" },
                                 FontSize = 12,
                                 Margin = new Avalonia.Thickness(8, 2)
@@ -3983,7 +3988,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
-                _notifications.Show("Models unavailable", "9to1 could not load the local model list.", ToastKind.Warning, TimeSpan.FromSeconds(6)));
+                _notifications.Show("Models unavailable", "9to1 could not load the model list.", ToastKind.Warning, TimeSpan.FromSeconds(6)));
         }
         finally
         {
