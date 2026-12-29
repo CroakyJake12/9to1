@@ -194,6 +194,34 @@ internal static class ConversationProductionSchema
         CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_drafts_scope
             ON conversation_drafts(conversation_id, COALESCE(branch_id, ''));
 
+        CREATE TABLE IF NOT EXISTS conversation_composer_options(
+            branch_id TEXT PRIMARY KEY NOT NULL REFERENCES conversation_branches(id) ON DELETE CASCADE,
+            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+            actor_id TEXT NOT NULL CHECK(length(trim(actor_id))>0),
+            profile_id TEXT NOT NULL CHECK(length(trim(profile_id))>0),
+            account_id TEXT NULL,
+            organisation_id TEXT NULL,
+            action_mode TEXT NOT NULL CHECK(action_mode IN ('JustChat','AllowBasicActions')),
+            response_mode TEXT NOT NULL CHECK(response_mode IN ('Auto','PreferText','AlwaysText','PreferVisual','AlwaysVisual')),
+            revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision>0)
+        ) WITHOUT ROWID;
+
+        -- A new fork cannot silently undo Just chat. Existing siblings are
+        -- independent. No permission, session override or authorisation is copied.
+        CREATE TRIGGER IF NOT EXISTS conversation_composer_options_restrict_fork
+        AFTER INSERT ON conversation_branches WHEN NEW.parent_branch_id IS NOT NULL
+        BEGIN
+            SELECT RAISE(ABORT, 'The parent chat options are invalid.')
+            WHERE EXISTS(SELECT 1 FROM conversation_composer_options
+                         WHERE branch_id=NEW.parent_branch_id AND
+                           (conversation_id<>NEW.conversation_id OR action_mode NOT IN ('JustChat','AllowBasicActions')));
+            INSERT INTO conversation_composer_options
+                (branch_id,conversation_id,actor_id,profile_id,account_id,organisation_id,action_mode,response_mode,revision)
+            SELECT NEW.id,NEW.conversation_id,actor_id,profile_id,account_id,organisation_id,'JustChat','Auto',1
+            FROM conversation_composer_options
+            WHERE branch_id=NEW.parent_branch_id AND conversation_id=NEW.conversation_id AND action_mode='JustChat';
+        END;
+
         CREATE TABLE IF NOT EXISTS message_bookmarks(
             id TEXT PRIMARY KEY,
             conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
