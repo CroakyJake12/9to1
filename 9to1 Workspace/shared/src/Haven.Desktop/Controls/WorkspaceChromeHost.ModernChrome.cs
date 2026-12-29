@@ -1064,12 +1064,6 @@ public sealed partial class WorkspaceChromeHost
     }
 
     /// <summary>
-    /// Performs the estimate underline width step owned by this component.
-    /// </summary>
-    private static double EstimateUnderlineWidth(string title) =>
-        Math.Clamp(title.Length * 6.6 + 10, 28, 155);
-
-    /// <summary>
     /// Performs the icon for tab step owned by this component.
     /// </summary>
     private static string IconForTab(WorkspaceTabViewModel tab)
