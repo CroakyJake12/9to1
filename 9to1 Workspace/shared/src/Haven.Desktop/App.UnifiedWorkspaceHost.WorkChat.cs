@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -43,6 +44,9 @@ public sealed partial class App
             private readonly UnifiedWorkspaceHost _owner;
             private readonly ContentControl _slot = new();
             private readonly CuiControlLoader _loader;
+            private readonly CuiContainerControl _chatBar;
+            private double _lastBarCap = double.NaN;
+            private Size? _lastSceneHostExtent;
             private readonly CancellationTokenSource _lifetime = new();
             private readonly List<Task> _retirements = [];
             private NewChatPage? _chat;
@@ -84,6 +88,12 @@ public sealed partial class App
                     _loader.Dispose();
                     throw new InvalidDataException("Work chat could not be opened. " + diagnostics);
                 }
+                if (FindNamedContainer(loaded.Root, "work-chat-bar") is not { } chatBar)
+                {
+                    _loader.Dispose();
+                    throw new InvalidDataException("Work chat viewport is missing.");
+                }
+                _chatBar = chatBar;
                 _loader.WireBindings(loaded.Root);
                 Content = loaded.Root;
                 _owner.SizeChanged += Resize;
@@ -139,7 +149,6 @@ public sealed partial class App
             {
                 if (_closed) return;
                 var left = _writer != null && _owner.Bounds.Width > 1020 ? 220 : 0;
-                Width = _expanded ? Math.Clamp(_owner.Bounds.Width - left - 44, 210, 750) : 138;
                 ApplyPlacement(left);
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             }
@@ -147,15 +156,18 @@ public sealed partial class App
             private void WorkLayoutUpdated(object? sender, EventArgs e)
             {
                 ObservePresentMount();
-                // Tool changes and responsive wrapping arrange the editor without
-                // changing the selected shell tab. Reflow only the shared overlay;
-                // never republish bindings during a layout notification.
-                if (_closed || !IsVisible || _canvas is not { } canvas || !_owner.IsCurrent ||
-                    _owner._chrome is not { } chrome || _tab is not { } tabId ||
-                    !chrome.TryObserveOriginalAppContent(tabId, out var session) ||
-                    session is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } native ||
-                    !ReferenceEquals(native.OriginalNativeView, canvas)) return;
-                ApplyPlacement(Margin.Left);
+                _chat?.ObserveWorkOptionsPlacement();
+                // Docking a shared inspector can change the actual scene host
+                // without a window resize; Canvas can additionally move its
+                // real tool strip. Reflow only for these owners, never from a
+                // child composer measurement or by republishing bindings.
+                if (_closed || !IsEffectivelyVisible || !Current()) return;
+                var hostExtentChanged = FindWorkSceneHost()?.Bounds.Size != _lastSceneHostExtent;
+                var currentCanvas = _canvas is { } canvas && _owner._chrome is { } chrome &&
+                    _tab is { } tabId && chrome.TryObserveOriginalAppContent(tabId, out var session) &&
+                    session is IBrowseNativeAppContentSession { IsPublicationCurrent: true } native &&
+                    ReferenceEquals(native.OriginalNativeView, canvas);
+                if (hostExtentChanged || currentCanvas) ApplyPlacement(Margin.Left);
             }
 
             private void ClearPresentMount()
@@ -194,8 +206,59 @@ public sealed partial class App
                 present.SetSpacesChatMounted(true, inset);
             }
 
+            // Work's composer is a small floating page, not the available
+            // workspace for its existing options portal. Project only the
+            // original, still-published native app's visible workspace. Never
+            // infer an app rectangle from a key, tab title or previous owner.
+            private Rect? ReadWorkOptionsWorkspace(NewChatPage page, IBrowseNativeAppContentSession original,
+                Control appView, Control opener)
+            {
+                if (!_expanded || !IsEffectivelyVisible || !Current() || !ReferenceEquals(_chat, page) ||
+                    !ReferenceEquals(_slot.Content, page) || !page.IsEffectivelyVisible ||
+                    !appView.IsEffectivelyVisible || !opener.IsEffectivelyVisible ||
+                    !opener.GetVisualAncestors().Contains(page) ||
+                    _owner._chrome is not { } chrome || _tab is not { } tabId ||
+                    chrome.ObserveOriginalAppContent(tabId) is not IBrowseNativeAppContentSession { IsPublicationCurrent: true } current ||
+                    !ReferenceEquals(current, original) || !ReferenceEquals(current.OriginalNativeView, appView) ||
+                    TopLevel.GetTopLevel(this) is not { } root ||
+                    !ReferenceEquals(TopLevel.GetTopLevel(page), root) ||
+                    !ReferenceEquals(TopLevel.GetTopLevel(appView), root) ||
+                    !ReferenceEquals(TopLevel.GetTopLevel(opener), root) ||
+                    FindWorkSceneHost() is not { } sceneHost ||
+                    !appView.GetVisualAncestors().Contains(sceneHost) ||
+                    sceneHost.TranslatePoint(default, root) is not { } hostPoint ||
+                    appView.TranslatePoint(default, root) is not { } appPoint ||
+                    opener.TranslatePoint(default, root) is not { } openerPoint)
+                    return null;
+
+                var workspace = new Rect(appPoint, appView.Bounds.Size)
+                    .Intersect(new Rect(hostPoint, sceneHost.Bounds.Size))
+                    .Intersect(new Rect(root.ClientSize));
+                var anchor = new Rect(openerPoint, opener.Bounds.Size);
+                // If a genuinely oversized Work body scrolls its original
+                // opener out of view, a stale offscreen options anchor must
+                // not hold an apparently actionable popup over another area.
+                foreach (var viewport in opener.GetVisualAncestors().OfType<ScrollContentPresenter>())
+                {
+                    if (viewport.TranslatePoint(default, root) is not { } viewportPoint ||
+                        !new Rect(viewportPoint, viewport.Bounds.Size).Contains(anchor)) return null;
+                }
+                return workspace.Width > 0 && workspace.Height > 0 &&
+                    anchor.Width > 0 && anchor.Height > 0 && workspace.Contains(anchor) ? workspace : null;
+            }
+
+            private CuiContainerControl? FindWorkSceneHost() =>
+                this.GetVisualAncestors().OfType<CuiContainerControl>().FirstOrDefault(control =>
+                    control.Name == SharedSceneHostId && control.IsEffectivelyVisible);
+
             private void ApplyPlacement(double left)
             {
+                var sceneHost = FindWorkSceneHost();
+                _lastSceneHostExtent = sceneHost?.Bounds.Size;
+                var width = _expanded ? Math.Clamp(_owner.Bounds.Width - left - 44, 210, 750) : 138;
+                if (sceneHost is { Bounds.Width: > 0 })
+                    width = Math.Min(width, Math.Max(1, sceneHost.Bounds.Width - left - (_expanded ? 44 : 0)));
+                if (Width != width) Width = width;
                 var bottom = _address?.Authority == "canvas" ? 84d : _writer == null ? 22d : 49d;
                 var maxHeight = Math.Max(108, _owner.Bounds.Height - 192);
                 if (_canvas is { } canvas)
@@ -218,13 +281,27 @@ public sealed partial class App
                     }
                     else bottom = fallback;
                 }
+                // The actual authored host may be smaller than the overall
+                // window (e.g. shared inspector). Keep the existing app
+                // placement/headroom policy, but never grant a larger viewport
+                // than the mounted host has after its bottom reserve.
+                if (sceneHost is { Bounds.Height: > 0 })
+                    maxHeight = Math.Min(maxHeight, Math.Max(1, sceneHost.Bounds.Height - bottom));
                 var margin = new Thickness(left, 0, 0, bottom);
-                // Stable values avoid a feedback loop on the next arrange pass.
+                // Stable native-DIP cap on the actual CUI grid. Its Auto rows
+                // account for real variable chrome; only the body can scroll.
                 if (Margin != margin) Margin = margin;
                 if (MaxHeight != maxHeight) MaxHeight = maxHeight;
+                if (_lastBarCap != maxHeight)
+                {
+                    _lastBarCap = maxHeight;
+                    CuiPropertyPresentation.Set(_chatBar, "MaxHeight", maxHeight, CuiPropertyLevel.Overlay, "Work chat viewport");
+                }
+                // No child SizeChanged feedback. The page consumes one finite
+                // probe budget during normal native measure.
+                _chat?.SetWorkMeasureBudget(Width, maxHeight, Math.Clamp(_owner.Bounds.Height * .4, 180, 390), 180);
             }
 
-            private bool Started => _chat is { HasStarted: true } or { IsSending: true };
             public bool TryGetValue(string key, out object? value)
             {
                 value = key switch
@@ -236,8 +313,6 @@ public sealed partial class App
                     "Ready" => _chat != null,
                     "Notice" => _notice,
                     "HasNotice" => _notice.Length != 0,
-                    "ChatHeight" => Started ? Math.Clamp(_owner.Bounds.Height * .4, 180, 390) :
-                        Math.Clamp((_chat?.WorkComposerHeight ?? 0) + 32, 105, Math.Max(170, _owner.Bounds.Height * .4)),
                     "Saved" => _chat?.HasSavedConversationRoute == true,
                     "CanReview" => _writer != null,
                     "CanReference" => _chat is { WorkContextDetached: true },
@@ -268,7 +343,12 @@ public sealed partial class App
                 _notice = "";
                 try
                 {
-                    if (command == "hide") { _expanded = false; return; }
+                    if (command == "hide")
+                    {
+                        _expanded = false;
+                        _chat?.ObserveWorkOptionsPlacement();
+                        return;
+                    }
                     if (command == "more")
                     {
                         _more = !_more;
@@ -325,7 +405,6 @@ public sealed partial class App
                                 page.ConversationStateChanged += ChatChanged;
                                 page.ChangeModelRequested += ChangeModel;
                                 page.ManageLocalModelsRequested += ChangeModel;
-                                page.WorkLayoutChanged += ChatChanged;
                                 if (CanUseContext(tab))
                                 {
                                     page.WorkContext = async cancellation =>
@@ -339,6 +418,12 @@ public sealed partial class App
                                 }
                                 _slot.Content = page;
                                 _chat = page;
+                                if (_owner._chrome?.ObserveOriginalAppContent(tab.Id) is
+                                    IBrowseNativeAppContentSession { IsPublicationCurrent: true } native)
+                                {
+                                    var appView = native.OriginalNativeView;
+                                    page.BindWorkOptionsWorkspace(opener => ReadWorkOptionsWorkspace(page, native, appView, opener));
+                                }
                             }
                             finally { if (_chat != page) await page.DisposeAsync(); }
                         }
@@ -429,8 +514,10 @@ public sealed partial class App
             {
                 if (_chat is not { } page) return Task.CompletedTask;
                 _chat = null;
+                // Clear the captured Work route before the existing original
+                // close/drain owns retirement of the composer and its popup.
+                page.UnbindWorkOptionsWorkspace();
                 _slot.Content = null;
-                page.WorkLayoutChanged -= ChatChanged;
                 page.WorkContext = null;
                 page.ConversationStateChanged -= ChatChanged;
                 page.ChangeModelRequested -= ChangeModel;

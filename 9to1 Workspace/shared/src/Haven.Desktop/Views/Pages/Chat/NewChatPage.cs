@@ -598,14 +598,6 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     internal Func<CancellationToken, Task<ChatAppReference>>? WorkContext { get; set; }
     internal bool WorkContextDetached { get; private set; }
-    internal double WorkComposerHeight => _scene.ComposerView.Bounds.Height;
-    internal event EventHandler? WorkLayoutChanged;
-    internal void ConfigureWorkComposer(string placeholder)
-    {
-        _scene.ConfigureFloatingWork(placeholder);
-        _scene.ComposerView.SizeChanged += (_, _) =>
-            Dispatcher.UIThread.Post(() => WorkLayoutChanged?.Invoke(this, EventArgs.Empty), DispatcherPriority.Loaded);
-    }
     internal bool HasWorkDraft => !string.IsNullOrWhiteSpace(_composerInput.Text);
     internal void AttachWorkReference(ChatAppReference reference)
     {

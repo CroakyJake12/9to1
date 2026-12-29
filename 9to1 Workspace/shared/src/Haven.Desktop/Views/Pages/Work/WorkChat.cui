@@ -17,7 +17,7 @@
             <Text Text="Ask AI" FontSize="13" FontWeight="650" VerticalAlignment="Center" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" />
           </Container>
         </Button>
-        <Container id="work-chat-bar" Type="Vertical Stack" CellGap="3" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="24" Padding="9 6" IsVisible="{Binding Open}">
+        <Container id="work-chat-bar" Type="Grid" RowSizes="Auto Auto Auto 1fr" ColumnSizes="1fr" CellGap="3" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="24" Padding="9 6" IsVisible="{Binding Open}">
           <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto" CellGap="5" VerticalAlignment="Center">
             <Button Action="spaces" AccessibleName="Open in Spaces" CornerRadius="16" IsVisible="{Binding Saved}" Padding="10 4" Height="32">
               <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False" VerticalAlignment="Center">
@@ -32,13 +32,19 @@
               <Image Source="icon:minus" Width="16" Height="16" />
             </Button>
           </Container>
-          <Container Type="Wrap" CellGap="5" IsVisible="{Binding Tools}" HorizontalAlignment="Left">
+          <Container Row="1" Type="Wrap" CellGap="5" IsVisible="{Binding Tools}" HorizontalAlignment="Left">
             <Button Content="{Binding Suggestion}" Action="suggest" CornerRadius="16" />
             <Button Content="Use document again" Action="attach" CornerRadius="16" IsVisible="{Binding CanReference}" />
             <Button Content="Editing tools" Action="review" CornerRadius="16" IsVisible="{Binding CanReview}" />
           </Container>
-          <Text Text="{Binding Notice}" IsVisible="{Binding HasNotice}" TextWrapping="Wrap" FontSize="13" Margin="14 6" Role="status" />
-          <Object Type="work.chatpage" id="work-chat-original" Height="{Binding ChatHeight}" HorizontalAlignment="Stretch" IsVisible="{Binding Ready}" />
+          <Text Row="2" Text="{Binding Notice}" IsVisible="{Binding HasNotice}" TextWrapping="Wrap" FontSize="13" Margin="14 6" Role="status" />
+          <!-- Native scrolling belongs only to the genuinely oversized body.
+               The original page measures its finite full footer, not the
+               arranged height of an already clipped composer. -->
+          <Container id="work-chat-body" Row="3" Type="Grid" ColumnSizes="1fr" RowSizes="Auto"
+                     MinHeight="0" IsVisible="{Binding Ready}" VerticalScrolling="True" HorizontalScrolling="False">
+            <Object Type="work.chatpage" id="work-chat-original" HorizontalAlignment="Stretch" />
+          </Container>
         </Container>
       </Container>
     </Page>
