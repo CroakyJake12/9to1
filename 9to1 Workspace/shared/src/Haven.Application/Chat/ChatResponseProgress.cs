@@ -27,11 +27,14 @@ public sealed class ChatProgressClock
         Volatile.Write(ref _current, new(snapshot.OperationId, snapshot.Stage, at, ChatStageDuration.Capture(snapshot, at)));
     }
 
-    public ChatResponseProgress Read(string content)
+    public ChatResponseProgress Read(string content) => Read(Guid.Empty, content);
+
+    public ChatResponseProgress Read(Guid messageId, string content)
     {
         if (Volatile.Read(ref _current) is not { } current) return default;
         var elapsed = Math.Max(0, (long)(DateTimeOffset.UtcNow - current.At).TotalMilliseconds);
-        return ChatResponseProgress.Format(current.Times, current.Stage, content, elapsed, $"op:{current.OperationId:N}");
+        var scopePrefix = messageId != Guid.Empty ? $"msg:{messageId:N}" : $"op:{current.OperationId:N}";
+        return ChatResponseProgress.Format(current.Times, current.Stage, content, elapsed, scopePrefix);
     }
 }
 
@@ -47,7 +50,7 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
     {
         if (live != null)
             return Format(ChatStageDuration.Capture(live, DateTimeOffset.UtcNow), live.Stage, message.Content, 0,
-                $"op:{live.OperationId:N}");
+                message.Id != Guid.Empty ? $"msg:{message.Id:N}" : $"op:{live.OperationId:N}");
 
         if (streaming)
         {

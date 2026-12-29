@@ -606,7 +606,7 @@ public sealed partial class ChatSpaceController
             else if (value.Kind == ChatStreamEventKind.AssistantStarted && value.MessageId is { } started)
                 overlay[started] = new(started, MessageRole.Assistant, string.Empty, value.Agent ?? "Haven", "Now", value.Model,
                     [], [], [], false, IsStreaming: true, ProgressLabel: "Preparing response…")
-                { Progress = value.DisplayProgress?.Read(string.Empty) ?? default };
+                { Progress = value.DisplayProgress?.Read(started, string.Empty) ?? default };
             else if (value.MessageId is { } id && overlay.TryGetValue(id, out var current))
                 overlay[id] = value.Kind switch
                 {
@@ -614,7 +614,7 @@ public sealed partial class ChatSpaceController
                     // Only the producer’s public stage belongs in the transcript.
                     ChatStreamEventKind.ThinkingDelta => current with { ProgressLabel = "Thinking…" },
                     ChatStreamEventKind.StageChanged when value.DisplayProgress is { } clock =>
-                        current with { Progress = clock.Read(current.Content) },
+                        current with { Progress = clock.Read(id, current.Content) },
                     ChatStreamEventKind.ToolActivity when value.ToolActivity is { } activity => current with
                         { ToolActivities = ChatTranscriptMetadata.MergeToolActivity(current.ToolActivities, activity), ProgressLabel = activity.Title },
                     _ => current
