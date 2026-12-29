@@ -1,0 +1,10 @@
+Exact tested source 8babc723fadd09d8dc330ed892eb63f40d90ef26; guard 169.1s, result OK, exit0, min available 18865 MiB, peak tree RSS833 MiB, floor8192; verified exact local pinned XamlX and DBus archives, local NuGet packages only, -p:RestoreSources=/home/jacob/.nuget/packages -p:NuGetAudit=false. SDK released before any native use. Candidate MVID c3c569e0-0f00-4ada-b9dd-ac4b83bdbb47; preserved baseline MC5 MVID eb2db822-42ce-45f7-a24a-20f1850192f1.
+Candidate three actual ordinary exits0 (fresh after row reopen, workflow, cold). Baseline one actual ordinary exit0 after row reopen. Both private displays then stopped, no forced termination.
+
+Build succeeded.
+
+/home/jacob/.nuget/packages/webrtcvadsharp/1.3.2/build/WebRtcVadSharp.targets(4,3): warning : This project's platform is set to 'AnyCPU', but it requires a native DLL (WebRtcVad.dll). Defaulting to 'x64' binaries. Explicitly choose a platform in the project's Build properties to remove this warning. [/home/jacob/Documents/GitHub/9to1-worktrees/dot-terra-present-layout-retirement-20261229/9to1 Workspace/shared/src/Haven.Infrastructure/Haven.Infrastructure.csproj]
+    1 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:02:45.29

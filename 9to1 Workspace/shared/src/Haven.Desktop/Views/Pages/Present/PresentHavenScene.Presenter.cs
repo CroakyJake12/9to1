@@ -38,6 +38,15 @@ internal sealed partial class PresentHavenScene
 
     private bool _presenterPointerActive;
     private bool _presenterInkActive;
+    // Presentation/transition preview owns the actual mounted stage while
+    // visible. Record only the final breakpoint; authoring reparent and
+    // remembered drawer state settle when the owner really returns to editing.
+    private bool? _presenterPendingNarrowLayout;
+    private Container _presenterNotesViewport = null!;
+    private Guid? _presenterNoteSlideId;
+    private bool IsPrivatePresenterDisplayed => PresenterHost is not null && WorkspaceHost is not null &&
+        PresenterHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible &&
+        WorkspaceHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible;
     private IReadOnlyList<PresentSlide> _presenterSlides = [];
     public bool PresenterPointerActive => _presenterPointerActive;
     public bool PresenterInkActive => _presenterInkActive;
@@ -83,18 +92,20 @@ internal sealed partial class PresentHavenScene
         header.Add(PresenterExitButton);
         PresenterHost.Add(header);
 
-        // Overlay, not Grid: the leaf canvas measures to the full available
-        // size, which inflated a grid fraction row past the host and pushed
-        // the transport below the visible surface. In an Overlay the canvas
-        // fills the arranged cell exactly and the transport docks at bottom.
-        var left = new Container { Name = "Present.Playback.Main", Layout = HavenLayout.Overlay };
-        left.SetValue(HavenProperties.Row, 1);
+        // The private audience preview occupies the bounded fraction row;
+        // the real transport has its own Auto row below it. The former
+        // Overlay docked controls over the paper when available height fell
+        // (including the measured shared Ask AI clearance). A responsive
+        // leaf fits the resolved grid slot directly, without an oversized
+        // intermediary or a minimum paper height pushing into transport.
         PresenterCanvas = new PresentSlideCanvas { Name = "Present.Playback.Canvas", ShowEditorFrame = false, IsPresenterSurface = true };
-        PresenterCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(280));
+        PresenterCanvas.SetValue(HavenProperties.Row, 1);
+        PresenterCanvas.SetValue(HavenProperties.Responsive, true);
+        PresenterCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         PresenterCanvas.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
-        left.Add(PresenterCanvas);
+        PresenterHost.Add(PresenterCanvas);
 
-        var controls = NewToolbar("Present.Playback.Controls", 1);
+        var controls = NewToolbar("Present.Playback.Controls", 2);
         // Wrap rather than scroll-clip: at presenter widths the eight
         // transport actions exceed the audience column, and the last ones
         // (Clear ink / Save ink to slide) must stay visible and reachable.
@@ -127,10 +138,15 @@ internal sealed partial class PresentHavenScene
         saveInk.Accessibility.AccessibleName = "Save live ink strokes on this slide as editable objects";
         saveInk.Invoked += (_, _) => PresenterSaveInkRequested?.Invoke(this, EventArgs.Empty);
         controls.Add(saveInk);
-        left.Add(controls);
-        PresenterHost.Add(left);
+        PresenterHost.Add(controls);
 
-        var side = new Container { Name = "Present.Playback.Side", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto Auto Auto Auto" };
+        // Retain intrinsic labels, next-preview and status; only private notes
+        // scroll in the bounded fraction row when a long note needs more room.
+        var side = new Container
+        {
+            Name = "Present.Playback.Side", Layout = HavenLayout.Grid, Columns = "1fr",
+            Rows = "Auto Auto Auto 1fr Auto", GridTrackExtent = HavenGridTrackExtent.Viewport
+        };
         side.SetValue(HavenProperties.Row, 1);
         side.SetValue(HavenProperties.Column, 1);
         // Explicit width matches the 300px host track: without it this 1fr-grid
@@ -138,6 +154,10 @@ internal sealed partial class PresentHavenScene
         // the fixed track to full width and starves the audience column to 0.
         side.SetValue(HavenProperties.Width, HavenLength.Px(300));
         side.SetValue(HavenProperties.Responsive, true);
+        // The wrapped transport can reduce the final sibling track after
+        // provisional measure; keep the status in the actual Side slot.
+        // Only the retained notes child scrolls, not the whole side grid.
+        side.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         side.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         var nextLabel = new HavenText("Next slide") { Name = "Present.Playback.NextLabel", Level = TextLevel.Caption };
         nextLabel.SetValue(HavenProperties.FontWeight, 650);
@@ -151,17 +171,31 @@ internal sealed partial class PresentHavenScene
         // letterboxes the slide into these bounds.
         PresenterNextCanvas.SetValue(HavenProperties.Width, HavenLength.Px(300));
         PresenterNextCanvas.SetValue(HavenProperties.Height, HavenLength.Px(180));
+        // The canvas's ordinary editor minimum is 420px, which overrides an
+        // explicit 180px preview and starves the note/status tracks at compact
+        // heights. This real preview is bounded by its own resolved slot.
+        PresenterNextCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        PresenterNextCanvas.SetValue(HavenProperties.Responsive, true);
         PresenterNextCanvas.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
         side.Add(PresenterNextCanvas);
         var notesLabel = new HavenText("Slide Notes") { Name = "Present.Playback.NotesLabel", Level = TextLevel.Caption };
         notesLabel.SetValue(HavenProperties.Row, 2);
         notesLabel.SetValue(HavenProperties.FontWeight, 650);
         side.Add(notesLabel);
+        _presenterNotesViewport = new Container { Name = "Present.Playback.NotesViewport", Layout = HavenLayout.Vertical };
+        _presenterNotesViewport.SetValue(HavenProperties.Row, 3);
+        _presenterNotesViewport.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        _presenterNotesViewport.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        _presenterNotesViewport.SetValue(HavenProperties.Responsive, true);
+        _presenterNotesViewport.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        _presenterNotesViewport.SetValue(HavenProperties.Clip, true);
+        _presenterNotesViewport.Accessibility.AccessibleName = "Private speaker notes";
         PresenterNotes = new HavenText { Name = "Present.Playback.Notes", Level = TextLevel.Caption };
         PresenterNotes.Accessibility.AccessibleName = "Slide Notes, private to presenter";
-        PresenterNotes.SetValue(HavenProperties.Row, 3);
+        PresenterNotes.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         PresenterNotes.SetValue(HavenProperties.Foreground, "TextSecondary");
-        side.Add(PresenterNotes);
+        _presenterNotesViewport.Add(PresenterNotes);
+        side.Add(_presenterNotesViewport);
         PresenterStatus = new HavenText { Name = "Present.Playback.Status", Level = TextLevel.Caption };
         PresenterStatus.Accessibility.AccessibleName = "Presentation playback status, elapsed time and audience privacy";
         PresenterStatus.SetValue(HavenProperties.Row, 4);
@@ -183,9 +217,6 @@ internal sealed partial class PresentHavenScene
         PresenterCounterButton.Invoked += (_, _) => ShowPresenterSlideChooser(PresenterCounterButton);
         PresenterPointerButton.Invoked += (_, _) => SetPresenterMode(pointer: !_presenterPointerActive, ink: false);
         PresenterInkButton.Invoked += (_, _) => SetPresenterMode(pointer: false, ink: !_presenterInkActive);
-        // Initially parented to the legacy EditorHost; BuildWorkspaceControls
-        // reparents this host into the visible stage overlay (below).
-        EditorHost.Add(PresenterHost);
     }
 
     // s8.B.c.vi.4: Pointer and Live ink are mutually exclusive transient modes.
@@ -249,14 +280,20 @@ internal sealed partial class PresentHavenScene
         else
         {
             SetPresenterMode(pointer: false, ink: false);
+            _presenterNoteSlideId = null;
+            // The presenter is no longer visible. Apply only the latest
+            // deferred breakpoint using the ordinary authoring transition;
+            // intermediate playback resizes never change remembered drawers.
+            var pendingLayout = _presenterPendingNarrowLayout;
+            _presenterPendingNarrowLayout = null;
+            if (pendingLayout is { } narrow) ApplyNarrowLayout(narrow);
             if (EditorChrome is not null) EditorChrome.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             if (SlideRail is not null) SlideRail.SetValue(HavenProperties.Visibility, _slideRailVisible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            if (InspectorPane is not null) InspectorPane.SetValue(HavenProperties.Visibility, _inspectorVisible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
             if (NotesPane is not null) NotesPane.SetValue(HavenProperties.Visibility, _notesVisible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
             if (StatusBar is not null) StatusBar.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             ApplyWorkspaceColumns();
         }
-        NotesHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        SlidePane.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
     }
 
     public void SetPresenterFrame(PresentDocument document, PresentPlaybackFrame frame)
@@ -279,6 +316,13 @@ internal sealed partial class PresentHavenScene
         PresenterTitleText.Content = $"{(string.IsNullOrWhiteSpace(document.Title) ? "Presentation" : document.Title.Trim())} · Private display";
         PresenterCounterButton.Content = $"{frame.SlideNumber} / {frame.SlideCount}";
         PresenterStatus.Content = $"Slide {frame.SlideNumber} of {frame.SlideCount} · {(int)frame.Elapsed.TotalMinutes:00}:{frame.Elapsed.Seconds:00} · reveal {frame.AnimationStep}/{totalAnimations} · {transition.Kind} {transition.DurationSeconds:0.##}s{(frame.IsPaused ? " · Paused" : string.Empty)}";
+        // Do not reset the reader's scroll on animation, pause, timing or
+        // resize; only a genuinely different slide/session starts at the top.
+        if (_presenterNoteSlideId != frame.Slide.Id)
+        {
+            _presenterNoteSlideId = frame.Slide.Id;
+            _presenterNotesViewport.ScrollY = 0;
+        }
         PresenterNotes.Content = string.IsNullOrWhiteSpace(frame.SpeakerNotes) ? "No speaker notes" : frame.SpeakerNotes;
         PresenterPreviousButton.SetValue(HavenProperties.Enabled, frame.SlideNumber > 1);
         PresenterAdvanceButton.Content = frame.SlideNumber == frame.SlideCount && frame.AnimationStep >= totalAnimations ? "End presentation" : "Next slide";

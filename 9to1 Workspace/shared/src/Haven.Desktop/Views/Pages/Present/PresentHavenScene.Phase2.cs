@@ -89,13 +89,9 @@ internal sealed partial class PresentHavenScene
     public event EventHandler? CanvasTextEditCommitRequested;
     public event EventHandler? CanvasTextEditCancelRequested;
 
-    public HavenButton ImportButton { get; private set; } = null!;
     public HavenButton PresentButton { get; private set; } = null!;
     public HavenButton UndoButton { get; private set; } = null!;
     public HavenButton RedoButton { get; private set; } = null!;
-    public HavenButton DuplicateSlideButton { get; private set; } = null!;
-    public HavenButton MoveSlideEarlierButton { get; private set; } = null!;
-    public HavenButton MoveSlideLaterButton { get; private set; } = null!;
     public PresentThumbnailNavigator SlideNavigator { get; private set; } = null!;
     public Container ObjectNavigator { get; private set; } = null!;
     public Container ObjectToolbar { get; private set; } = null!;
@@ -122,23 +118,10 @@ internal sealed partial class PresentHavenScene
 
     private void BuildPhase2Controls()
     {
-        ImportButton = NewButton("Present.Deck.Import", "Import .pptx");
         PresentButton = NewButton("Present.Deck.Present", "Present");
-        // Keep playback/import actions on the deck row; SlideToolbar remains the separate root row below.
         PresentButton.Variant = ButtonVariant.Primary;
-        DeckToolbar.Add(PresentButton);
-        DeckToolbar.Add(ImportButton);
-
         UndoButton = NewButton("Present.Edit.Undo", "Undo");
         RedoButton = NewButton("Present.Edit.Redo", "Redo");
-        DuplicateSlideButton = NewButton("Present.Slide.Duplicate", "Duplicate slide");
-        MoveSlideEarlierButton = NewButton("Present.Slide.MoveEarlier", "Move earlier");
-        MoveSlideLaterButton = NewButton("Present.Slide.MoveLater", "Move later");
-        SlideToolbar.Add(UndoButton);
-        SlideToolbar.Add(RedoButton);
-        SlideToolbar.Add(DuplicateSlideButton);
-        SlideToolbar.Add(MoveSlideEarlierButton);
-        SlideToolbar.Add(MoveSlideLaterButton);
 
         SlideNavigator = new PresentThumbnailNavigator();
         var previewCanvas = new PresentSlideCanvas();
@@ -147,7 +130,6 @@ internal sealed partial class PresentHavenScene
         SlideNavigator.SlideReorderRequested += (fromIndex, toIndex) => SlideReorderRequested?.Invoke(fromIndex, toIndex);
         SlideNavigator.SlidesSelectionChanged += indices => SlidesSelectionChanged?.Invoke(indices);
         SlideNavigator.SlidesReorderRequested += (indices, toIndex) => SlidesReorderRequested?.Invoke(indices, toIndex);
-        SlidePane.Add(SlideNavigator);
 
         InspectorPane.Add(Caption("Objects · Shift-click on the slide for multi-select"));
         ObjectNavigator = new Container { Name = "Present.Objects.Navigator", Layout = HavenLayout.Vertical };
@@ -182,12 +164,16 @@ internal sealed partial class PresentHavenScene
         forward.Accessibility.AccessibleName = "Bring forward";
         var backward = NewButton("Present.Object.Backward", "Backward");
         backward.Accessibility.AccessibleName = "Send backward";
-        foreach (var button in new[] { addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline, autoFit }) ObjectToolbar.Add(button);
+        // The omnibar has its own live command row. The original object
+        // action instances belong directly to the final Properties wrap.
+        var inspectorActions = new[] { addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline, autoFit };
         UnderlineButton = underline;
         AutoFitButton = autoFit;
-        InspectorPane.Add(ObjectToolbar);
 
         TransformToolbar = NewToolbar("Present.Transform.Toolbar", 0);
+        TransformToolbar.Layout = HavenLayout.Wrap;
+        TransformToolbar.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
+        TransformToolbar.SetValue(HavenProperties.Gap, HavenLength.Px(3));
         var left = NewButton("Present.Object.Left", "←");
         var right = NewButton("Present.Object.Right", "→");
         var up = NewButton("Present.Object.Up", "↑");
@@ -207,6 +193,7 @@ internal sealed partial class PresentHavenScene
         InspectorText.SetValue(HavenProperties.Foreground, "TextSecondary");
         InspectorPane.Add(InspectorText);
         BuildPreciseInspector();
+        InspectorPane.Add(NewObjectActionsWrap("Present.Inspector.ObjectActions", inspectorActions));
         BuildDesignPlaybackControls();
 
         SlideCanvas.SelectionRequested += elementId => CanvasSelectionRequested?.Invoke(elementId);
@@ -222,13 +209,9 @@ internal sealed partial class PresentHavenScene
         SlideCanvas.GroupEnteredChanged += breadcrumb => SetStatus(
             breadcrumb == "Slide" ? "Exited group · slide level." : $"Inside group: {breadcrumb} · Escape leaves this group.");
 
-        ImportButton.Invoked += (_, _) => ImportRequested?.Invoke(this, EventArgs.Empty);
         PresentButton.Invoked += (_, _) => PresentRequested?.Invoke(this, EventArgs.Empty);
         UndoButton.Invoked += (_, _) => UndoRequested?.Invoke(this, EventArgs.Empty);
         RedoButton.Invoked += (_, _) => RedoRequested?.Invoke(this, EventArgs.Empty);
-        DuplicateSlideButton.Invoked += (_, _) => DuplicateSlideRequested?.Invoke(this, EventArgs.Empty);
-        MoveSlideEarlierButton.Invoked += (_, _) => MoveSlideEarlierRequested?.Invoke(this, EventArgs.Empty);
-        MoveSlideLaterButton.Invoked += (_, _) => MoveSlideLaterRequested?.Invoke(this, EventArgs.Empty);
         addText.Invoked += (_, _) => AddTextRequested?.Invoke(this, EventArgs.Empty);
         addShape.Invoked += (_, _) => AddShapeRequested?.Invoke(this, EventArgs.Empty);
         copy.Invoked += (_, _) => CopyRequested?.Invoke(this, EventArgs.Empty);
@@ -260,7 +243,7 @@ internal sealed partial class PresentHavenScene
 
         _phase2Buttons =
         [
-            ImportButton, PresentButton, UndoButton, RedoButton, DuplicateSlideButton, MoveSlideEarlierButton, MoveSlideLaterButton,
+            PresentButton, UndoButton, RedoButton,
             addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline, autoFit,
             left, right, up, down, grow, shrink, rotateLeft, rotateRight, alignLeft, alignCenter, alignTop, alignMiddle
         ];
@@ -280,8 +263,6 @@ internal sealed partial class PresentHavenScene
 
         UndoButton.SetValue(HavenProperties.Enabled, canUndo);
         RedoButton.SetValue(HavenProperties.Enabled, canRedo);
-        MoveSlideEarlierButton.SetValue(HavenProperties.Enabled, slideIndex > 0);
-        MoveSlideLaterButton.SetValue(HavenProperties.Enabled, slideIndex < document.Slides.Count - 1);
 
         SlideNavigator.SetDocument(document, slideIndex, selectedSlideIds);
 
@@ -440,7 +421,7 @@ internal sealed partial class PresentHavenScene
     {
         foreach (var button in _phase2Buttons)
         {
-            if (ReferenceEquals(button, UndoButton) || ReferenceEquals(button, RedoButton) || ReferenceEquals(button, MoveSlideEarlierButton) || ReferenceEquals(button, MoveSlideLaterButton)) continue;
+            if (ReferenceEquals(button, UndoButton) || ReferenceEquals(button, RedoButton)) continue;
             button.SetValue(HavenProperties.Enabled, !busy);
         }
     }

@@ -1,0 +1,368 @@
+[
+  {
+    "path": "3f95453b-5527-4b54-bc7a-dbfa5babfa37/current.json",
+    "sha256": "6a25a843cbe47b9d62adf5a3e9232a83b279a110b9a1123e97b303b1e00c14c8",
+    "bytes": 9542,
+    "document": {
+      "schemaVersion": 4,
+      "id": "3f95453b-5527-4b54-bc7a-dbfa5babfa37",
+      "title": "Untitled presentation",
+      "createdAt": "2026-12-29T04:15:50.8256963+00:00",
+      "updatedAt": "2026-12-29T04:15:50.8734363+00:00",
+      "version": 1,
+      "slideSize": {
+        "preset": 0,
+        "widthInches": 13.333333,
+        "heightInches": 7.5
+      },
+      "theme": {
+        "name": "Haven",
+        "headingFontFamily": "Aptos Display",
+        "bodyFontFamily": "Aptos",
+        "colors": {
+          "background": "#FFFFFF",
+          "foreground": "#1F1F1F",
+          "accent1": "#E65F42",
+          "accent2": "#4F7CAC",
+          "accent3": "#6A9A6B",
+          "accent4": "#8C6FB3",
+          "accent5": "#C28A3D",
+          "accent6": "#4F9A96"
+        },
+        "background": {
+          "kind": 0,
+          "color": "",
+          "assetId": ""
+        }
+      },
+      "layouts": [
+        {
+          "id": "7b997869-d79a-4435-9f44-07b9dc4d09e8",
+          "name": "Title and content",
+          "masterId": "aed0f4c9-47d0-4202-b092-5fd380b388cc",
+          "placeholders": [
+            {
+              "kind": 0,
+              "role": "title",
+              "x": 0.06,
+              "y": 0.055,
+              "width": 0.88,
+              "height": 0.16,
+              "inheritsFromMaster": true
+            },
+            {
+              "kind": 1,
+              "role": "body",
+              "x": 0.08,
+              "y": 0.25,
+              "width": 0.84,
+              "height": 0.58,
+              "inheritsFromMaster": true
+            }
+          ]
+        },
+        {
+          "id": "adac39a8-5424-4e64-80e1-adc384eaef16",
+          "name": "Blank",
+          "masterId": "aed0f4c9-47d0-4202-b092-5fd380b388cc",
+          "placeholders": []
+        }
+      ],
+      "actions": {
+        "nodes": [],
+        "edges": [],
+        "revision": 1
+      },
+      "masters": [
+        {
+          "id": "aed0f4c9-47d0-4202-b092-5fd380b388cc",
+          "name": "Main master",
+          "backgroundColor": "",
+          "placeholders": [
+            {
+              "kind": 0,
+              "role": "title",
+              "x": 0.06,
+              "y": 0.055,
+              "width": 0.88,
+              "height": 0.16,
+              "inheritsFromMaster": true
+            },
+            {
+              "kind": 1,
+              "role": "body",
+              "x": 0.08,
+              "y": 0.25,
+              "width": 0.84,
+              "height": 0.58,
+              "inheritsFromMaster": true
+            }
+          ]
+        }
+      ],
+      "variants": [
+        {
+          "id": "4c740cae-5cc7-4cf0-898d-3cd1ab088b2e",
+          "name": "Main",
+          "parentVariantId": null,
+          "baseRevision": 0,
+          "revision": 1,
+          "archived": false,
+          "slides": [
+            {
+              "id": "fdcc618c-3f6e-478a-b766-455a6aee8622",
+              "notesId": "7bb93efd-a29b-4c08-851c-7ae63871541a",
+              "order": 0,
+              "layoutId": "7b997869-d79a-4435-9f44-07b9dc4d09e8",
+              "sectionId": null,
+              "title": "Untitled slide",
+              "speakerNotes": "",
+              "background": {
+                "kind": 0,
+                "color": "",
+                "assetId": ""
+              },
+              "transition": {
+                "kind": 0,
+                "durationSeconds": 0,
+                "easing": 3,
+                "direction": 0
+              },
+              "animations": [],
+              "hidden": false,
+              "elements": [
+                {
+                  "id": "930c11b4-50e0-4ab3-a910-7e2ac3ce2e66",
+                  "kind": 0,
+                  "order": 0,
+                  "parentGroupId": null,
+                  "role": "body",
+                  "x": 0.08,
+                  "y": 0.25,
+                  "width": 0.84,
+                  "height": 0.58,
+                  "rotationDegrees": 0,
+                  "opacity": 1,
+                  "visible": true,
+                  "autoFit": false,
+                  "textRuns": [],
+                  "locked": false,
+                  "connectorFromId": null,
+                  "connectorToId": null,
+                  "connectorFromX": 0,
+                  "connectorFromY": 0,
+                  "connectorToX": 0,
+                  "connectorToY": 0,
+                  "text": "",
+                  "assetId": "",
+                  "alternativeText": "",
+                  "shapeType": "",
+                  "vectorShape": null,
+                  "genUiMarkup": "",
+                  "style": {
+                    "fillColor": "",
+                    "strokeColor": "",
+                    "strokeWidth": 0,
+                    "cornerRadius": 0,
+                    "shadow": false
+                  },
+                  "textStyle": {
+                    "fontFamily": "",
+                    "fontSizePoints": 22,
+                    "bold": false,
+                    "italic": false,
+                    "underline": false,
+                    "color": "",
+                    "horizontalAlignment": 0,
+                    "verticalAlignment": 0
+                  },
+                  "media": {
+                    "mimeType": "",
+                    "autoPlay": false,
+                    "loop": false,
+                    "startSeconds": 0,
+                    "endSeconds": null
+                  },
+                  "properties": {}
+                }
+              ],
+              "metadata": {}
+            }
+          ],
+          "baseSlides": [
+            {
+              "id": "fdcc618c-3f6e-478a-b766-455a6aee8622",
+              "notesId": "7bb93efd-a29b-4c08-851c-7ae63871541a",
+              "order": 0,
+              "layoutId": "7b997869-d79a-4435-9f44-07b9dc4d09e8",
+              "sectionId": null,
+              "title": "Untitled slide",
+              "speakerNotes": "",
+              "background": {
+                "kind": 0,
+                "color": "",
+                "assetId": ""
+              },
+              "transition": {
+                "kind": 0,
+                "durationSeconds": 0,
+                "easing": 3,
+                "direction": 0
+              },
+              "animations": [],
+              "hidden": false,
+              "elements": [
+                {
+                  "id": "930c11b4-50e0-4ab3-a910-7e2ac3ce2e66",
+                  "kind": 0,
+                  "order": 0,
+                  "parentGroupId": null,
+                  "role": "body",
+                  "x": 0.08,
+                  "y": 0.25,
+                  "width": 0.84,
+                  "height": 0.58,
+                  "rotationDegrees": 0,
+                  "opacity": 1,
+                  "visible": true,
+                  "autoFit": false,
+                  "textRuns": [],
+                  "locked": false,
+                  "connectorFromId": null,
+                  "connectorToId": null,
+                  "connectorFromX": 0,
+                  "connectorFromY": 0,
+                  "connectorToX": 0,
+                  "connectorToY": 0,
+                  "text": "",
+                  "assetId": "",
+                  "alternativeText": "",
+                  "shapeType": "",
+                  "vectorShape": null,
+                  "genUiMarkup": "",
+                  "style": {
+                    "fillColor": "",
+                    "strokeColor": "",
+                    "strokeWidth": 0,
+                    "cornerRadius": 0,
+                    "shadow": false
+                  },
+                  "textStyle": {
+                    "fontFamily": "",
+                    "fontSizePoints": 22,
+                    "bold": false,
+                    "italic": false,
+                    "underline": false,
+                    "color": "",
+                    "horizontalAlignment": 0,
+                    "verticalAlignment": 0
+                  },
+                  "media": {
+                    "mimeType": "",
+                    "autoPlay": false,
+                    "loop": false,
+                    "startSeconds": 0,
+                    "endSeconds": null
+                  },
+                  "properties": {}
+                }
+              ],
+              "metadata": {}
+            }
+          ]
+        }
+      ],
+      "activeVariantId": "4c740cae-5cc7-4cf0-898d-3cd1ab088b2e",
+      "sections": [],
+      "slides": [
+        {
+          "id": "fdcc618c-3f6e-478a-b766-455a6aee8622",
+          "notesId": "7bb93efd-a29b-4c08-851c-7ae63871541a",
+          "order": 0,
+          "layoutId": "7b997869-d79a-4435-9f44-07b9dc4d09e8",
+          "sectionId": null,
+          "title": "Untitled slide",
+          "speakerNotes": "",
+          "background": {
+            "kind": 0,
+            "color": "",
+            "assetId": ""
+          },
+          "transition": {
+            "kind": 0,
+            "durationSeconds": 0,
+            "easing": 3,
+            "direction": 0
+          },
+          "animations": [],
+          "hidden": false,
+          "elements": [
+            {
+              "id": "930c11b4-50e0-4ab3-a910-7e2ac3ce2e66",
+              "kind": 0,
+              "order": 0,
+              "parentGroupId": null,
+              "role": "body",
+              "x": 0.08,
+              "y": 0.25,
+              "width": 0.84,
+              "height": 0.58,
+              "rotationDegrees": 0,
+              "opacity": 1,
+              "visible": true,
+              "autoFit": false,
+              "textRuns": [],
+              "locked": false,
+              "connectorFromId": null,
+              "connectorToId": null,
+              "connectorFromX": 0,
+              "connectorFromY": 0,
+              "connectorToX": 0,
+              "connectorToY": 0,
+              "text": "",
+              "assetId": "",
+              "alternativeText": "",
+              "shapeType": "",
+              "vectorShape": null,
+              "genUiMarkup": "",
+              "style": {
+                "fillColor": "",
+                "strokeColor": "",
+                "strokeWidth": 0,
+                "cornerRadius": 0,
+                "shadow": false
+              },
+              "textStyle": {
+                "fontFamily": "",
+                "fontSizePoints": 22,
+                "bold": false,
+                "italic": false,
+                "underline": false,
+                "color": "",
+                "horizontalAlignment": 0,
+                "verticalAlignment": 0
+              },
+              "media": {
+                "mimeType": "",
+                "autoPlay": false,
+                "loop": false,
+                "startSeconds": 0,
+                "endSeconds": null
+              },
+              "properties": {}
+            }
+          ],
+          "metadata": {}
+        }
+      ],
+      "recovery": {
+        "recoveredFromBackup": false,
+        "message": "",
+        "recoveredAt": null
+      },
+      "metadata": {
+        "lastSaveReason": "Presentation created"
+      }
+    }
+  }
+]

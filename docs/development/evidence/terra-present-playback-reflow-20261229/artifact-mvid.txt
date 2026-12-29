@@ -1,0 +1,17 @@
+Assembly SHA256 MVID (ECMA-335 Module table GUID heap; read-only metadata, no assembly execution)
+[Shared host / Present (native PresentPage and PresentRepository)]
+Haven.dll 93d53be60aff0d081d8ddce7a197a727452aaf84ebc15a2a6cb4a209ab83d47f 4baf7f8a-0a1d-45ca-8ca7-c1dfa463b0b5
+Haven.Application.dll 20c0c2ad931531d8495f71e104964dfbf15fa69575c25fac0147c9c3cad0e5a8 d7afb9ae-5793-475e-8b46-a9861bc1a9f2
+Haven.Core.dll d42595829cb04f11375ff2a356d287ae4722df639ba0c3b0638d5d1b80a0c436 81293a20-1074-4aa8-b5a5-368f5aec0a71
+Haven.Infrastructure.dll c800dde901a0d12005b63129f530883375e783bbd973408fa4afed231f29f0af d3ff0bbd-4a14-4d5a-80f4-98085a4946db
+Haven.UI.dll 4f03c300564024c4cbf2fed1ab28b2cab099654e40df674a28d5743818081160 31410966-a6c3-4ead-aa83-218a851e32ee
+CakeOS.Cui.Runtime.dll 245eb31e1fd5bb1379ea0c85d270856f44d48a4a409dbfdc4a232c204e95f791 ff7ffcb1-1039-47a9-9d5e-c8facc9734f3
+[Haven providers (image URL transport/configuration)]
+Haven.Infrastructure.dll c800dde901a0d12005b63129f530883375e783bbd973408fa4afed231f29f0af d3ff0bbd-4a14-4d5a-80f4-98085a4946db
+Haven.Application.dll 20c0c2ad931531d8495f71e104964dfbf15fa69575c25fac0147c9c3cad0e5a8 d7afb9ae-5793-475e-8b46-a9861bc1a9f2
+Haven.Core.dll d42595829cb04f11375ff2a356d287ae4722df639ba0c3b0638d5d1b80a0c436 81293a20-1074-4aa8-b5a5-368f5aec0a71
+Haven.dll 93d53be60aff0d081d8ddce7a197a727452aaf84ebc15a2a6cb4a209ab83d47f 4baf7f8a-0a1d-45ca-8ca7-c1dfa463b0b5
+[Builder graph (registered native Spaces page)]
+HavenOS.Spaces.dll 4229149e7ee4be4df744e8181e05fbb209f00131c458e8bc1698fad58dd9e4d7 5331e660-bf1b-4e91-8eb2-25550889f7c6
+Haven.dll 93d53be60aff0d081d8ddce7a197a727452aaf84ebc15a2a6cb4a209ab83d47f 4baf7f8a-0a1d-45ca-8ca7-c1dfa463b0b5
+CakeOS.Cui.Runtime.dll 245eb31e1fd5bb1379ea0c85d270856f44d48a4a409dbfdc4a232c204e95f791 ff7ffcb1-1039-47a9-9d5e-c8facc9734f3

@@ -212,6 +212,15 @@ public static class ServiceCollectionExtensions
 
         services.AddHttpClient("Haven.ModelProvider.openai")
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        // Secondary image GETs have no provider/ambient credentials or redirect capability.
+        // Returned same-origin signed URLs may carry query material; do not log this named client.
+        services.AddHttpClient(OpenAiImagineGenerationService.ImageDownloadClientName)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false,
+                Credentials = null, DefaultProxyCredentials = null, PreAuthenticate = false
+            });
         services.AddHttpClient("Haven.ModelProvider.openrouter")
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddHttpClient("Haven.ModelProvider.openai-compatible")

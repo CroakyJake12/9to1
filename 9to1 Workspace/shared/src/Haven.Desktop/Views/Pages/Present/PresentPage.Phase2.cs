@@ -178,14 +178,6 @@ public sealed partial class PresentPage
         else if (slide.SpeakerNotes != value) { slide.SpeakerNotes = value; MarkDirty(); RenderCurrent(); }
     }
 
-    private void MoveSlideSelection(int offset)
-    {
-        if (Document is null || Document.Slides.Count <= 1) return;
-        _slideIndex = (_slideIndex + offset + Document.Slides.Count) % Document.Slides.Count;
-        _editor?.SelectSlide(Document.Slides[_slideIndex].Id);
-        RenderCurrent();
-    }
-
     private void AddSlideWithEditor()
     {
         if (Document is null) return;

@@ -132,7 +132,7 @@ public sealed partial class PresentPage : IDesktopOriginalRetirementParticipant,
         get
         {
             Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
-            return !_originalPresentWork.IsRetiring && !_disposed && _initialized &&
+            return !_originalPresentWork.IsRetiring && !_disposed && CanAdmitOriginalPresentation && _initialized &&
                 _originalInitializationFailure is null && !_busy && !_closePreparing &&
                 Volatile.Read(ref _saveRunning) == 0 && Volatile.Read(ref _activeOriginalPresentBodies) == 0 &&
                 _freehandInput?.PendingSubmission is not { IsCompleted: false } &&
@@ -159,23 +159,44 @@ public sealed partial class PresentPage : IDesktopOriginalRetirementParticipant,
     }
     private void PublishOriginalPresentSource(Action publication) =>
         RunOriginalPresentSynchronous(() => { publication(); return true; });
-    // This is a pure, page-issued observation, not a frozen/reversible lease. A late edit invalidates it.
-    private sealed record OriginalBrowseCloseFence(PresentPage Owner, Haven.Core.PresentDocument Document, int Version, long Generation, string Fingerprint);
+    // Pure page-issued observations, not frozen/reversible leases. Keep a
+    // document fence and a settled library-only fence distinct, so absence
+    // of a document cannot accidentally stand for a failed editor startup.
+    private sealed record OriginalBrowseCloseFence(PresentPage Owner, Haven.Core.PresentDocument Document,
+        int Version, long Generation, long LocationEpoch, string Fingerprint);
+    private sealed record LibraryBrowseCloseFence(PresentPage Owner, Haven.UI.Components.Container Library,
+        IReadOnlyList<Haven.Application.PresentDocumentSummary> Summaries, long Generation, long LocationEpoch);
     private static string OriginalBrowseCloseFingerprint(Haven.Core.PresentDocument document) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, DocumentJson)));
+    private bool IsSettledLibrary => Document is null && _editor is null && _playback is null &&
+        _route.IsLibraryDisplayed;
     internal object? CaptureOriginalBrowseCloseFence()
     {
         Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
-        return IsOriginalDocumentClosePrepared && Document is { } document
-            ? new OriginalBrowseCloseFence(this, document, document.Version, _editGeneration, OriginalBrowseCloseFingerprint(document)) : null;
+        if (!IsOriginalDocumentClosePrepared) return null;
+        if (Document is { } document)
+            return new OriginalBrowseCloseFence(this, document, document.Version, _editGeneration,
+                _documentLocationEpoch, OriginalBrowseCloseFingerprint(document));
+        return IsSettledLibrary
+            ? new LibraryBrowseCloseFence(this, _route.LibraryHost, _documents, _editGeneration, _documentLocationEpoch)
+            : null;
     }
     internal bool IsOriginalBrowseCloseFenceCurrent(object fence)
     {
         Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
-        return fence is OriginalBrowseCloseFence original && ReferenceEquals(original.Owner, this) &&
-            ReferenceEquals(original.Document, Document) && original.Version == Document?.Version &&
-            original.Generation == _editGeneration && IsOriginalDocumentClosePrepared &&
-            string.Equals(original.Fingerprint, OriginalBrowseCloseFingerprint(original.Document), StringComparison.Ordinal);
+        if (!IsOriginalDocumentClosePrepared) return false;
+        return fence switch
+        {
+            OriginalBrowseCloseFence original => ReferenceEquals(original.Owner, this) &&
+                ReferenceEquals(original.Document, Document) && original.Version == Document?.Version &&
+                original.Generation == _editGeneration && original.LocationEpoch == _documentLocationEpoch &&
+                string.Equals(original.Fingerprint, OriginalBrowseCloseFingerprint(original.Document), StringComparison.Ordinal),
+            LibraryBrowseCloseFence library => ReferenceEquals(library.Owner, this) &&
+                IsSettledLibrary && ReferenceEquals(library.Library, _route.LibraryHost) &&
+                ReferenceEquals(library.Summaries, _documents) && library.Generation == _editGeneration &&
+                library.LocationEpoch == _documentLocationEpoch,
+            _ => false
+        };
     }
     internal Task BeginOriginalPreparedBrowseClose(object fence)
     {

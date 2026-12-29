@@ -19,13 +19,8 @@ namespace Haven.Desktop.Services;
 internal sealed partial class SpacesBrowseAppContentSession
 {
     private ResearchWorkspacePage? _researchPage;
-    private long _researchPublishedEpoch;
     private sealed record PublishedResearchRoute(ResearchWorkspacePage Page, AppContentAddress Address, NewChatPage Chat);
     private PublishedResearchRoute? _publishedResearchRoute;
-
-    private bool IsResearchMountedCurrent() => !_closing && !_token.IsCancellationRequested && _researchPage is { } page &&
-        _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.ResearchSpaceId &&
-        ReferenceEquals(_spacesPage.SpaceWorkspaceContent, page) && _researchPublishedEpoch == _routeEpoch;
 
     private Task<IReadOnlyList<SpacesHomeSidebarRow>> ReadResearchSidebarAsync(SpacesHomeSelection selection, CancellationToken token)
     {
@@ -146,7 +141,6 @@ internal sealed partial class SpacesBrowseAppContentSession
             _publishedAssistantRoute = null;
 #endif
             _routeEpoch++;
-            _researchPublishedEpoch = _routeEpoch;
             _publishedResearchRoute = new(_researchPage, address, chat);
             UpdateAddress(SpaceRegistry.ResearchSpaceId);
             _spacesPage.NotifyNavigationPublished();

@@ -45,7 +45,9 @@ public sealed class PresentRepository : IPresentRepository, IPresentVersionRepos
                 document.UpdatedAt,
                 document.Version,
                 document.Slides.Count,
-                document.Recovery.RecoveredFromBackup));
+                document.Recovery.RecoveredFromBackup,
+                Pinned: document.Metadata.TryGetValue("pinned", out var rawPinned) &&
+                    bool.TryParse(rawPinned, out var pinned) && pinned));
         }
 
         return summaries

@@ -156,29 +156,52 @@ internal sealed partial class PresentHavenScene
     private readonly Dictionary<Guid, PresentMergeResolution> _variantResolutions = [];
     private bool _statisticsExcludeHidden = true;
     private double _statisticsWpm = 130;
+    private Container _notesHeader = null!;
+    private HavenText _notesPrivate = null!;
+    private Container _exportBody = null!;
+    private bool _compactNotesHeader;
     private string _positionBase = string.Empty;
     private string _selectionSuffix = string.Empty;
 
+    private void BuildInspectorHeader()
+    {
+        var inspectorHeader = new Container { Name = "Present.Inspector.Header", Layout = HavenLayout.Grid, Columns = "1fr 32px", Rows = "Auto" };
+        inspectorHeader.SetValue(HavenProperties.Responsive, true);
+        var inspectorTitle = new HavenText("Properties") { Level = TextLevel.H4 };
+        inspectorTitle.SetValue(HavenProperties.FontSize, 15d);
+        inspectorTitle.SetValue(HavenProperties.FontWeight, 650);
+        inspectorTitle.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        inspectorHeader.Add(inspectorTitle);
+        InspectorCloseButton = ActionButton("Present.Inspector.Close", "X", ButtonVariant.Ghost, () => SetInspectorVisible(false));
+        InspectorCloseButton.Accessibility.AccessibleName = "Close inspector";
+        InspectorCloseButton.SetValue(HavenProperties.Column, 1);
+        InspectorCloseButton.SetValue(HavenProperties.Width, HavenLength.Px(32));
+        InspectorCloseButton.SetValue(HavenProperties.Height, HavenLength.Px(32));
+        InspectorCloseButton.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+        inspectorHeader.Add(InspectorCloseButton);
+        InspectorPane.Add(inspectorHeader);
+        InlineTextInput = new Input { Name = "Present.InlineText", Multiline = true, Placeholder = "Type on the slide…" };
+        InlineTextInput.Accessibility.AccessibleName = "Selected slide text";
+        // Direct editing stays on the authored slide. Keep a keyboard-accessible
+        // text field in Properties without covering the document or its handles.
+        InlineTextInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        InlineTextInput.SetValue(HavenProperties.Height, HavenLength.Px(88));
+        InlineTextInput.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px"));
+        InlineTextInput.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        InlineTextInput.SetValue(HavenProperties.Background, "SurfaceRaised");
+        InlineTextInput.SetValue(HavenProperties.BorderColor, "Accent");
+        InlineTextInput.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        InlineTextInput.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(4)));
+        InlineTextInput.TextChanged += OnInlineTextInvalidated;
+        InspectorPane.Add(InlineTextInput);
+    }
+
     private void BuildWorkspaceControls()
     {
-        Root.Rows = "Auto 1fr Auto";
         Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px 16px 12px 16px"));
         Header.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        DeckToolbar.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        SlideToolbar.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        EditorHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        Workspace.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        StatusText.SetValue(HavenProperties.Row, 2);
-
-        // Reuse the real document commands in one row. The editor canvas,
-        // playback overlay and presenters keep their original owners.
-        Root.Remove(Header);
-        Header.Remove(PositionText);
-        Header.Remove(DeckBadge);
-        DeckToolbar.Remove(PresentButton);
-        DeckToolbar.Remove(SaveButton);
-        SlideToolbar.Remove(UndoButton);
-        SlideToolbar.Remove(RedoButton);
+        // Header, rail, stage, inspector and playback are created directly in
+        // their final presentation tree. No collapsed shadow workspace.
         _presentOptions = ActionButton("Present.Header.PresentOptions", "", ButtonVariant.Ghost,
             () => ShowPresentationOptions(_presentOptions));
         EditorChrome = new Container { Name = "Present.EditorChrome", Layout = HavenLayout.Grid,
@@ -190,9 +213,6 @@ internal sealed partial class PresentHavenScene
         EditorChrome.SetValue(HavenProperties.Gap, HavenLength.Px(10));
         EditorChrome.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         Root.Add(EditorChrome);
-        EditorHost.Remove(SlideCanvas);
-        EditorHost.Remove(SlideTitleInput);
-        NotesHost.Remove(NotesInput);
         MenuBar = new Container { Name = "Present.MenuBar", Layout = HavenLayout.Horizontal };
         SlideRailToggleButton = ActionButton("Present.Menu.SlideRail", "", ButtonVariant.Ghost, ToggleSlideRail);
 
@@ -204,12 +224,6 @@ internal sealed partial class PresentHavenScene
         LibraryHost.SetValue(HavenProperties.Padding, HavenThickness.Parse("28px 28px"));
         LibraryHost.SetValue(HavenProperties.Gap, HavenLength.Px(18));
         LibraryHost.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
-        var libraryTitle = new HavenText("Present") { Level = TextLevel.H2 };
-        libraryTitle.SetValue(HavenProperties.FontSize, 32d);
-        LibraryHost.Add(libraryTitle);
-        var librarySubtitle = new HavenText("Create, import or reopen a presentation. Your decks stay editable and local.") { Level = TextLevel.Paragraph };
-        librarySubtitle.SetValue(HavenProperties.Foreground, "TextSecondary");
-        LibraryHost.Add(librarySubtitle);
         LibrarySearch = new Input { Name = "Present.Library.Search", Placeholder = "Search presentation titles" };
         LibrarySearch.Accessibility.AccessibleName = "Search local presentation titles";
         LibrarySearch.Invalidated += (_, _) =>
@@ -220,31 +234,9 @@ internal sealed partial class PresentHavenScene
             _libraryFilter = filter;
             RenderFilteredLibrary();
         };
-        LibraryHost.Add(LibrarySearch);
         LibrarySearchSummary = new HavenText(string.Empty) { Name = "Present.Library.SearchSummary", Level = TextLevel.Caption };
-        LibraryHost.Add(LibrarySearchSummary);
-
-        var createRow = new Container { Name = "Present.Library.Create", Layout = HavenLayout.Wrap };
-        createRow.SetValue(HavenProperties.Gap, HavenLength.Px(10));
-        createRow.Add(ActionButton("Present.Library.New", "New presentation", ButtonVariant.Primary, () => NewDeckRequested?.Invoke(this, EventArgs.Empty)));
-        createRow.Add(ActionButton("Present.Library.Import", "Open / import .pptx", ButtonVariant.Secondary, () => ImportRequested?.Invoke(this, EventArgs.Empty)));
-        createRow.Add(ActionButton("Present.Library.AI", "Create with AI", ButtonVariant.Tertiary, () => AiCreateRequested?.Invoke(this, EventArgs.Empty)));
-        LibraryHost.Add(createRow);
-
-        LibraryHost.Add(SectionHeading("Templates"));
-        var templates = new Container { Name = "Present.Library.Templates", Layout = HavenLayout.Wrap };
-        templates.SetValue(HavenProperties.Gap, HavenLength.Px(10));
-        templates.Add(TemplateButton("Title + content", "title-content"));
-        templates.Add(TemplateButton("Lesson deck", "lesson"));
-        templates.Add(TemplateButton("Project pitch", "pitch"));
-        LibraryHost.Add(templates);
-
-        LibraryHost.Add(SectionHeading("Pinned"));
         PinnedDecks = DeckGallery("Present.Library.Pinned");
-        LibraryHost.Add(PinnedDecks);
-        LibraryHost.Add(SectionHeading("Recent"));
         RecentDecks = DeckGallery("Present.Library.Recent");
-        LibraryHost.Add(RecentDecks);
         Root.Add(LibraryHost);
 
         WorkspaceHost = new Container { Name = "Present.Workspace", Layout = HavenLayout.Grid, Columns = "190px 1fr", Rows = "1fr" };
@@ -263,7 +255,6 @@ internal sealed partial class PresentHavenScene
         SlideRail.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         SlideRail.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         SlideRail.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
-        SlidePane.Remove(SlideNavigator);
         // Spec s8.B.c.ii.1: the rail heading carries a plus button for a new
         // slide; the rail footer keeps its own New slide button after the rows.
         var slidesHeadingRow = new Container { Name = "Present.SlideRail.Heading", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" };
@@ -293,7 +284,6 @@ internal sealed partial class PresentHavenScene
         SlideNavigator.SetValue(HavenProperties.Responsive, true);
         SlideNavigator.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
         SlideRail.Add(SlideNavigator);
-        SlideToolbar.Remove(AddSlideButton);
         AddSlideButton.SetValue(HavenProperties.Row, 2);
         AddSlideButton.Content = "New slide";
         AddSlideButton.IconKey = "plus";
@@ -302,7 +292,6 @@ internal sealed partial class PresentHavenScene
         AddSlideButton.SetValue(HavenProperties.Height, HavenLength.Px(36));
         AddSlideButton.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(18)));
         SlideRail.Add(AddSlideButton);
-        SlideToolbar.Remove(DeleteSlideButton);
         DeleteSlideButton.SetValue(HavenProperties.Row, 3);
         // Destructive slide actions remain on the slide menu.
         DeleteSlideButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -333,20 +322,6 @@ internal sealed partial class PresentHavenScene
         FreehandInputHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         CanvasOverlay.Add(FreehandInputHost);
 
-        InlineTextInput = new Input { Name = "Present.InlineText", Multiline = true, Placeholder = "Type on the slide…" };
-        InlineTextInput.Accessibility.AccessibleName = "Selected slide text";
-        // Direct editing stays on the authored slide. Keep a keyboard-accessible
-        // text field in Properties without covering the document or its handles.
-        InlineTextInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-        InlineTextInput.SetValue(HavenProperties.Height, HavenLength.Px(88));
-        InlineTextInput.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px"));
-        InlineTextInput.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        InlineTextInput.SetValue(HavenProperties.Background, "SurfaceRaised");
-        InlineTextInput.SetValue(HavenProperties.BorderColor, "Accent");
-        InlineTextInput.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        InlineTextInput.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(4)));
-        InlineTextInput.TextChanged += OnInlineTextInvalidated;
-
         WorkspacePill = new Container { Name = "Present.Output", Layout = HavenLayout.Horizontal };
         _insert = ActionButton("Present.Insert", "Insert", ButtonVariant.Ghost, () => ShowInsertMenu(_insert));
         // One compact CUI drawing command slot inside the existing unified toolbar.
@@ -360,7 +335,6 @@ internal sealed partial class PresentHavenScene
         PropertiesButton = ActionButton("Present.Workspace.Properties", "Properties", ButtonVariant.Ghost, ToggleInspector);
         MoreButton = ActionButton("Present.Workspace.More", "", ButtonVariant.Ghost, () => ShowMoreMenu(MoreButton));
 
-        InspectorPane.Remove(DesignPlaybackControls);
         AdvancedPanel = new Container { Name = "Present.AdvancedPanel", Layout = HavenLayout.Vertical };
         AdvancedPanel.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
         AdvancedPanel.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
@@ -377,6 +351,7 @@ internal sealed partial class PresentHavenScene
         AdvancedPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         AdvancedPanel.SetValue(HavenProperties.ZIndex, 200);
         AdvancedPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        AdvancedPanel.Add(SharedInkPreviewHost);
         AdvancedPanel.Add(DesignPlaybackControls);
         CanvasOverlay.Add(AdvancedPanel);
 
@@ -485,11 +460,7 @@ internal sealed partial class PresentHavenScene
         BuildExportPanel();
         BuildEquationPanel();
 
-        // The presenter host was built into the legacy EditorHost, which the
-        // Atlas workspace collapses; a Visible child of a Collapsed parent
-        // never renders. Reparent it into the visible stage overlay so the
-        // private presenter surface actually appears over the stage.
-        EditorHost.Remove(PresenterHost);
+        // The sole presenter host is mounted directly over the authored stage.
         PresenterHost.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
         PresenterHost.SetValue(HavenProperties.ZIndex, 300);
         CanvasOverlay.Add(PresenterHost);
@@ -504,29 +475,29 @@ internal sealed partial class PresentHavenScene
         NotesPane.SetValue(HavenProperties.Row, 1);
         NotesPane.SetValue(HavenProperties.Responsive, true);
         NotesPane.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-        var notesHeader = new Container { Name = "Present.Notes.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr 180px Auto", Rows = "Auto" };
-        notesHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        _notesHeader = new Container { Name = "Present.Notes.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr 180px Auto", Rows = "Auto" };
+        _notesHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         NotesHeadingText = new HavenText("Notes") { Name = "Present.Notes.Heading", Level = TextLevel.Caption };
         NotesHeadingText.SetValue(HavenProperties.FontWeight, 600);
         NotesHeadingText.SetValue(HavenProperties.Foreground, "TextSecondary");
         NotesHeadingText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        notesHeader.Add(NotesHeadingText);
-        var notesPrivate = new HavenText("Private to presenter") { Name = "Present.Notes.Private", Level = TextLevel.Caption };
-        notesPrivate.SetValue(HavenProperties.Column, 1);
-        notesPrivate.SetValue(HavenProperties.Foreground, "TextSecondary");
-        notesPrivate.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        notesHeader.Add(notesPrivate);
+        _notesHeader.Add(NotesHeadingText);
+        _notesPrivate = new HavenText("Private to presenter") { Name = "Present.Notes.Private", Level = TextLevel.Caption };
+        _notesPrivate.SetValue(HavenProperties.Column, 1);
+        _notesPrivate.SetValue(HavenProperties.Foreground, "TextSecondary");
+        _notesPrivate.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        _notesHeader.Add(_notesPrivate);
         SlideTitleInput.SetValue(HavenProperties.Column, 2);
         SlideTitleInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         SlideTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
         SlideTitleInput.SetValue(HavenProperties.FontSize, 13d);
         SlideTitleInput.Placeholder = "Slide name";
-        notesHeader.Add(SlideTitleInput);
+        _notesHeader.Add(SlideTitleInput);
         NotesCollapseButton = ActionButton("Present.Notes.Collapse", "Collapse", ButtonVariant.Ghost, () => SetNotesVisible(false));
         NotesCollapseButton.Accessibility.AccessibleName = "Collapse Slide Notes";
         NotesCollapseButton.SetValue(HavenProperties.Column, 3);
-        notesHeader.Add(NotesCollapseButton);
-        NotesPane.Add(notesHeader);
+        _notesHeader.Add(NotesCollapseButton);
+        NotesPane.Add(_notesHeader);
         NotesInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         NotesInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(54));
         NotesInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(92));
@@ -538,7 +509,7 @@ internal sealed partial class PresentHavenScene
         // actual selection description), then Zoom out, slider, percentage
         // or Fit, Zoom in and the icon-style Fit button on the right. Zoom
         // only changes the canvas view scale; it never alters authored sizes.
-        StatusBar = new Container { Name = "Present.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto 120px 64px Auto Auto", Rows = "Auto" };
+        StatusBar = new Container { Name = "Present.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto Auto 120px 64px Auto Auto", Rows = "Auto" };
         StatusBar.SetValue(HavenProperties.Row, 2);
         StatusBar.SetValue(HavenProperties.Responsive, true);
         StatusBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
@@ -551,18 +522,18 @@ internal sealed partial class PresentHavenScene
         StatusBar.Add(PositionText);
         ZoomOutButton = ActionButton("Present.Zoom.Out", "-", ButtonVariant.Ghost, () => ApplyViewScale(SlideCanvas.ViewScale / 1.25d));
         ZoomOutButton.Accessibility.AccessibleName = "Zoom out";
-        ZoomOutButton.SetValue(HavenProperties.Column, 2);
+        ZoomOutButton.SetValue(HavenProperties.Column, 3);
         StatusBar.Add(ZoomOutButton);
         ZoomSlider = new Slider { Name = "Present.Zoom.Slider", Minimum = .1d, Maximum = 4d, Step = .05d, Value = 1d };
         ZoomSlider.Accessibility.AccessibleName = "Zoom";
-        ZoomSlider.SetValue(HavenProperties.Column, 3);
+        ZoomSlider.SetValue(HavenProperties.Column, 4);
         ZoomSlider.SetValue(HavenProperties.Width, HavenLength.Px(120));
         ZoomSlider.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
         ZoomSlider.ValueChanged += (_, _) => { if (!_suppressZoomSync && !_disposed) ApplyViewScale(ZoomSliderExplicitValue); };
         StatusBar.Add(ZoomSlider);
         ZoomPercentInput = new Input { Name = "Present.Zoom.Percentage", Placeholder = "Fit" };
         ZoomPercentInput.Accessibility.AccessibleName = "Zoom percentage, Fit";
-        ZoomPercentInput.SetValue(HavenProperties.Column, 4);
+        ZoomPercentInput.SetValue(HavenProperties.Column, 5);
         ZoomPercentInput.SetValue(HavenProperties.Width, HavenLength.Px(64));
         ZoomPercentInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
         _suppressZoomSync = true;
@@ -571,52 +542,19 @@ internal sealed partial class PresentHavenScene
         StatusBar.Add(ZoomPercentInput);
         ZoomInButton = ActionButton("Present.Zoom.In", "+", ButtonVariant.Ghost, () => ApplyViewScale(SlideCanvas.ViewScale * 1.25d));
         ZoomInButton.Accessibility.AccessibleName = "Zoom in";
-        ZoomInButton.SetValue(HavenProperties.Column, 5);
+        ZoomInButton.SetValue(HavenProperties.Column, 6);
         StatusBar.Add(ZoomInButton);
         ZoomFitButton = ActionButton("Present.Zoom.Fit", "Fit", ButtonVariant.Ghost, () => ApplyViewScale(1d));
         ZoomFitButton.Accessibility.AccessibleName = "Fit to window";
         ZoomFitButton.Accessibility.Description = "Fit slide to window";
-        ZoomFitButton.SetValue(HavenProperties.Column, 6);
+        ZoomFitButton.SetValue(HavenProperties.Column, 7);
         DocumentOmnibar.ConfigureCommand(ZoomFitButton, "fit", "Fit to window");
         StatusBar.Add(ZoomFitButton);
         StageHost.Add(StatusBar);
         SetNotesVisible(false);
-        InspectorPane.Remove(ObjectToolbar);
-        var objectActions = ObjectToolbar.Children.ToArray();
-        foreach (var child in objectActions) ObjectToolbar.Remove(child);
-        InspectorPane.Add(NewObjectActionsWrap("Present.Inspector.ObjectActions", objectActions));
         WorkspaceHost.Add(StageHost);
-
-        // Surface the existing inspector (object layers, transform commands
-        // and selection text) as the optional right-edge Properties column of
-        // spec s8.B.c.i.1 instead of leaving it inside the collapsed mirror
-        // workspace. It starts closed; Properties / View / its X button toggle
-        // it, and opening it shrinks the stage column so Fit recomputes.
-        Workspace.Remove(InspectorPane);
         InspectorPane.SetValue(HavenProperties.Column, 2);
         InspectorPane.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        var inspectorExisting = InspectorPane.Children.ToArray();
-        foreach (var child in inspectorExisting) InspectorPane.Remove(child);
-        var inspectorHeader = new Container { Name = "Present.Inspector.Header", Layout = HavenLayout.Grid, Columns = "1fr 32px", Rows = "Auto" };
-        inspectorHeader.SetValue(HavenProperties.Responsive, true);
-        TransformToolbar.Layout = HavenLayout.Wrap;
-        TransformToolbar.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
-        TransformToolbar.SetValue(HavenProperties.Gap, HavenLength.Px(3));
-        var inspectorTitle = new HavenText("Properties") { Level = TextLevel.H4 };
-        inspectorTitle.SetValue(HavenProperties.FontSize, 15d);
-        inspectorTitle.SetValue(HavenProperties.FontWeight, 650);
-        inspectorTitle.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        inspectorHeader.Add(inspectorTitle);
-        InspectorCloseButton = ActionButton("Present.Inspector.Close", "X", ButtonVariant.Ghost, () => SetInspectorVisible(false));
-        InspectorCloseButton.Accessibility.AccessibleName = "Close inspector";
-        InspectorCloseButton.SetValue(HavenProperties.Column, 1);
-        InspectorCloseButton.SetValue(HavenProperties.Width, HavenLength.Px(32));
-        InspectorCloseButton.SetValue(HavenProperties.Height, HavenLength.Px(32));
-        InspectorCloseButton.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
-        inspectorHeader.Add(InspectorCloseButton);
-        InspectorPane.Add(inspectorHeader);
-        InspectorPane.Add(InlineTextInput);
-        foreach (var child in inspectorExisting) InspectorPane.Add(child);
         WorkspaceHost.Add(InspectorPane);
         Root.Add(WorkspaceHost);
 
@@ -651,10 +589,20 @@ internal sealed partial class PresentHavenScene
         ApplyWorkspacePolish();
     }
 
+    // Distinguish an acknowledged library-only route from an absent or
+    // incomplete document. The original scene owns these retained controls.
+    internal bool IsLibraryDisplayed =>
+        ReferenceEquals(LibraryHost.Parent, Root) &&
+        ReferenceEquals(WorkspaceHost.Parent, Root) &&
+        ReferenceEquals(EditorChrome.Parent, Root) &&
+        LibraryHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Visible &&
+        WorkspaceHost.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Collapsed &&
+        EditorChrome.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Collapsed &&
+        PlaybackOverlay.GetValue<HavenVisibility>(HavenProperties.Visibility) == HavenVisibility.Collapsed;
+
     public void SetLibrary(IReadOnlyList<PresentDocumentSummary> documents)
     {
         documents ??= Array.Empty<PresentDocumentSummary>();
-        if (LibraryHost is null) BuildWorkspaceControls();
         var libraryHost = LibraryHost ?? throw new InvalidOperationException("Presentation library controls are unavailable.");
         libraryHost.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         WorkspaceHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -797,42 +745,6 @@ internal sealed partial class PresentHavenScene
         MenuBar.SetValue(HavenProperties.Visibility, visibility);
         WorkspacePill.SetValue(HavenProperties.Visibility, visibility);
     }
-
-    private void FillDeckGallery(Container gallery, IEnumerable<PresentDocumentSummary> documents)
-    {
-        ClearChildren(gallery);
-        var materialized = documents.ToArray();
-        if (materialized.Length == 0)
-        {
-            var empty = new HavenText("Nothing here yet.") { Level = TextLevel.Caption };
-            empty.SetValue(HavenProperties.Foreground, "TextSecondary");
-            gallery.Add(empty);
-            return;
-        }
-        foreach (var document in materialized)
-        {
-            var card = new Container { Name = $"Present.Library.Card.{document.Id:N}", Layout = HavenLayout.Vertical };
-            card.SetValue(HavenProperties.Width, HavenLength.Px(250));
-            card.SetValue(HavenProperties.MinHeight, HavenLength.Px(126));
-            card.SetValue(HavenProperties.Background, "SurfaceRaised");
-            card.SetValue(HavenProperties.BorderColor, "Border");
-            card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-            card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
-            card.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px"));
-            card.SetValue(HavenProperties.Gap, HavenLength.Px(6));
-            var open = ActionButton($"Present.Library.Open.{document.Id:N}", document.Title, ButtonVariant.Navigation, () => OpenDocumentRequested?.Invoke(document.Id));
-            open.SetValue(HavenProperties.FontSize, 16d);
-            card.Add(open);
-            var detail = new HavenText($"{document.SlideCount} slide{(document.SlideCount == 1 ? string.Empty : "s")} · {document.UpdatedAt.LocalDateTime:g}") { Level = TextLevel.Caption };
-            detail.SetValue(HavenProperties.Foreground, "TextSecondary");
-            card.Add(detail);
-            card.Add(ActionButton($"Present.Library.Pin.{document.Id:N}", document.Pinned ? "Unpin" : "Pin", ButtonVariant.Ghost, () => PinDocumentRequested?.Invoke(document.Id)));
-            gallery.Add(card);
-        }
-    }
-
-    private HavenButton TemplateButton(string label, string templateId) =>
-        ActionButton($"Present.Template.{templateId}", label, ButtonVariant.Navigation, () => TemplateRequested?.Invoke(templateId));
 
     private static Container DeckGallery(string name)
     {
@@ -1272,12 +1184,16 @@ internal sealed partial class PresentHavenScene
     // the page then opens the format picker for the scoped snapshot.
     private void BuildExportPanel()
     {
-        ExportPanel = OverlayPanel("Present.ExportPanel", 230);
-        // A long compatibility report must not push Export… below the
-        // viewport: cap the panel and scroll its content (same pattern as
-        // AdvancedPanel).
-        ExportPanel.SetValue(HavenProperties.MaxHeight, HavenLength.Px(720));
-        ExportPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        // A stage-contained overlay above the narrow rail/inspector drawers
+        // but below the private presenter. The actual available stage height,
+        // not an arbitrary 720px panel, owns the scroll viewport.
+        ExportPanel = OverlayPanel("Present.ExportPanel", 280);
+        ExportPanel.Layout = HavenLayout.Grid;
+        ExportPanel.Columns = "1fr";
+        ExportPanel.Rows = "Auto 1fr Auto";
+        ExportPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
+        ExportPanel.SetValue(HavenProperties.Margin, HavenThickness.Parse("12px 12px 12px 0px"));
+        ExportPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         var heading = new Container { Name = "Present.Export.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var title = new HavenText("Export presentation") { Level = TextLevel.H4 };
         title.SetValue(HavenProperties.FontSize, 15d);
@@ -1288,43 +1204,53 @@ internal sealed partial class PresentHavenScene
         close.SetValue(HavenProperties.Column, 1);
         heading.Add(close);
         ExportPanel.Add(heading);
+        _exportBody = new Container { Name = "Present.Export.Body", Layout = HavenLayout.Vertical };
+        _exportBody.SetValue(HavenProperties.Row, 1);
+        _exportBody.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
+        _exportBody.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        _exportBody.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        ExportPanel.Add(_exportBody);
         ExportScopeSelect = new Select { Name = "Present.Export.Scope", Items = new[] { "All slides", "Selected slide", "Range" } };
         ExportScopeSelect.Accessibility.AccessibleName = "Export slide scope";
         ExportScopeSelect.SelectedIndex = 0;
-        ExportPanel.Add(ExportScopeSelect);
+        _exportBody.Add(ExportScopeSelect);
         ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "From slide (1-based)" };
         ExportFromInput.Accessibility.AccessibleName = "Export range from slide number";
-        ExportPanel.Add(ExportFromInput);
+        _exportBody.Add(ExportFromInput);
         ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "To slide (1-based)" };
         ExportToInput.Accessibility.AccessibleName = "Export range to slide number";
-        ExportPanel.Add(ExportToInput);
+        _exportBody.Add(ExportToInput);
         ExportNotesToggleButton = ActionButton("Present.Export.IncludeNotes", "Include speaker notes: Off", ButtonVariant.Ghost, () =>
         {
             _exportIncludeNotes = !_exportIncludeNotes;
             ExportNotesToggleButton.Content = $"Include speaker notes: {(_exportIncludeNotes ? "On" : "Off")}";
             ExportNotesToggleButton.SetState(HavenElementState.Selected, _exportIncludeNotes);
         });
-        ExportPanel.Add(ExportNotesToggleButton);
+        _exportBody.Add(ExportNotesToggleButton);
         // viii.1 preflight: the compatibility report for the chosen format is
         // shown here before any derived output is created.
         ExportFormatSelect = new Select { Name = "Present.Export.Format", Items = new[] { "PowerPoint (.pptx)", "9to1 presentation (.9to1p)" } };
         ExportFormatSelect.Accessibility.AccessibleName = "Format to check compatibility for";
         ExportFormatSelect.SelectedIndex = 0;
-        ExportPanel.Add(ExportFormatSelect);
+        _exportBody.Add(ExportFormatSelect);
         ExportCompatibilityText = new HavenText("Compatibility report appears here after checking.") { Name = "Present.Export.Compatibility", Level = TextLevel.Caption };
-        ExportPanel.Add(ExportCompatibilityText);
-        ExportPanel.Add(ActionButton("Present.Export.CheckCompatibility", "Check compatibility", ButtonVariant.Ghost, () =>
+        _exportBody.Add(ExportCompatibilityText);
+        var footer = new Container { Name = "Present.Export.Footer", Layout = HavenLayout.Vertical };
+        footer.SetValue(HavenProperties.Row, 2);
+        footer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        footer.Add(ActionButton("Present.Export.CheckCompatibility", "Check compatibility", ButtonVariant.Ghost, () =>
         {
             var (scope, from, to) = ReadExportScope();
             var extension = ExportFormatSelect.SelectedIndex == 1 ? ".9to1p" : ".pptx";
             ExportCompatibilityCheckRequested?.Invoke(scope, from, to, _exportIncludeNotes, extension);
         }));
-        ExportPanel.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
+        footer.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
         {
             var (scope, from, to) = ReadExportScope();
             SetExportPanelVisible(false);
             ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
         }));
+        ExportPanel.Add(footer);
         CanvasOverlay.Add(ExportPanel);
     }
 
@@ -1342,6 +1268,8 @@ internal sealed partial class PresentHavenScene
     public void SetExportPanelVisible(bool visible)
     {
         if (ExportPanel is null) return;
+        if (visible && ExportPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)
+            _exportBody.ScrollY = 0;
         if (visible && StatisticsDocument is { } document)
         {
             ExportFromInput.Text = (StatisticsSlideIndex + 1).ToString();
@@ -1689,7 +1617,7 @@ internal sealed partial class PresentHavenScene
             new PopupMenuItem("Edit shape points", ToggleVectorPointEditing, Enabled: _activeVectorElementId is not null)
         } : Array.Empty<PopupMenuItem>(),
         new PopupMenuItem("Properties", ToggleInspector, IconKey: "sliders"),
-        new PopupMenuItem("Slide assistant", () => AiEditRequested?.Invoke(this, EventArgs.Empty), IconKey: "sparkles"),
+        .. !_sharedAssistantMounted ? new[] { new PopupMenuItem("Slide assistant", () => AiEditRequested?.Invoke(this, EventArgs.Empty), IconKey: "sparkles") } : Array.Empty<PopupMenuItem>(),
         new PopupMenuItem("Design and transitions", ToggleAdvancedPanel, IconKey: "transition"),
         new PopupMenuItem("Presentation options", () => ShowPresentationOptions(anchor), IconKey: "play")
     ]);
@@ -1714,7 +1642,16 @@ internal sealed partial class PresentHavenScene
     // the column layout and prior panel visibility.
     internal void ApplyNarrowLayout(bool narrow)
     {
-        if (_narrowLayout == narrow || WorkspaceHost is null || CanvasOverlay is null) return;
+        if (WorkspaceHost is null || CanvasOverlay is null) return;
+        if (IsPrivatePresenterDisplayed)
+        {
+            // Do not reparent or restore any authoring drawer while private
+            // playback owns the actual stage. Even a resize back across the
+            // original breakpoint supersedes an earlier deferred resize.
+            _presenterPendingNarrowLayout = narrow;
+            return;
+        }
+        if (_narrowLayout == narrow) return;
         _narrowLayout = narrow;
         _suppressViewState = true;
         try
@@ -1725,6 +1662,9 @@ internal sealed partial class PresentHavenScene
                 _wideInspector = _inspectorVisible;
                 WorkspaceHost.Remove(SlideRail);
                 SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+                // The drawer can cover white slide paper; its own canonical
+                // raised surface keeps labels and actions readable in every theme.
+                SlideRail.SetValue(HavenProperties.Background, "SurfaceRaised");
                 SlideRail.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
                 SlideRail.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
                 SlideRail.SetValue(HavenProperties.Width, HavenLength.Px(216));
@@ -1750,6 +1690,7 @@ internal sealed partial class PresentHavenScene
                 SlideRailCloseButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
                 CanvasOverlay.Remove(SlideRail);
                 SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Flow);
+                SlideRail.SetValue(HavenProperties.Background, "Transparent");
                 SlideRail.SetValue(HavenProperties.Column, 0);
                 WorkspaceHost.Add(SlideRail);
 
@@ -1768,6 +1709,7 @@ internal sealed partial class PresentHavenScene
 
     internal void SetSlideRailVisible(bool visible)
     {
+        if (IsPrivatePresenterDisplayed) return;
         _slideRailVisible = visible;
         SlideRail.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         SlideRailToggleButton.SetState(HavenElementState.Selected, visible);
@@ -1780,6 +1722,7 @@ internal sealed partial class PresentHavenScene
 
     internal void SetInspectorVisible(bool visible)
     {
+        if (IsPrivatePresenterDisplayed) return;
         _inspectorVisible = visible;
         InspectorPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         PropertiesButton.SetState(HavenElementState.Selected, visible);
@@ -1792,6 +1735,7 @@ internal sealed partial class PresentHavenScene
 
     internal void SetNotesVisible(bool visible)
     {
+        if (IsPrivatePresenterDisplayed) return;
         _notesVisible = visible;
         NotesPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         NotesToggleButton.SetState(HavenElementState.Selected, visible);
@@ -1803,7 +1747,7 @@ internal sealed partial class PresentHavenScene
     {
         if (WorkspaceHost is null) return;
         FitSlideAssistant();
-        if (_narrowLayout)
+        if (IsPrivatePresenterDisplayed || _narrowLayout)
         {
             WorkspaceHost.Columns = "0px 1fr 0px";
             return;
@@ -1811,6 +1755,24 @@ internal sealed partial class PresentHavenScene
         var rail = _slideRailVisible ? "216px" : "0px";
         var inspector = _inspectorVisible ? "270px" : "0px";
         WorkspaceHost.Columns = $"{rail} 1fr {inspector}";
+    }
+
+    private void FitNotesHeader(double stageWidth)
+    {
+        if (_notesHeader is null) return;
+        var compact = stageWidth < 620;
+        if (_compactNotesHeader == compact) return;
+        _compactNotesHeader = compact;
+        // Keep all four retained controls and their draft/focus state.
+        // The second row leaves the privacy label an intrinsic Auto track
+        // instead of shrinking it down to characters beside the fixed title.
+        _notesHeader.Columns = compact ? "1fr Auto" : "Auto 1fr 180px Auto";
+        _notesHeader.Rows = compact ? "Auto Auto" : "Auto";
+        NotesCollapseButton.SetValue(HavenProperties.Column, compact ? 1 : 3);
+        _notesPrivate.SetValue(HavenProperties.Row, compact ? 1 : 0);
+        _notesPrivate.SetValue(HavenProperties.Column, 1);
+        SlideTitleInput.SetValue(HavenProperties.Row, compact ? 1 : 0);
+        SlideTitleInput.SetValue(HavenProperties.Column, compact ? 0 : 2);
     }
 
     private void UpdateNotesHeading()

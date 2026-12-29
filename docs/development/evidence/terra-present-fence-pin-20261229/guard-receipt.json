@@ -1,0 +1,16 @@
+{
+ "source": "3cd4455da094458ede9be7275d314af2b24b186c",
+ "command": ["/home/jacob/.dotnet/dotnet", "build", "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj", "-c", "Release", "-m:1", "-p:UseSharedCompilation=false", "-f", "net10.0", "-p:EnableWindowsTargeting=true", "--no-restore"],
+ "result": "OK",
+ "exit_code": 0,
+ "signal_reason": "exited",
+ "seconds": 165.5,
+ "min_mem_available_mib": 17557,
+ "peak_process_tree_rss_mib": 820,
+ "floor_mib": 8192,
+ "compiler_warnings": 1,
+ "compiler_errors": 0,
+ "artifact_sha256": "671aa606e9e8467530784ce2052bdea255642b6458d32dd83506105dc890399a",
+ "runtime_mvid": "a56f1222-6121-4173-bdac-5a761928a7c9",
+ "evidence_note": "Recorded observed guard and actual route receipt. Compile alone is not native acceptance."
+}

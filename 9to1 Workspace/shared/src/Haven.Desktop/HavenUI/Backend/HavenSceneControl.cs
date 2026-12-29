@@ -27,6 +27,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     private readonly Dictionary<HavenElement, (string? Transition, string? Animation)> _motionTokens = [];
     private readonly Dictionary<HavenElement, HavenAnimationSnapshot> _motionSnapshots = [];
     private readonly HashSet<HavenElement> _subscriptions = [];
+    private readonly HashSet<Input> _boundedMultilineInputs = [];
     private readonly IHavenAvaloniaImageResolver _images;
     private readonly IHavenAvaloniaNativeControlResolver _nativeControlResolver;
     private readonly Dictionary<HavenElement, Control> _nativeControls = [];
@@ -136,7 +137,9 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         ArgumentNullException.ThrowIfNull(element);
         if (_root is null || !_root.DescendantsAndSelf().Contains(element) || !element.Accessibility.Focusable) return false;
         _input?.Focus(element);
-        return Focus();
+        var focused = Focus();
+        if (focused) RevealFocusedMultilineCaret();
+        return focused;
     }
 
     internal bool ActivateElementForAutomation(HavenElement element)
@@ -166,7 +169,13 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             _root = value;
             _lastLayoutViewport = new Size(double.NaN, double.NaN);
             _input = value is null ? null : new HavenInputRouter(value);
-            if (_input is not null) _input.InputSubmitted += input => InputSubmitted?.Invoke(input);
+            if (_input is not null)
+            {
+                _input.InputSubmitted += input => InputSubmitted?.Invoke(input);
+                // Installed on the exact router at creation, including when
+                // wheel is the first input event on a newly mounted surface.
+                _input.InputVerticalScroll = ScrollBoundedMultilineInput;
+            }
             _motionTokens.Clear();
             _motionSnapshots.Clear();
             _animations.StopAll();
@@ -249,6 +258,12 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         }
         _drawingSurface.Arrange(new Rect(finalSize));
         ArrangeNativeControls();
+        // The scene has its final bounds; reconcile only explicit multiline
+        // viewports. No state changes or layout invalidation from Render.
+        var viewportChanged = false;
+        foreach (var input in _boundedMultilineInputs)
+            viewportChanged |= UpdateBoundedMultilineViewport(input, revealCaret: true);
+        if (viewportChanged) InvalidateScene();
         return finalSize;
     }
 
@@ -270,6 +285,14 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             _ => string.Empty
         };
         if (string.IsNullOrEmpty(text)) return new HavenSize(Math.Min(available.Width, 48), Math.Min(available.Height, 48));
+        if (element is Input { UsesBoundedMultilineViewport: true } multiline)
+        {
+            using var shaped = CreateEditableTextLayout(
+                HavenTextLayout.FromElement(text, multiline, available.Width), this);
+            return new HavenSize(
+                Math.Min(available.Width, shaped.WidthIncludingTrailingWhitespace + 2),
+                Math.Min(available.Height, shaped.Height + 2));
+        }
         var formatted = CreateText(text, element, available.Width);
         var leadingIconAdvance = element is Haven.UI.Components.Button button ? button.IconAdvance : 0d;
         return new HavenSize(
@@ -400,10 +423,17 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         if (IsNativeControlSource(e.Source)) return;
         ConfigureInputRouter();
         var p = e.GetPosition(this);
+        var previousInput = _boundedMultilineInputs.Count == 0 ? null : _input?.Focused as Input;
+        var previousCaret = previousInput is { UsesBoundedMultilineViewport: true } ? previousInput.CaretIndex : (int?)null;
         _input?.PointerMoved(
             new HavenPoint(p.X, p.Y),
             e.Pointer.Type == PointerType.Touch ? HavenPointerKind.Touch : e.Pointer.Type == PointerType.Pen ? HavenPointerKind.Pen : HavenPointerKind.Mouse,
             ToHavenModifiers(e.KeyModifiers));
+        // Preserve manual scroll during idle hover; a genuine changed drag
+        // selection endpoint is a caret gesture.
+        if (previousCaret is { } index && ReferenceEquals(_input?.Focused, previousInput)
+            && previousInput!.CaretIndex != index)
+            RevealFocusedMultilineCaret();
         UpdatePointerCursor(p);
         TrackCommandTip(e.Pointer.Type == PointerType.Mouse && e.Pointer.Captured is null ? _input?.Hovered : null);
         // Hover/state changes invalidate through the retained element subscription. An idle
@@ -497,6 +527,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             _ => HavenPointerButton.Primary
         };
         if (pointerButton != HavenPointerButton.Primary) return;
+        var viewportHit = _boundedMultilineInputs.Count == 0 ? null
+            : _input?.HitTest(new HavenPoint(p.X, p.Y)) as Input;
         _input?.PointerPressed(
             new HavenPoint(p.X, p.Y),
             e.Pointer.Type == PointerType.Touch ? HavenPointerKind.Touch : e.Pointer.Type == PointerType.Pen ? HavenPointerKind.Pen : HavenPointerKind.Mouse,
@@ -504,6 +536,11 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             ToHavenModifiers(e.KeyModifiers), e.ClickCount);
         UpdatePointerCursor(p);
         Focus();
+        // Focus may place the semantic caret at the end before the router
+        // resolves the mouse hit. Reveal only AFTER the exact hit and final
+        // selection have used the viewport the user was actually looking at.
+        if (viewportHit is { UsesBoundedMultilineViewport: true } && ReferenceEquals(_input?.Focused, viewportHit))
+            RevealFocusedMultilineCaret();
         e.Pointer.Capture(this);
         e.Handled = true;
         InvalidateScene();
@@ -560,6 +597,10 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         if (IsNativeControlSource(e.Source)) return;
         ConfigureInputRouter();
         if (_input?.KeyDown(MapInputKey(e.Key), ToHavenModifiers(e.KeyModifiers)) != true) return;
+        if (e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
+            or Key.Back or Key.Delete or Key.Enter
+            || (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key is Key.A or Key.X or Key.Y or Key.Z))
+            RevealFocusedMultilineCaret();
         if (e.Key is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down)
             TrackCommandTip(_input.Focused, keyboard: true);
         e.Handled = true;
@@ -581,6 +622,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         base.OnTextInput(e);
         if (IsNativeControlSource(e.Source)) return;
         if (_input?.TextInput(e.Text) != true) return;
+        RevealFocusedMultilineCaret();
         e.Handled = true;
         InvalidateMeasure();
         InvalidateScene();
@@ -595,6 +637,47 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         _input.ClipboardCopyRequested += OnClipboardCopyRequested;
         _input.ClipboardPasteRequested -= OnClipboardPasteRequested;
         _input.ClipboardPasteRequested += OnClipboardPasteRequested;
+    }
+
+    private bool IsMountedBoundedMultilineInput(Input input) =>
+        _boundedMultilineInputs.Contains(input) && input.UsesBoundedMultilineViewport
+        && IsNativeHostEffectivelyVisible(input);
+
+    private bool UpdateBoundedMultilineViewport(Input input, bool revealCaret)
+    {
+        if (!IsMountedBoundedMultilineInput(input)) return false;
+        var padding = input.GetValue(HavenProperties.Padding);
+        var width = Math.Max(0, input.Bounds.Width - ResolveInputPixels(padding.Left) - ResolveInputPixels(padding.Right));
+        var height = Math.Max(0, input.Bounds.Height - ResolveInputPixels(padding.Top) - ResolveInputPixels(padding.Bottom));
+        if (width <= 0 || height <= 0 || string.IsNullOrEmpty(input.Text))
+            return input.UpdateMultilineViewport(height, 0);
+
+        var info = InputTextLayout(input, width);
+        using var layout = CreateEditableTextLayout(info, this);
+        if (!revealCaret || !IsFocused || !ReferenceEquals(_input?.Focused, input)
+            || !input.State.HasFlag(HavenElementState.Focused))
+            return input.UpdateMultilineViewport(height, layout.Height);
+
+        var caretIndex = Math.Clamp(input.CaretIndex, 0, info.Text.Length);
+        var caret = layout.HitTestTextPosition(caretIndex);
+        var bottom = caret.Y + MultilineCaretHeight(info, layout, caret, caretIndex);
+        return input.UpdateMultilineViewport(height, layout.Height, caret.Y, bottom);
+    }
+
+    private void RevealFocusedMultilineCaret()
+    {
+        if (_input?.Focused is not Input input || !IsMountedBoundedMultilineInput(input)) return;
+        input.FollowMultilineCaret();
+        if (UpdateBoundedMultilineViewport(input, revealCaret: true)) InvalidateScene();
+    }
+
+    private double ScrollBoundedMultilineInput(Input input, double delta)
+    {
+        if (!IsMountedBoundedMultilineInput(input)) return 0;
+        // Clamp to the current actual shape, without snapping a caret back
+        // into view before the user's manual wheel gesture is applied.
+        if (UpdateBoundedMultilineViewport(input, revealCaret: false)) InvalidateScene();
+        return input.ScrollMultilineViewport(delta);
     }
 
     internal int HitTestInputCaret(Input input, HavenPoint localPoint)
@@ -612,9 +695,12 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         using var layout = CreateEditableTextLayout(layoutInfo, this);
 
         var verticalOffset = input.Multiline ? 0d : Math.Max(0d, (contentHeight - layout.Height) / 2d);
-        var point = new Point(
-            Math.Max(0d, localPoint.X - left + InputScroll(layoutInfo, layout, contentWidth)),
-            Math.Max(0d, localPoint.Y - top - verticalOffset));
+        var point = layoutInfo.BoundedMultilineViewport
+            ? new Point(Math.Max(0d, localPoint.X - left),
+                Math.Clamp(localPoint.Y - top, 0d, contentHeight) + MultilineViewportOffset(layoutInfo, layout, contentHeight))
+            : new Point(
+                Math.Max(0d, localPoint.X - left + InputScroll(layoutInfo, layout, contentWidth)),
+                Math.Max(0d, localPoint.Y - top - verticalOffset));
         var hit = layout.HitTestPoint(point).CharacterHit;
         return Math.Clamp(hit.FirstCharacterIndex + hit.TrailingLength, 0, input.Text.Length);
     }
@@ -765,8 +851,17 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             : layout.HitTestTextPosition(caretIndex);
         var maxX = Math.Max(caret.Rect.X, caret.Rect.Right - 1.5d);
         var x = Math.Clamp(origin.X + position.X, caret.Rect.X, maxX);
-        var y = Math.Clamp(origin.Y + position.Y, caret.Rect.Y, caret.Rect.Bottom);
         var lineHeight = position.Height > 0 ? position.Height : Math.Max(layoutInfo.FontSize, layout.Height);
+        if (layoutInfo.BoundedMultilineViewport)
+        {
+            // The caret must intersect its actual viewport, not be clamped
+            // into a false visible position after manual scrolling.
+            var actualTop = origin.Y + position.Y;
+            var visibleTop = Math.Max(caret.Rect.Y, actualTop);
+            var visibleBottom = Math.Min(caret.Rect.Bottom, actualTop + MultilineCaretHeight(layoutInfo, layout, position, caretIndex));
+            return new Avalonia.Rect(x, visibleTop, 1.5d, Math.Max(0d, visibleBottom - visibleTop));
+        }
+        var y = Math.Clamp(origin.Y + position.Y, caret.Rect.Y, caret.Rect.Bottom);
         var height = Math.Max(0d, Math.Min(lineHeight, caret.Rect.Bottom - y));
         return new Avalonia.Rect(x, y, 1.5d, height);
     }
@@ -782,8 +877,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             layout.FontSize,
             foreground: foreground,
             textAlignment: TextAlignment.Left,
-            textWrapping: layout.CenterVertically ? TextWrapping.NoWrap : TextWrapping.Wrap,
-            maxWidth: layout.EditingCaret.HasValue ? double.PositiveInfinity : Math.Max(1d, layout.MaxWidth),
+            textWrapping: layout.CenterVertically && !layout.BoundedMultilineViewport ? TextWrapping.NoWrap : TextWrapping.Wrap,
+            maxWidth: layout.EditingCaret.HasValue && !layout.BoundedMultilineViewport ? double.PositiveInfinity : Math.Max(1d, layout.MaxWidth),
             maxHeight: double.PositiveInfinity);
     }
 
@@ -794,9 +889,24 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         return Math.Max(0, position.X + 2 - width);
     }
 
+    private static double MultilineCaretHeight(HavenTextLayout info, TextLayout layout, Avalonia.Rect position, int caretIndex)
+    {
+        if (position.Height > 0) return position.Height;
+        if (layout.TextLines.Count == 0) return info.FontSize;
+        var lineIndex = string.IsNullOrEmpty(info.Text) ? 0
+            : Math.Clamp(layout.GetLineIndexFromCharacterIndex(caretIndex, trailingEdge: false), 0, layout.TextLines.Count - 1);
+        return layout.TextLines[lineIndex].Height;
+    }
+
+    private static double MultilineViewportOffset(HavenTextLayout info, TextLayout layout, double height) =>
+        double.IsFinite(info.MultilineViewportOffsetY) && double.IsFinite(layout.Height) && double.IsFinite(height)
+            ? Math.Clamp(info.MultilineViewportOffsetY, 0d, Math.Max(0d, layout.Height - height)) : 0d;
+
     private static Point EditableTextOrigin(HavenRect rect, HavenTextLayout info, TextLayout layout) =>
-        new(rect.X - InputScroll(info, layout, rect.Width),
-            rect.Y + (info.CenterVertically ? Math.Max(0d, (rect.Height - layout.Height) / 2d) : 0d));
+        info.BoundedMultilineViewport
+            ? new Point(rect.X, rect.Y - MultilineViewportOffset(info, layout, rect.Height))
+            : new Point(rect.X - InputScroll(info, layout, rect.Width),
+                rect.Y + (info.CenterVertically ? Math.Max(0d, (rect.Height - layout.Height) / 2d) : 0d));
 
     private async void OnClipboardCopyRequested(string text)
     {
@@ -821,6 +931,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         {
             var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
             if (!ReferenceEquals(router, _input) || string.IsNullOrEmpty(text) || !router.PasteText(text)) return;
+            RevealFocusedMultilineCaret();
             InvalidateMeasure();
             InvalidateScene();
         }
@@ -855,7 +966,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                         text.Layout.ParagraphStart, text.Layout.ParagraphLength);
                     break;
                 }
-                if (text.Layout.EditingCaret.HasValue)
+                if (text.Layout.EditingCaret.HasValue || text.Layout.BoundedMultilineViewport)
                 {
                     using var layout = CreateEditableTextLayout(text.Layout, this, Resolve(text.Brush));
                     using (context.PushClip(Rect(text.Rect)))
@@ -1392,11 +1503,13 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         {
             removed.Invalidated -= OnSceneInvalidated;
             _subscriptions.Remove(removed);
+            if (removed is Input removedInput) _boundedMultilineInputs.Remove(removedInput);
         }
         foreach (var added in current.Where(element => !_subscriptions.Contains(element)))
         {
             added.Invalidated += OnSceneInvalidated;
             _subscriptions.Add(added);
+            if (added is Input { UsesBoundedMultilineViewport: true } boundedInput) _boundedMultilineInputs.Add(boundedInput);
         }
     }
 
@@ -1404,6 +1517,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
     {
         foreach (var element in _subscriptions) element.Invalidated -= OnSceneInvalidated;
         _subscriptions.Clear();
+        _boundedMultilineInputs.Clear();
     }
 
     /// <summary>Project a synchronous change to several controls as one scene
@@ -1432,6 +1546,12 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         // invalidations raised during that work overwrite the element's kinds.
         var element = sender as HavenElement;
         var kinds = element?.LastInvalidationKinds ?? HavenInvalidationKinds.All;
+        if (element is Input input)
+        {
+            if (input.UsesBoundedMultilineViewport && _subscriptions.Contains(input))
+                _boundedMultilineInputs.Add(input);
+            else _boundedMultilineInputs.Remove(input);
+        }
         if (_updateDepth > 0)
         {
             _pendingChanges |= kinds;

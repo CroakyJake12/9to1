@@ -82,9 +82,11 @@ public static class HavenPropertyCodec
             case Container container when propertyName.Equals("Layout", StringComparison.OrdinalIgnoreCase): container.Layout = ParseEnum<HavenLayout>(value); return;
             case Container container when propertyName.Equals("Columns", StringComparison.OrdinalIgnoreCase): container.Columns = value; return;
             case Container container when propertyName.Equals("Rows", StringComparison.OrdinalIgnoreCase): container.Rows = value; return;
+            case Container container when propertyName.Equals("GridTrackExtent", StringComparison.OrdinalIgnoreCase): container.GridTrackExtent = ParseEnum<HavenGridTrackExtent>(value); return;
             case Input input when propertyName.Equals("Text", StringComparison.OrdinalIgnoreCase): input.Text = value; return;
             case Input input when propertyName.Equals("Placeholder", StringComparison.OrdinalIgnoreCase): input.Placeholder = value; return;
             case Input input when propertyName.Equals("Multiline", StringComparison.OrdinalIgnoreCase): input.Multiline = ParseBool(value); return;
+            case Input input when propertyName.Equals("BoundedMultilineViewport", StringComparison.OrdinalIgnoreCase): input.BoundedMultilineViewport = ParseBool(value); return;
             case Input input when propertyName.Equals("SubmitOnEnter", StringComparison.OrdinalIgnoreCase): input.SubmitOnEnter = ParseBool(value); return;
             case Input input when propertyName.Equals("Secret", StringComparison.OrdinalIgnoreCase) || propertyName.Equals("IsSecret", StringComparison.OrdinalIgnoreCase) || propertyName.Equals("Password", StringComparison.OrdinalIgnoreCase): input.IsSecret = ParseBool(value); return;
             case Input input when propertyName.Equals("RevealSecret", StringComparison.OrdinalIgnoreCase): input.RevealSecret = ParseBool(value); return;

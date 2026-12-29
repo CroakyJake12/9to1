@@ -26,7 +26,7 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
     private Task<Task>? _initializationDispatch, _closeDispatch;
     private Task<bool>? _preparation;
     private PresentPage? _page;
-    private object? _preparedFence;
+    private PreparedClose? _preparedFence;
     private AuthenticatedResourceActor? _actor;
     private CuiSceneAvailability? _homeObservation;
     private volatile bool _published, _everPublished, _closing, _closed;
@@ -46,6 +46,7 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
         _appLifetime = appLifetime; _hostLifetime = hostLifetime; _lifetime = lifetime; _token = lifetime.Token;
     }
     private sealed record Location(AppContentAddress Address, string Title);
+    private sealed record PreparedClose(PresentPage Page, Location Location, object PageFence);
     private volatile Location _location;
     public AppContentAddress Address => _location.Address;
     public string Title => _location.Title;
@@ -63,6 +64,22 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
         _location = location;
         if (IsPublicationCurrent) RunWithinOriginalSource(() => StateChanged?.Invoke(this, EventArgs.Empty));
     }
+    // The exact published location belongs to this session, not a guessed
+    // document. A clean library and an active document have different routes.
+    private bool MatchesCurrentLocation(PresentPage page, Location location)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (!ReferenceEquals(_page, page) || !ReferenceEquals(_location, location) ||
+            location.Address.Namespace != AppContentNamespace.NativeApp ||
+            !string.Equals(location.Address.Authority, "present", StringComparison.Ordinal))
+            return false;
+        var segments = location.Address.ResourceSegments;
+        return page.Document is { } document
+            ? segments is ["document", var id] && Guid.TryParseExact(id, "D", out var saved) && saved == document.Id
+            : segments.Count == 0;
+    }
+    private bool IsPreparedCloseCurrent(PreparedClose fence) =>
+        MatchesCurrentLocation(fence.Page, fence.Location) && fence.Page.IsOriginalBrowseCloseFenceCurrent(fence.PageFence);
     public string IconKey => "present";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
@@ -256,10 +273,22 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
             var page = _page ?? throw new InvalidOperationException("The original Present page is absent.");
             var actual = originals.Invoke(() => page.PrepareToCloseAsync("Autosave before closing Present tab", linked.Token));
             if (!await originals.AwaitAsync(actual)) return false;
+            // Capture the actual page/route immediately after preparation,
+            // then validate that SAME observation after the asynchronous
+            // Home recheck. Never approve a different clean route by accident.
+            var prepared = originals.Invoke<PreparedClose?>(() =>
+            {
+                var location = _location;
+                if (!MatchesCurrentLocation(page, location)) return null;
+                return page.CaptureOriginalBrowseCloseFence() is { } pageFence
+                    ? new PreparedClose(page, location, pageFence) : null;
+            });
+            if (prepared is null) return false;
             await RevalidateHomeAsync(originals, linked.Token);
             DemandPublicationCurrent(); linked.Token.ThrowIfCancellationRequested();
-            _preparedFence = originals.Invoke(page.CaptureOriginalBrowseCloseFence);
-            return _preparedFence is not null;
+            if (!originals.Invoke(() => IsPreparedCloseCurrent(prepared))) return false;
+            _preparedFence = prepared;
+            return true;
         });
     }
 
@@ -319,7 +348,6 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
         {
             if (_page is { } page)
             {
-                page.DocumentLocationChanged -= OnDocumentLocation;
                 var wasPublished = _everPublished || _published;
                 Task? returned = null, reported = null;
                 try
@@ -328,10 +356,10 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
                     {
                         // The bool preflight did not freeze edits. Refuse before sealing a newer page draft.
                         var fence = _preparedFence;
-                        if (fence is null || !page.IsOriginalBrowseCloseFenceCurrent(fence))
-                            throw new InvalidOperationException("The original Present draft changed after preparation; its live page and unsaved work are retained.");
+                        if (fence is null || !ReferenceEquals(fence.Page, page) || !IsPreparedCloseCurrent(fence))
+                            throw new InvalidOperationException("The original Present draft or library changed after preparation; its live page and unsaved work are retained.");
                         DemandPublicationCurrent();
-                        returned = originals.Invoke(() => page.BeginOriginalPreparedBrowseClose(fence));
+                        returned = originals.Invoke(() => page.BeginOriginalPreparedBrowseClose(fence.PageFence));
                     }
                     else
                     {
@@ -352,7 +380,11 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
                 if (returned is not null && !ReferenceEquals(returned, reported))
                     originals.Retain(new InvalidOperationException("Present did not retain the same actual page close task."));
                 _actualPageClose = returned ?? reported;
-                if (_actualPageClose is not null) { _closing = true; _published = false; }
+                if (_actualPageClose is not null)
+                {
+                    _closing = true; _published = false;
+                    page.DocumentLocationChanged -= OnDocumentLocation;
+                }
                 foreach (var actual in new[] { returned, reported }.OfType<Task>().Distinct())
                 {
                     try { await originals.AwaitAsync(actual); }

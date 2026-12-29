@@ -10,6 +10,14 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
 {
     public event EventHandler? AssistantRequested;
 
+    internal void SetSpacesChatMounted(bool mounted, double? measuredInset = null)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
+        if (_disposed || _originalPresentWork.IsRetiring || !CanAdmitOriginalPresentation || _route is null ||
+            _route.SharedAssistantMountMatches(mounted, measuredInset)) return;
+        RunOriginalPresentEvent(() => _route.SetSharedAssistantMount(mounted, measuredInset));
+    }
+
     internal Haven.Desktop.Views.Pages.Work.WorkDocumentSnapshot? CaptureActiveSlide()
     {
         Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();

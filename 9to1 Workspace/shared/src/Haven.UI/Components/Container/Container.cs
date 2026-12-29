@@ -11,6 +11,17 @@ public enum HavenLayout
 }
 
 /// <summary>
+/// Content preserves the original measured grid extent. Viewport uses the
+/// final arranged inner slot for an explicitly responsive, clipped grid.
+/// Scrollable grids retain their measured content extent.
+/// </summary>
+public enum HavenGridTrackExtent
+{
+    Content,
+    Viewport
+}
+
+/// <summary>
 /// Canonical Haven layout/framing primitive. Grid, stack and border concepts
 /// are properties of Container rather than separate normal UI primitives.
 /// </summary>
@@ -19,6 +30,7 @@ public class Container : HavenElement
     private HavenLayout _layout = HavenLayout.Vertical;
     private string _columns = "1fr";
     private string _rows = "Auto";
+    private HavenGridTrackExtent _gridTrackExtent = HavenGridTrackExtent.Content;
     private double _scrollX;
     private double _scrollY;
 
@@ -57,6 +69,14 @@ public class Container : HavenElement
             _rows = next;
             Invalidate();
         }
+    }
+
+    /// <summary>Opt in to final-viewport track resolution for a responsive
+    /// Grid with Overflow=Clip; the default preserves measured content.</summary>
+    public HavenGridTrackExtent GridTrackExtent
+    {
+        get => _gridTrackExtent;
+        set { if (_gridTrackExtent == value) return; _gridTrackExtent = value; Invalidate(); }
     }
 
     public double ScrollX

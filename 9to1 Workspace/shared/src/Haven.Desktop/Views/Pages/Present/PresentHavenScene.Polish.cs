@@ -10,7 +10,7 @@ internal sealed partial class PresentHavenScene
 {
     private void ApplyWorkspacePolish()
     {
-        RebuildPolishedLibrary();
+        BuildPolishedLibrary();
 
         Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
         Root.SetValue(HavenProperties.Gap, HavenLength.Px(0));
@@ -108,9 +108,8 @@ internal sealed partial class PresentHavenScene
 
     }
 
-    private void RebuildPolishedLibrary()
+    private void BuildPolishedLibrary()
     {
-        ClearChildren(LibraryHost);
         LibraryHost.SetValue(HavenProperties.MaxWidth, HavenLength.Px(1320));
         LibraryHost.SetValue(HavenProperties.Padding, HavenThickness.Parse("28px 32px 32px 32px"));
         LibraryHost.SetValue(HavenProperties.Gap, HavenLength.Px(18));
@@ -147,8 +146,8 @@ internal sealed partial class PresentHavenScene
         templates.Add(TemplateCard("Project pitch", "A concise story for ideas, progress and next steps.", "pitch"));
         LibraryHost.Add(templates);
 
-        // Preserve the actual existing search input and its Invalidated handler.
-        // Previously ClearChildren removed both from the polished view.
+        // The one search input and its original Invalidated handler already
+        // exist; mount them directly in the canonical library.
         LibrarySearch.SetValue(HavenProperties.Width, HavenLength.Px(240));
         LibrarySearch.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
         LibraryHost.Add(LibrarySearch);
@@ -221,6 +220,11 @@ internal sealed partial class PresentHavenScene
         gallery.Layout = HavenLayout.Vertical;
         gallery.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         var materialized = documents.ToArray();
+        // A pinned deck is also recent. Distinguish presentation identities
+        // by their real group while preserving the same exact document action
+        // and the established Recent row names.
+        var isPinned = ReferenceEquals(gallery, PinnedDecks);
+        var identityPrefix = isPinned ? "Present.Library.Pinned" : "Present.Library";
         if (materialized.Length == 0)
         {
             var empty = new Container { Layout = HavenLayout.Vertical };
@@ -232,7 +236,6 @@ internal sealed partial class PresentHavenScene
             empty.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
             empty.SetValue(HavenProperties.Padding, HavenThickness.Parse("16px"));
             empty.SetValue(HavenProperties.Gap, HavenLength.Px(4));
-            var isPinned = gallery.Name?.Contains("Pinned", StringComparison.Ordinal) == true;
             var filtering = _libraryFilter.Length != 0;
             empty.Add(new HavenText(filtering
                 ? isPinned ? "No matching pinned presentations" : "No matching presentations"
@@ -247,13 +250,16 @@ internal sealed partial class PresentHavenScene
 
         foreach (var document in materialized)
         {
-            var card = new Container { Name = $"Present.Library.Card.{document.Id:N}", Layout = HavenLayout.Grid, Columns = "2fr 1fr 1fr Auto", Rows = "Auto" };
+            // The title requests the available row width; only its track
+            // may give up space. Fractional metadata tracks would be shrunk
+            // along with it, clipping even a short count and edited date.
+            var card = new Container { Name = $"{identityPrefix}.Card.{document.Id:N}", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto 80px", Rows = "Auto" };
             card.SetValue(HavenProperties.Width, HavenLength.Percent(100));
             card.SetValue(HavenProperties.MinHeight, HavenLength.Px(48));
             card.SetValue(HavenProperties.Background, "SurfaceRaised");
             card.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 12px"));
             card.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-            var open = ActionButton($"Present.Library.Open.{document.Id:N}", document.Title, ButtonVariant.Navigation, () => OpenDocumentRequested?.Invoke(document.Id));
+            var open = ActionButton($"{identityPrefix}.Open.{document.Id:N}", document.Title, ButtonVariant.Navigation, () => OpenDocumentRequested?.Invoke(document.Id));
             open.SetValue(HavenProperties.Width, HavenLength.Percent(100));
             card.Add(open);
             var count = Caption($"{document.SlideCount} slide{(document.SlideCount == 1 ? string.Empty : "s")}");
@@ -264,7 +270,7 @@ internal sealed partial class PresentHavenScene
             detail.SetValue(HavenProperties.Column, 2);
             detail.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
             card.Add(detail);
-            var pin = ActionButton($"Present.Library.Pin.{document.Id:N}", document.Pinned ? "Unpin" : "Pin", ButtonVariant.Ghost, () => PinDocumentRequested?.Invoke(document.Id));
+            var pin = ActionButton($"{identityPrefix}.Pin.{document.Id:N}", document.Pinned ? "Unpin" : "Pin", ButtonVariant.Ghost, () => PinDocumentRequested?.Invoke(document.Id));
             pin.SetValue(HavenProperties.Column, 3);
             card.Add(pin);
             gallery.Add(card);

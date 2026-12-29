@@ -62,7 +62,6 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls = new Container { Name = "Present.DesignPlayback", Layout = HavenLayout.Vertical };
         DesignPlaybackControls.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         DesignPlaybackControls.SetValue(HavenProperties.Gap, HavenLength.Px(7));
-        InspectorPane.Add(DesignPlaybackControls);
 
         DesignPlaybackControls.Add(Caption("Design"));
         ThemeSelect = NewInspectorSelect("Present.Design.Theme", "Theme", ["Haven", "Aurora", "Midnight", "Paper"]);

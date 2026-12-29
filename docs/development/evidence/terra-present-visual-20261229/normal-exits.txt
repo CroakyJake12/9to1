@@ -1,0 +1,5 @@
+fresh ordinary shell close from library: exit0
+author real dirty-confirm close: exit0
+cold library tab + ordinary shell close: exit0
+private display after app exits: exit0
+compare after-author-close.json versus after-cold-close.json: byte-identical all four exact document files

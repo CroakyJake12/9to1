@@ -1,0 +1,1182 @@
+{
+  "process": 3005360,
+  "visited": 289,
+  "matches": [
+    {
+      "match": {
+        "depth": 46,
+        "name": "Audience connection state",
+        "role": "label",
+        "bounds": [
+          842,
+          152,
+          122,
+          17
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 45,
+          "name": "Present.Playback.Header",
+          "role": "panel",
+          "bounds": [
+            92,
+            145,
+            1001,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "match": {
+        "depth": 46,
+        "name": "Next slide",
+        "role": "push button",
+        "bounds": [
+          260,
+          687,
+          83,
+          32
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 45,
+          "name": "Present.Playback.Controls",
+          "role": "panel",
+          "bounds": [
+            92,
+            687,
+            693,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "match": {
+        "depth": 46,
+        "name": "Clear live ink on the current slide",
+        "role": "push button",
+        "bounds": [
+          571,
+          687,
+          76,
+          32
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 45,
+          "name": "Present.Playback.Controls",
+          "role": "panel",
+          "bounds": [
+            92,
+            687,
+            693,
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "match": {
+        "depth": 46,
+        "name": "Next slide",
+        "role": "label",
+        "bounds": [
+          793,
+          201,
+          300,
+          16
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 45,
+          "name": "Present.Playback.Side",
+          "role": "panel",
+          "bounds": [
+            793,
+            201,
+            300,
+            478
+          ]
+        }
+      ]
+    },
+    {
+      "match": {
+        "depth": 46,
+        "name": "Slide Notes",
+        "role": "label",
+        "bounds": [
+          793,
+          413,
+          300,
+          17
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 45,
+          "name": "Present.Playback.Side",
+          "role": "panel",
+          "bounds": [
+            793,
+            201,
+            300,
+            478
+          ]
+        }
+      ]
+    },
+    {
+      "match": {
+        "depth": 46,
+        "name": "Private speaker notes",
+        "role": "panel",
+        "bounds": [
+          793,
+          438,
+          300,
+          216
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 45,
+          "name": "Present.Playback.Side",
+          "role": "panel",
+          "bounds": [
+            793,
+            201,
+            300,
+            478
+          ]
+        }
+      ]
+    },
+    {
+      "match": {
+        "depth": 46,
+        "name": "Slide 1 of 2 \u00b7 00:00 \u00b7 reveal 0/0 \u00b7 None 0s",
+        "role": "label",
+        "bounds": [
+          793,
+          662,
+          300,
+          17
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 45,
+          "name": "Present.Playback.Side",
+          "role": "panel",
+          "bounds": [
+            793,
+            201,
+            300,
+            478
+          ]
+        }
+      ]
+    },
+    {
+      "match": {
+        "depth": 45,
+        "name": "Your notes are visible only on this display.",
+        "role": "label",
+        "bounds": [
+          793,
+          687,
+          300,
+          48
+        ]
+      },
+      "ancestors": [
+        {
+          "depth": 33,
+          "name": "Grid",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1024,
+            707
+          ]
+        },
+        {
+          "depth": 34,
+          "name": "Border",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 35,
+          "name": "PresentPage",
+          "role": "unknown",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 36,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 37,
+          "name": "ContentControl",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 38,
+          "name": "CuiMaterialBorder",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 39,
+          "name": "ContentPresenter",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 40,
+          "name": "Present.Root",
+          "role": "frame",
+          "bounds": [
+            80,
+            133,
+            1025,
+            707
+          ]
+        },
+        {
+          "depth": 41,
+          "name": "Present.Workspace",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 42,
+          "name": "Present.Stage",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 43,
+          "name": "Present.Stage.CanvasOverlay",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        },
+        {
+          "depth": 44,
+          "name": "Present.Playback.Host",
+          "role": "panel",
+          "bounds": [
+            80,
+            133,
+            1025,
+            614
+          ]
+        }
+      ]
+    }
+  ]
+}
