@@ -31,6 +31,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private readonly Func<CancellationToken, Task> _admit;
     private readonly DulcheLocalClient? _dulche;
     private readonly HomeDulcheExternalSettings? _external;
+    private readonly HomeModelConnections? _connectionsEditor;
+    private readonly Border _connectionsHost = new();
+    private bool _connectionCompatibilityOpened;
+    private bool _connectionOverviewReady;
     private readonly Func<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>? _legacyFactory;
     private Haven.Desktop.Views.Pages.Settings.SettingsHavenPage? _legacy;
     private readonly Border _legacyHost = new();
@@ -100,6 +104,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     internal HomeSettingsDestinationPage(NativeHomeThemePreferences source, Func<CancellationToken, Task> admit,
         DulcheLocalClient? dulche, Func<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>? legacySettings)
+        : this(source, admit, dulche, legacySettings, null) { }
+
+    internal HomeSettingsDestinationPage(NativeHomeThemePreferences source, Func<CancellationToken, Task> admit,
+        DulcheLocalClient? dulche, Func<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>? legacySettings,
+        DesktopCloudModels? connectionOwner)
     {
         Dispatcher.UIThread.VerifyAccess();
         _source = source ?? throw new ArgumentNullException(nameof(source));
@@ -113,8 +122,16 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             _external = new(_dulche, RunAuthorizedAsync);
             _externalHost.Child = _external;
         }
+        if (connectionOwner is not null)
+        {
+            _connectionsEditor = new HomeModelConnections(connectionOwner, RunAuthorizedAsync,
+                IsAdmittedAsync, source.Context);
+            _connectionsEditor.BusyChanged += OnConnectionEditorBusyChanged;
+            _connectionsHost.Child = _connectionsEditor;
+        }
         MountPersonalFields();
         _loader.BindAuthoredControl("memory-correction", _ => _memoryEditor);
+        _loader.BindAuthoredControl("home-settings-model-connections-host", _ => _connectionsHost);
         _loader.BindAuthoredControl("home-settings-dulche-provider-host", _ => _externalHost);
         _loader.BindAuthoredControl("home-settings-legacy-owner-host", _ => _legacyHost);
         _loader.SetThemePreferenceContext(source.Context);
@@ -264,6 +281,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         Dispatcher.UIThread.VerifyAccess();
         if (!_active)
         {
+            _connectionOverviewReady = false;
             _query = string.Empty;
             _search.Text = string.Empty;
             ResetExpansion();
@@ -277,6 +295,16 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         return _work.RunAsync(async original =>
         {
             await RefreshAsync(original, token);
+            if (original.IsAcceptedPublicationCurrent && !_unavailable)
+            {
+                // Initial Settings refresh takes a new publication generation.
+                // Admit the native overview only after that exact initial read,
+                // not an immediately obsolete earlier generation.
+                _connectionOverviewReady = true;
+                if (_category == "ai-providers" && !_connectionCompatibilityOpened)
+                    _connectionsEditor?.SetActive(true);
+                PublishConnectionHosts();
+            }
             if (original.IsAcceptedPublicationCurrent && !_unavailable && LocalAssistant is { } assistant)
                 await (_assistantStart ??= MountSettingsAssistantAsync(assistant));
             UpdateSettingsAssistant();
@@ -285,6 +313,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal void Deactivate()
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
+        _connectionOverviewReady = false;
         _assistantState?.Cancel();
         UpdateSettingsAssistant();
         EndLayoutDrag(); _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand();
@@ -327,6 +356,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         LeavePersonalPage();
         if (_externalActive) _external?.Deactivate();
         _externalActive = false;
+        _connectionsEditor?.SetActive(false);
+        _connectionCompatibilityOpened = false;
         _additionalCategory = null;
         _legacyHost.Child = null;
     }
@@ -338,19 +369,71 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _additionalCategory = _category;
         if (PersonalPage) PublishPersonal();
         if (MemoryPage) PublishChatMemory();
-        if (_category == "ai-providers" && _external is not null)
+        if (_category == "ai-providers")
         {
-            _externalActive = true;
-            _external.Activate();
+            if (_connectionOverviewReady) _connectionsEditor?.SetActive(true);
+            if (_external is not null)
+            {
+                _externalActive = true;
+                _external.Activate();
+            }
+            // The old all-connections panel still owns other providers, calendars
+            // and MCP. Its constructor refreshes catalogues, so do not instantiate
+            // it simply by entering the metadata-only native connections editor.
+            PublishConnectionHosts();
+            return;
         }
-        if (_legacyFactory is not null && LegacySection(_category) is { } section)
-        {
-            _legacy ??= _legacyFactory();
-            var extensionScope = _category switch { "ai-plugins" => "actions", "ai-skills" => "skills", _ => null };
-            _legacy.ShowAtlasSection(section, extensionScope);
-            _legacyHost.Child = _legacy;
-        }
+        ShowLegacySection();
+        PublishConnectionHosts();
     }
+
+    private void ShowLegacySection()
+    {
+        if (_legacyFactory is null || LegacySection(_category) is not { } section) return;
+        _legacy ??= _legacyFactory();
+        var extensionScope = _category switch { "ai-plugins" => "actions", "ai-skills" => "skills", _ => null };
+        _legacy.ShowAtlasSection(section, extensionScope);
+        _legacyHost.Child = _legacy;
+    }
+
+    private void PublishConnectionHosts()
+    {
+        var connections = _category == "ai-providers";
+        _bindings.Set("SettingsModelConnectionsVisible", connections && _connectionsEditor is not null && !_connectionCompatibilityOpened);
+        _bindings.Set("SettingsModelConnectionsUnavailable", connections && _connectionsEditor is null &&
+            !_connectionCompatibilityOpened);
+        _bindings.Set("SettingsConnectionsCompatibilityVisible", connections && _legacyFactory is not null);
+        _bindings.Set("SettingsConnectionsCompatibilityAvailable", connections && _connectionOverviewReady &&
+            _legacyFactory is not null && _connectionsEditor?.IsBusy != true);
+        _bindings.Set("SettingsConnectionsCompatibilityAction", _connectionCompatibilityOpened
+            ? "Back to connection overview" : "Open existing provider and service connections");
+        _bindings.Set("SettingsLegacyOwnerVisible", _legacyFactory is not null && LegacySection(_category) is not null &&
+            (!connections || _connectionCompatibilityOpened) &&
+            !(_category == "security-permissions" && V10Guardian is not null));
+    }
+
+    private void OnConnectionEditorBusyChanged(object? sender, EventArgs args)
+    { if (IsAlive) PublishConnectionHosts(); }
+
+    private Task ToggleConnectionCompatibilityAsync(CancellationToken token) => RunAuthorizedAsync(_ =>
+    {
+        if (_category != "ai-providers" || !_connectionOverviewReady ||
+            _legacyFactory is null || _connectionsEditor?.IsBusy == true)
+            return Task.CompletedTask;
+        _connectionCompatibilityOpened = !_connectionCompatibilityOpened;
+        if (_connectionCompatibilityOpened)
+        {
+            _connectionsEditor?.SetActive(false);
+            ShowLegacySection();
+        }
+        else
+        {
+            _legacyHost.Child = null;
+            _connectionsEditor?.SetActive(true);
+        }
+        PublishConnectionHosts();
+        return Task.CompletedTask;
+    }, token);
 
 
     private void OpenThemeCreator()
@@ -407,6 +490,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when IsLocalGeneralCommand(command) => LocalGeneralActionAvailable(command),
         _ when IsV10SandboxCommand(command) => V10SandboxActionAvailable(command),
         "SettingsReviewPermissions" => _category == "security-permissions" && OpenPermissionReviewAsync is not null,
+        "SettingsConnectionsCompatibility" => _category == "ai-providers" && _connectionOverviewReady &&
+            _legacyFactory is not null && _connectionsEditor?.IsBusy != true,
         _ when IsSpacesStoreCommand(command) => SpacesStoreActionAvailable(command),
         _ when IsV10GuardianCommand(command) => V10GuardianActionAvailable(command),
         _ when IsV10CompactionCommand(command) => V10CompactionActionAvailable(command),
@@ -426,6 +511,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         // its disabled state without turning it into a failure at shutdown.
         if (command.StartsWith("Memory.", StringComparison.Ordinal) && !MemoryAvailable(command))
             return ValueTask.CompletedTask;
+        if (command == "SettingsConnectionsCompatibility" && IsActionAvailable(command) != true)
+            return ValueTask.CompletedTask;
         if (command.StartsWith("Shortcut.", StringComparison.Ordinal))
             return IsActionAvailable(command) == true ? new(HandleShortcutAsync(command, cancellationToken)) : ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
@@ -444,6 +531,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsV10SandboxCommand(command)) return new(RunV10SandboxActionAsync(command, parameter, cancellationToken));
         if (command == "SettingsReviewPermissions")
             return new(RunAuthorizedAsync(OpenPermissionReviewAsync!, cancellationToken));
+        if (command == "SettingsConnectionsCompatibility")
+            return new(ToggleConnectionCompatibilityAsync(cancellationToken));
         if (_dulche is not null && PolicyFor(command) is { } selected)
         {
             return new(_work.RunAsync(async original =>
@@ -862,8 +951,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsCatalogAvailability", item.Availability);
         _bindings.Set("SettingsDulcheLifecycleVisible", _dulche is not null && IsDulcheLifecyclePage);
         _bindings.Set("SettingsDulcheProviderVisible", _external is not null && _category == "ai-providers");
-        _bindings.Set("SettingsLegacyOwnerVisible", _legacyFactory is not null && LegacySection(_category) is not null &&
-            !(_category == "security-permissions" && V10Guardian is not null));
+        PublishConnectionHosts();
         var voiceProfiles = _category == "ai-voice" ? LocalPreferences?.CustomVoiceProfiles : null;
         _bindings.Set("SettingsVoiceProfilesVisible", voiceProfiles is not null);
         _bindings.Set("SettingsVoiceProfilesStatus", voiceProfiles is null ? "" : voiceProfiles.Count == 0
@@ -1346,7 +1434,14 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         await Join(_creator.CloseAndDrainAsync());
         await Join(_accentEditor.CloseAndDrainAsync());
         await Join(_loader.WhenActionsIdleAsync());
-        try { _external?.Dispose(); _legacy?.Dispose(); } catch (Exception cause) { failures.Add(cause); }
+        if (_connectionsEditor is { } connections)
+        {
+            connections.BusyChanged -= OnConnectionEditorBusyChanged;
+            await Join(connections.CloseAndDrainAsync());
+        }
+        try { _external?.Dispose(); _legacy?.Dispose(); }
+        catch (Exception cause) { failures.Add(cause); }
+        _connectionsHost.Child = null;
         ForgetSession();
         _cloud.Dispose();
         _externalHost.Child = null;

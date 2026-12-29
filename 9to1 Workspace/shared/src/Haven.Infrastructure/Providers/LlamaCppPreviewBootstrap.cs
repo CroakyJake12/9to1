@@ -421,8 +421,15 @@ public sealed class LlamaCppPreviewBootstrap
         IProviderConfigurationStore store, LlamaCppLocalEndpointOptions endpoint, CancellationToken cancellationToken)
     {
         if (store is null) return;
-        var existing = await store.GetAsync(LlamaCppModelProviderId, cancellationToken).ConfigureAwait(false);
-        if (existing is not null) return;
+        // A compatibility owner may read existing admissions, but it cannot create a row
+        // through an unconditional upsert after a separate absence observation.
+        if (store is not IProviderConfigurationMutations mutations)
+        {
+            if (await store.GetAsync(LlamaCppModelProviderId, cancellationToken).ConfigureAwait(false) is not null) return;
+            throw new InvalidOperationException("The local provider configuration owner cannot create an exact absent revision.");
+        }
+        var expected = await mutations.ReadSnapshotAsync(LlamaCppModelProviderId, cancellationToken).ConfigureAwait(false);
+        if (expected.Configuration is not null) return;
 
         var representative = $"http://127.0.0.1:{18080}/v1/";
         var configuration = new ProviderConfiguration(
@@ -435,7 +442,17 @@ public sealed class LlamaCppPreviewBootstrap
             AllowCloudFallback: false,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             DateTimeOffset.UtcNow);
-        await store.UpsertAsync(configuration, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await mutations.CreateIfAbsentAsync(expected, configuration, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ProviderConfigurationConflictException)
+        {
+            // Another canonical owner may have installed or explicitly disabled this provider
+            // after the absence observation. Respect that winner; do not retry a write.
+            var current = await mutations.ReadSnapshotAsync(LlamaCppModelProviderId, cancellationToken).ConfigureAwait(false);
+            if (current.Configuration is null) throw;
+        }
     }
 
     /// <summary>Finds the first verified eligible model in the canonical modelctl store. Mirrors the

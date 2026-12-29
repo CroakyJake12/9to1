@@ -8,7 +8,6 @@
  */
 
 using System.Collections.ObjectModel;
-using System.Globalization;
 using Haven.Application;
 using Haven.Core;
 
@@ -69,14 +68,28 @@ public sealed class ModelRoutingSettingsViewModel : ObservableObject
         try
         {
             IsBusy = true;
-            var configurations = await _configurations.GetAllAsync(CancellationToken.None);
-            Items.Clear();
-            foreach (var configuration in configurations.OrderByDescending(item => item.IsLocal).ThenBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase))
-                Items.Add(new ProviderRoutingSettingsItemViewModel(configuration));
-            Status = $"{Items.Count} provider routing polic{(Items.Count == 1 ? "y" : "ies")} available.";
+            if (_configurations is IProviderConfigurationMutations mutations)
+            {
+                var configurations = await mutations.ReadAllSnapshotsAsync(CancellationToken.None);
+                Items.Clear();
+                foreach (var snapshot in configurations)
+                    if (snapshot.Configuration is not null)
+                        Items.Add(new ProviderRoutingSettingsItemViewModel(snapshot.Configuration) { Snapshot = snapshot });
+                Status = $"{Items.Count} provider routing polic{(Items.Count == 1 ? "y" : "ies")} available.";
+            }
+            else
+            {
+                var configurations = await _configurations.GetAllAsync(CancellationToken.None);
+                Items.Clear();
+                foreach (var configuration in configurations.OrderByDescending(item => item.IsLocal).ThenBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase))
+                    Items.Add(new ProviderRoutingSettingsItemViewModel(configuration));
+                Status = "Routing policies are read-only: this configuration owner cannot compare and save an exact revision.";
+            }
         }
         catch (Exception ex)
         {
+            // Prior input may remain visible, but it is no longer an observed current revision.
+            foreach (var item in Items) item.Snapshot = null;
             Status = "Could not load routing policies: " + ex.Message;
         }
         finally
@@ -95,31 +108,28 @@ public sealed class ModelRoutingSettingsViewModel : ObservableObject
         {
             item.IsBusy = true;
             item.Status = "Saving…";
-            var metadata = new Dictionary<string, string>(item.Configuration.Metadata, StringComparer.OrdinalIgnoreCase);
-            SetOrRemove(metadata, "fallback-chain", item.FallbackChain);
-            SetPrice(metadata, "input-price-per-million", item.InputPricePerMillion);
-            SetPrice(metadata, "output-price-per-million", item.OutputPricePerMillion);
-            SetPrice(metadata, "cached-price-per-million", item.CachedPricePerMillion);
-            SetPrice(metadata, "reasoning-price-per-million", item.ReasoningPricePerMillion);
-            var currency = item.PricingCurrency.Trim().ToUpperInvariant();
-            if (currency.Length is not (0 or 3) || currency.Any(character => !char.IsLetter(character)))
-                throw new InvalidOperationException("Pricing currency must be a three-letter code such as GBP or USD.");
-            SetOrRemove(metadata, "pricing-currency", currency);
-            var saved = item.Configuration with
-            {
-                AllowCloudFallback = item.AllowCloudFallback,
-                Metadata = metadata,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
-            await _configurations.UpsertAsync(saved, CancellationToken.None);
-            item.Configuration = saved;
+            if (_configurations is not IProviderConfigurationMutations mutations || item.Snapshot is not { } expected)
+                throw new InvalidOperationException("This configuration owner does not support an exact revision save.");
+            if (!Items.Contains(item) || item.Configuration != expected.Configuration)
+                throw new ProviderConfigurationConflictException();
+            var saved = await mutations.UpdateRoutingAsync(expected, new ProviderRoutingPolicyPatch(
+                item.AllowCloudFallback, item.FallbackChain, item.InputPricePerMillion, item.OutputPricePerMillion,
+                item.CachedPricePerMillion, item.ReasoningPricePerMillion, item.PricingCurrency), CancellationToken.None);
+            item.Snapshot = saved;
+            item.Configuration = saved.Configuration ?? throw new InvalidOperationException("The saved provider row is unavailable.");
             item.Status = item.AllowCloudFallback
                 ? "Saved. Cloud fallback is permitted only before output or tool side effects."
                 : "Saved. This provider will not fall back from local to cloud.";
             Status = $"Saved routing and pricing for {item.DisplayName}.";
         }
+        catch (ProviderConfigurationConflictException ex)
+        {
+            item.Status = ex.Message;
+            Status = "Routing settings changed elsewhere. Your unsaved edits remain here until you refresh.";
+        }
         catch (Exception ex)
         {
+            if (ex is ProviderConfigurationRecoveryException) item.Snapshot = null;
             item.Status = "Save failed: " + ex.Message;
             Status = $"Could not save {item.DisplayName}.";
         }
@@ -127,32 +137,6 @@ public sealed class ModelRoutingSettingsViewModel : ObservableObject
         {
             item.IsBusy = false;
         }
-    }
-
-    /// <summary>
-    /// Performs the set price step owned by this component.
-    /// </summary>
-    private static void SetPrice(IDictionary<string, string> metadata, string key, string value)
-    {
-        var trimmed = value.Trim();
-        if (trimmed.Length == 0)
-        {
-            metadata.Remove(key);
-            return;
-        }
-        if (!decimal.TryParse(trimmed, NumberStyles.Number, CultureInfo.InvariantCulture, out var price) || price < 0)
-            throw new InvalidOperationException("Token prices must be non-negative numbers using a dot for decimals.");
-        metadata[key] = price.ToString(CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// Performs the set or remove step owned by this component.
-    /// </summary>
-    private static void SetOrRemove(IDictionary<string, string> metadata, string key, string value)
-    {
-        var trimmed = value.Trim();
-        if (trimmed.Length == 0) metadata.Remove(key);
-        else metadata[key] = trimmed;
     }
 }
 
@@ -219,6 +203,7 @@ public sealed class ProviderRoutingSettingsItemViewModel : ObservableObject
     /// Gets or updates configuration, the bindable or domain state represented by this property.
     /// </summary>
     public ProviderConfiguration Configuration { get => _configuration; set => SetProperty(ref _configuration, value); }
+    internal ProviderConfigurationSnapshot? Snapshot { get; set; }
     /// <summary>
     /// Gets or updates id, the bindable or domain state represented by this property.
     /// </summary>
