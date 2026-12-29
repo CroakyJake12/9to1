@@ -816,7 +816,7 @@ public sealed partial class ChatSpacePage
         var showSwarmLeader = _mode == ChatConversationMode.Swarm && _leaderMember is not null;
         var hasEligibleChoices = _eligibleChoices.Count > 0;
         var emptyReason = _catalogueNotice
-            ?? _catalogue?.Availability.Select(item => item.Reason).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
+            ?? _catalogue?.HostCapabilities.Select(item => item.Reason).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
             ?? "No assistants are configured for this conversation yet. Choose enabled assistants or open Edit roster.";
         var setupSummary = _modeNotice ?? (_controller.State.Conversation is null
             ? "Open or start a saved chat before saving a Team or Swarm roster."

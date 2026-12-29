@@ -210,7 +210,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
                 SetCatalogue("Eligible Assistants:\n" + string.Join("\n", eligible));
                 return;
             }
-            var reason = catalogue.Availability
+            var reason = catalogue.HostCapabilities
                 .Select(item => item.Reason)
                 .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
             SetCatalogue(reason ?? "No eligible Assistants in the catalogue.");
@@ -314,7 +314,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         ChatCoordinationSnapshot? updatedSnapshot = null;
         try
         {
-            if (bound is { } targetConversation && targetConversation == _conversationId &&
+            if (draft.ConversationId is { } targetConversation && targetConversation == _conversationId &&
                 _readCoordination is not null && _saveCoordination is not null)
             {
                 var expected = _boundSnapshot is { } current && current.Conversation.Id == targetConversation
