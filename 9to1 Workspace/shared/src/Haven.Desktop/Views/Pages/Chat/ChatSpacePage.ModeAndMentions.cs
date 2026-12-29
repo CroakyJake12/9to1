@@ -52,36 +52,56 @@ internal static class ChatMentionHelper
         return $"{prefix}@{displayName} ";
     }
 
-    /// <summary>Resolves explicit <c>@DisplayName</c> mentions against the admitted roster only,
-    /// matching longest display names first with whitespace/punctuation boundaries.</summary>
+    private const string AmbiguousName = "Several members share that name. Use a unique assistant name before sending.";
+    internal const string UnknownName = "Choose a roster member or remove the unmatched @mention.";
+
+    // An invalid address must never look like an undirected message to a caller.
     internal static IReadOnlyList<string> ResolveDirectedMentions(string? draft, CollaborativeConversation roster)
     {
-        if (string.IsNullOrWhiteSpace(draft) || roster.Participants.Count == 0) return [];
+        var (ids, refusal) = ReadAddresses(draft, roster.Participants);
+        return refusal is null ? ids : throw new InvalidOperationException(refusal);
+    }
+
+    internal static (IReadOnlyList<string> Ids, string? Refusal) ReadAddresses(
+        string? draft, IReadOnlyList<CollaborativeParticipant> members)
+    {
+        if (string.IsNullOrEmpty(draft) || !draft.Contains('@')) return ([], null);
         var matched = new List<string>();
-        var ordered = roster.Participants
-            .Where(p => !string.IsNullOrWhiteSpace(p.DisplayName))
-            .OrderByDescending(p => p.DisplayName.Length)
-            .ToArray();
         for (var i = 0; i < draft.Length; i++)
         {
-            if (draft[i] != '@') continue;
-            if (i > 0 && !char.IsWhiteSpace(draft[i - 1])) continue;
+            if (draft[i] != '@' || (i > 0 && !char.IsWhiteSpace(draft[i - 1]))) continue;
             var remaining = draft.AsSpan(i + 1);
-            foreach (var participant in ordered)
+            if (remaining.IsWhiteSpace()) return ([], UnknownName);
+            if (char.IsWhiteSpace(remaining[0])) continue; // e.g. "meet @ noon"
+
+            CollaborativeParticipant? best = null;
+            var ambiguous = false;
+            foreach (var member in members)
             {
-                if (!remaining.StartsWith(participant.DisplayName.AsSpan(), StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var endIdx = participant.DisplayName.Length;
-                if (endIdx < remaining.Length && char.IsLetterOrDigit(remaining[endIdx]))
-                    continue;
-                if (!matched.Contains(participant.ParticipantId, StringComparer.Ordinal))
-                    matched.Add(participant.ParticipantId);
-                i += endIdx;
-                break;
+                var name = member.DisplayName;
+                if (string.IsNullOrWhiteSpace(name) ||
+                    !remaining.StartsWith(name.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                    ContinuesName(remaining[name.Length..])) continue;
+                if (best is null || name.Length > best.DisplayName.Length)
+                {
+                    best = member;
+                    ambiguous = false;
+                }
+                else if (name.Length == best.DisplayName.Length && member.ParticipantId != best.ParticipantId)
+                    ambiguous = true;
             }
+            if (best is null) return ([], UnknownName);
+            if (ambiguous) return ([], AmbiguousName);
+            if (!matched.Contains(best.ParticipantId, StringComparer.Ordinal))
+                matched.Add(best.ParticipantId);
+            i += best.DisplayName.Length;
         }
-        return matched;
+        return (matched, null);
     }
+
+    private static bool ContinuesName(ReadOnlySpan<char> suffix) =>
+        !suffix.IsEmpty && (char.IsLetterOrDigit(suffix[0]) || suffix[0] is '_' or '@' ||
+            ((suffix[0] is '.' or '-') && suffix.Length > 1 && char.IsLetterOrDigit(suffix[1])));
 }
 
 public sealed partial class ChatSpacePage
@@ -788,6 +808,16 @@ public sealed partial class ChatSpacePage
         var active = ChatMentionHelper.ExtractActiveQuery(draft);
         var match = _mentionSuggestions.FirstOrDefault(item => string.Equals(item.Id, participantId, StringComparison.Ordinal));
         if (active is null || match is null) return;
+        // A completion writes text only. It cannot disambiguate two identical names.
+        var (ids, refusal) = ChatMentionHelper.ReadAddresses("@" + match.DisplayName, _activeRoster?.Participants ?? []);
+        if (refusal is not null || ids.Count != 1 || ids[0] != participantId)
+        {
+            _dismissedMentionDraft = draft;
+            ClearMentionSuggestions();
+            _bindings.Refresh();
+            _bindings.ExplainSendRefusal(refusal ?? ChatMentionHelper.UnknownName);
+            return;
+        }
         var updated = ChatMentionHelper.ReplaceActiveQuery(draft, active.Value, match.DisplayName);
         var caretTarget = active.Value.AtIndex + match.DisplayName.Length + 2;
         _dismissedMentionDraft = null;
@@ -966,31 +996,57 @@ public sealed partial class ChatSpacePage
         }).GetTask().Unwrap().ConfigureAwait(false);
     }
 
-    private (IReadOnlyList<string>? Directed, bool ToAll) ResolveCollaborativeTargets(
-        CollaborativeConversation collaboration, object? explicitParameter)
+    private sealed record DeliveryTargets(IReadOnlyList<string>? Directed, bool ToAll,
+        string Label, string AccessibleName, string? Refusal = null)
     {
-        if (explicitParameter is string text && text.Trim().Length > 0)
-        {
-            var csv = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return (csv, false);
-        }
-        var canonicalMode = collaboration.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader &&
-                            !string.IsNullOrWhiteSpace(collaboration.LeaderParticipantId)
-            ? ChatConversationMode.Swarm
-            : ChatConversationMode.Team;
-        if (_mode != canonicalMode || (_coordination is not null && _coordination.IsSingleModel))
-            throw new InvalidOperationException(
-                $"This conversation's saved roster is configured for {canonicalMode}, not {_mode}. Save the roster before sending.");
-        var mentions = ChatMentionHelper.ResolveDirectedMentions(_controller.State.Composer.Draft, collaboration);
-        if (mentions.Count > 0)
-            return (mentions, false);
+        public static DeliveryTargets Blocked(string reason) => new(null, false, "Check recipient", reason, reason);
+    }
+
+    private DeliveryTargets ResolveCollaborativeTargets(ChatSpaceViewState state, object? explicitParameter)
+    {
+        const string saveRoster = "Choose and save the roster before sending.";
+        if (_draftDirty || !IsModeAlignedWithSavedRoster ||
+            _coordination is not { IsSingleModel: false, Roster: not null } shown ||
+            shown.Conversation.Id != state.Conversation?.Id || shown.BranchId != state.Conversation?.CurrentBranchId ||
+            _activeRoster is not { } roster)
+            return DeliveryTargets.Blocked(saveRoster);
+        try { shown.DemandRoster(roster); }
+        catch (InvalidOperationException) { return DeliveryTargets.Blocked(saveRoster); }
+
+        var members = roster.Participants;
+        var lead = roster.LeaderParticipantId;
         if (_mode == ChatConversationMode.Swarm)
         {
-            if (string.IsNullOrWhiteSpace(collaboration.LeaderParticipantId))
-                throw new InvalidOperationException("Select a lead coordinator for Swarm mode before sending, or switch to Team mode.");
-            return ([collaboration.LeaderParticipantId], false);
+            if (roster.CoordinationMode != CollaborativeCoordinationMode.DesignatedLeader ||
+                string.IsNullOrWhiteSpace(lead) || !members.Any(p => p.ParticipantId == lead))
+                return DeliveryTargets.Blocked("Choose and save a Swarm lead before sending.");
         }
-        return (null, true);
+        else if (_mode != ChatConversationMode.Team || roster.CoordinationMode != CollaborativeCoordinationMode.Automatic)
+            return DeliveryTargets.Blocked(saveRoster);
+
+        var (ids, refusal) = ChatMentionHelper.ReadAddresses(state.Composer.Draft, members);
+        if (refusal is not null) return DeliveryTargets.Blocked(refusal);
+        if (explicitParameter is not null)
+        {
+            const string checkMembers = "Check the selected recipients against the saved roster and @mentions.";
+            if (explicitParameter is not string csv) return DeliveryTargets.Blocked(checkMembers);
+            var selected = csv.Split(',', StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToArray();
+            if (selected.Any(id => id.Length == 0 || !members.Any(p => p.ParticipantId == id)) ||
+                (ids.Count > 0 && !selected.ToHashSet(StringComparer.Ordinal).SetEquals(ids)))
+                return DeliveryTargets.Blocked(checkMembers);
+            ids = selected;
+        }
+        if (ids.Count == 0)
+            return _mode == ChatConversationMode.Team
+                ? new(null, true, "Send to team", "Send this message to the whole team")
+                : new([lead!], false, "Send to lead", "Send this message to the lead coordinator");
+
+        var names = ids.Select(id => members.First(p => p.ParticipantId == id).DisplayName).ToArray();
+        if (names.Length > 1)
+            return new(ids, false, $"Send to {names.Length}", $"Send this message to {string.Join(", ", names)}");
+        var name = new System.Globalization.StringInfo(names[0]);
+        var shortName = name.LengthInTextElements > 10 ? name.SubstringByTextElements(0, 9) + "…" : names[0];
+        return new(ids, false, $"Send to {shortName}", $"Send this message to {names[0]}");
     }
 
     private bool? IsModeExtensionAvailable(string command) => command switch
@@ -1093,12 +1149,8 @@ public sealed partial class ChatSpacePage
             "Mode.IsCollaborative" => isCollaborative,
             "Mode.CanSend" => isCollaborative && aligned && _controller.State.Conversation is not null &&
                 !_controller.State.IsSafetyLocked && _controller.State.Composer.CanSend,
-            "Mode.SendLabel" => _mode == ChatConversationMode.Swarm ? "Send to lead" : "Send to team",
-            "Mode.SendAccessibleName" => !aligned
-                ? "Sending is disabled until the saved roster matches the selected mode"
-                : _mode == ChatConversationMode.Swarm
-                    ? "Send this message to the lead coordinator or mentioned workers"
-                    : "Send this message to the team or mentioned members",
+            "Mode.SendLabel" => ResolveCollaborativeTargets(_controller.State, null).Label,
+            "Mode.SendAccessibleName" => ResolveCollaborativeTargets(_controller.State, null).AccessibleName,
             "Mode.SetupTitle" => _mode == ChatConversationMode.Swarm ? "Swarm setup" : "Team setup",
             "Mode.SetupSummary" => setupSummary,
             "EmptyState.Visible" => isCollaborative && !showPanel && hasNoMessages,

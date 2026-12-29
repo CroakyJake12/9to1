@@ -314,9 +314,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     public bool TryGetItemValue(object item, string path, out object? value) => _bindings.TryGetItemValue(item, path, out value);
     public bool TrySetItemValue(object item, string path, object? value) => _bindings.TrySetItemValue(item, path, value);
 
-    private string? DeliveryRefusal()
+    private string? DeliveryRefusal() => ReviewDelivery(_controller.State, null, out _);
+
+    private string? ReviewDelivery(ChatSpaceViewState state, object? parameter, out DeliveryTargets? targets)
     {
-        var state = _controller.State;
+        targets = null;
         if (state.IsLoading || _savingCoordination) return "Wait for the chat to finish opening or saving.";
         if (state.IsSafetyLocked) return "This chat is locked.";
         if (state.Composer.IsEditing) return null;
@@ -324,10 +326,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             return "Review or remove the unavailable tools before sending.";
         if (_mode != ChatConversationMode.SingleModel)
         {
-            if (_draftDirty || !IsModeAlignedWithSavedRoster ||
-                _coordination is not { IsSingleModel: false } shown || shown.Conversation.Id != state.Conversation?.Id ||
-                shown.BranchId != state.Conversation?.CurrentBranchId)
-                return "Choose and save the roster before sending.";
+            targets = ResolveCollaborativeTargets(state, parameter);
+            if (targets.Refusal is { } reason) return reason;
             if (state.Composer.IsSending) return "Wait for the team to finish before sending again.";
             if (string.IsNullOrWhiteSpace(state.Composer.Draft) && state.Composer.Attachments.Count > 0)
                 return "Add a message so the team knows what to do with the attachment.";
@@ -344,11 +344,22 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
-        if (IsActionAvailable(command) != true)
-            throw new InvalidOperationException($"Chat Space command '{command}' is unavailable.");
-
         long generation;
         lock (_gate) generation = _generation;
+        if (IsActionAvailable(command) != true)
+        {
+            var state = _controller.State;
+            if ((command is "chat.send" or "chat.send-collaborative") && IsCurrent(generation) &&
+                ReferenceEquals(state, _bindings.Snapshot) &&
+                ReviewDelivery(state, parameter, out var targets) is { } reason &&
+                targets?.Refusal is not null)
+            {
+                _bindings.ExplainSendRefusal(reason);
+                return;
+            }
+            throw new InvalidOperationException($"Chat Space command '{command}' is unavailable.");
+        }
+
         await _work.RunAsync(async original =>
         {
             original.BindPublicationGuard(() => IsCurrent(generation));
@@ -410,19 +421,21 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 {
                     // The main composer (Enter and arrow) and the roster action have
                     // one delivery decision. Never treat an unconfirmed team as Single.
-                    if (DeliveryRefusal() is { } reason)
+                    var state = _controller.State;
+                    if (ReviewDelivery(state, parameter, out var targets) is { } reason)
                     {
                         _bindings.ExplainSendRefusal(reason);
                         break;
                     }
                     if (command == "chat.send" &&
-                        (_controller.State.Composer.IsEditing || _mode == ChatConversationMode.SingleModel))
+                        (state.Composer.IsEditing || _mode == ChatConversationMode.SingleModel))
                     {
                         await original.AwaitAsync(InvokeOriginalSource(() =>
                             _controller.SendFromOriginalAsync(original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
                         break;
                     }
-                    if (_controller.State.Composer.IsEditing || _mode == ChatConversationMode.SingleModel ||
+                    if (targets is null || !ReferenceEquals(state, _controller.State) ||
+                        _mode == ChatConversationMode.SingleModel ||
                         _coordination is not { IsSingleModel: false, Roster: not null } shown ||
                         _activeRoster is not { } collaboration)
                     {
@@ -430,9 +443,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                         break;
                     }
                     shown.DemandRoster(collaboration);
-                    var (directed, toAll) = ResolveCollaborativeTargets(collaboration, parameter);
                     await original.AwaitAsync(InvokeOriginalSource(() =>
-                        _controller.SendCollaborativeFromOriginalAsync(collaboration, directed, toAll,
+                        _controller.SendCollaborativeFromOriginalAsync(collaboration, targets.Directed, targets.ToAll,
                             original.RunAcceptedSourceCallback, token, shown))).ConfigureAwait(false);
                 }
                 break;
