@@ -131,19 +131,6 @@ public sealed partial class BrowseChrome
     private void RetainAppSource(Task source, ContentTransition? fence = null)
     { lock (_nativeSourceGate) { (fence ?? _executingContentTransition.Value)?.Retained.Add(source); _originalNativeSources.RemoveAll(task => task.IsCompletedSuccessfully && !_contractSources.Contains(task)); PruneAdmissionRefusalsLocked(_originalNativeSources); _originalNativeSources.Add(source); } }
 
-    private Task<BrowseChromeSnapshot> RetainNativeAdmission(Func<Task<BrowseChromeSnapshot>> operation, CancellationToken token)
-    {
-        ThrowIfCannotAccept(); token.ThrowIfCancellationRequested();
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var original = RunNativeAdmissionAsync(start.Task, operation);
-        RetainAppSource(original); start.SetResult(); return original;
-    }
-    private async Task<BrowseChromeSnapshot> RunNativeAdmissionAsync(Task start, Func<Task<BrowseChromeSnapshot>> operation)
-    {
-        await start.ConfigureAwait(false); ThrowIfCannotAccept();
-        return await operation().ConfigureAwait(false);
-    }
-
     private async Task<AppContentOwner?> InitializeAppOwnerAsync(TabRuntime tab, AppContentAddress address, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

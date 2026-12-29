@@ -1562,15 +1562,6 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return System.Globalization.CultureInfo.CurrentUICulture.TextInfo.ToTitleCase(tab.Address.Authority);
     }
 
-    private static string SurfaceAddress(AppContentAddress address) =>
-        (address.Namespace switch
-        {
-            AppContentNamespace.Browse => "browse",
-            AppContentNamespace.Cui => "cui",
-            AppContentNamespace.NativeApp => "9to1",
-            _ => string.Empty
-        }) + "://" + address.Authority;
-
     /// <summary>Retains the real deferred focus operation with the scene's other UI sources.</summary>
     internal Task FocusFindControlAsync(Action focus)
     {

@@ -24,15 +24,6 @@ public sealed partial class BrowseChrome
         return Publish();
     }
 
-    private Task<BrowseChromeSnapshot> NavigateNativePageAsync(BrowserNativePage page, CancellationToken token) =>
-        RetainContentTransition(async () =>
-        {
-            var tab = SelectedRuntime();
-            tab.NavigationCancellation?.Cancel(); ++tab.NavigationGeneration;
-            await ReplaceAppContentAsync(tab, AppContentAddress.Parse(BrowserNativePages.Address(page).AbsoluteUri), token).ConfigureAwait(false);
-            _status = tab.Status; return Publish();
-        }, token);
-
     private static void ApplyNativePage(TabRuntime tab, BrowserNativePage page)
     {
         tab.NativePage = page;
