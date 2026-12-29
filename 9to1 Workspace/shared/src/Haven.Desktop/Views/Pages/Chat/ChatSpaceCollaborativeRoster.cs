@@ -30,7 +30,10 @@ public static class ChatSpaceCollaborativeRoster
     /// admission; it never becomes Automatic fan-out. An Automatic team with
     /// no eligible member returns null rather than widening to every Assistant.</summary>
     public static CollaborativeConversation? Build(Guid conversationId, AssistantCatalogueObservation catalogue,
-        AssistantTeam team)
+        AssistantTeam team) => Build(conversationId, catalogue, team, null);
+
+    internal static CollaborativeConversation? Build(Guid conversationId, AssistantCatalogueObservation catalogue,
+        AssistantTeam team, Func<AssistantDefinitionSnapshot, IEnumerable<string>>? currentTools)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
         ArgumentNullException.ThrowIfNull(team);
@@ -46,7 +49,7 @@ public static class ChatSpaceCollaborativeRoster
         var participants = team.ParticipantIds
             .Distinct(StringComparer.Ordinal)
             .Where(eligible.ContainsKey)
-            .Select(id => Map(eligible[id]))
+            .Select(id => Map(eligible[id], currentTools?.Invoke(eligible[id])))
             .ToArray();
         var designated = team.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader;
         if (designated && (string.IsNullOrWhiteSpace(team.LeaderParticipantId) ||
@@ -118,7 +121,9 @@ public static class ChatSpaceCollaborativeRoster
     private static string ParticipantKey(AssistantDefinitionSnapshot definition) =>
         $"{definition.Identity.NamespaceId}:{definition.Identity.DefinitionId}";
 
-    private static CollaborativeParticipant Map(AssistantDefinitionSnapshot definition)
+    private static CollaborativeParticipant Map(AssistantDefinitionSnapshot definition) => Map(definition, null);
+
+    private static CollaborativeParticipant Map(AssistantDefinitionSnapshot definition, IEnumerable<string>? tools)
     {
         var configuration = definition.Configuration;
         var instructions = FirstNonBlank(configuration.Instructions, configuration.Purpose, configuration.Description, configuration.Role);
@@ -128,7 +133,7 @@ public static class ChatSpaceCollaborativeRoster
             string.IsNullOrWhiteSpace(configuration.Role) ? definition.Kind.ToString() : configuration.Role,
             instructions,
             $"assistant:{definition.Identity.NamespaceId}:{definition.Identity.DefinitionId}",
-            configuration.ToolIds,
+            tools ?? configuration.ToolIds,
             modelId: configuration.Model.ModelId);
     }
 

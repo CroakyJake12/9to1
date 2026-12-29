@@ -10,13 +10,15 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
     internal IReadOnlyList<ActiveCapability> Capabilities { get; } =
         Array.AsReadOnly(sources.Select(ActiveCapability.FromDefinition).ToArray());
 
+    internal static CapabilityPlatform CurrentPlatform => OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
+        OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux;
+
     internal static async Task<ChatToolSelection> CaptureAsync(CapabilityRegistryService registry,
         IReadOnlyCollection<ActiveCapability> available, IReadOnlyCollection<ActiveCapability> selected,
         IReadOnlySet<ToolCapability> requested, bool clock, OriginalSpacePolicySnapshot? space,
-        CancellationToken token)
+        CancellationToken token, CapabilityOriginalCatalogueObservation? original = null)
     {
-        var platform = OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
-            OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux;
+        var platform = CurrentPlatform;
         var policy = space?.Policy;
         var mayUseConnections = policy is null || policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed &&
             !policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.ConnectedApp) &&
@@ -39,7 +41,7 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         }).ToHashSet();
         if (requestedSources.Count == 0 || RuntimeSafetyState.IsSafeMode || space?.CapturedContext is not null)
             return new(registry, platform, []);
-        var catalogue = await registry.DiscoverAsync(platform, token).ConfigureAwait(false);
+        var catalogue = await CurrentCatalogueAsync(registry, platform, original, token).ConfigureAwait(false);
         var admitted = catalogue.Where(item => item.IsEnabled && item.IsAgentUsable &&
             item.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
             requestedSources.Contains(ActiveCapability.FromDefinition(item)) &&
@@ -89,13 +91,23 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         return response with { ToolCalls = verified.AsReadOnly() };
     }
 
+    private static Task<IReadOnlyList<CapabilityDefinition>> CurrentCatalogueAsync(CapabilityRegistryService registry,
+        CapabilityPlatform platform, CapabilityOriginalCatalogueObservation? original, CancellationToken token)
+    {
+        if (original is null) return registry.DiscoverAsync(platform, token);
+        token.ThrowIfCancellationRequested();
+        if (!registry.IsIssuedOriginalCatalogue(original) || original.Platform != platform)
+            throw new UnauthorizedAccessException("The current profile does not own these tool selections.");
+        return Task.FromResult(original.Definitions);
+    }
+
     internal async Task ValidateAsync(Conversation conversation, ChatMessage input,
-        IConversationBranchInvocation? branch, CancellationToken token)
+        IConversationBranchInvocation? branch, CancellationToken token, CapabilityOriginalCatalogueObservation? original = null)
     {
         token.ThrowIfCancellationRequested();
         if (RuntimeSafetyState.IsSafeMode || sources.Count == 0)
             throw new InvalidOperationException("Tools are no longer available for this message.");
-        var current = await registry.DiscoverAsync(platform, token).ConfigureAwait(false);
+        var current = await CurrentCatalogueAsync(registry, platform, original, token).ConfigureAwait(false);
         if (sources.Any(source => !current.Contains(source)))
             throw new InvalidOperationException("The selected tools changed. Review the current tools and ask again.");
         if (!conversation.IsTemporary)

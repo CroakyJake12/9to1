@@ -33,27 +33,9 @@ public sealed class HavenChatSpaceTurnExecutor(
     private readonly ICapabilityRepository? _capabilities = capabilities;
     private readonly IMessageAttachmentService? _attachments = attachments;
 
-    public Task<CollaborativeConversation> ResolveRosterAsync(Conversation conversation, AssistantTeam roster,
-        CancellationToken token)
-    {
-        if (conversation.Id != roster.ConversationId || conversation.IsArchived || conversation.IsTemporary)
-            throw new InvalidOperationException("Select the current saved Chat roster.");
-#if !ANDROID
-        if (global::Avalonia.Application.Current is global::Haven.Desktop.App app)
-            return ResolveCurrentAsync(app);
-
-        async Task<CollaborativeConversation> ResolveCurrentAsync(global::Haven.Desktop.App current)
-        {
-            var catalogue = await current.ReadChatRosterAsync(token).ConfigureAwait(false);
-            var active = ChatSpaceCollaborativeRoster.Build(conversation.Id, catalogue, roster);
-            if (active is null || active.Participants.Count != roster.ParticipantIds.Count ||
-                active.CoordinationMode != roster.CoordinationMode || active.LeaderParticipantId != roster.LeaderParticipantId)
-                throw new InvalidOperationException("A selected assistant is unavailable. Choose enabled assistants for this roster.");
-            return active;
-        }
-#endif
-        throw new InvalidOperationException("A current Home Assistants catalogue is required to select a roster.");
-    }
+    public async Task<CollaborativeConversation> ResolveRosterAsync(Conversation conversation, AssistantTeam roster,
+        CancellationToken token) => (await _sessions.ResolveTeamRosterAsync(conversation, roster, token)
+            .ConfigureAwait(false)).Conversation;
 
     public async Task ExecuteAsync(ChatSpaceTurnRequest request, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
@@ -112,35 +94,24 @@ public sealed class HavenChatSpaceTurnExecutor(
         if (originalRefusal is not null) throw new InvalidOperationException(originalRefusal);
     }
 
-    /// <summary>Collaborative turn through the canonical chat service. Participant execution,
-    /// eligible-context construction and per-message persistence stay in
-    /// <see cref="ChatSessionService.SendCollaborativeAsync"/>; this adapter only forwards the
-    /// admitted request (the backend has already rechecked membership/branch/safety/model
-    /// policy), resolves the same capability selection as an ordinary send, and applies the
-    /// user's generation preferences and tool permissions plus the request's conversation
-    /// tool grant/workspace root, so per-participant tool execution uses the identical
-    /// availability rules. No per-message progress is fabricated here: the Spaces controller
-    /// refreshes from the canonical repository after the turn, showing exactly the persisted
-    /// attributed messages.</summary>
+    /// <summary>Both composer modes use the same admitted input and progress
+    /// callbacks. Attachment text is request context, never saved as user text.</summary>
     public async Task<CollaborativeTurnOutcome> ExecuteCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
         CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(collaboration);
-        var activeCapabilities = await ResolveActiveCapabilitiesAsync(
-            request.Conversation, request.ActionMode, cancellationToken).ConfigureAwait(false);
-        return await _sessions.SendCollaborativeAsync(request.Conversation, collaboration, request.Prompt, request.Model,
-            _preferences.DefaultEffort,
-            conversationToolGrant: request.ToolGrant,
-            directedParticipantIds: request.DirectedParticipantIds,
-            directedToAllAgents: request.DirectedToAllAgents,
-            generationOptions: _preferences.GenerationOptions,
-            workspaceRoot: request.WorkspaceRoot,
-            capabilities: activeCapabilities,
-            filePermission: _preferences.FilePermission,
-            commandPermission: _preferences.CommandPermission,
-            browserPermission: _preferences.BrowserPermission,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var coordination = request.Coordination ?? throw new InvalidOperationException("Open the saved roster first.");
+        coordination.DemandRoster(collaboration);
+        var ids = Array.AsReadOnly(request.AttachmentIds.ToArray());
+        var (context, images) = await ResolveAttachmentsAsync(new ChatSpaceTurnRequest(request.Conversation, "",
+            request.Model, ids, BranchId: request.BranchId), cancellationToken).ConfigureAwait(false);
+        var turn = new ChatTeamTurn(coordination, ids, context.Trim(), images, request.ActionMode,
+            request.EligibleModels, request.InputAccepted, progress);
+        return await _sessions.SendCollaborativeOnBranchAsync(turn, request.Prompt, request.Model,
+            _preferences.DefaultEffort, request.ToolGrant, request.DirectedParticipantIds, request.DirectedToAllAgents,
+            _preferences.GenerationOptions, _preferences.FilePermission, _preferences.CommandPermission,
+            _preferences.BrowserPermission, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Supervised assignment execution through the canonical chat service, with the

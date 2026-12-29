@@ -164,11 +164,14 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
     private async Task<ModelDescriptor> RequireEligibleModelAsync(ModelDescriptor selected, CancellationToken cancellationToken)
     {
         var inventory = await GetModelInventoryAsync(cancellationToken).ConfigureAwait(false);
-        return inventory.Models.SingleOrDefault(item => item.Name.Equals(selected.Name, StringComparison.Ordinal) &&
+        return RequireEligibleModel(inventory, selected);
+    }
+
+    private static ModelDescriptor RequireEligibleModel(ChatSpaceModelInventory inventory, ModelDescriptor selected) =>
+        inventory.Models.SingleOrDefault(item => item.Name.Equals(selected.Name, StringComparison.Ordinal) &&
             (selected.ProviderIdentity is null || selected.ProviderIdentity == item.ProviderIdentity))
             ?? throw new InvalidOperationException("The selected model is no longer available in the governed inventory." +
                 (inventory.PolicyNotice is null ? string.Empty : " " + inventory.PolicyNotice));
-    }
 
     private async Task RequireCurrentModelPolicyAsync(ModelDescriptor model, CancellationToken cancellationToken)
     {
@@ -355,7 +358,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
     /// exactly — membership, current branch, safety, eligible model and Space model policy are
     /// rechecked after every await — then delegates execution to the turn executor, which owns
     /// participant execution through the canonical chat service. Collaborative turns are
-    /// text-only on this path; attachments are not part of the request contract.</summary>
+    /// bound to their exact saved roster, branch and pending attachments.</summary>
     public async Task<CollaborativeTurnOutcome> SendCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
         CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
     {
@@ -366,13 +369,24 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
         RequireCurrentBranch(actual, request.BranchId);
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-send", cancellationToken).ConfigureAwait(false);
-        var model = await RequireEligibleModelAsync(request.Model, cancellationToken).ConfigureAwait(false);
+        var inventory = await GetModelInventoryAsync(cancellationToken).ConfigureAwait(false);
+        var model = RequireEligibleModel(inventory, request.Model);
         actual = await GetConversationAsync(request.Conversation.Id, cancellationToken).ConfigureAwait(false);
         RequireCurrentBranch(actual, request.BranchId);
         await EnsureMayActAsync(actual.Conversation.Id, "chat.collaborative-send", cancellationToken).ConfigureAwait(false);
         await RequireCurrentModelPolicyAsync(model, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return await turns.ExecuteCollaborativeAsync(request with { Conversation = actual.Conversation, Model = model },
+        var expected = request.Coordination ?? throw new InvalidOperationException("Reopen the saved team before sending.");
+        var current = await ReadCoordinationAsync(actual.Conversation, expected.BranchId, cancellationToken).ConfigureAwait(false);
+        expected.DemandSameRevision(current);
+        current.DemandRoster(collaboration);
+        if (current.BranchId != request.BranchId)
+            throw new InvalidOperationException("The team and draft no longer share the same branch.");
+        return await turns.ExecuteCollaborativeAsync(request with
+        {
+            Conversation = actual.Conversation, Model = model, Coordination = current,
+            EligibleModels = Array.AsReadOnly(inventory.Models.ToArray())
+        },
             collaboration, progress, cancellationToken).ConfigureAwait(false);
     }
 

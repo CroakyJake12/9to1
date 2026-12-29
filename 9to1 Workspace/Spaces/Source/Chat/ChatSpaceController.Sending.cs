@@ -7,7 +7,14 @@ namespace HavenOS.Apps.Spaces.Chat;
 public sealed partial class ChatSpaceController
 {
     private const int MaxSendQueue = 8;
-    private sealed record Submission(View View, ChatSpaceTurnRequest Request, ChatSpaceComposer Composer, ConversationDraftWriteOwner? DraftOwner);
+    private sealed record TeamSubmission(CollaborativeConversation Roster, ChatCoordinationSnapshot Coordination,
+        IReadOnlyList<string>? Recipients, bool Broadcast)
+    {
+        public CollaborativeTurnOutcome? Outcome { get; set; }
+    }
+
+    private sealed record Submission(View View, ChatSpaceTurnRequest Request, ChatSpaceComposer Composer,
+        ConversationDraftWriteOwner? DraftOwner, TeamSubmission? Team = null);
     private sealed class TurnQueue
     {
         public Queue<Submission> Pending { get; } = new();
@@ -21,10 +28,33 @@ public sealed partial class ChatSpaceController
     private sealed class InlineProgress(Action<ChatStreamEvent> report) : IProgress<ChatStreamEvent>
     { public void Report(ChatStreamEvent value) => report(value); }
 
-    public async Task SendAsync(CancellationToken cancellationToken = default)
+    public Task SendAsync(CancellationToken cancellationToken = default) => SubmitAsync(null, cancellationToken);
+
+    /// <summary>Capture routing before clearing the draft. Ordinary and team turns
+    /// share the same input, attachment, stop, permission and recovery path.</summary>
+    public async Task<CollaborativeTurnOutcome?> SendCollaborativeAsync(CollaborativeConversation collaboration,
+        IEnumerable<string>? directedParticipantIds = null, bool directedToAllAgents = true,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(collaboration);
+        if (State.Composer.IsEditing)
+            throw new InvalidOperationException("Finish editing the current message before sending a team turn.");
+        var recipients = directedParticipantIds?.ToArray();
+        var coordination = await ReadCoordinationAsync(cancellationToken).ConfigureAwait(false);
+        coordination.DemandRoster(collaboration);
+        var team = new TeamSubmission(collaboration, coordination, recipients, directedToAllAgents);
+        await SubmitAsync(team, cancellationToken).ConfigureAwait(false);
+        return team.Outcome;
+    }
+
+    private async Task SubmitAsync(TeamSubmission? team, CancellationToken cancellationToken)
     {
         if (State.Composer.IsEditing && State.Composer.EditingMessageId is { } editId)
-        { await ConfirmEditAsync(editId, cancellationToken).ConfigureAwait(false); return; }
+        {
+            if (team is not null) throw new InvalidOperationException("Finish editing before sending a team turn.");
+            await ConfirmEditAsync(editId, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
         if (ensured is not { } view) return;
         TurnQueue? queue = null; Submission? submission = null; var start = false;
@@ -42,12 +72,21 @@ public sealed partial class ChatSpaceController
                 var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException("Choose an available model before sending.");
                 var id = state.Conversation.Id;
+                if (team is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(composer.Draft))
+                        throw new InvalidOperationException("Add a message so the team knows what to do with the attachment.");
+                    if (team.Coordination.Conversation.Id != id || team.Coordination.BranchId != view.BranchId)
+                        throw new InvalidOperationException("The active branch changed. Check the roster and send again.");
+                    if (_turns.ContainsKey(id))
+                        throw new InvalidOperationException("Wait for the current response before sending a team turn.");
+                }
                 if (!_turns.TryGetValue(id, out queue)) { queue = new(); _turns.Add(id, queue); start = true; }
                 if (queue.StopRequested) throw new InvalidOperationException("Wait for the stopping response to settle before sending.");
                 if (queue.Pending.Count >= MaxSendQueue) throw new InvalidOperationException($"Message queue is full ({MaxSendQueue}).");
                 submission = new(view, new(_conversations[id], composer.Draft.Trim(), model,
                     composer.Attachments.Select(item => item.Id).ToArray(), _threadSettings.ActionMode, _threadSettings.ResponseMode, BranchId: view.BranchId),
-                    composer, CaptureDraftOwner(view));
+                    composer, CaptureDraftOwner(view), team);
                 _composerVersion++;
                 queue.Pending.Enqueue(submission);
                 return state with { Composer = composer with { Draft = string.Empty, Attachments = [], IsSending = true },
@@ -58,88 +97,6 @@ public sealed partial class ChatSpaceController
         }
         catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); }
     }
-
-    /// <summary>Sends the current composer draft as one collaborative (Multi-Agent/Team) turn
-    /// through the canonical backend. The collaboration roster/routing stays in
-    /// <see cref="CollaborativeConversation"/>; this controller applies the same composer,
-    /// safety, mutation and dual-model gates as an ordinary send, clears the draft only once
-    /// the turn is admitted, registers the turn in the existing per-conversation queue so Stop
-    /// works, and refreshes from the canonical repository so exactly the persisted attributed
-    /// messages appear. Composer attachments are refused rather than silently dropped; tool
-    /// execution follows the request's grant/action-mode context through backend and executor.</summary>
-    public async Task<CollaborativeTurnOutcome?> SendCollaborativeAsync(CollaborativeConversation collaboration,
-        IEnumerable<string>? directedParticipantIds = null, bool directedToAllAgents = true,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(collaboration);
-        if (State.Composer.IsEditing)
-            throw new InvalidOperationException("Finish editing the current message before sending a team turn.");
-        var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
-        if (ensured is not { } view) return null;
-        ChatSpaceCollaborativeTurnRequest? request = null;
-        TurnQueue? queue = null;
-        var conversationId = Guid.Empty;
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Change(state =>
-            {
-                if (state.IsLoading || state.Conversation is null) throw new InvalidOperationException("Wait for the conversation to finish opening.");
-                if (state.IsSafetyLocked) throw new InvalidOperationException("This conversation is safety-locked. Copy and delete remain available.");
-                if (_mutations.Contains(state.Conversation.Id)) throw new InvalidOperationException("Wait for the current conversation action to finish before sending.");
-                if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution cannot be combined with a collaborative turn on this surface yet.");
-                if (!string.Equals(collaboration.ConversationId, state.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("The collaborative roster does not belong to the open conversation.");
-                var composer = state.Composer;
-                if (string.IsNullOrWhiteSpace(composer.Draft)) return state;
-                if (composer.Attachments.Count > 0)
-                    throw new InvalidOperationException("Collaborative team turns are text-only right now; remove attachments or send an ordinary message.");
-                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new InvalidOperationException("Choose an available model before sending.");
-                request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], composer.Draft.Trim(), model,
-                    directedParticipantIds?.ToArray(), directedToAllAgents, view.BranchId,
-                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: _threadSettings.ActionMode);
-                _composerVersion++;
-                return state with { Composer = composer with { Draft = string.Empty, IsSending = true },
-                    Status = new("Sending team message", ChatSpaceStatusTone.Progress, true) };
-            }, view);
-            if (request is null) return null;
-            conversationId = request.Conversation.Id;
-            lock (_gate)
-            {
-                if (_turns.ContainsKey(conversationId))
-                    throw new InvalidOperationException("Wait for the current response to finish before sending a team turn.");
-                queue = new TurnQueue { HasActiveItem = true };
-                _turns.Add(conversationId, queue);
-            }
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); throw; }
-
-        using var activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        lock (_gate) queue!.ActiveCancellation = activeCancellation;
-        try
-        {
-            var outcome = await _backend.SendCollaborativeAsync(request, collaboration, null, activeCancellation.Token).ConfigureAwait(false);
-            // Retire the queue before refreshing so the loaded state is not stuck at IsSending.
-            lock (_gate) RemoveQueue(conversationId, queue!);
-            await RefreshAsync(view, "Team response complete", activeCancellation.Token).ConfigureAwait(false);
-            return outcome;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // The turn may have persisted its user message before failing; never silently
-            // restore the draft for replay. Surface the failure and refresh to the truth.
-            Change(state => state with { Composer = state.Composer with { IsSending = false },
-                Status = new("Team turn failed; check the conversation before retrying. " + exception.Message, ChatSpaceStatusTone.Error, true) }, view);
-            try { await RefreshAsync(view, "Team turn failed", CancellationToken.None).ConfigureAwait(false); } catch { /* keep the failure status above */ }
-            return null;
-        }
-        finally
-        {
-            if (queue is not null) lock (_gate) RemoveQueue(conversationId, queue);
-        }
-    }
-
 
     /// <summary>Conversation-level tool grant for collaborative execution: the union of roster
     /// permissions. The coordinator still intersects per participant, so the union widens
@@ -404,14 +361,28 @@ public sealed partial class ChatSpaceController
                     Interlocked.Exchange(ref inputAccepted, 1);
                     return Task.CompletedTask;
                 } };
-                await _backend.SendAsync(originalRequest, new InlineProgress(value =>
+                var progress = new InlineProgress(value =>
                 {
                     if (value.Kind == ChatStreamEventKind.PreflightFailed)
                         terminalRefusal = "Capability check failed. " + string.Join("; ", value.PreflightResult?.Missing.Select(requirement => requirement.Reason) ?? []);
                     // PermissionRequired is a non-terminal inline card. Stream publishes it while
                     // the original tool call remains pending for the user's approval action.
                     Stream(queue, item, value);
-                }), operationToken).ConfigureAwait(false);
+                });
+                if (item.Team is { } team)
+                {
+                    var request = new ChatSpaceCollaborativeTurnRequest(originalRequest.Conversation, originalRequest.Prompt,
+                        originalRequest.Model, team.Recipients, team.Broadcast, originalRequest.BranchId,
+                        // Only the current authenticated roster can resolve inherited permissions.
+                        ActionMode: originalRequest.ActionMode)
+                    {
+                        Coordination = team.Coordination, AttachmentIds = originalRequest.AttachmentIds,
+                        InputAccepted = originalRequest.InputAccepted
+                    };
+                    team.Outcome = await _backend.SendCollaborativeAsync(request, team.Roster, progress,
+                        operationToken).ConfigureAwait(false);
+                }
+                else await _backend.SendAsync(originalRequest, progress, operationToken).ConfigureAwait(false);
                 if (terminalRefusal is not null) throw new InvalidOperationException(terminalRefusal);
                 acknowledged = true;
                 lock (_gate) queue.AcceptProgress = false;
@@ -421,7 +392,15 @@ public sealed partial class ChatSpaceController
                     finished = queue.Pending.Count == 0;
                     if (finished) RemoveQueue(conversationId, queue);
                 }
-                await RefreshAsync(item.View, finished ? "Response complete" : "Sending queued message", operationToken).ConfigureAwait(false);
+                var status = !finished ? "Sending queued message" : item.Team?.Outcome switch
+                {
+                    { CancelledParticipantIds.Count: > 0 } => "Some assistants stopped before replying.",
+                    { StoppedForNoProgress: true } => "The team stopped after repeated replies.",
+                    { RespondedParticipantIds.Count: 0 } => "No assistant responded to this message.",
+                    { DeclinedParticipantIds.Count: > 0 } => "Some assistants declined this message.",
+                    _ => "Response complete"
+                };
+                await RefreshAsync(item.View, status, operationToken).ConfigureAwait(false);
                 await SaveCurrentDraftAsync(item.View, operationToken).ConfigureAwait(false);
                 if (finished) return;
             }
@@ -438,7 +417,9 @@ public sealed partial class ChatSpaceController
                 var recovered = acknowledged || hasAcceptedInput ? pending : new[] { item }.Concat(pending).ToArray();
                 var text = string.Join("\n\n", recovered.Select(value => value.Composer.Draft).Where(value => value.Length > 0));
                 var attachments = recovered.SelectMany(value => value.Composer.Attachments).DistinctBy(value => value.Id).ToArray();
-                ChatSpaceMessage[] partialMessagesToPersist = hasAcceptedInput && !acknowledged && exception is OperationCanceledException
+                // Multi-author progress cannot be saved as an ordinary single-model
+                // response. Its branch writer owns each actual attributed reply.
+                ChatSpaceMessage[] partialMessagesToPersist = item.Team is null && hasAcceptedInput && !acknowledged && exception is OperationCanceledException
                     ? queue.Overlay.Values.Where(message => message.Role == MessageRole.Assistant && message.IsStreaming &&
                         !string.IsNullOrWhiteSpace(message.Content)).ToArray()
                     : [];

@@ -14,7 +14,7 @@ namespace Haven.Application;
 /// <summary>
 /// Lists the supported tool runtime kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin, NativeClock, Boards }
+public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin, NativeClock, Boards, Assignment }
 
 /// <summary>
 /// Represents tool availability context and keeps its related state and behavior together.
