@@ -972,7 +972,10 @@ public sealed partial class ChatSessionService(
                 {
                     PublishBoundEvent(new ExecutionEvent(
                         Guid.NewGuid(), snapshot.OperationId, previousAction, parentActionId, ExecutionOrigin.Haven,
-                        MapActionType(previousEntry.Stage), ExecutionActionStatus.Completed, previousEntry.Summary,
+                        MapActionType(previousEntry.Stage),
+                        previousEntry.Stage == ChatExecutionStage.WaitingForAnswer && entry.Stage == ChatExecutionStage.Cancelled
+                            ? ExecutionActionStatus.Cancelled : previousEntry.Stage == ChatExecutionStage.WaitingForAnswer && entry.Stage == ChatExecutionStage.Failed
+                            ? ExecutionActionStatus.Failed : ExecutionActionStatus.Completed, previousEntry.Summary,
                         SafeReasoningFor(previousEntry.Stage), previousEntry.Detail, "chat", entry.Timestamp,
                         previousStart, entry.Timestamp));
                     parentActionId = previousAction;
@@ -984,7 +987,8 @@ public sealed partial class ChatSessionService(
                 var terminal = IsTerminal(entry.Stage);
                 PublishBoundEvent(new ExecutionEvent(
                     Guid.NewGuid(), snapshot.OperationId, actionId, parentActionId, ExecutionOrigin.Haven,
-                    MapActionType(entry.Stage), terminal || !entry.Succeeded ? MapActionStatus(entry) : ExecutionActionStatus.Running, entry.Summary,
+                    MapActionType(entry.Stage), terminal || !entry.Succeeded || entry.Stage == ChatExecutionStage.WaitingForAnswer
+                        ? MapActionStatus(entry) : ExecutionActionStatus.Running, entry.Summary,
                     SafeReasoningFor(entry.Stage), entry.Detail, "chat", entry.Timestamp,
                     entry.Timestamp, terminal ? entry.Timestamp : null));
                 if (terminal) parentActionId = actionId;
@@ -1015,6 +1019,7 @@ public sealed partial class ChatSessionService(
                 : ordinaryOriginal.Write(() => originalBranch!.AdmitExistingUserInputAsync(existingUserInput, cancellationToken));
             await admission.ConfigureAwait(false);
         }
+        PersistedChatInputReceipt? originalQuestionInputReceipt = null;
         var resumedInput = existingUserInput ?? (originalCustody?.OriginalColdContinuation is { } coldContinuation
             ? coldContinuation.Entry.Capsule.AcceptedUserMessage
             : originalCustody?.OriginalUnstartedContinuation is { } continuation
@@ -1068,6 +1073,9 @@ public sealed partial class ChatSessionService(
                 conversation = accepted.Conversation;
                 localFiles?.Accept(userMessage);
                 await inputAdmission!(disposition, cancellationToken).ConfigureAwait(false);
+                // The same actual native callback and durable input receipt,
+                // never the presentation-only UserMessage event.
+                if (ordinaryOriginal?.OriginalQuestionNativeInput is not null) originalQuestionInputReceipt = accepted;
                 yield return ChatStreamEvent.User(userMessage);
             }
             else
@@ -1387,6 +1395,7 @@ public sealed partial class ChatSessionService(
             yield break;
         }
 
+        var originalQuestionToolSelection = generationOptions?.RequestedToolSelectionConstraints;
         var toolDefinitions = RestrictOriginalRequestToolDefinitions(needsTools
             ? modelPlan.Definitions
                 .Where(definition => ordinaryOriginal is null
@@ -2200,11 +2209,34 @@ public sealed partial class ChatSessionService(
                 if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, directResult);
             }
 
+            // The optional local native question NEVER turns a no-tool request
+            // into a tool pass, changes bootstrap, or masks missing real tools.
+            // Plain single saved built-in Chat only, with capacity for the
+            // actual following provider response after a sole question call.
+            var originalQuestion = bootstrapCall is null && callsUsed == 0 && toolCallLimit >= 2 && reviewPasses == 0 &&
+                !canonicalIntent && !translating && !goalExecution && duoMode == DuoMode.Solo && resumedInput is null &&
+                agentName == "Haven" && computerPass is null && string.IsNullOrWhiteSpace(reasoning?.ReasonId) &&
+                images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } &&
+                originalAttachmentContext is null && appReferences is null && userMessageDerivation is null &&
+                selectedPersistentMemory.Count == 0 && string.IsNullOrWhiteSpace(workspaceRoot) &&
+                string.IsNullOrWhiteSpace(projectContext) && string.IsNullOrWhiteSpace(projectInstructions) &&
+                generationOptions is { OfferChatSpaceMemory: true, SpecialistId: null, OriginalPrivateContext: null,
+                    RequireOriginalPrivateContext: false, OriginalAttachmentInput: null, RequestedOriginalAttachmentLineage: null,
+                    OriginalPersistentMemoryInput: null, RequestedPersistentMemoryLineage: null }
+                ? await CaptureOriginalOrdinaryQuestionAsync(ordinaryOriginal, originalQuestionInputReceipt, userMessage,
+                    originalBranch, chatTools, originalSpacePolicy, toolDefinitions, originalQuestionToolSelection,
+                    generationOptions, execution.OperationId, assistantId, cancellationToken).ConfigureAwait(false) : null;
+
+            try
+            {
             while (bootstrapCall is null && callsUsed < toolCallLimit)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 OllamaToolResponse? response = null;
                 var unsupportedToolSchema = false;
+                var originalQuestionRefused = false;
+                var originalAnswerUnavailable = false;
+                var originalQuestionFollowUp = false;
                 TaskRunCloudPermissionRequiredException? originalPermissionRequired = null;
                 Task<OllamaToolResponse>? originalToolTurn = null;
                 ChatOriginalToolCheckpointBoundary? originalCheckpoint = null;
@@ -2226,6 +2258,9 @@ public sealed partial class ChatSessionService(
                         ReasoningTargetProviderId = reasoning?.ProviderId,
                         ReasoningTargetModelName = reasoning?.ModelName
                     };
+                    var ordinaryToolRequest = originalRequest;
+                    if (originalQuestion is not null)
+                        originalRequest = await originalQuestion.PrepareRequestAsync(originalRequest).ConfigureAwait(false);
                     if (canonicalIntent)
                     {
                         originalRequest = taskCoordinator!.PrepareOriginalResponseSteering(originalResponse!, originalRequest,
@@ -2250,6 +2285,20 @@ public sealed partial class ChatSessionService(
                     if (chatTools is not null)
                         await ordinaryOriginal!.Read(() => chatTools.ValidateAsync(conversation, userMessage, originalBranch,
                             cancellationToken), cancellationToken).ConfigureAwait(false);
+                    // Optional schema admission may be withdrawn during these
+                    // actual branch/policy reads. Send the same ordinary request
+                    // instead; don't claim an optional tool was offered.
+                    if (originalQuestion is not null && !await originalQuestion.CanRetainOriginalOfferAsync(originalRequest).ConfigureAwait(false))
+                    {
+                        originalRequest = ordinaryToolRequest;
+                        await CaptureOriginalToolsAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
+                    }
+                    // An already received answer is not replayed or handed to a
+                    // substitute when the original first follow-up loses custody.
+                    if (originalQuestion is not null && !await originalQuestion.CanSendOriginalAnswerAsync().ConfigureAwait(false))
+                        originalAnswerUnavailable = true;
+                    else
+                    {
                     originalToolTurn = canonicalIntent
                         ? InvokeOriginalToolCheckpointCall(originalCheckpoint!, () => ollama.ChatWithToolsAsync(originalRequest, cancellationToken))
                         : ordinaryOriginal is null ? ollama.ChatWithToolsAsync(originalRequest, cancellationToken)
@@ -2263,8 +2312,20 @@ public sealed partial class ChatSessionService(
                         var responseAck = await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn).ConfigureAwait(false);
                         if (responseAck is not null) canonicalTask = responseAck;
                     }
+                    var sameRawResponse = response;
                     if (chatTools is not null)
-                        response = ChatToolSelection.RequireOfferedResponse(response, toolDefinitions, issuedCalls, toolCallLimit - callsUsed);
+                    {
+                        IReadOnlyList<OllamaToolDefinition> actuallyOffered = toolDefinitions;
+                        if (originalQuestion is not null && sameRawResponse is not null)
+                            actuallyOffered = originalQuestion.ObserveActualOffer(originalRequest, sameRawResponse,
+                                toolDefinitions, out originalQuestionRefused);
+                        // A malformed, mixed or unoffered reserved question is
+                        // never allowed to fall into another generic action.
+                        if (!originalQuestionRefused)
+                            response = ChatToolSelection.RequireOfferedResponse(response, actuallyOffered, issuedCalls, toolCallLimit - callsUsed);
+                    }
+                    if (!originalQuestionRefused && originalQuestion is not null && sameRawResponse is not null)
+                        originalQuestionFollowUp = originalQuestion.TryObserveOriginalFollowUp(originalRequest, sameRawResponse);
                     if (canonicalIntent && response.ToolCalls.Count > 0 && response.EffectiveModel is null)
                         throw new InvalidOperationException("The actual effective model is unknown; canonical tools were refused before dispatch.");
                     if (response.EffectiveModel is { } actualModel)
@@ -2279,6 +2340,7 @@ public sealed partial class ChatSessionService(
                             SpaceRequestPolicyConstraints.ValidateModel(originalSpacePolicy.Snapshot, turnModel);
                         etaModel = turnModel;
                         modelPlan = availabilityPlan.RestrictToModel(turnModel);
+                    }
                     }
                 }
                 catch (TaskRunCloudPermissionRequiredException actualAsk) when (canonicalIntent && taskCloudPermissionRemediation is not null)
@@ -2323,8 +2385,22 @@ public sealed partial class ChatSessionService(
                     throw new NotSupportedException("This model declined typed tool calls. Choose a model with tool support.");
                 }
 
+                if (originalQuestion is not null && (originalQuestionRefused || originalAnswerUnavailable))
+                {
+                    try { execution.Cancel(); } finally { execution.Changed -= PublishExecution; }
+                    yield return ChatStreamEvent.Question(originalQuestion.Observe(originalAnswerUnavailable
+                        ? OriginalChatQuestionStreamDisposition.AnswerNotSupplied : OriginalChatQuestionStreamDisposition.Unavailable));
+                    yield break;
+                }
                 if (response is null)
                     throw new InvalidOperationException("Ollama returned no tool response.");
+                if (originalQuestionFollowUp && originalQuestion is not null)
+                {
+                    // This is an actual same-provider follow-up response, not a
+                    // guessed acknowledgement or an implied model decision.
+                    yield return ChatStreamEvent.Question(originalQuestion.Observe(OriginalChatQuestionStreamDisposition.AnswerSupplied));
+                    await originalQuestion.ReleaseNativeAsync().ConfigureAwait(false);
+                }
                 // The SAME Pause/Stop owner may have withdrawn during the actual response.
                 // Its acquired response and cleanup have settled above; acquire no later
                 // steering read, tool effect or completion stage after that withdrawal.
@@ -2351,9 +2427,12 @@ public sealed partial class ChatSessionService(
                     break;
                 }
 
-                // Preserve the full assistant turn in protocol history. Only
-                // explicitly public updates stay out of the final-answer buffer.
-                turns.Add(new OllamaToolTurn("assistant", response.Content, response.ToolCalls));
+                // Preserve the SAME full assistant turn for exact provider
+                // correlation. A question is never final-answer text.
+                var isOriginalQuestionCall = originalQuestion is { HasQuestion: true, HasAnswerContinuation: false } &&
+                    response.ToolCalls is { Count: 1 } && response.ToolCalls[0].Name == OriginalQuestionToolCandidate.ToolName;
+                var assistantTurn = new OllamaToolTurn("assistant", response.Content, response.ToolCalls);
+                turns.Add(assistantTurn);
                 if (updates is not null && updates.TryAppend(response, out var nextUpdates))
                 {
                     if (!ReferenceEquals(updates, nextUpdates))
@@ -2366,10 +2445,37 @@ public sealed partial class ChatSessionService(
                         cancellationToken.ThrowIfCancellationRequested();
                     }
                 }
-                else if (!string.IsNullOrWhiteSpace(response.Content))
+                else if (!isOriginalQuestionCall && !string.IsNullOrWhiteSpace(response.Content))
                 {
                     buffer.Append(response.Content);
                     if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, response.Content);
+                }
+                if (isOriginalQuestionCall)
+                {
+                    callsUsed++;
+                    // Actual issued native question belongs to this sole call.
+                    // No generic runtime/permission/worker may see it.
+                    if (!await originalQuestion!.PresentAsync().ConfigureAwait(false))
+                    {
+                        try { execution.Cancel(); } finally { execution.Changed -= PublishExecution; }
+                        yield return ChatStreamEvent.Question(originalQuestion.Observe(OriginalChatQuestionStreamDisposition.Unavailable));
+                        yield break;
+                    }
+                    if (originalQuestion.IsWaiting)
+                    {
+                        execution.Update(ChatExecutionStage.WaitingForAnswer, "Waiting for answer");
+                        yield return ChatStreamEvent.Question(originalQuestion.Observe(OriginalChatQuestionStreamDisposition.Waiting));
+                    }
+                    var questionAnswer = await originalQuestion.WaitForAnswerAsync(assistantTurn).ConfigureAwait(false);
+                    if (questionAnswer.Result is not { } answerTurn)
+                    {
+                        try { execution.Cancel(); } finally { execution.Changed -= PublishExecution; }
+                        yield return ChatStreamEvent.Question(originalQuestion.Observe(questionAnswer.Outcome));
+                        yield break; // No invented assistant completion or tool result.
+                    }
+                    turns.Add(answerTurn);
+                    execution.Update(ChatExecutionStage.Preparing, "Continuing with your answer");
+                    continue;
                 }
                 foreach (var call in response.ToolCalls)
                 {
@@ -2418,6 +2524,11 @@ public sealed partial class ChatSessionService(
                     yield return ChatStreamEvent.Activity(assistantId, result.Activity);
                     turns.Add(new OllamaToolTurn("tool", result.Output, ToolName: call.Name));
                 }
+            }
+            }
+            finally
+            {
+                if (originalQuestion is not null) await originalQuestion.ReleaseAsync().ConfigureAwait(false);
             }
 
             if (buffer.Length == 0)
@@ -3425,6 +3536,17 @@ public sealed record ChatStreamEvent(
     public Guid? ProgressOperation { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatAssistantUpdates? Updates { get; internal init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public OriginalChatQuestionStreamObservation? OriginalQuestion { get; internal init; }
+    internal static ChatStreamEvent Question(OriginalChatQuestionStreamObservation observation) =>
+        new(observation.Disposition switch
+        {
+            OriginalChatQuestionStreamDisposition.Waiting => ChatStreamEventKind.QuestionRequired,
+            OriginalChatQuestionStreamDisposition.AnswerSupplied => ChatStreamEventKind.QuestionAnswered,
+            _ => ChatStreamEventKind.QuestionClosed
+        }, MessageId: observation.Origin.AssistantMessageId)
+        { OriginalQuestion = observation, ProgressOperation = observation.OperationId };
+
     internal static ChatStreamEvent Update(ChatAssistantUpdates updates) =>
         new(ChatStreamEventKind.AssistantUpdate, MessageId: updates.MessageId)
             { Updates = updates, ProgressOperation = updates.OperationId };
@@ -3468,4 +3590,4 @@ public sealed record ChatStreamEvent(
 /// <summary>
 /// Lists the supported chat stream event kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed, StageChanged, AssistantUpdate }
+public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed, StageChanged, AssistantUpdate, QuestionRequired, QuestionClosed, QuestionAnswered }
