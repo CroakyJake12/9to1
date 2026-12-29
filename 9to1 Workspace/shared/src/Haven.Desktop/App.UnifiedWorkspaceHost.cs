@@ -2115,6 +2115,13 @@ public sealed partial class App
                 ?? throw new FileNotFoundException("This saved board is deleted, unavailable, or no longer a Board document. Find it in Home Library.");
             var target = await source.ResolveOriginalOpenTargetAsync(entry.OpenLink, token).ConfigureAwait(false)
                 ?? throw new UnauthorizedAccessException("The saved board is no longer authorized. Reopen it from Home Library.");
+            // The already authorized exact store/file may give a neutral saved-link
+            // explanation, not resolved item metadata or a lease. Preserve the
+            // original refusal and its ordinary cleanup; do not open another item.
+            if (target.StoreId == saved.StoreId && target.FileId == saved.FileId &&
+                (target.FolderId != saved.ParentFolderId || target.RevisionId != saved.RevisionId) &&
+                Alive() && _actor == actor)
+                throw new BrowseSavedBoardLinkUnavailable(request);
             if (target.StoreId != saved.StoreId || target.FolderId != saved.ParentFolderId || target.FileId != saved.FileId)
                 throw new InvalidOperationException("This saved board moved. Reopen its current location from Home Library.");
             if (target.RevisionId != saved.RevisionId)
