@@ -526,10 +526,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 message.AvatarVisible,
                 message.AvatarSource,
                 message.IsStreaming,
-                ProgressHistory: null,
-                StageIcon: null,
-                StageText: message.IsStreaming || message.HasProgress ? message.ProgressLabel : null,
-                Rate: null,
+                ProgressHistory: message.Progress.History,
+                StageIcon: message.Progress.Symbol,
+                StageText: message.Progress.Current ?? (message.IsStreaming || message.HasProgress ? message.ProgressLabel : null),
+                Rate: message.Progress.Rate,
                 attachments,
                 citations,
                 tools,
@@ -538,11 +538,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowEdit: isUser || message.CanEdit, CanEdit: canEdit && message.CanEdit,
                 ShowReadAloud: false, CanReadAloud: false, ReadAloudTooltip: null,
                 ShowRegenerate: isAssistant || message.CanRegenerate, CanRegenerate: canRegenerate && message.CanRegenerate,
-                ShowBranch: true, CanBranch: canBranch && !message.IsStreaming,
+                ShowBranch: isUser || isAssistant, CanBranch: canBranch && !message.IsStreaming,
                 ShowSources: false, CanSources: false,
                 ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
                 ShowForget: true, CanForget: canForget && !message.IsStreaming)
             {
+                ProgressSteps = ChatTranscriptProgressStep.From(message.Progress),
                 ScopeKey = $"team:{_bindings.Snapshot.Conversation?.Id:N}:{_bindings.Snapshot.Conversation?.CurrentBranchId:N}:{message.Id:N}:{speaker}"
             };
         }

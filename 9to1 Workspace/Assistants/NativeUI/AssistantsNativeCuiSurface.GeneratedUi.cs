@@ -4,6 +4,7 @@ using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using HavenOS.Apps.Assistants.Contracts;
+using HavenOS.Apps.Spaces.Chat.Presentation;
 
 namespace HavenOS.Apps.Assistants.NativeUI;
 
@@ -116,12 +117,7 @@ public sealed partial class AssistantsNativeCuiSurface
         internal GeneratedMessageView(AssistantsNativeCuiSurface owner, Action<GeneratedMessageView> capture)
         {
             _owner = owner; capture(this); // Partial native view before child/property callbacks.
-            Markdown = new CuiMarkdownView
-            {
-                BodySize = global::Haven.UI.ConversationTypography.BodySize,
-                BodyWeight = global::Haven.UI.ConversationTypography.BodyWeight,
-                HeadingStyle = global::Haven.UI.ConversationTypography.Heading
-            };
+            Markdown = ConversationTranscriptView.CreateMessageBody();
             Markdown.CodeActionRequested += request => owner.OnOriginalMarkdownAction(Markdown, request);
             _root = new StackPanel { Spacing = 8, Children = { Markdown } };
             Content = _root;

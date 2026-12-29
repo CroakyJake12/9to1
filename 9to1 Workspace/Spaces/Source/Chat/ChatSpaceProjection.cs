@@ -37,7 +37,10 @@ public static class ChatSpaceProjection
                 null,
                 false,
                 ReadResponseProgressLabel(message),
-                message.Role == MessageRole.User)).ToArray();
+                message.Role == MessageRole.User)
+            {
+                Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
+            }).ToArray();
         var branches = data.Branches
             .OrderBy(item => item.CreatedAt)
             .Select(item => new ChatSpaceBranch(item.Id, item.Name, item.Reason, item.IsCurrent))
@@ -103,7 +106,7 @@ public static class ChatSpaceProjection
     {
         MessageRole.User => "You",
         MessageRole.Assistant => string.IsNullOrWhiteSpace(message.AgentName) ? "Haven" : message.AgentName,
-        MessageRole.Tool => "Tool",
+        MessageRole.Tool => string.IsNullOrWhiteSpace(message.AgentName) ? "Tool" : message.AgentName,
         _ => "System"
     };
 

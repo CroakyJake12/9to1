@@ -28,6 +28,7 @@ public sealed record ChatSpaceMessage(
     bool AvatarVisible = false,
     string? AvatarSource = null)
 {
+    public ChatResponseProgress Progress { get; init; }
     public bool HasThinking => !string.IsNullOrWhiteSpace(Thinking);
     public bool HasProgress => !string.IsNullOrWhiteSpace(ProgressLabel);
 }

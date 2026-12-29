@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../HavenOS.Assistants.Core.csproj" />
+    <!-- Spaces owns the compiled transcript. Conversation and effect ownership stays here. -->
+    <ProjectReference Include="../../Spaces/HavenOS.Spaces.csproj" />
     <!-- Canonical packaged icon geometry only; product scenes remain CUI. -->
     <ProjectReference Include="../../shared/src/Haven.UI/Haven.UI.csproj" />
     <ProjectReference Include="../Migration/Contracts/HavenOS.Assistants.Migration.Contracts.csproj" />

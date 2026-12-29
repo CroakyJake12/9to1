@@ -970,7 +970,8 @@ internal sealed partial class ChatHavenScene : IDisposable
                 !string.Equals(agent, "Haven", StringComparison.OrdinalIgnoreCase);
             var byline = namedAssistant && !string.Equals(model, agent, StringComparison.OrdinalIgnoreCase)
                 ? model : null;
-            var speaker = !isAssistant ? "You"
+            var speaker = message.Role == MessageRole.Tool ? agent ?? "Tool" :
+                message.Role == MessageRole.System ? "System" : !isAssistant ? "You"
                 : namedAssistant ? agent!
                 : string.IsNullOrWhiteSpace(model) ? "Assistant" : model!;
             var tools = (message.ToolActivities ?? []).Select(activity =>
@@ -982,15 +983,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                     activity.Detail,
                     activity.Succeeded,
                     activity.HasDeferredInvocations)).ToArray();
-            var progressSteps = !isAssistant || message.Progress.Steps is not { Count: > 0 } rawSteps
-                ? Array.Empty<ChatTranscriptProgressStep>()
-                : rawSteps.Select(step => new ChatTranscriptProgressStep(
-                    step.OccurrenceKey,
-                    step.Icon,
-                    step.Title,
-                    step.Detail ?? string.Empty,
-                    step.IsActive,
-                    step.Succeeded)).ToArray();
+            var progressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress) : [];
             var hasGenerated = _generatedHosts.ContainsKey(id);
             projected.Add(new ChatTranscriptMessage(
                 id,
@@ -1010,12 +1003,12 @@ internal sealed partial class ChatHavenScene : IDisposable
                 tools,
                 hasGenerated,
                 ShowCopy: true, CanCopy: CanRequestMessageAction(id, ChatMessageAction.Copy),
-                ShowEdit: !isAssistant, CanEdit: CanRequestMessageAction(id, ChatMessageAction.Edit),
+                ShowEdit: message.Role == MessageRole.User, CanEdit: CanRequestMessageAction(id, ChatMessageAction.Edit),
                 ShowReadAloud: isAssistant, CanReadAloud: false, ReadAloudTooltip: isAssistant ? ReadAloudUnavailableReason : null,
                 ShowRegenerate: isAssistant, CanRegenerate: CanRequestMessageAction(id, ChatMessageAction.Regenerate),
-                ShowBranch: true, CanBranch: CanRequestMessageAction(id, ChatMessageAction.Branch),
+                ShowBranch: message.Role is MessageRole.User or MessageRole.Assistant, CanBranch: CanRequestMessageAction(id, ChatMessageAction.Branch),
                 ShowSources: true, CanSources: CanRequestMessageAction(id, ChatMessageAction.Sources),
-                ShowDelete: !isAssistant, CanDelete: CanRequestMessageAction(id, ChatMessageAction.Delete),
+                ShowDelete: message.Role == MessageRole.User, CanDelete: CanRequestMessageAction(id, ChatMessageAction.Delete),
                 ShowForget: false, CanForget: false)
             {
                 ScopeKey = $"ordinary:{id:N}:{speaker}",
