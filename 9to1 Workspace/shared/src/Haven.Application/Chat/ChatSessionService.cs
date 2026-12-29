@@ -2637,7 +2637,8 @@ public sealed partial class ChatSessionService(
                 var originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
                 var originalRequest = new OllamaChatRequest(turnModel.Name, review?.Messages ?? requestMessages,
                     effort, NativeClock.WithFreshSnapshot(review is null ? system :
-                        goalExecution ? ObjectiveReview.Instructions : language == null ? ReviewInstruction(reviewPasses) :
+                        goalExecution ? ObjectiveReview.Instructions : language == null ? ReviewInstruction(reviewPasses) +
+                            (ordinaryOriginal is null ? "" : ChatToolSelection.DescribeReviewOffer(toolDefinitions)) :
                         "The user message is an internal JSON review packet. Review its \"result\" translation against the original \"objective\" text, correcting mistakes. Return only the final translated text, never the JSON review packet. " + language.Directive()),
                     Options: review is null ? generationOptions : generationOptions is null ? null : generationOptions with { SpecialistId = null })
                 {

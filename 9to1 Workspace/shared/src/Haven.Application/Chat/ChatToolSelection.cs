@@ -24,6 +24,15 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
                 ". For a list of available tools, describe these functions. Listing alone needs no action. " +
                 "Request an action only when it helps the user. Wait for the tool result before reporting success.";
 
+    // The reviewer is deliberately unable to act. It must judge the original
+    // assistant's answer against that turn's actual policy-filtered inventory.
+    internal static string DescribeReviewOffer(IReadOnlyList<OllamaToolDefinition> offered) =>
+        "\nThe original assistant received these callable function names for this turn: " +
+        System.Text.Json.JsonSerializer.Serialize(offered.Select(item => item.Name)) +
+        ". This list is authoritative for questions about what the assistant can use. " +
+        "Your review runs without functions. Do not substitute the reviewer's empty tool list. " +
+        "Availability alone does not mean a function ran. Only recorded results establish that.";
+
     internal static async Task<ChatToolSelection> CaptureAsync(CapabilityRegistryService registry,
         IReadOnlyCollection<ActiveCapability> available, IReadOnlyCollection<ActiveCapability> selected,
         IReadOnlySet<ToolCapability> requested, bool clock, OriginalSpacePolicySnapshot? space,
