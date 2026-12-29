@@ -73,16 +73,12 @@ public sealed partial class ModelProviderRegistry : IOriginalModelCatalogueSourc
                         // SAME maintained identity/locality/dedup rules as the
                         // compatibility catalogue; this source path preserves
                         // faults instead of returning an unproved partial list.
-                        models.AddRange(observed.Where(model =>
-                            model.ProviderId.Equals(provider.Id, StringComparison.OrdinalIgnoreCase) &&
-                            (model.IsLocal && provider.IsLocal ? policy.AllowLocal : policy.AllowRemote))
-                            .Select(model => provider.IsLocal ? model : model with { IsLocal = false }));
+                        models.AddRange(policy.ProjectObservedRows(provider, observed));
                         return true;
                     });
                 }
                 result = original.Invoke(() => (IReadOnlyList<ProviderModelDescriptor>)
-                    Array.AsReadOnly(models.GroupBy(model => model.Key, StringComparer.OrdinalIgnoreCase)
-                        .Select(group => group.First()).ToArray()));
+                    Array.AsReadOnly(ModelCataloguePolicy.FirstObservedByKey(models)));
             }
             catch (Exception cause) { original.Retain(cause); }
             // A caller postguard or retainer refusal never abandons a provider

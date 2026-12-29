@@ -75,7 +75,20 @@ public sealed class UnsupportedCapabilityException(string message, string? targe
 /// Defines the model provider registry contract so callers depend on a capability rather than one implementation.
 /// </summary>
 public sealed record ModelCataloguePolicy(bool AllowLocal = true, bool AllowRemote = true,
-    IReadOnlySet<string>? AllowedProviderIds = null);
+    IReadOnlySet<string>? AllowedProviderIds = null)
+{
+    // Shared projection of already-observed metadata, not provider selection,
+    // catalogue execution, current authority or permission. Consumers continue
+    // to enumerate this within their existing original callback/try scopes.
+    internal IEnumerable<ProviderModelDescriptor> ProjectObservedRows(IModelProvider provider,
+        IReadOnlyList<ProviderModelDescriptor> observed) =>
+        observed.Where(model => model.ProviderId.Equals(provider.Id, StringComparison.OrdinalIgnoreCase) &&
+            (model.IsLocal && provider.IsLocal ? AllowLocal : AllowRemote))
+            .Select(model => provider.IsLocal ? model : model with { IsLocal = false });
+
+    internal static ProviderModelDescriptor[] FirstObservedByKey(IEnumerable<ProviderModelDescriptor> models) =>
+        models.GroupBy(model => model.Key, StringComparer.OrdinalIgnoreCase).Select(group => group.First()).ToArray();
+}
 
 public interface IModelProviderRegistry
 {
@@ -94,15 +107,13 @@ public interface IModelProviderRegistry
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                models.AddRange((await provider.GetModelsAsync(cancellationToken).ConfigureAwait(false))
-                    .Where(m => m.ProviderId.Equals(provider.Id, StringComparison.OrdinalIgnoreCase) &&
-                        (m.IsLocal && provider.IsLocal ? policy.AllowLocal : policy.AllowRemote))
-                    .Select(m => provider.IsLocal ? m : m with { IsLocal = false }));
+                models.AddRange(policy.ProjectObservedRows(provider,
+                    await provider.GetModelsAsync(cancellationToken).ConfigureAwait(false)));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException) { }
         }
-        return models.GroupBy(m => m.Key, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToArray();
+        return ModelCataloguePolicy.FirstObservedByKey(models);
     }
 }
 
