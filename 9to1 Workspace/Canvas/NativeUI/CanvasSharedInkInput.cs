@@ -21,6 +21,8 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private readonly Func<CanvasSharedInkStrokeRequest, CancellationToken, ValueTask<CanvasSharedInkCommitResult>> _commitOwner;
     private readonly CancellationTokenSource _lifetime;
     private readonly List<RnotePointerSample> _samples = [];
+    private const string NativeLibraryUnavailableStatus =
+        "Drawing is unavailable: the native drawing library could not be loaded.";
     private HomeProductivityCuiObjectSession? _rendered;
     private CanvasSharedInkScene? _scene;
     public bool TransparentPage { get; init; }
@@ -141,6 +143,26 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         _lifetime.Token.Register(() => Dispatcher.UIThread.Post(() => { if (!_disposed) { CancelCapture(); CanDraw = false; } }));
     }
 
+    /// <summary>Observe only an actual failed render of this exact current native
+    /// owner, not general drawing readiness or a stale failure from another page.
+    /// The original loader exception stays retained and an explicit Refresh can retry.</summary>
+    public bool TryGetCurrentMissingNativeLibraryFailure(out string status)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        status = string.Empty;
+        if (_disposed || _retiring || _lifetime.IsCancellationRequested || CanDraw ||
+            _failedOwner is not { } failed || LastError is not DllNotFoundException error)
+            return false;
+        // The same original owner observation used for pointer admission includes
+        // the actual logical dimensions, revision, layer and retained bundles.
+        // Its callback can synchronously retire or change this input.
+        if (!Current(failed, null) || CanDraw ||
+            !ReferenceEquals(_failedOwner, failed) || !ReferenceEquals(LastError, error))
+            return false;
+        status = NativeLibraryUnavailableStatus;
+        return true;
+    }
+
     public bool Refresh() => Refresh(retryFailedRender: false);
     public bool Refresh(bool retryFailedRender)
     {
@@ -176,7 +198,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
             // Keep the original loader exception for diagnostics, not the list
             // of native library search paths in the user-facing drawing status.
             Clear(error is DllNotFoundException
-                ? "Drawing is unavailable: the native drawing library could not be loaded."
+                ? NativeLibraryUnavailableStatus
                 : "Drawing is unavailable: " + error.Message);
             return false;
         }
