@@ -87,6 +87,12 @@ public sealed record MeshLocalIdentity(
     string PublicKeyFingerprint,
     DateTimeOffset CreatedAt);
 
+public enum MeshSyncScope { Chat, Files, Settings }
+
+/// <summary>Local consent for a specific owner on one pairing. A new grant cannot resume a previous grant's queue.</summary>
+public sealed record MeshSyncGrant(Guid GrantId, string ProfileKey, MeshSyncScope Scope, string ResourceType,
+    bool AllowSend, bool AllowReceive);
+
 public sealed record MeshPeerRecord(
     Guid DeviceId,
     string DisplayName,
@@ -98,7 +104,10 @@ public sealed record MeshPeerRecord(
     DateTimeOffset? TrustedAt,
     DateTimeOffset? RevokedAt,
     string? LastKnownEndpoint = null,
-    IReadOnlyList<string>? AllowedRemoteCapabilities = null);
+    IReadOnlyList<string>? AllowedRemoteCapabilities = null)
+{
+    public IReadOnlyList<MeshSyncGrant>? SyncGrants { get; init; }
+}
 
 public sealed record MeshCapabilityDescriptor(
     string Key,
@@ -250,11 +259,13 @@ public sealed record MeshSyncDelivery(
     Guid PeerDeviceId,
     MeshSyncDeliveryState State,
     string Detail,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    public string? ProfileKey { get; init; }
+}
 
 /// <summary>
-/// One local apply plus its fan-out. A partial fan-out is reported per destination rather than collapsed
-/// into a single "synced" boolean, because some peers may be offline and others may refuse by permission.
+/// The local capture decision and each selected destination's actual delivery outcome.
 /// </summary>
 public sealed record MeshSyncPublishResult(
     MeshSyncDecisionKind LocalDecision,
@@ -262,10 +273,7 @@ public sealed record MeshSyncPublishResult(
     IReadOnlyList<MeshSyncDelivery> Deliveries);
 
 /// <summary>
-/// A pending synchronization intent, persisted so an offline destination survives an application restart. It
-/// deliberately carries no payload and no content hash: the resource belongs to its owning feature, so a replay
-/// re-captures whatever that feature holds at replay time instead of delivering a stale copy from Mesh state or
-/// duplicating user content inside Mesh storage.
+/// An offline retry is pinned to the reviewed grant and revision. Content stays with its owner.
 /// </summary>
 public sealed record MeshSyncIntent(
     Guid ResourceId,
@@ -273,7 +281,13 @@ public sealed record MeshSyncIntent(
     Guid PeerDeviceId,
     MeshSyncDeliveryState State,
     string Detail,
-    DateTimeOffset RequestedAt);
+    DateTimeOffset RequestedAt)
+{
+    public Guid GrantId { get; init; }
+    public Guid OperationId { get; init; }
+    public long Revision { get; init; }
+    public string? ContentHash { get; init; }
+}
 
 public sealed record MeshConflict(
     Guid Id,
@@ -282,7 +296,10 @@ public sealed record MeshConflict(
     MeshResourceSnapshot Current,
     MeshSyncMutation Incoming,
     DateTimeOffset DetectedAt,
-    string Reason);
+    string Reason)
+{
+    public string? ProfileKey { get; init; }
+}
 
 public sealed record MeshHandoffEnvelope(
     Guid HandoffId,

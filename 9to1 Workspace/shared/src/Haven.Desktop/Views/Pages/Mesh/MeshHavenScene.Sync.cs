@@ -26,7 +26,7 @@ internal sealed partial class MeshHavenScene
             var conflicts = _viewModel.SyncConflicts.Count;
             card.Add(Heading($"{conflicts} unresolved conflict{(conflicts == 1 ? string.Empty : "s")}", TextLevel.H3));
             foreach (var conflict in _viewModel.SyncConflicts.Take(SynchronizationRowLimit))
-                card.Add(Muted($"{conflict.ResourceType} · {Short(conflict.ResourceId)} · this device holds revision {conflict.Current.Revision} ({ShortHash(conflict.Current.ContentHash)}) · received revision {conflict.Incoming.Revision} ({ShortHash(conflict.Incoming.ContentHash)}) · both copies kept, neither applied"));
+                card.Add(Muted($"{_viewModel.SyncCategory(conflict.ResourceType)} · {PeerName(conflict.Incoming.OriginDeviceId)} · local revision {conflict.Current.Revision} ({ShortHash(conflict.Current.ContentHash)}) · incoming revision {conflict.Incoming.Revision} ({ShortHash(conflict.Incoming.ContentHash)}) · local copy unchanged"));
             if (conflicts > SynchronizationRowLimit)
                 card.Add(Muted($"Showing {SynchronizationRowLimit} of {conflicts}. Resolve the rest through the owning app rather than from this list."));
         }
@@ -36,13 +36,13 @@ internal sealed partial class MeshHavenScene
             var waiting = _viewModel.PendingSyncs.Count;
             card.Add(Heading($"Waiting for {waiting} destination{(waiting == 1 ? string.Empty : "s")}", TextLevel.H3));
             foreach (var intent in _viewModel.PendingSyncs.Take(SynchronizationRowLimit))
-                card.Add(Muted($"{intent.ResourceType} · {Short(intent.ResourceId)} · {PeerName(intent.PeerDeviceId)} · {intent.Detail}"));
-            card.Add(Muted("A waiting item is re-offered with the content the owning app holds at that moment, never an older copy kept here."));
+                card.Add(Muted($"{_viewModel.SyncCategory(intent.ResourceType)} · {PeerName(intent.PeerDeviceId)} · {intent.Detail}"));
+            card.Add(Muted("Only the version you chose can be retried. If it changes, choose it again."));
         }
 
         card.Add(Heading("Synchronization results", TextLevel.H3));
         foreach (var delivery in _viewModel.SyncDeliveries.Take(SynchronizationRowLimit))
-            card.Add(Muted($"{delivery.ResourceType} · {Short(delivery.ResourceId)} · revision {delivery.Revision} · {PeerName(delivery.PeerDeviceId)} · {delivery.State} · {delivery.Detail}"));
+            card.Add(Muted($"{_viewModel.SyncCategory(delivery.ResourceType)} · {PeerName(delivery.PeerDeviceId)} · {delivery.UpdatedAt.LocalDateTime:t} · {delivery.Detail}"));
         if (_viewModel.SyncDeliveries.Count > SynchronizationRowLimit)
             card.Add(Muted($"Showing the most recent {SynchronizationRowLimit} of {_viewModel.SyncDeliveries.Count} results."));
 

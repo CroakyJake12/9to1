@@ -1,35 +1,25 @@
 using System.Collections.Generic;
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
-using Haven.Application;
+using CakeOS.Cui.Themes;
 using HavenOS.Files.NativeHost;
 
 namespace Haven.Desktop.Views.Pages.Files;
 
-/// <summary>The owner's recovery screen for a 9to1 workspace folder that used to be there and is gone:
-/// "9to1 directory missing - Re-locate or create new", offering either the folder the app found by
-/// itself, a folder the owner points at, or a new folder. It appears only for a root that was previously
-/// registered; a new install never sees it, and nothing here may touch the owner's existing files.
-///
-/// Authored as CUI (FilesWorkspaceRecovery.cui); this class only supplies the real state and routes the
-/// three commands to the owning Files service.</summary>
+/// <summary>Offers the matching workspaces observed by Files, the native picker and, only when
+/// no match was found, the option to start a new workspace. Files rechecks ownership on use.</summary>
 internal sealed class FilesWorkspaceRecoveryPage : UserControl, ICuiActionDispatcher, ICuiActionAvailability
 {
     private readonly FilesWorkspaceRootObservation _observation;
     private readonly Func<string, CancellationToken, Task> _relocate;
     private readonly Func<CancellationToken, Task> _chooseOther;
     private readonly Func<CancellationToken, Task> _createNew;
-    private readonly CuiControlLoader _loader = new();
+    private readonly CuiControlLoader _loader = new(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+    private readonly CuiViewModel _state = new();
     private readonly List<Task> _originalActions = [];
-    private readonly TextBlock _detail = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _useFound = new();
-    private readonly Button _chooseOtherButton = new();
-    private readonly Button _createNewButton = new();
     private bool _busy, _retired, _settled, _configured;
 
     internal FilesWorkspaceRecoveryPage(FilesWorkspaceRootObservation observation,
@@ -40,46 +30,45 @@ internal sealed class FilesWorkspaceRecoveryPage : UserControl, ICuiActionDispat
         _observation = observation; _relocate = relocate; _chooseOther = chooseOther; _createNew = createNew;
     }
 
-    internal void Initialize()
+    internal void Initialize(CuiThemePreferenceContext? theme = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         using var stream = typeof(FilesWorkspaceRecoveryPage).Assembly.GetManifestResourceStream("Haven.Desktop.Files.WorkspaceRecovery.cui")
             ?? throw new InvalidDataException("The Files workspace recovery document is missing.");
         using var reader = new StreamReader(stream);
-        var parser = new CuiRichParser();
-        var document = parser.Parse(reader.ReadToEnd(), "FilesWorkspaceRecovery.cui");
-        if (parser.Diagnostics.Diagnostics.Any(row => row.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("The Files workspace recovery document is invalid.");
+        var document = new CuiDocumentSource(reader.ReadToEnd(), "FilesWorkspaceRecovery.cui").Document;
+        var roots = _observation.DiscoveredRoots;
+        var location = _observation.RegisteredRoot is { Length: > 0 } previous
+            ? $"Files can’t open your 9to1 folder at {previous}."
+            : "Files can’t read the saved location of your 9to1 folder.";
+        _state.Set("Detail", location + "\n" + (roots.Count switch
+        {
+            0 => "Choose the folder you moved or start a new workspace. A new workspace won’t include your old files.",
+            1 => "The 9to1 folder was found again. Check the location before using it.",
+            _ => "Several folders match your workspace. Choose the one you want to use."
+        }));
+        _state.Set("Folders", roots.Select((path, index) => new Dictionary<string, object?>
+        {
+            ["key"] = index, ["path"] = path, ["label"] = "Use the 9to1 folder at " + path
+        }).ToArray());
+        _state.Set("OfferNew", roots.Count == 0);
+        _state.Set("NewLocation", "Planned location · " + _observation.DefaultRoot);
+        _state.Set("NewLabel", "Create a new 9to1 folder. Planned location " + _observation.DefaultRoot);
+        SetStatus("");
+        UpdateAvailability();
+        _loader.SetSurface("Files", "files");
+        if (theme is not null) _loader.SetThemePreferenceContext(theme);
+        _loader.SetBindingContext(_state);
         _loader.SetActionDispatcher(this);
-        _loader.BindAuthoredControl("files-recovery-detail", _ => _detail);
-        _loader.BindAuthoredControl("files-recovery-status", _ => _status);
-        _loader.BindAuthoredControl("files-recovery-use-found", _ => _useFound);
-        _loader.BindAuthoredControl("files-recovery-choose-other", _ => _chooseOtherButton);
-        _loader.BindAuthoredControl("files-recovery-create-new", _ => _createNewButton);
         var loaded = _loader.TryLoad(document);
         if (loaded.Root is null || loaded.Diagnostics.Any(row => row.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The Files workspace recovery document could not be rendered.");
         _loader.WireBindings(loaded.Root);
         Content = loaded.Root;
-
-        // The exact location that disappeared, stated rather than implied, and the folder the app found
-        // by its own identity when it did find one.
-        _detail.Text = "Files was using the 9to1 folder at " + (_observation.RegisteredRoot ?? "an unknown location") +
-            ", and that folder is no longer there. Your boards and documents were not moved or deleted." +
-            (_observation.DiscoveredRoots.Count == 1
-                ? "\nThe 9to1 folder was found again at " + _observation.DiscoveredRoots[0] + "."
-                : _observation.DiscoveredRoots.Count > 1
-                    ? "\nSeveral 9to1 folders were found: " + string.Join(", ", _observation.DiscoveredRoots) +
-                      " - choose the one that is yours."
-                    : "\nNo 9to1 folder was found automatically.");
-        _useFound.IsVisible = _observation.DiscoveredRoots.Count >= 1;
-        if (_observation.DiscoveredRoots.Count > 1)
-            _useFound.Content = "Use a found 9to1 folder (" + _observation.DiscoveredRoots.Count + " found)";
-        SetStatus("Re-locate the folder to keep your existing files, or create a new one.");
     }
 
-    internal string Status => _status.Text ?? string.Empty;
-    internal string Detail => _detail.Text ?? string.Empty;
+    internal string Status => _state.Get("Status") as string ?? string.Empty;
+    internal string Detail => _state.Get("Detail") as string ?? string.Empty;
     internal Task WhenActionsIdleAsync() => _loader.WhenActionsIdleAsync();
     internal bool IsAlive => !_retired;
 
@@ -95,46 +84,81 @@ internal sealed class FilesWorkspaceRecoveryPage : UserControl, ICuiActionDispat
     {
         Dispatcher.UIThread.VerifyAccess();
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Files recovery action is unavailable.");
-        _busy = true; SetButtonsEnabled();
-        var actual = command switch
-        {
-            "files.recovery.use-found" => RunAsync(() => _relocate(_observation.DiscoveredRoots[0], cancellationToken)),
-            "files.recovery.choose-other" => RunAsync(() => _chooseOther(cancellationToken)),
-            _ => RunAsync(() => _createNew(cancellationToken)),
-        };
-        _originalActions.RemoveAll(row => row.IsCompletedSuccessfully); _originalActions.Add(actual);
+        // Retain the operation before a binding notification or native picker can re-enter close.
+        _busy = true;
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var actual = RunAsync(start.Task, command, parameter, cancellationToken);
+        _originalActions.RemoveAll(row => row.IsCompletedSuccessfully);
+        _originalActions.Add(actual);
+        start.SetResult();
         return new(actual);
     }
 
-    private async Task RunAsync(Func<Task> action)
+    private async Task RunAsync(Task start, string command, object? parameter, CancellationToken token)
     {
-        try { await action(); }
+        await start;
+        try
+        {
+            UpdateAvailability();
+            token.ThrowIfCancellationRequested();
+            if (_retired) return;
+            switch (command)
+            {
+                case "files.recovery.use-found":
+                    var roots = _observation.DiscoveredRoots;
+                    // Older callers may omit the path only for a single unambiguous match.
+                    var target = parameter is null && roots.Count == 1 ? roots[0] : parameter as string;
+                    if (target is null || !roots.Contains(target, StringComparer.Ordinal))
+                    {
+                        SetStatus("Choose a matching 9to1 folder from the list.");
+                        return;
+                    }
+                    SetStatus("Checking the selected folder…");
+                    await _relocate(target, token);
+                    break;
+                case "files.recovery.choose-other":
+                    await _chooseOther(token);
+                    break;
+                case "files.recovery.create-new":
+                    SetStatus("Creating the new 9to1 folder…");
+                    await _createNew(token);
+                    break;
+            }
+        }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            // The previous setup stays exactly as it was; the reason is shown, not swallowed.
-            SetStatus("Nothing was changed. " + error.Message.Split('\n', 2)[0]);
+            SetStatus(_settled
+                ? "Files saved your choice but couldn’t open the workspace. Close this tab and reopen Files."
+                : "Files couldn’t open the folder. " + error.Message.Split('\n', 2)[0]);
         }
-        finally { _busy = false; SetButtonsEnabled(); }
+        finally { _busy = false; UpdateAvailability(); }
     }
 
-    internal void SetStatus(string message) { _status.Text = message; }
-    internal void MarkSettled() { _settled = true; SetButtonsEnabled(); }
-    private void SetButtonsEnabled()
+    internal void SetStatus(string message)
     {
-        _useFound.IsEnabled = IsActionAvailable("files.recovery.use-found") == true;
-        _chooseOtherButton.IsEnabled = IsActionAvailable("files.recovery.choose-other") == true;
-        _createNewButton.IsEnabled = IsActionAvailable("files.recovery.create-new") == true;
+        _state.Set("Status", message);
+        _state.Set("HasStatus", message.Length != 0);
+    }
+    internal void MarkSettled()
+    {
+        _settled = true;
+        UpdateAvailability();
+        SetStatus("Opening Files…");
+    }
+    private void UpdateAvailability()
+    {
+        _state.Set("CanUseFound", IsActionAvailable("files.recovery.use-found") == true);
+        _state.Set("CanChoose", IsActionAvailable("files.recovery.choose-other") == true);
+        _state.Set("CanCreate", IsActionAvailable("files.recovery.create-new") == true);
     }
 
-    /// <summary>Recovery finished and the real Files surface takes this page's content. There is no
-    /// second Files browser here: this is the same configured view the session opened everywhere
-    /// else, mounted inside the stable presentation root.</summary>
+    /// <summary>Keep the same presentation root while the session takes over with its configured Files view.</summary>
     internal void ShowConfigured(Control view)
     {
         Dispatcher.UIThread.VerifyAccess();
         _configured = true;
         if (!ReferenceEquals(Content, view)) Content = view;
-        SetButtonsEnabled();
+        UpdateAvailability();
     }
 
     /// <summary>Retires the page and joins every recovery action it started, so closing a Files tab can
@@ -143,11 +167,10 @@ internal sealed class FilesWorkspaceRecoveryPage : UserControl, ICuiActionDispat
     {
         Dispatcher.UIThread.VerifyAccess();
         Retire();
-        await WhenActionsIdleAsync();
-        Task[] pending;
-        lock (_originalActions) pending = _originalActions.ToArray();
         List<Exception>? failures = null;
-        foreach (var original in pending)
+        try { _loader.Dispose(); }
+        catch (Exception error) { (failures ??= []).Add(error); }
+        foreach (var original in _originalActions.Append(WhenActionsIdleAsync()).ToArray())
             try { await original.ConfigureAwait(false); }
             catch (Exception error) { (failures ??= []).Add(error); }
         if (failures is not null) throw new AggregateException("Files workspace recovery actions did not settle cleanly.", failures);
@@ -160,5 +183,5 @@ internal sealed class FilesWorkspaceRecoveryPage : UserControl, ICuiActionDispat
         Content = null;
     }
 
-    internal void Retire() { _retired = true; SetButtonsEnabled(); }
+    internal void Retire() { _retired = true; UpdateAvailability(); }
 }

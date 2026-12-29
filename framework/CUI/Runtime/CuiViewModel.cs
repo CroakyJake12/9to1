@@ -14,6 +14,7 @@ public sealed class CuiViewModel : ICuiWritableBindingContext, ICuiActionDispatc
     private readonly Dictionary<string, object?> _properties = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Action<object?>> _commands = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, bool> _actionAvailability = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, Action<object?>>? _inputHandlers;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -33,6 +34,15 @@ public sealed class CuiViewModel : ICuiWritableBindingContext, ICuiActionDispatc
     /// <summary>Register a command handler.</summary>
     public void On(string command, Action<object?> handler) =>
         _commands[command] = handler;
+
+    /// <summary>Route two-way edits to a property owner. Only Set publishes the accepted value.
+    /// Replacing the handler does not retain a previous host.</summary>
+    public void OnInput(string property, Action<object?> handler)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(property);
+        ArgumentNullException.ThrowIfNull(handler);
+        (_inputHandlers ??= new(StringComparer.OrdinalIgnoreCase))[property] = handler;
+    }
 
     /// <summary>Declare whether a registered command can actually serve its route.</summary>
     public void SetActionAvailability(string command, bool available) =>
@@ -81,6 +91,20 @@ public sealed class CuiViewModel : ICuiWritableBindingContext, ICuiActionDispatc
                 return false;
         }
 
+        if (_inputHandlers is not null && _inputHandlers.TryGetValue(path, out var handler))
+        {
+            var before = _properties[path];
+            if (Equals(before, value)) return true;
+            try { handler(value); }
+            finally
+            {
+                // A pending or declined edit still needs to restore the displayed value.
+                // A synchronous Set already notified every control bound to this path.
+                if (Equals(before, _properties[path]))
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(path));
+            }
+            return true;
+        }
         Set(path, value);
         return true;
     }

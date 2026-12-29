@@ -14,9 +14,8 @@ public static class MeshServiceCollectionExtensions
         services.AddSingleton<IMeshIdentitySecretStore, MeshIdentitySecretStore>();
         services.AddSingleton<IMeshCapabilitySource, MeshCapabilitySource>();
         services.AddSingleton<MeshResourceStore>();
-        // Canonical data belongs to the feature that owns it. The generic journal stays the fallback for
-        // Mesh-owned bookkeeping only, and a feature becomes reachable for synchronization solely by
-        // registering an owner for the exact resource type it controls.
+        // Local bookkeeping is never a fallback for a peer's payload. Only exact scoped
+        // registrations are eligible for the device sync picker and transport.
         services.AddSingleton<IMeshResourceMergeService>(provider => new MeshMergeRouter(
             provider.GetRequiredService<MeshResourceStore>(),
             provider.GetServices<IMeshResourceMergeOwner>().ToArray()));

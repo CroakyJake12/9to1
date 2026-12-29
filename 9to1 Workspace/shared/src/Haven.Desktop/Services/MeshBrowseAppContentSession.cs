@@ -169,7 +169,8 @@ internal sealed class MeshBrowseAppContentSession : IBrowseNativeAppContentSessi
             await RevalidateHomeAsync(originals, linked.Token);
             originals.Invoke(() =>
             {
-                _ = new MeshPage(new MeshPageViewModel(_provider.GetRequiredService<MeshCoordinator>()),
+                _ = new MeshPage(new MeshPageViewModel(_provider.GetRequiredService<MeshCoordinator>(), _request.ProfileId,
+                    _provider.GetServices<IMeshResourceMergeOwner>().OfType<IMeshSelectedFileOwner>().SingleOrDefault()),
                     captureOriginalOwner: page =>
                     {
                         _page = page;

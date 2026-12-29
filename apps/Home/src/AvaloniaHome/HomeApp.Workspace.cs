@@ -450,7 +450,12 @@ internal sealed partial class HomeApp
     private void RegisterWorkspaceControls(CuiControlLoader loader, Window window)
     {
         _workspaceWindow = window;
-        NativeHomeThemePreferences.BindAppearanceLayout(loader, _viewModel);
+        NativeHomeThemePreferences.BindAppearanceLayout(loader, _viewModel, target =>
+        {
+            if (ReferenceEquals(_workspaceWindow, window) && window.IsVisible && !_homeAppearanceClosing &&
+                _controller.Surface.CurrentRoute == HomeRoute.Settings && _viewModel.IsActionAvailable("ApplyHomeAppearance") == true)
+                _viewModel.Dispatch("ApplyHomeAppearance", target);
+        });
         if (_homeTheme is { } source)
         {
             var creator = new NativeHomeThemeCreator(source, _viewModel,
@@ -602,10 +607,10 @@ internal sealed partial class HomeApp
             _viewModel.Set("HomeAppearanceScope", "Applies to this device profile.");
             _viewModel.Set("HomeThemeChoices", Array.Empty<object>());
             _viewModel.Set("HomeAppearanceChoices", Array.Empty<object>());
-            _viewModel.Set("HomeModeChoices", Array.Empty<object>());
+            HomeSettingsInputs.SetChoices(_viewModel, "HomeModeChoices", []);
             _viewModel.Set("HomeDisplayTarget", null);
             _viewModel.Set("HomeAccessibilityChoices", Array.Empty<object>());
-            _viewModel.Set("HomeAccentModeChoices", Array.Empty<object>());
+            HomeSettingsInputs.SetChoices(_viewModel, "HomeAccentModeChoices", []);
             _viewModel.Set("HomeGlobalAccentChoices", Array.Empty<object>());
             _viewModel.Set("HomeAccentPerApp", false);
             _viewModel.Set("HomeAccentEditorTarget", null);

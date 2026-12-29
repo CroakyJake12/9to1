@@ -14,7 +14,7 @@ internal sealed partial class HomeSettingsDestinationPage
     internal UserPreferencesService? LocalPreferences { get; init; }
     private bool CanSetProjectTasks => OperatingSystem.IsLinux() && LocalPreferences != null &&
         Environment.GetEnvironmentVariable(Haven.Infrastructure.NativePersonalTaskColdRecoveryConfiguration.OriginalEnvironmentSelector) is null;
-    private bool _localGeneralLoaded, _localGeneralScheduled, _localGeneralBusy;
+    private bool _localGeneralLoaded, _localGeneralScheduled, _localGeneralBusy, _savingProjectTasks;
     private string _localGeneralStorage = string.Empty;
     private string _localGeneralRuntime = string.Empty;
     private string _localGeneralDiagnostics = string.Empty;
@@ -24,16 +24,16 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private bool LocalGeneralActionAvailable(string command) =>
         (command == "SettingsLocalGeneralRefresh" || command == "SettingsProjectTasks" && CanSetProjectTasks) && _category == "local-general" && AppPaths is not null &&
-        _active && IsAlive && !_work.IsRetiring && !_localGeneralBusy;
+        _active && IsAlive && !_work.IsRetiring && !_localGeneralBusy && !_savingProjectTasks;
 
     private void RefreshLocalGeneralBindings()
     {
         var visible = _category == "local-general" && AppPaths is not null;
         _bindings.Set("SettingsLocalGeneralVisible", visible);
         _bindings.Set("ShowProjectTaskSetup", visible && CanSetProjectTasks);
-        _bindings.Set("ProjectTasksAction", LocalPreferences?.EnableProjectTasks == true
-            ? "Disable project tasks on restart" : "Enable project tasks on restart");
-        _bindings.Set("SettingsLocalGeneralCanRefresh", visible && !_localGeneralBusy);
+        _bindings.Set("ProjectTasksEnabled", LocalPreferences?.EnableProjectTasks == true);
+        _bindings.Set("SettingsProjectTasksCanChange", LocalGeneralActionAvailable("SettingsProjectTasks"));
+        _bindings.Set("SettingsLocalGeneralCanRefresh", LocalGeneralActionAvailable("SettingsLocalGeneralRefresh"));
         _bindings.Set("SettingsLocalGeneralStorage", visible ? _localGeneralStorage : string.Empty);
         _bindings.Set("SettingsLocalGeneralRuntime", visible ? _localGeneralRuntime : string.Empty);
         _bindings.Set("SettingsLocalGeneralDiagnostics", visible ? _localGeneralDiagnostics : string.Empty);
@@ -68,19 +68,28 @@ internal sealed partial class HomeSettingsDestinationPage
         var enable = !preferences.EnableProjectTasks;
         original.BindPublicationGuard(() => _active && IsAlive && generation == _generation && _category == "local-general");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(caller, original.Token);
-        if (!await original.AwaitAsync(IsAdmittedAsync(lifetime.Token)) || !original.IsAcceptedPublicationCurrent) return;
-        original.RunAcceptedPublicationCallback(() =>
+        _savingProjectTasks = true;
+        try
         {
-            try
-            {
-                preferences.SetProjectTasks(enable);
-                _localGeneralStatus = "Restart 9to1 to apply the project task setting. Existing tasks are unchanged.";
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
-            { _localGeneralStatus = "Could not save the setting. Check access to your preferences."; }
             RefreshLocalGeneralBindings();
-            _loader.RefreshBindings();
-        });
+            if (!await original.AwaitAsync(IsAdmittedAsync(lifetime.Token)) || !original.IsAcceptedPublicationCurrent) return;
+            original.RunAcceptedPublicationCallback(() =>
+            {
+                try
+                {
+                    preferences.SetProjectTasks(enable);
+                    _localGeneralStatus = "Restart 9to1 to apply the project task setting. Existing tasks are unchanged.";
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+                { _localGeneralStatus = "Could not save the setting. Check access to your preferences."; }
+            });
+        }
+        finally
+        {
+            _savingProjectTasks = false;
+            if (original.IsAcceptedPublicationCurrent)
+                original.RunAcceptedPublicationCallback(() => { RefreshLocalGeneralBindings(); _loader.RefreshBindings(); });
+        }
     });
 
     private Task LoadLocalGeneralAsync() => _work.RunAsync(async original =>

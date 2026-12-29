@@ -116,7 +116,7 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
                         await _route.RelocateOriginalWorkspaceRootAsync(selected, inner), recoveryToken),
                     recoveryToken => ChooseRecoveryFolderAsync(recoveryToken),
                     recoveryToken => RunRecoveryAsync(inner => _route.ReplaceOriginalMissingWorkspaceRootAsync(inner), recoveryToken));
-                _recoveryPage.Initialize();
+                _recoveryPage.Initialize(_route.WorkspaceTheme);
                 _published = true;
                 CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });
                 return;
@@ -131,7 +131,7 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
         {
             _route.CheckOriginalAppContentProfile(_request.ProfileId); DemandAlive(); linked.Token.ThrowIfCancellationRequested();
             _setupPage = new FilesWorkspaceSetupPage(ChooseWorkspaceAsync);
-            _setupPage.Initialize();
+            _setupPage.Initialize(_route.WorkspaceTheme);
             if (provisionFailure is { } failure) _setupPage.SetStatus(failure);
             _published = true;
             CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { StateChanged?.Invoke(this, EventArgs.Empty); return true; });

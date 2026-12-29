@@ -1,10 +1,10 @@
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 using Haven.Application;
 
 namespace Haven.Desktop.Views.Pages.Files;
@@ -14,39 +14,40 @@ namespace Haven.Desktop.Views.Pages.Files;
 internal sealed class FilesWorkspaceSetupPage : UserControl, ICuiActionDispatcher, ICuiActionAvailability
 {
     private readonly Func<CancellationToken, Task> _choose;
-    private readonly CuiControlLoader _loader;
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _button = new();
+    private readonly CuiControlLoader _loader = new(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
+    private readonly CuiViewModel _state = new();
     private readonly List<Task> _originalActions = [];
     private Task? _close;
     private bool _busy, _retired, _configured;
 
     internal FilesWorkspaceSetupPage(Func<CancellationToken, Task> choose)
     {
-        Dispatcher.UIThread.VerifyAccess(); _choose = choose; _loader = new();
+        Dispatcher.UIThread.VerifyAccess();
+        _choose = choose;
     }
 
     // The session retains this owner before resource parsing, binding or theme
     // callbacks can fail, so external close can drain even an unpublished page.
-    internal void Initialize()
+    internal void Initialize(CuiThemePreferenceContext? theme = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         using var stream = typeof(FilesWorkspaceSetupPage).Assembly.GetManifestResourceStream("Haven.Desktop.Files.WorkspaceSetup.cui")
             ?? throw new InvalidDataException("The Files setup document is missing.");
         using var reader = new StreamReader(stream);
-        var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "FilesWorkspaceSetup.cui");
-        if (parser.Diagnostics.Diagnostics.Any(row => row.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("The Files setup document is invalid.");
+        var document = new CuiDocumentSource(reader.ReadToEnd(), "FilesWorkspaceSetup.cui").Document;
+        SetStatus("");
+        UpdateAvailability();
+        _loader.SetSurface("Files", "files");
+        if (theme is not null) _loader.SetThemePreferenceContext(theme);
+        _loader.SetBindingContext(_state);
         _loader.SetActionDispatcher(this);
-        _loader.BindAuthoredControl("files-choose-folder", _ => _button);
-        _loader.BindAuthoredControl("files-setup-status", _ => _status);
         var loaded = _loader.TryLoad(document);
         if (loaded.Root is null || loaded.Diagnostics.Any(row => row.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("The Files setup document could not be rendered.");
         _loader.WireBindings(loaded.Root); Content = loaded.Root;
     }
 
-    internal string Status => _status.Text ?? string.Empty;
+    internal string Status => _state.Get("Status") as string ?? string.Empty;
     internal Task WhenActionsIdleAsync() => _loader.WhenActionsIdleAsync();
     internal bool IsAlive => !_retired;
     internal Task? OriginalClose => _close;
@@ -67,15 +68,20 @@ internal sealed class FilesWorkspaceSetupPage : UserControl, ICuiActionDispatche
         if (_retired) throw new ObjectDisposedException(nameof(FilesWorkspaceSetupPage));
         await _choose(token);
     }
-    internal void SetBusy(bool busy) { _busy = busy; _button.IsEnabled = !busy && !_retired && !_configured; }
-    internal void SetStatus(string message) => _status.Text = message;
+    private void UpdateAvailability() => _state.Set("CanChoose", IsActionAvailable("files.setup.choose") == true);
+    internal void SetBusy(bool busy) { _busy = busy; UpdateAvailability(); }
+    internal void SetStatus(string message)
+    {
+        _state.Set("Status", message);
+        _state.Set("HasStatus", message.Length != 0);
+    }
     internal void ShowConfigured(Control originalFilesView)
-    { Dispatcher.UIThread.VerifyAccess(); _configured = true; _button.IsEnabled = false; Content = originalFilesView; }
+    { Dispatcher.UIThread.VerifyAccess(); _configured = true; UpdateAvailability(); Content = originalFilesView; }
     internal Task CloseAndDrainAsync()
     {
         Dispatcher.UIThread.VerifyAccess(); CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
         if (_close is not null) return _close;
-        _retired = true; _button.IsEnabled = false;
+        _retired = true; UpdateAvailability();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failures = new List<Exception>();
         _close = CompleteCloseAsync(start.Task, failures);
@@ -115,11 +121,14 @@ internal sealed class FilesWorkspaceSetupPage : UserControl, ICuiActionDispatche
             ?? throw new InvalidOperationException("Open Files in a native window to choose its workspace folder.");
         if (!storage.CanPickFolder) throw new NotSupportedException("The native folder picker is unavailable.");
         var selected = await storage.OpenFolderPickerAsync(new()
-        { Title = "Choose an empty Files workspace folder", AllowMultiple = false });
+        {
+            Title = owner is FilesWorkspaceRecoveryPage ? "Locate your existing 9to1 folder" : "Choose an empty Files workspace folder",
+            AllowMultiple = false
+        });
         try
         {
             if (selected.Count == 0) return null;
-            if (selected.Count != 1) throw new InvalidOperationException("Choose one empty Files workspace folder.");
+            if (selected.Count != 1) throw new InvalidOperationException("Choose one Files workspace folder.");
             return selected[0].TryGetLocalPath()
                 ?? throw new NotSupportedException("Files setup needs a local folder selected by the native picker.");
         }

@@ -10,11 +10,11 @@ using CakeOS.Cui.Runtime;
 namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>
-/// The genuine CUI "Manage local models" recovery action bindings for the chat scene. It projects
+/// The genuine CUI "Manage models" recovery action bindings for the chat scene. It projects
 /// the one observable bool (<c>Recovery.Visible</c>) that drives the authored recovery button and
 /// dispatches the canonical <c>chat.recovery.manage</c> command as the scene's
 /// <see cref="ManageLocalModelsRequested"/> event. It never fabricates a model or changes the send
-/// gate; it only requests the shared Home local-model management route.
+/// gate. It only requests the shared Home model management route.
 /// </summary>
 internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, INotifyPropertyChanged
@@ -84,7 +84,7 @@ internal sealed class ChatRecoveryBindings : ICuiWritableBindingContext, ICuiAct
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 
-    /// <summary>Requests the shared Home local-model management route. Raised only from the
+    /// <summary>Requests the shared Home model management route. Raised only from the
     /// authored recovery action; it never changes model/send state here.</summary>
     internal event EventHandler? ManageLocalModelsRequested;
 
@@ -241,7 +241,7 @@ public sealed class ChatRecoveryCuiView : ContentControl, IDisposable, IAsyncDis
         _themePreference = themePreference;
         _host = new CuiSceneHost();
         AutomationProperties.SetAutomationId(this, "ChatRecoveryCuiView");
-        AutomationProperties.SetName(this, "Local model recovery");
+        AutomationProperties.SetName(this, "Model recovery");
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
         Content = _host;

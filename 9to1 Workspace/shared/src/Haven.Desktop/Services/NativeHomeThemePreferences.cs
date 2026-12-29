@@ -438,8 +438,20 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             : CuiTypography.ResolveInterfaceFontFamily(accessibility.InterfaceFontFamilyOverride);
     }
 
-    internal static void BindAppearanceLayout(CuiControlLoader loader, CuiViewModel model)
+    internal static void BindAppearanceLayout(CuiControlLoader loader, CuiViewModel model, Action<object> apply)
     {
+        // Both Home hosts use the same revision-bound targets. Re-projection must never issue a write.
+        void ApplyOption(object target)
+        {
+            if (model.Get("HomeAppearanceAvailable") is true) apply(target);
+        }
+        HomeSettingsInputs.BindSelect(model, "HomeModeChoices", ApplyOption);
+        HomeSettingsInputs.BindSelect(model, "HomeAccentModeChoices", ApplyOption);
+        HomeSettingsInputs.BindSwitch(model, "HomeHighContrastActive",
+            () => { if (model.Get("HomeHighContrastTarget") is { } target) ApplyOption(target); });
+        HomeSettingsInputs.BindSwitch(model, "HomeReduceMotionActive",
+            () => { if (model.Get("HomeReduceMotionTarget") is { } target) ApplyOption(target); });
+
         CuiContainerControl? fragment = null, grid = null;
         double previousWidth = -1, previousGridWidth = -1;
         bool? previousGallery = null;
@@ -532,7 +544,12 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             model.Set(key, incoming);
         }
         foreach (var (key, value) in bindings)
-            if (key is not ("HomeBrightness" or "HomeColourContrast" or "HomeDisplayTarget")) model.Set(key, value);
+        {
+            if (key is "HomeModeChoices" or "HomeAccentModeChoices")
+                HomeSettingsInputs.SetChoices(model, key, (Dictionary<string, object?>[])value!);
+            else if (key is not ("HomeBrightness" or "HomeColourContrast" or "HomeDisplayTarget"))
+                model.Set(key, value);
+        }
         model.Set("HomeDisplayConflict", conflict);
         model.Set("HomeDisplayTarget", conflict ? null : bindings["HomeDisplayTarget"]);
     }
@@ -661,6 +678,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             ["HomeColourContrast"] = (double)display.ColourContrast,
             ["HomeDisplayTarget"] = available ? Target("display", "levels") : null,
             ["HomeHighContrastActive"] = value?.Accessibility.HighContrast == true,
+            ["HomeReduceMotionActive"] = value?.Accessibility.ReduceMotion == true,
             ["HomeDisplayLevelsAvailable"] = available && value?.Accessibility.HighContrast != true,
             ["HomeModeChoices"] = available ? Enum.GetValues<HomeDisplayMode>()
                 .Select(mode => Option(mode == HomeDisplayMode.FollowSystem ? "Follow system" : mode.ToString(),
@@ -1087,5 +1105,39 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             return Task.CompletedTask;
         }
         public void Dispose() { if (_disposed) return; _disposed = true; _watcher.Dispose(); Changed = null; }
+    }
+}
+
+/// <summary>Both Home hosts project labels and the observed selection into CUI.
+/// The original owner-issued target stays with the host.</summary>
+internal static class HomeSettingsInputs
+{
+    internal static void BindSelect(CuiViewModel model, string source, Action<object> choose, string target = "Target")
+    {
+        // CUI requires a collection and an integer before it loads even an initially hidden input.
+        if (model.Get(source + ".Labels") is null) SetChoices(model, source, []);
+        model.OnInput(source + ".SelectedIndex", value =>
+        {
+            if (value is int index && model.Get(source) is Dictionary<string, object?>[] rows &&
+                index >= 0 && index < rows.Length && rows[index][target] is { } option)
+                choose(option);
+        });
+    }
+
+    internal static void SetChoices(CuiViewModel model, string source, Dictionary<string, object?>[] rows,
+        string label = "Name", string selected = "IsSelected")
+    {
+        model.Set(source, rows);
+        model.Set(source + ".Labels", rows.Select(row => (string)row[label]!).ToArray());
+        model.Set(source + ".SelectedIndex", Array.FindIndex(rows, row => row[selected] is true));
+    }
+
+    internal static void BindSwitch(CuiViewModel model, string source, Action toggle)
+    {
+        if (model.Get(source) is null) model.Set(source, false);
+        model.OnInput(source, value =>
+        {
+            if (value is bool) toggle();
+        });
     }
 }

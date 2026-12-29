@@ -252,13 +252,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     public IChatComposerInputPort ComposerInput => _composerInput;
 
     public event EventHandler? ModelChanged;
-    /// <summary>Raised when the user asks to manage local models from this chat (for example
-    /// from the truthful unavailable-model state). The host routes it to the shared Home local
+    /// <summary>Raised when the user asks to manage models from this chat (for example
+    /// from the truthful unavailable-model state). The host routes it to the shared Home
     /// model manager/catalogue, preserving this conversation, draft, selection and focus.</summary>
     public event EventHandler? ManageLocalModelsRequested;
     /// <summary>Typed recovery action from the affected chat status. It never fabricates a
-    /// model or changes the send gate; it only requests the shared local-model management
-    /// route so the user can install/repair/import the missing safe local artifacts.</summary>
+    /// model or changes the send gate. Home owns local models and provider setup.</summary>
     public void RequestManageLocalModels()
     {
         DemandOriginalChatCurrent();
@@ -1706,7 +1705,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         await AwaitChatOriginalAsync(_scene.ComposerInitialization);
         await AwaitChatOriginalAsync(_scene.HeaderInitialization);
         await AwaitChatOriginalAsync(_inlinePermissionCard.InitializeAsync(RequireChatOriginal().Token));
-        await AwaitChatOriginalAsync(SetStatusAsync("Connecting to local models…"));
+        await AwaitChatOriginalAsync(SetStatusAsync("Checking available models…"));
         await AwaitChatOriginalAsync(RefreshModelsAsync());
     }
 
@@ -1844,7 +1843,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             _pendingInstruction = text;
             _pendingInstructionPreservesDraft = true;
-            SetModelGateStatus("Connecting to the selected local model…");
+            SetModelGateStatus("Checking model availability…");
             return;
         }
         SetDraft(text);
@@ -2018,7 +2017,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             _pendingInstruction = instruction;
             _pendingInstructionPreservesDraft = false;
-            SetModelGateStatus("Connecting to the selected local model…");
+            SetModelGateStatus("Checking model availability…");
             return;
         }
         // Exact admitted model snapshot: a held retry or a later degraded refresh must not
@@ -4129,8 +4128,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         _scene.SetSending(_isSending, CanUseSelectedModel);
-        // The genuine local-model management recovery action is offered exactly while model
-        // discovery is a truthful terminal unavailable observation; it never fabricates a model.
+        // Home manages local and cloud models. Keep recovery tied to the actual
+        // discovery result, regardless of the selected provider's location.
         _scene.SetManageLocalModelsVisible(_modelAvailability == ChatModelAvailability.Unavailable);
         DemandOriginalChatCurrent();
     }

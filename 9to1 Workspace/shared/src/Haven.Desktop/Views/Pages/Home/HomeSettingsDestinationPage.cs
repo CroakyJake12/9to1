@@ -151,7 +151,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             button.AttachedToVisualTree += OnDirectoryItemAttached;
             return button;
         });
-        NativeHomeThemePreferences.BindAppearanceLayout(_loader, _bindings);
+        RegisterSettingsInputs();
         _creator = new(source, _bindings, () => IsActionAvailable("ApplyHomeAppearance") == true,
             (change, token) => DispatchAsync("ApplyHomeAppearance", change, token).AsTask());
         _creator.Register(_loader);
@@ -186,7 +186,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal Task? OriginalInitialization => _initialization;
     internal Task? OriginalClose => _work.OriginalClose;
     internal Task WhenActionsIdleAsync() => Task.WhenAll(_loader.WhenActionsIdleAsync(), _creator.WhenIdleAsync(),
-        _accentEditor.WhenIdleAsync(), _interfaceScalePreview, _accessibilitySwitchWrite, _displaySave);
+        _accentEditor.WhenIdleAsync(), _interfaceScalePreview, _accessibilitySwitchWrite, _displaySave, _settingsInputWrite);
     internal NativeHomeThemePreferences.SettingsWriteOutcome? LastWrite { get; private set; }
     internal Func<bool, CancellationToken, Task>? NavigateHomeAsync { get; set; }
     internal Func<AppContentAddress, CancellationToken, Task<bool>>? NavigateContentAsync { get; set; }
@@ -338,6 +338,54 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     };
 
     private bool IsDulcheLifecyclePage => _category is "local-models" or "local-general" or "haven-services" or "haven-model-memory";
+
+    private Task _settingsInputWrite = Task.CompletedTask;
+
+    private void RegisterSettingsInputs()
+    {
+        void ApplyAppearance(object target)
+        {
+            if (_category is "theme" or "theme-options") Apply("ApplyHomeAppearance", target);
+        }
+        NativeHomeThemePreferences.BindAppearanceLayout(_loader, _bindings, ApplyAppearance);
+        HomeSettingsInputs.BindSwitch(_bindings, "MemoryEnabled", () => Apply("Memory.Toggle"));
+        HomeSettingsInputs.BindSelect(_bindings, "MemoryFrequencies", frequency => Apply("Memory.Frequency", frequency), "Name");
+        HomeSettingsInputs.BindSwitch(_bindings, "ProjectTasksEnabled", () => Apply("SettingsProjectTasks"));
+        HomeSettingsInputs.BindSelect(_bindings, "DulchePolicyChoices", command => Apply((string)command));
+        HomeSettingsInputs.BindSelect(_bindings, "FontSources", command => Apply((string)command));
+        HomeSettingsInputs.BindSelect(_bindings, "ContentWidthOptions", width => Apply("SetContentWidth", width));
+        HomeSettingsInputs.BindSelect(_bindings, "SettingsV10ReviewRangeRows",
+            range => Apply("SettingsV10GuardianReviewRange", range), "Key");
+        HomeSettingsInputs.BindSelect(_bindings, "SettingsV10ReviewScopeRows",
+            scope => Apply("SettingsV10GuardianReviewScope", scope), "Key");
+
+        void Apply(string command, object? target = null)
+        {
+            if (!this.IsAttachedToVisualTree() || !IsEffectivelyVisible || !IsEffectivelyEnabled ||
+                _pageCommands is { IsHosted: true, IsSelected: false } || IsActionAvailable(command) != true) return;
+            var action = DispatchAsync(command, target).AsTask();
+            _settingsInputWrite = _settingsInputWrite.IsCompleted ? action : Task.WhenAll(_settingsInputWrite, action);
+            ObserveNotification(action);
+        }
+    }
+
+    private void PublishDulchePolicy()
+    {
+        _bindings.Set("SettingsDulcheLifecycleVisible", _dulche is not null && IsDulcheLifecyclePage);
+        _bindings.Set("HomeDulcheCanEdit", IsActionAvailable("DulchePolicyAlways") == true);
+        if (_dulche is null || !IsDulcheLifecyclePage) return;
+        var saved = _dulche.SavedPolicy;
+        HomeSettingsInputs.SetChoices(_bindings, "DulchePolicyChoices", DulcheLocalClient.Policies.Select((policy, index) =>
+            new Dictionary<string, object?>
+            {
+                ["Name"] = DulcheLocalClient.PolicyNames[index],
+                ["Target"] = "DulchePolicy" + char.ToUpperInvariant(policy[0]) + policy[1..],
+                ["IsSelected"] = saved == policy
+            }).ToArray());
+        var status = !DulcheLocalClient.Policies.Contains(saved) ? "Saved policy unavailable." : _dulcheStatus;
+        _bindings.Set("DulchePolicyStatus", status ?? string.Empty);
+        _bindings.Set("HasDulchePolicyStatus", !string.IsNullOrEmpty(status));
+    }
 
     private string? LegacySection(string category) => category switch
     {
@@ -575,11 +623,15 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 _narrowNavOpen = true;
                 RefreshBindings();
                 _loader.RefreshBindings();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_active || !IsAlive || !_narrowNavOpen || _pageCommands is { IsHosted: true, IsSelected: false }) return;
+                    UpdateDirectoryAutomation();
+                    FocusDirectoryItem(_category);
+                }, DispatcherPriority.Loaded);
                 return ValueTask.CompletedTask;
             case "SettingsNarrowClose":
-                _narrowNavOpen = false;
-                RefreshBindings();
-                _loader.RefreshBindings();
+                CloseNavigationDrawer();
                 return ValueTask.CompletedTask;
             case "SettingsDirectory":
                 if (parameter is string selectedCategory && _categoryRows.FirstOrDefault(row => row.Key == selectedCategory) is { } row)
@@ -817,14 +869,24 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsContentColumn", narrow ? 0 : 1);
         _bindings.Set("SettingsNavHeight", shallow ? Math.Min(116d, logicalHeight * .46) : narrow ? double.PositiveInfinity : double.PositiveInfinity);
         _bindings.Set("SettingsNavPadding", shallow ? "8 5" : narrow ? "12 6" : "12 4 12 12");
-        _bindings.Set("SettingsNavGap", shallow ? 5d : 12d);
+        _bindings.Set("SettingsNavGap", shallow ? 5d : 10d);
         _bindings.Set("SettingsNavTitleHeight", shallow ? 30d : narrow ? 36d : 46d);
         _bindings.Set("SettingsNavHeaderColumns", shallow ? "Auto 1fr" : "1fr");
         _bindings.Set("SettingsNavHeaderRows", shallow ? "Auto" : "Auto Auto");
         _bindings.Set("SettingsNavShowTitle", !shallow || width >= 300);
         _bindings.Set("SettingsNavSearchRow", shallow ? 0 : 1);
         _bindings.Set("SettingsNavSearchColumn", shallow ? 1 : 0);
-        _bindings.Set("SettingsInterfaceScaleWidth", Math.Clamp(width - 44, 64, 300));
+        _bindings.Set("SettingsDrawerWidth", Math.Clamp(width - 16, 120, 320));
+        _bindings.Set("SettingsSelectWidth", Math.Clamp(width - 44, 64, 300));
+        _bindings.Set("SettingsTilePadding", narrow ? "14 12" : "18 12");
+        _bindings.Set("SettingsTileGap", narrow ? 10d : 12d);
+        // The desktop rail also consumes width before the list and detail panes are measured.
+        var stackDetails = width < 1060;
+        _bindings.Set("SettingsDetailColumns", stackDetails ? "1fr" : "1fr 1fr");
+        _bindings.Set("SettingsGrantColumns", stackDetails ? "1fr" : "1.35fr 1fr");
+        _bindings.Set("SettingsDetailRows", stackDetails ? "Auto Auto" : "Auto");
+        _bindings.Set("SettingsDetailRow", stackDetails ? 1 : 0);
+        _bindings.Set("SettingsDetailColumn", stackDetails ? 0 : 1);
         _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "28 28 36 48");
         _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 20 14 68" : "28 28 36 72");
         _bindings.Set("SideColumns", width < 620 ? "1fr" : "246 1fr");
@@ -846,12 +908,21 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private bool Matches(string terms) => terms.Contains(_query, StringComparison.OrdinalIgnoreCase);
 
     private ScrollViewer? CategoryScroll() => this.GetVisualDescendants().OfType<CuiContainerControl>()
-        .FirstOrDefault(control => control.Name == "home-settings-categories")?.Child as ScrollViewer;
+        .FirstOrDefault(control => control.Name == (_narrowLayout == true
+            ? "home-settings-narrow-drawer-panel" : "home-settings-categories"))?.Child as ScrollViewer;
 
     private void ClearSearch()
     {
         _search.Text = string.Empty;
         _search.Focus(NavigationMethod.Tab);
+    }
+
+    private void CloseNavigationDrawer()
+    {
+        _narrowNavOpen = false;
+        SetDrawerVisible(false);
+        this.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.Name == "home-settings-narrow-navigation")?.Focus(NavigationMethod.Tab);
     }
 
     private void FilterCategories()
@@ -909,12 +980,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
             ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
             ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
-            ["Height"] = row.Parent is null ? 48d : row.Icon is null ? 39d : 43d,
+            ["Height"] = row.Parent is null ? 44d : 40d,
             ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
-            ["Padding"] = row.Parent is null ? "10 7" : "10 5",
+            ["Padding"] = row.Parent is null ? "10 7" : row.Icon is null ? "28 5 10 5" : "10 5",
             ["Radius"] = 9d,
             ["Weight"] = row.Parent is null ? 750 : row.Selected ? 700 : 600,
-            ["Indent"] = row.Parent is not null && row.Icon is null ? "25 0 0 0" : "0",
             ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
         }).ToArray());
         _bindings.Set("SettingsHasQuery", _query.Length != 0);
@@ -944,12 +1014,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         PublishPersonal();
         _bindings.Set("SettingsCatalogDescription", item.Description);
         PublishKeyboardReference();
-        var globalGeneral = item.Key == "global-general";
         _bindings.Set("SettingsShowScope", scope != "Global");
         _bindings.Set("SettingsShowCatalogDescription", true);
-        _bindings.Set("SettingsCatalogRowHeight", globalGeneral ? 76d : 72d);
         _bindings.Set("SettingsCatalogAvailability", item.Availability);
-        _bindings.Set("SettingsDulcheLifecycleVisible", _dulche is not null && IsDulcheLifecyclePage);
+        PublishDulchePolicy();
         _bindings.Set("SettingsDulcheProviderVisible", _external is not null && _category == "ai-providers");
         PublishConnectionHosts();
         var voiceProfiles = _category == "ai-voice" ? LocalPreferences?.CustomVoiceProfiles : null;
@@ -1016,13 +1084,18 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     internal static string DirectoryItemId(string key) => $"id:home-settings-directory|key:{key.Length}:{key}/id:home-settings-directory-item";
 
+    private string VisibleDirectoryId(string key) => _narrowLayout == true
+        ? $"id:home-settings-narrow-directory|key:{key.Length}:{key}/id:home-settings-narrow-directory-item"
+        : DirectoryItemId(key);
+
     private Dictionary<string, Button> DirectoryButtons()
     {
+        var name = _narrowLayout == true ? "home-settings-narrow-directory-item" : "home-settings-directory-item";
         var available = this.GetVisualDescendants().OfType<Button>()
-            .Where(button => button.Name == "home-settings-directory-item")
+            .Where(button => button.Name == name)
             .ToDictionary(button => CuiRuntimeIdentity.GetStableId(button)!);
-        return _categoryRows.Where(row => available.ContainsKey(DirectoryItemId(row.Key)))
-            .ToDictionary(row => row.Key, row => available[DirectoryItemId(row.Key)]);
+        return _categoryRows.Where(row => available.ContainsKey(VisibleDirectoryId(row.Key)))
+            .ToDictionary(row => row.Key, row => available[VisibleDirectoryId(row.Key)]);
     }
 
     private void OnDirectoryItemAttached(object? sender, VisualTreeAttachmentEventArgs args)
@@ -1110,7 +1183,15 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         UpdateAdditionalOwners();
         RefreshInterfaceScale();
         if (changed && notify) CategoryChanged?.Invoke(this, EventArgs.Empty);
-        if (!scroll || category != "theme") return;
+        if (!scroll) return;
+        // Most destinations share one viewport. Keep its position during edits, but open a new page at its heading.
+        if (changed && _bindings.Get("SettingsCatalogSelected") is true)
+        {
+            var catalog = this.GetVisualDescendants().OfType<CuiContainerControl>()
+                .FirstOrDefault(control => control.Name == "home-settings-catalog-page");
+            (catalog?.Child as ScrollViewer)?.ScrollToHome();
+        }
+        if (category != "theme") return;
         Dispatcher.UIThread.Post(() =>
         {
             if (!_active || !IsAlive || _category != category || _themePage != page || !this.IsAttachedToVisualTree()) return;
@@ -1137,6 +1218,13 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (_query.Length > 0 && args.Key == Key.Escape && (focused == _search || index >= 0))
         {
             ClearSearch();
+            args.Handled = true;
+            return;
+        }
+        if (_narrowNavOpen && args.Key == Key.Escape &&
+            (focused == _search || index >= 0 || focused is Button { Name: "home-settings-narrow-close" }))
+        {
+            CloseNavigationDrawer();
             args.Handled = true;
             return;
         }
@@ -1306,14 +1394,14 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             _bindings.Set("HomeAppearanceScope", "Applies to this device profile.");
             _bindings.Set("HomeThemeChoices", Array.Empty<object>());
             _bindings.Set("HomeAppearanceChoices", Array.Empty<object>());
-            _bindings.Set("HomeModeChoices", Array.Empty<object>());
+            HomeSettingsInputs.SetChoices(_bindings, "HomeModeChoices", []);
             _bindings.Set("HomeDisplayTarget", null);
             _bindings.Set("HomeAccessibilityChoices", Array.Empty<object>());
             _bindings.Set("HomeHighContrastTarget", null);
             _bindings.Set("HomeReduceMotionTarget", null);
             _bindings.Set("HomeInterfaceScaleChoices", Array.Empty<object>());
             _bindings.Set("HomeInterfaceScaleText", null);
-            _bindings.Set("HomeAccentModeChoices", Array.Empty<object>());
+            HomeSettingsInputs.SetChoices(_bindings, "HomeAccentModeChoices", []);
             _bindings.Set("HomeGlobalAccentChoices", Array.Empty<object>());
             _bindings.Set("HomeAccentPerApp", false);
             _bindings.Set("HomeAccentEditorTarget", null);
@@ -1329,15 +1417,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         // The original standalone fragment remains available to its own owner. The
         // hosted Settings route displays the lifecycle controls only on the device pages.
         _bindings.Set("HomeDulchePresent", false);
-        _bindings.Set("HomeDulcheCanEdit", available && _dulche is not null && IsDulcheLifecyclePage);
-        if (_dulche is not null)
-        {
-            foreach (var key in DulcheLocalClient.Policies)
-                _bindings.Set("DulchePolicy_" + key, key == _dulche.SavedPolicy);
-            var index = Array.IndexOf(DulcheLocalClient.Policies, _dulche.SavedPolicy);
-            _bindings.Set("DulchePolicyStatus", "Selected: " + (index < 0 ? _dulche.SavedPolicy : DulcheLocalClient.PolicyNames[index]) +
-                (string.IsNullOrEmpty(_dulcheStatus) ? "" : " · " + _dulcheStatus));
-        }
+        PublishDulchePolicy();
         _bindings.Set("SettingsHasAppearanceStatus", !string.IsNullOrWhiteSpace(_status));
         if (_status is not null) _bindings.Set("HomeAppearanceStatus", _status);
         RefreshInterfaceScale();
@@ -1390,7 +1470,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private static async void ObserveNotification(Task actual)
     {
         try { await actual; }
-        catch (Exception cause) { System.Diagnostics.Trace.TraceError("Retained Home Appearance notification failed: {0}", cause); }
+        catch (Exception cause) { System.Diagnostics.Trace.TraceError("Retained Home Settings operation failed: {0}", cause); }
     }
     internal Task<bool> TryPrepareToCloseAsync(CancellationToken token)
     {

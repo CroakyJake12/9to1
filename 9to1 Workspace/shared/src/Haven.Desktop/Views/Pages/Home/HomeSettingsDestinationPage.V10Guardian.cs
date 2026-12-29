@@ -277,8 +277,8 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("SettingsV10DetailScopes", Array.Empty<object>());
             _bindings.Set("SettingsV10NarrowScopes", Array.Empty<object>());
             _bindings.Set("SettingsV10GuardianReviewRows", Array.Empty<object>());
-            _bindings.Set("SettingsV10ReviewRangeRows", Array.Empty<object>());
-            _bindings.Set("SettingsV10ReviewScopeRows", Array.Empty<object>());
+            HomeSettingsInputs.SetChoices(_bindings, "SettingsV10ReviewRangeRows", []);
+            HomeSettingsInputs.SetChoices(_bindings, "SettingsV10ReviewScopeRows", []);
             _bindings.Set("SettingsV10GuardianReviewSummary", string.Empty);
             _bindings.Set("SettingsV10GuardianReviewEmpty", string.Empty);
             _bindings.Set("SettingsV10GuardianHistoryFilterClearVisible", false);
@@ -301,6 +301,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10GrantTableVisible", grantedTab || blockedTab);
         _bindings.Set("SettingsV10DefaultsVisible", defaultsTab);
         _bindings.Set("SettingsV10GuardianHistoryOpen", _v10GuardianHistoryOpen);
+        _bindings.Set("SettingsV10HistoryCanFilter", V10GuardianActionAvailable("SettingsV10GuardianReviewRange"));
         _bindings.Set("SettingsV10GuardianStatus", _v10GuardianMessage ?? snapshot?.Status ??
             (_v10GuardianBusy ? "Reading Guardian grants and the audit chain…" : "Granted access, blocked callers and approval defaults are read from Guardian."));
         _bindings.Set("SettingsV10GuardianAuditStatus", snapshot is null ? string.Empty
@@ -398,16 +399,16 @@ internal sealed partial class HomeSettingsDestinationPage
             .Distinct(StringComparer.Ordinal).OrderBy(scope => scope, StringComparer.Ordinal).ToArray();
         if (_v10GuardianHistoryScope.Length > 0 && !scopes.Contains(_v10GuardianHistoryScope, StringComparer.Ordinal))
             _v10GuardianHistoryScope = string.Empty;
-        _bindings.Set("SettingsV10ReviewRangeRows", new[]
+        HomeSettingsInputs.SetChoices(_bindings, "SettingsV10ReviewRangeRows", new[]
         {
             ReviewRangeRow("all", "All time"),
             ReviewRangeRow("1h", "Last hour"),
             ReviewRangeRow("24h", "Last 24 hours"),
             ReviewRangeRow("7d", "Last 7 days"),
             ReviewRangeRow("30d", "Last 30 days")
-        });
-        _bindings.Set("SettingsV10ReviewScopeRows", new[] { ReviewScopeRow(string.Empty, "All scopes") }
-            .Concat(scopes.Select(scope => ReviewScopeRow(scope, scope))).ToArray());
+        }, "Label", "Selected");
+        HomeSettingsInputs.SetChoices(_bindings, "SettingsV10ReviewScopeRows", new[] { ReviewScopeRow(string.Empty, "All scopes") }
+            .Concat(scopes.Select(scope => ReviewScopeRow(scope, scope))).ToArray(), "Label", "Selected");
         var history = FilteredV10ReviewHistory(snapshot);
         if (_v10GuardianSelectedReviewId is { } selectedReview && history.All(item => item.EventId != selectedReview))
             _v10GuardianSelectedReviewId = null;

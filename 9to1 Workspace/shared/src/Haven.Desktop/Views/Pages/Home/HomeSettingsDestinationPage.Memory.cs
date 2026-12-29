@@ -55,7 +55,6 @@ internal sealed partial class HomeSettingsDestinationPage
         if (_memoryView?.Rows.Count == 0 && message.Length == 0)
             message = enabled ? "No details saved yet." : "Off. Your local model can remember preferences once you turn this on.";
         _bindings.Set("MemoryReady", !_readingMemory);
-        _bindings.Set("MemoryToggleLabel", _memoryView is null ? "…" : enabled ? "On" : "Off");
         _bindings.Set("MemoryEnabled", enabled);
         _bindings.Set("MemoryHint", frequency switch
         {
@@ -64,8 +63,8 @@ internal sealed partial class HomeSettingsDestinationPage
             RememberFrequency.Always => "Consider every eligible detail. The model can still skip it.",
             _ => "Focus on clear preferences and favourite things."
         });
-        _bindings.Set("MemoryFrequencies", Enum.GetValues<RememberFrequency>().Select(f =>
-            new Dictionary<string, object?> { ["Name"] = f.ToString(), ["Selected"] = frequency == f }).ToArray());
+        HomeSettingsInputs.SetChoices(_bindings, "MemoryFrequencies", Enum.GetValues<RememberFrequency>().Select(f =>
+            new Dictionary<string, object?> { ["Name"] = f.ToString(), ["Selected"] = frequency == f }).ToArray(), selected: "Selected");
         _bindings.Set("MemoryHasStatus", message.Length != 0);
         _bindings.Set("MemoryCanToggle", !editing && _memoryView is not null && !_readingMemory);
         _bindings.Set("MemoryStatus", message);
