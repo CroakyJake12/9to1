@@ -281,7 +281,7 @@ public sealed class HavenLayoutEngine
         var content = useViewportTracks ? viewportSize : new HavenSize(
             Math.Max(viewport.Width, container.MeasuredContentSize.Width),
             Math.Max(viewport.Height, container.MeasuredContentSize.Height));
-        container.UpdateScrollMetrics(viewportSize, content);
+        container.UpdateScrollMetrics(viewport, content);
 
         var scrollable = overflow == HavenOverflow.Scroll;
         var contentBounds = new HavenRect(

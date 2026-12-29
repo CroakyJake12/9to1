@@ -76,6 +76,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                 _lastLayoutViewport = new Size(double.NaN, double.NaN);
                 InvalidateMeasure();
             }
+            RefreshVerticalScrollBarStyle();
             InvalidateScene();
         };
         Focusable = true;
@@ -101,7 +102,11 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         LostFocus += (_, _) => { TrackCommandTip(null); InvalidateScene(); };
         _animationTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => AdvanceAnimationFrame());
         _animationTimer.Stop();
-        AttachedToVisualTree += (_, _) => AttachTopLevelPointerObserver();
+        AttachedToVisualTree += (_, _) =>
+        {
+            RefreshVerticalScrollBarStyle();
+            AttachTopLevelPointerObserver();
+        };
         DetachedFromVisualTree += (_, _) =>
         {
             _input?.CancelPointer();
@@ -192,6 +197,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
                 // Installed on the exact router at creation, including when
                 // wheel is the first input event on a newly mounted surface.
                 _input.InputVerticalScroll = ScrollBoundedMultilineInput;
+                RefreshVerticalScrollBarStyle();
             }
             _motionTokens.Clear();
             _motionSnapshots.Clear();
@@ -360,7 +366,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         _inRenderPass = true;
         try
         {
-            foreach (var command in _renderer.Render(_root))
+            foreach (var command in _renderer.Render(_root, null, _input?.VerticalScrollBarStyle))
             {
                 if (command is HavenPushTransformCommand push)
                 {
@@ -670,6 +676,33 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         _input.ClipboardCopyRequested += OnClipboardCopyRequested;
         _input.ClipboardPasteRequested -= OnClipboardPasteRequested;
         _input.ClipboardPasteRequested += OnClipboardPasteRequested;
+    }
+
+    private void RefreshVerticalScrollBarStyle()
+    {
+        if (_input is null || _root is null
+            || !_root.DescendantsAndSelf().OfType<Container>().Any(container => container.VerticalScrollBarEnabled))
+            return;
+        object? Resource(string key) => this.TryFindResource(key, out var scoped)
+            ? scoped
+            : Avalonia.Application.Current?.TryFindResource(key, out var shared) == true ? shared : null;
+        double Positive(string key, double fallback) => Resource(key) is double value
+            && double.IsFinite(value) && value > 0 ? value : fallback;
+        string BrushToken(string key, string fallback) => Resource(key) is IBrush ? key : fallback;
+
+        var defaults = HavenVerticalScrollBarStyle.Default;
+        var radius = Resource("CuiScrollThumbRadius") is CornerRadius corners
+            && double.IsFinite(corners.TopLeft) && corners.TopLeft >= 0 ? corners.TopLeft : defaults.Radius;
+        var style = new HavenVerticalScrollBarStyle(
+            Positive("CuiScrollThumbThickness", defaults.ThumbThickness),
+            Positive("CuiScrollBarSize", defaults.HitThickness),
+            radius,
+            BrushToken("CuiScrollThumbBrush", defaults.NormalBrush),
+            BrushToken("CuiScrollThumbHoverBrush", defaults.HoverBrush),
+            BrushToken("CuiScrollThumbPressedBrush", defaults.PressedBrush));
+        if (_input.VerticalScrollBarStyle == style) return;
+        _input.VerticalScrollBarStyle = style;
+        InvalidateScene();
     }
 
     private bool IsMountedBoundedMultilineInput(Input input) =>

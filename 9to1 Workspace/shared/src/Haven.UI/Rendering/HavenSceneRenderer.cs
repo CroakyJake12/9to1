@@ -5,16 +5,20 @@ namespace Haven.UI;
 
 public sealed class HavenSceneRenderer
 {
-    public IReadOnlyList<HavenDrawCommand> Render(HavenElement root, Func<HavenElement, bool>? suppressContent = null)
+    public IReadOnlyList<HavenDrawCommand> Render(HavenElement root, Func<HavenElement, bool>? suppressContent = null) =>
+        Render(root, suppressContent, null);
+
+    public IReadOnlyList<HavenDrawCommand> Render(HavenElement root, Func<HavenElement, bool>? suppressContent,
+        HavenVerticalScrollBarStyle? verticalScrollBarStyle)
     {
         var context = new HavenDrawingContext();
-        RenderElement(root, context, suppressContent);
+        RenderElement(root, context, suppressContent, verticalScrollBarStyle ?? HavenVerticalScrollBarStyle.Default);
         RenderOverlays(root, context, suppressContent);
         return context.Commands;
     }
 
     private static void RenderElement(HavenElement element, HavenDrawingContext context, Func<HavenElement, bool>? suppressContent,
-        bool ancestorFocusAllowed = true)
+        HavenVerticalScrollBarStyle verticalScrollBarStyle, bool ancestorFocusAllowed = true)
     {
         if (!element.IsIncluded || element.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible) return;
         // Transparent groups still take part in measurement, keyboard traversal
@@ -99,7 +103,18 @@ public sealed class HavenSceneRenderer
             case Icon icon when !string.IsNullOrWhiteSpace(icon.Key): DrawAnimatedIcon(icon, context, opacity); break;
             }
         }
-        foreach (var child in OrderedChildren(element)) RenderElement(child, context, suppressContent, focusAllowed);
+        foreach (var child in OrderedChildren(element)) RenderElement(child, context, suppressContent, verticalScrollBarStyle, focusAllowed);
+        if (!contentSuppressed && focusAllowed && element is Container { VerticalScrollBarEnabled: true } container
+            && HavenVerticalScrollBar.TryGet(container, verticalScrollBarStyle, out var scrollBar))
+        {
+            var token = container.ScrollThumbState switch
+            {
+                HavenScrollThumbState.Dragging => verticalScrollBarStyle.PressedBrush,
+                HavenScrollThumbState.Hovered => verticalScrollBarStyle.HoverBrush,
+                _ => verticalScrollBarStyle.NormalBrush
+            };
+            context.Add(new HavenFillRoundedRectCommand(scrollBar.Thumb, new HavenTokenBrush(token), scrollBar.Radius, opacity));
+        }
         // Native adapters own their own focus visuals. Retained buttons need an
         // independent ring after their content, without replacing any authored
         // border, selected state, hover tint or pressed appearance.

@@ -27,6 +27,14 @@ public sealed class HavenInputRouter(HavenElement root)
     private HavenPoint _touchScrollLast;
     private bool _touchScrollStarted;
     private bool _pointerConsumed;
+    private Container? _scrollBarHover;
+    private VerticalScrollBarCapture? _scrollBarCapture;
+    // Kept even when a resize, detachment or popup invalidates the capture.
+    // Its eventual release must never activate a newly exposed child.
+    private bool _scrollBarSequence;
+    private HavenVerticalScrollBarStyle _verticalScrollBarStyle = HavenVerticalScrollBarStyle.Default;
+    private sealed record VerticalScrollBarCapture(Container Owner, HavenElement[] Path,
+        HavenVerticalScrollBar Geometry, double? GrabOffset, HavenVerticalScrollBarStyle Style);
 
     public HavenElement? Hovered => _hovered;
     public HavenElement? Pressed => _pressed;
@@ -39,14 +47,31 @@ public sealed class HavenInputRouter(HavenElement root)
     public event Action<Input>? InputSubmitted;
     public event Action<string>? ClipboardCopyRequested;
     public event Action? ClipboardPasteRequested;
-    public HavenElement? HitTest(HavenPoint point) => HitTestCore(root, point);
+    public HavenVerticalScrollBarStyle VerticalScrollBarStyle
+    {
+        get => _verticalScrollBarStyle;
+        set
+        {
+            if (_verticalScrollBarStyle == value) return;
+            _verticalScrollBarStyle = value;
+            RevokeScrollBarCapture();
+            SetScrollBarHover(null);
+        }
+    }
+    public HavenElement? HitTest(HavenPoint point) => HitTestCore(root, point, VerticalScrollBarStyle);
 
     public HavenCursor CursorAt(HavenPoint point)
     {
-        var target = _pointerTargetElement ?? FindPointerTarget(HitTest(point));
+        if (_scrollBarSequence)
+            return _scrollBarCapture?.GrabOffset is not null ? HavenCursor.Grabbing : HavenCursor.Default;
+        var hit = HitTest(point);
+        if (_pointerTargetElement is null && TryScrollBarHit(hit, point, out _, out var geometry)
+            && !IsSelectPopupAt(point))
+            return geometry.ThumbContains(point) ? HavenCursor.Grab : HavenCursor.Pointer;
+        var target = _pointerTargetElement ?? FindPointerTarget(hit);
         if (target is IHavenCursorInputTarget cursor)
             return cursor.GetCursor(new HavenPoint(point.X - target.Bounds.X, point.Y - target.Bounds.Y));
-        return (target ?? HitTest(point))?.GetValue(HavenProperties.Cursor) ?? HavenCursor.Default;
+        return (target ?? hit)?.GetValue(HavenProperties.Cursor) ?? HavenCursor.Default;
     }
 
     public void PointerMoved(
@@ -57,6 +82,11 @@ public sealed class HavenInputRouter(HavenElement root)
         var previousTouchPoint = _touchScrollLast;
         _lastPointerPoint = point;
         _lastPointerModifiers = modifiers;
+        if (_scrollBarSequence)
+        {
+            MoveScrollBarCapture(point);
+            return;
+        }
         if (_pointerTarget is not null && _pointerTargetElement is not null)
             _pointerConsumed |= _pointerTarget.PointerMoved(PointerInput(_pointerTargetElement, point, _activePointerKind, modifiers, _activePointerButton));
 
@@ -84,10 +114,14 @@ public sealed class HavenInputRouter(HavenElement root)
             activeSlider.SetFromPointer(point.X);
         if (_dragInput is not null && _activePointerButton == HavenPointerButton.Primary)
             _dragInput.SetSelection(_dragSelectionAnchor, HitInputCaret(_dragInput, point));
-        UpdateHover(HitTest(point));
+        UpdatePointerHover(point);
     }
 
-    public void PointerExited() => UpdateHover(null);
+    public void PointerExited()
+    {
+        SetScrollBarHover(null);
+        UpdateHover(null);
+    }
 
     public void PointerPressed(
         HavenPoint point,
@@ -96,6 +130,9 @@ public sealed class HavenInputRouter(HavenElement root)
         HavenInputModifiers modifiers = default,
         int clickCount = 1)
     {
+        // The host owns the native capture. A further press cannot redirect
+        // an outstanding scrollbar gesture into another control.
+        if (_scrollBarSequence) return;
         PointerMoved(point, pointerKind, modifiers);
         _pressed?.SetState(HavenElementState.Pressed, false);
         _pointerTarget = null;
@@ -136,6 +173,38 @@ public sealed class HavenInputRouter(HavenElement root)
         foreach (var expanded in root.DescendantsAndSelf().OfType<Select>().Where(select => select.IsExpanded && !ReferenceEquals(select, hitSelect)))
             expanded.IsExpanded = false;
 
+        if (TryScrollBarHit(rawHit, point, out var scrollOwner, out var scrollGeometry))
+        {
+            // Popup row presses were admitted above. A scrollbar is a virtual
+            // part of its exact container, never a child click/focus gesture.
+            _pressed = null;
+            _touchScrollOrigin = null;
+            _scrollBarSequence = true;
+            SetScrollBarHover(null);
+            UpdateHover(null);
+            // Dismissal/hover handlers may change the current scene. Bind
+            // only to the still-visible original owner and fresh geometry.
+            if (!ReferenceEquals(HitTest(point), scrollOwner)
+                || !HavenVerticalScrollBar.TryGet(scrollOwner, VerticalScrollBarStyle, out scrollGeometry)
+                || !scrollGeometry.Track.Contains(point))
+                return;
+            var grab = pointerButton == HavenPointerButton.Primary && scrollGeometry.ThumbContains(point)
+                ? (double?)(point.Y - scrollGeometry.Thumb.Top) : null;
+            var captured = new VerticalScrollBarCapture(scrollOwner, CapturePath(scrollOwner), scrollGeometry, grab, VerticalScrollBarStyle);
+            if (!CapturePathIsCurrent(captured)) return;
+            _scrollBarCapture = captured;
+            foreach (var node in captured.Path) node.InvalidationRaised += ScrollBarOwnerInvalidated;
+            if (pointerButton == HavenPointerButton.Primary)
+            {
+                if (grab is not null)
+                    scrollOwner.ScrollThumbState = HavenScrollThumbState.Dragging;
+                else
+                    scrollOwner.ScrollBy(0, point.Y < scrollGeometry.Thumb.Top
+                        ? -scrollOwner.ViewportSize.Height : scrollOwner.ViewportSize.Height);
+            }
+            return;
+        }
+
         var pointerTargetElement = FindPointerTarget(rawHit);
         _pressed = pointerTargetElement ?? ResolveInteractionTarget(rawHit);
         if (_pressed is null) return;
@@ -174,6 +243,12 @@ public sealed class HavenInputRouter(HavenElement root)
 
     public bool CancelPointer()
     {
+        if (_scrollBarSequence)
+        {
+            EndScrollBarCapture();
+            SetScrollBarHover(null);
+            return true;
+        }
         var released = _pressed;
         var pointerTarget = _pointerTarget;
         var pointerTargetElement = _pointerTargetElement;
@@ -197,6 +272,15 @@ public sealed class HavenInputRouter(HavenElement root)
 
     public bool PointerReleased(HavenPoint point, HavenInputModifiers modifiers = default)
     {
+        if (_scrollBarSequence)
+        {
+            MoveScrollBarCapture(point);
+            EndScrollBarCapture();
+            _lastPointerPoint = point;
+            _lastPointerModifiers = modifiers;
+            UpdatePointerHover(point);
+            return true;
+        }
         var released = _pressed;
         if (released is null) return false;
         var pointerButton = _activePointerButton;
@@ -635,6 +719,121 @@ public sealed class HavenInputRouter(HavenElement root)
         return Math.Clamp(value, 0, input.Text.Length);
     }
 
+    private bool TryScrollBarHit(HavenElement? hit, HavenPoint point,
+        out Container owner, out HavenVerticalScrollBar geometry)
+    {
+        geometry = default;
+        if (hit is Container { VerticalScrollBarEnabled: true } container
+            && HavenVerticalScrollBar.TryGet(container, VerticalScrollBarStyle, out geometry)
+            && geometry.Track.Contains(point))
+        {
+            owner = container;
+            return true;
+        }
+        owner = null!;
+        return false;
+    }
+
+    private bool IsSelectPopupAt(HavenPoint point) =>
+        root.DescendantsAndSelf().OfType<Select>().Any(select => select.IsExpanded
+            && IsInteractive(select) && select.GetPopupLayout(root.Bounds)?.Bounds.Contains(point) == true);
+
+    private void UpdatePointerHover(HavenPoint point)
+    {
+        var hit = HitTest(point);
+        if (TryScrollBarHit(hit, point, out var owner, out _) && !IsSelectPopupAt(point))
+        {
+            SetScrollBarHover(owner);
+            UpdateHover(null);
+            return;
+        }
+        SetScrollBarHover(null);
+        UpdateHover(hit);
+    }
+
+    private void SetScrollBarHover(Container? owner)
+    {
+        if (ReferenceEquals(owner, _scrollBarHover)) return;
+        if (_scrollBarHover is { } previous) previous.ScrollThumbState = HavenScrollThumbState.Normal;
+        _scrollBarHover = owner;
+        if (owner is not null) owner.ScrollThumbState = HavenScrollThumbState.Hovered;
+    }
+
+    private static HavenElement[] CapturePath(Container owner)
+    {
+        var path = new List<HavenElement>();
+        for (HavenElement? current = owner; current is not null; current = current.Parent)
+            path.Add(current);
+        return path.ToArray();
+    }
+
+    private void MoveScrollBarCapture(HavenPoint point)
+    {
+        if (_scrollBarCapture is not { } captured) return;
+        if (!CapturePathIsCurrent(captured)
+            || captured.Style != VerticalScrollBarStyle
+            || !HavenVerticalScrollBar.TryGet(captured.Owner, VerticalScrollBarStyle, out var geometry)
+            || geometry.Track != captured.Geometry.Track
+            || geometry.Thumb.Height != captured.Geometry.Thumb.Height
+            || geometry.Thumb.Width != captured.Geometry.Thumb.Width
+            || geometry.MaxScroll != captured.Geometry.MaxScroll
+            || !ReferenceEquals(HitTest(new HavenPoint(geometry.Track.Left + geometry.Track.Width / 2,
+                geometry.Track.Top + geometry.Track.Height / 2)), captured.Owner)
+            || root.Children.OfType<PopupMenu>().Any(IsInteractive)
+            || root.DescendantsAndSelf().OfType<Select>().Any(select => select.IsExpanded && IsInteractive(select)))
+        {
+            // Keep consuming the original native sequence, but revoke its
+            // authority to affect a changed, obscured or detached owner.
+            RevokeScrollBarCapture();
+            return;
+        }
+        if (captured.GrabOffset is { } grab && double.IsFinite(point.Y))
+            captured.Owner.ScrollY = geometry.ScrollAt(point.Y - grab);
+    }
+
+    private bool CapturePathIsCurrent(VerticalScrollBarCapture captured)
+    {
+        if (!captured.Owner.VerticalScrollBarEnabled
+            || captured.Owner.GetValue(HavenProperties.Overflow) != HavenOverflow.Scroll
+            || captured.Path.Length == 0 || !ReferenceEquals(captured.Path[^1], root))
+            return false;
+        HavenElement? current = captured.Owner;
+        foreach (var expected in captured.Path)
+        {
+            if (!ReferenceEquals(current, expected) || !HavenVerticalScrollBar.IsAvailable(expected))
+                return false;
+            current = expected.Parent;
+        }
+        return current is null;
+    }
+
+    private void ScrollBarOwnerInvalidated(HavenElement node, HavenInvalidationKinds kinds)
+    {
+        // Revoke immediately if the exact owner/path becomes unavailable or
+        // detached, even if later reattached before the next pointer sample.
+        // No geometry/layout query is made from this invalidation callback.
+        if (_scrollBarCapture is { } captured && !CapturePathIsCurrent(captured))
+            RevokeScrollBarCapture();
+    }
+
+    private void RevokeScrollBarCapture()
+    {
+        if (_scrollBarCapture is not { } captured) return;
+        _scrollBarCapture = null;
+        foreach (var node in captured.Path) node.InvalidationRaised -= ScrollBarOwnerInvalidated;
+        captured.Owner.ScrollThumbState = HavenScrollThumbState.Normal;
+    }
+
+    private void EndScrollBarCapture()
+    {
+        RevokeScrollBarCapture();
+        _scrollBarSequence = false;
+        _touchScrollOrigin = null;
+        _touchScrollStarted = false;
+        _activePointerKind = HavenPointerKind.Mouse;
+        _activePointerButton = HavenPointerButton.Primary;
+    }
+
     private void UpdateHover(HavenElement? rawHit)
     {
         var hoverTarget = FindPointerTarget(rawHit);
@@ -739,7 +938,7 @@ public sealed class HavenInputRouter(HavenElement root)
         _actions.ExecuteClick(root, element);
     }
 
-    private static HavenElement? HitTestCore(HavenElement element, HavenPoint point)
+    private static HavenElement? HitTestCore(HavenElement element, HavenPoint point, HavenVerticalScrollBarStyle scrollBarStyle)
     {
         if (!element.IsIncluded
             || element.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible
@@ -748,10 +947,14 @@ public sealed class HavenInputRouter(HavenElement root)
         var clipsChildren = element.GetValue(HavenProperties.Clip)
             || element.GetValue(HavenProperties.Overflow) is HavenOverflow.Clip or HavenOverflow.Scroll;
         if (clipsChildren && !element.Bounds.Contains(point)) return null;
+        if (element is Container { VerticalScrollBarEnabled: true } owner
+            && HavenVerticalScrollBar.TryGet(owner, scrollBarStyle, out var scrollBar)
+            && scrollBar.Track.Contains(point))
+            return owner;
         foreach (var child in element.Children.Select((value, index) => (value, index)).OrderByDescending(item => item.value.GetValue(HavenProperties.ZIndex)).ThenByDescending(item => item.index).Select(item => item.value))
         {
             if (!child.IsIncluded) continue;
-            var hit = HitTestCore(child, point);
+            var hit = HitTestCore(child, point, scrollBarStyle);
             if (hit is not null) return hit;
         }
         if (element.GetValue(HavenProperties.PointerEvents) == HavenPointerEvents.ChildrenOnly) return null;

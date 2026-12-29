@@ -33,6 +33,8 @@ public class Container : HavenElement
     private HavenGridTrackExtent _gridTrackExtent = HavenGridTrackExtent.Content;
     private double _scrollX;
     private double _scrollY;
+    private bool _verticalScrollBarEnabled;
+    private HavenScrollThumbState _scrollThumbState;
 
     public Container()
     {
@@ -91,6 +93,33 @@ public class Container : HavenElement
         set => SetScrollOffset(_scrollX, value);
     }
 
+    /// <summary>Opt in to an interactive retained vertical thumb in an existing
+    /// right padding gutter. Overflow=Scroll and actual vertical overflow are
+    /// required; this does not reserve space or change scroll metrics.</summary>
+    public bool VerticalScrollBarEnabled
+    {
+        get => _verticalScrollBarEnabled;
+        set
+        {
+            if (_verticalScrollBarEnabled == value) return;
+            _verticalScrollBarEnabled = value;
+            Invalidate(HavenInvalidationKinds.Paint);
+        }
+    }
+
+    internal HavenScrollThumbState ScrollThumbState
+    {
+        get => _scrollThumbState;
+        set
+        {
+            if (_scrollThumbState == value) return;
+            _scrollThumbState = value;
+            Invalidate(HavenInvalidationKinds.Paint);
+        }
+    }
+
+    internal HavenRect ScrollViewportBounds { get; private set; }
+
     /// <summary>Viewport available to this container's content after padding.</summary>
     public HavenSize ViewportSize { get; private set; }
 
@@ -108,8 +137,9 @@ public class Container : HavenElement
     public bool ScrollBy(double deltaX, double deltaY) =>
         SetScrollOffset(_scrollX + deltaX, _scrollY + deltaY);
 
-    internal void UpdateScrollMetrics(HavenSize viewport, HavenSize extent)
+    internal void UpdateScrollMetrics(HavenRect viewport, HavenSize extent)
     {
+        ScrollViewportBounds = viewport;
         ViewportSize = new HavenSize(Math.Max(0, viewport.Width), Math.Max(0, viewport.Height));
         ExtentSize = new HavenSize(
             Math.Max(ViewportSize.Width, extent.Width),
