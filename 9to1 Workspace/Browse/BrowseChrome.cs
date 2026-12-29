@@ -509,7 +509,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     {
         ThrowIfCannotAccept();
         cancellationToken.ThrowIfCancellationRequested();
-        var request = Interlocked.Increment(ref _selectionRequestVersion);
+        long request;
+        lock (_nativeSourceGate) request = Interlocked.Increment(ref _selectionRequestVersion);
         var tab = RequireTab(tabId);
         var restoredSplit = _splitViews.SingleOrDefault(split => split.PaneTabIds.Contains(tabId));
         foreach (var id in restoredSplit?.PaneTabIds ?? [tabId])
@@ -524,15 +525,22 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
             if (request != Volatile.Read(ref _selectionRequestVersion)) return State;
         }
-        var selectionChanged = _selectedTabId != tab.Id;
+        bool selectionChanged;
+        lock (_nativeSourceGate)
+        {
+            // Reservation and final selection use the same short owner gate
+            // as an explicit saved-location adoption; never wait or publish here.
+            selectionChanged = request == Volatile.Read(ref _selectionRequestVersion) && _selectedTabId != tab.Id;
+            if (selectionChanged)
+            {
+                SelectTabPresentation(tab.Id);
+                _status = tab.EngineState == BrowseEngineState.Crashed
+                    ? "This tab's web renderer crashed. Recovery is available." : tab.Status;
+            }
+        }
         // Clicking the active tab is a no-op, including its durable split object.
         // Do not write the whole workspace or invalidate every editor for it.
         if (!selectionChanged) return State;
-        SelectTabPresentation(tab.Id);
-        if (tab.EngineState == BrowseEngineState.Crashed)
-            _status = "This tab's web renderer crashed. Recovery is available.";
-        else
-            _status = tab.Status;
         if (_tabSessionPersistence is not null)
         {
             // The selected runtime already exists. If its session write must
