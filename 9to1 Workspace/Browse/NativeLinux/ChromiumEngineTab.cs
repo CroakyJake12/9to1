@@ -73,6 +73,17 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private ChromiumViewport? _lastStreamViewport;
     private long _lastStreamGeneration;
 
+    // Only the original native tab owns this bounded quiet-input fallback. A
+    // protocol acknowledgement is not itself evidence of a fresh visible frame.
+    private sealed record InteractiveCapture(ChromiumFrameScope Scope, long AfterArrival, long AcknowledgedAt, long Version);
+    private long _presentationGeneration;
+    private long _frameArrival;
+    private long _interactiveVersion;
+    private InteractiveCapture? _interactiveCapture;
+    private long _streamOffered, _streamRejected, _streamDuplicate, _streamAcknowledged, _streamStarts, _streamStops;
+    private long _inputAcknowledged, _inputStillAttempts;
+    private int _frameSummaryReports;
+
     // Drag state shared between UI input events and CDP dragIntercepted events.
     private readonly object _dragGate = new();
     private JsonElement? _interceptedDragData;
@@ -314,6 +325,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private void SetOriginalPresentationLocked(bool visible, bool selected)
     {
         if (_retiring || _disposed) return;
+        if (_pageVisible != visible || _pageSelected != selected) AdvancePresentationLocked();
         if (_pageVisible != visible)
         {
             _pageVisible = visible;
@@ -369,6 +381,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         lock (_gate)
         {
             if (_retiring || _disposed) return;
+            AdvancePresentationLocked();
             _pendingViewport = viewport;
             _lastKeyText = null;
             SchedulePresentationLocked();
@@ -611,7 +624,13 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         {
             // A redirect/new-target reached an unsafe (internal/file) document; refuse
             // to surface it as a commit.
-            _navigationBlocked = true;
+            lock (_gate)
+            {
+                _navigationBlocked = true;
+                // Invalidate only extra presentation receipts, not the existing
+                // navigation decision or the engine's retained source.
+                AdvancePresentationLocked();
+            }
             Publish(State with { IsLoading = false, Status = assessment.Reason });
             return;
         }
@@ -623,6 +642,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         lock (_gate)
         {
             generation = ++_documentGeneration;
+            AdvancePresentationLocked();
             _loadingMainFrame = uri;
         }
         var restored = parameters.TryGetProperty("type", out var type) && type.GetString() == "BackForwardCacheRestore";
@@ -846,15 +866,18 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             _firstFrameReported = true;
             EmitDiagnostic($"first frame accepted bytes={data.GetString()!.Length} frames={frames}");
         }
+        bool offered = false, duplicate = false;
         try
         {
             if (_view is ChromiumEngineSurface surface)
             {
                 ChromiumViewport expected;
+                ChromiumFrameStamp? stamp;
                 lock (_gate)
                 {
                     if (!_pageVisible || _retiring || _disposed) return;
                     expected = _frameViewport;
+                    stamp = ObserveFrameLocked(expected);
                 }
                 // Old compositor frames, including screenshot resizes, must
                 // never replace the last correctly sized, interactive frame.
@@ -873,15 +896,24 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 lock (_gate)
                 {
                     if (_retiring || !_pageVisible || expected != _frameViewport) return;
+                    // Preserve the existing stream acceptance, but a frame that
+                    // crossed a presentation/document boundary cannot certify the
+                    // new input's fresh publication.
+                    if (stamp is not null && stamp.Scope != FrameScopeLocked(expected)) stamp = null;
                     if (_lastStreamFrame != null && _lastStreamViewport == expected &&
-                        _lastStreamGeneration == _documentGeneration && _lastStreamFrame.AsSpan().SequenceEqual(frame)) return;
+                        _lastStreamGeneration == _documentGeneration && _lastStreamFrame.AsSpan().SequenceEqual(frame))
+                    {
+                        duplicate = true;
+                        return;
+                    }
                     _lastStreamFrame = frame.Length <= 2_000_000 ? frame : null;
                     _lastStreamViewport = expected;
                     _lastStreamGeneration = _documentGeneration;
                 }
-                surface.PresentFrame(frame, expected, checkDamage: true);
+                surface.PresentFrame(frame, expected, checkDamage: true, stamp: stamp);
             }
             else _view.PresentFrame(data.GetBytesFromBase64());
+            offered = true;
             // Do not recursively request another still on every compositor event.
             // An in-flight still may no longer replace this newer frame.
             Interlocked.Exchange(ref _settledRevision, Interlocked.Increment(ref _contentRevision));
@@ -889,8 +921,15 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         catch (FormatException) { EmitDiagnostic("invalid screencast frame"); }
         finally
         {
-            _ = QueueInputAsync(() => SendVoidAsync("Page.screencastFrameAck",
-                new Dictionary<string, object?> { ["sessionId"] = session.GetInt32() }, CancellationToken.None));
+            if (offered) Interlocked.Increment(ref _streamOffered);
+            else if (duplicate) Interlocked.Increment(ref _streamDuplicate);
+            else Interlocked.Increment(ref _streamRejected);
+            _ = QueueInputAsync(async () =>
+            {
+                await SendVoidAsync("Page.screencastFrameAck",
+                    new Dictionary<string, object?> { ["sessionId"] = session.GetInt32() }, CancellationToken.None).ConfigureAwait(false);
+                Interlocked.Increment(ref _streamAcknowledged);
+            });
         }
     }
 
@@ -908,6 +947,83 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     }
 
     // ---- Settled native-resolution frames ----
+
+    private void AdvancePresentationLocked()
+    {
+        ++_presentationGeneration;
+        _interactiveCapture = null;
+        if (_view is ChromiumEngineSurface surface) surface.ObserveChromiumPresentation(_presentationGeneration);
+    }
+
+    private ChromiumFrameScope? FrameScopeLocked(ChromiumViewport viewport) =>
+        _targetId is { } target && _sessionId is { } session
+            ? new(target, session, _documentGeneration, _presentationGeneration, viewport) : null;
+
+    private ChromiumFrameStamp? ObserveFrameLocked(ChromiumViewport viewport, long? interactiveVersion = null,
+        long? inputBaseline = null) => FrameScopeLocked(viewport) is { } scope
+            ? new(scope, ++_frameArrival, interactiveVersion, inputBaseline) : null;
+
+    // The other visible split pane may have genuine pointer/keyboard input. It
+    // may refresh its own image, but does not receive any foreground activation.
+    private bool CurrentInteractiveScopeLocked(ChromiumFrameScope scope) =>
+        !_retiring && !_disposed && !_navigationBlocked && !_state.IsLoading && _pageVisible && _viewportReady &&
+        _view is ChromiumEngineSurface surface && surface.PublicationAttached &&
+        _pendingViewport is null && scope.Viewport == surface.RequestedViewport &&
+        scope == FrameScopeLocked(_frameViewport);
+
+    private ChromiumFrameScope? ObserveInteractiveScope()
+    {
+        lock (_gate)
+            return FrameScopeLocked(_frameViewport) is { } scope && CurrentInteractiveScopeLocked(scope) ? scope : null;
+    }
+
+    private bool HasFreshPublication(InteractiveCapture input) =>
+        _view is ChromiumEngineSurface surface && surface.LatestChromiumPublication is { } published &&
+        published.Stamp.Scope == input.Scope && published.Stamp.Arrival > input.AfterArrival;
+
+    private void AcknowledgeInteractiveInput(ChromiumFrameScope? scope)
+    {
+        if (scope is null) return;
+        lock (_gate)
+        {
+            if (!CurrentInteractiveScopeLocked(scope)) return;
+            _interactiveCapture = new(scope, _frameArrival, Stopwatch.GetTimestamp(), ++_interactiveVersion);
+            if (_view is ChromiumEngineSurface surface) surface.ObserveChromiumInteractiveVersion(_interactiveVersion);
+            Interlocked.Increment(ref _inputAcknowledged);
+        }
+        // Coalesce completed actual input with the existing settled capture owner.
+        // No screenshot command is issued from the input path itself.
+        EnsureSettledPump();
+    }
+
+    private async Task DispatchInteractiveAsync(string method, object parameters, bool requestPublication)
+    {
+        var scope = requestPublication ? ObserveInteractiveScope() : null;
+        await SendVoidAsync(method, parameters, CancellationToken.None).ConfigureAwait(false);
+        AcknowledgeInteractiveInput(scope);
+    }
+
+    private void ReportFrameSummary(string reason, ChromiumFrameScope scope)
+    {
+        // At most 24 ordinary summaries, plus the one original terminal receipt.
+        if (reason != "retirement" && Interlocked.Increment(ref _frameSummaryReports) > 24) return;
+        var surface = _view as ChromiumEngineSurface;
+        var published = surface?.LatestChromiumPublication;
+        EmitDiagnostic($"Chromium frame summary reason={reason} target={scope.Target} session={scope.Session} " +
+            $"document={scope.Document} presentation={scope.Presentation} arrived={Interlocked.Read(ref _framesAccepted)} " +
+            $"offered={Interlocked.Read(ref _streamOffered)} rejected={Interlocked.Read(ref _streamRejected)} " +
+            $"duplicate={Interlocked.Read(ref _streamDuplicate)} acked={Interlocked.Read(ref _streamAcknowledged)} " +
+            $"starts={Interlocked.Read(ref _streamStarts)} stops={Interlocked.Read(ref _streamStops)} " +
+            $"nativePublished={surface?.ChromiumPublicationCount ?? 0} lastPublication={published?.Stamp.Arrival ?? 0} " +
+            $"publicationDocument={published?.Stamp.Scope.Document ?? 0} publicationGeneration={published?.Stamp.Scope.Presentation ?? 0} " +
+            $"inputPublicationVersion={published?.Stamp.InteractiveVersion ?? 0} inputs={Interlocked.Read(ref _inputAcknowledged)} " +
+            $"inputStills={Interlocked.Read(ref _inputStillAttempts)} fallbackRejected={surface?.ChromiumFallbackRejected ?? 0}");
+    }
+
+    private bool InteractiveCapturePending()
+    {
+        lock (_gate) return _interactiveCapture is not null;
+    }
 
     private void RequestSettledCapture()
     {
@@ -981,36 +1097,88 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         {
             while (true)
             {
-                lock (_gate) if (_retiring || _disposed || !_pageVisible) return;
+                InteractiveCapture? input;
+                lock (_gate)
+                {
+                    if (_retiring || _disposed || !_pageVisible) return;
+                    if (_interactiveCapture is { } pending && !CurrentInteractiveScopeLocked(pending.Scope))
+                        _interactiveCapture = null;
+                    input = _interactiveCapture;
+                }
                 var revision = Volatile.Read(ref _contentRevision);
-                if (revision == Interlocked.Read(ref _settledRevision)) return;
-                var elapsed = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastFrameTimestamp));
+                var originalRequest = revision != Interlocked.Read(ref _settledRevision);
+                if (!originalRequest && input is null) return;
+                var quietSince = Math.Max(originalRequest ? Volatile.Read(ref _lastFrameTimestamp) : 0,
+                    input?.AcknowledgedAt ?? 0);
+                var elapsed = Stopwatch.GetElapsedTime(quietSince);
                 if (elapsed < SettledFrameDebounce)
                 {
                     await Task.Delay(SettledFrameDebounce - elapsed, _settledCaptureLifetime.Token).ConfigureAwait(false);
                     continue;
                 }
                 ChromiumViewport viewport;
+                ChromiumFrameStamp? stamp;
+                long generation;
                 lock (_gate)
                 {
                     if (_retiring || _disposed || !_pageVisible) return;
+                    if (!ReferenceEquals(input, _interactiveCapture)) continue;
+                    if (input is not null)
+                    {
+                        // One attempt for this exact quiet interaction, not a retry
+                        // loop. A newer acknowledged input may create a new request.
+                        _interactiveCapture = null;
+                        if (!CurrentInteractiveScopeLocked(input.Scope)) continue;
+                        if (HasFreshPublication(input))
+                        {
+                            ReportFrameSummary("input-current-publication", input.Scope);
+                            input = null;
+                        }
+                        else if (_visibilityPending || _activationPending || _viewportUpdate is not null || !_captureActive)
+                        {
+                            // Don't race an unfinished original presentation. Its
+                            // already admitted settling path keeps its old behavior;
+                            // this extra request is not retried or forced.
+                            ReportFrameSummary("input-presentation-pending", input.Scope);
+                            input = null;
+                        }
+                    }
+                    if (!originalRequest && input is null) continue;
                     viewport = _frameViewport;
+                    generation = _documentGeneration;
+                    stamp = ObserveFrameLocked(viewport, input?.Version, input?.AfterArrival);
+                    if (input is not null && stamp?.Scope != input.Scope) continue;
                 }
-                var generation = Interlocked.Read(ref _documentGeneration);
+                if (input is not null) Interlocked.Increment(ref _inputStillAttempts);
                 var png = await CaptureSettledFrameAsync().ConfigureAwait(false);
-                if (Volatile.Read(ref _contentRevision) != revision) continue;
+                if (Volatile.Read(ref _contentRevision) != revision)
+                {
+                    if (input is not null) ReportFrameSummary("input-still-superseded", input.Scope);
+                    continue;
+                }
                 Interlocked.Exchange(ref _settledRevision, revision);
-                if (png is null || !FitsViewport(png, viewport, stream: false)) continue;
+                if (png is null || !FitsViewport(png, viewport, stream: false))
+                {
+                    if (input is not null) ReportFrameSummary("input-still-unavailable", input.Scope);
+                    continue;
+                }
                 if (!SettledCaptureCanRun()) return;
                 lock (_gate)
                 {
                     if (_retiring || _disposed || !_pageVisible || viewport != _frameViewport) return;
+                    if (input is not null && (!CurrentInteractiveScopeLocked(input.Scope) ||
+                        input.Version != _interactiveVersion || HasFreshPublication(input)))
+                    {
+                        ReportFrameSummary("input-still-expired", input.Scope);
+                        continue;
+                    }
                 }
                 if (Volatile.Read(ref _contentRevision) != revision ||
                     Interlocked.Read(ref _documentGeneration) != generation)
                     continue;
-                if (_view is ChromiumEngineSurface surface) surface.PresentFrame(png, viewport);
+                if (_view is ChromiumEngineSurface surface) surface.PresentFrame(png, viewport, stamp: stamp);
                 else _view.PresentFrame(png);
+                if (input is not null) ReportFrameSummary("input-still-offered", input.Scope);
             }
         }
         catch (OperationCanceledException) { }
@@ -1020,7 +1188,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         {
             Interlocked.Exchange(ref _settledPump, 0);
             if (SettledCaptureCanRun() &&
-                Volatile.Read(ref _contentRevision) != Interlocked.Read(ref _settledRevision))
+                (Volatile.Read(ref _contentRevision) != Interlocked.Read(ref _settledRevision) || InteractiveCapturePending()))
                 EnsureSettledPump();
         }
     }
@@ -1115,7 +1283,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if (args.Type == "mouseWheel")
         {
             var wheel = BuildMouseParameters(args);
-            _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchMouseEvent", wheel, CancellationToken.None));
+            _ = QueueInputAsync(() => DispatchInteractiveAsync("Input.dispatchMouseEvent", wheel, requestPublication: true));
             return;
         }
         JsonElement? cancelDrag = null, dragData = null;
@@ -1165,7 +1333,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         }
         if (!sendMouse) return;
         var parameters = BuildMouseParameters(args);
-        _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchMouseEvent", parameters, CancellationToken.None));
+        _ = QueueInputAsync(() => DispatchInteractiveAsync("Input.dispatchMouseEvent", parameters,
+            requestPublication: args.Type == "mouseReleased"));
     }
 
     private static Dictionary<string, object?> BuildMouseParameters(ChromiumMouseArgs args)
@@ -1236,7 +1405,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             parameters["unmodifiedText"] = args.Text;
             if (args.Type == "keyDown") _lastKeyText = args.Text;
         }
-        _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchKeyEvent", parameters, CancellationToken.None));
+        _ = QueueInputAsync(() => DispatchInteractiveAsync("Input.dispatchKeyEvent", parameters, requestPublication: true));
     }
 
     private void OnContextAction(object? sender, ChromiumContextAction action)
@@ -1273,7 +1442,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         async Task<JsonElement> Edit(string name, string? value = null, string? png = null)
         {
             if (id is null || !await Current().ConfigureAwait(false)) return default;
-            return await SendCommandAsync("Runtime.callFunctionOn", new Dictionary<string, object?>
+            // This is only a post-acknowledgement presentation hint for the existing
+            // admitted edit. It does not change its return, authority or effect.
+            var publication = name is "select" or "delete" or "paste" ? ObserveInteractiveScope() : null;
+            var editResult = await SendCommandAsync("Runtime.callFunctionOn", new Dictionary<string, object?>
             {
                 ["objectId"] = id,
                 ["functionDeclaration"] = ChromiumClipboard.EditFunction,
@@ -1285,6 +1457,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 },
                 ["returnByValue"] = true
             }, stop.Token).ConfigureAwait(false);
+            if (publication is not null && editResult.ValueKind == JsonValueKind.Object &&
+                editResult.TryGetProperty("result", out var outcome) && outcome.ValueKind == JsonValueKind.Object &&
+                outcome.TryGetProperty("value", out var accepted) && accepted.ValueKind == JsonValueKind.True)
+                AcknowledgeInteractiveInput(publication);
+            return editResult;
         }
         try
         {
@@ -1341,7 +1518,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             ["type"] = "char",
             ["text"] = args.Text
         };
-        _ = QueueInputAsync(() => SendVoidAsync("Input.dispatchKeyEvent", parameters, CancellationToken.None));
+        _ = QueueInputAsync(() => DispatchInteractiveAsync("Input.dispatchKeyEvent", parameters, requestPublication: true));
     }
 
     // ---- Command plumbing ----
@@ -1365,6 +1542,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private async Task SendVoidAsync(string method, object? parameters, CancellationToken cancellationToken)
     {
         _ = await SendCommandAsync(method, parameters, cancellationToken).ConfigureAwait(false);
+        if (method == "Page.startScreencast") Interlocked.Increment(ref _streamStarts);
+        else if (method == "Page.stopScreencast") Interlocked.Increment(ref _streamStops);
     }
 
     private async Task SendBrowserAsync(string method, object? parameters, CancellationToken cancellationToken)
@@ -1480,6 +1659,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             if (!CanRetireOriginalView)
                 throw new InvalidOperationException("Complete or cancel the pending native download through Home approval before closing its Chromium tab.");
             _retiring = true;
+            AdvancePresentationLocked();
             _pageSelected = false;
             ++_selectionVersion;
             _selectedActivation = null;
@@ -1539,6 +1719,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             surface.HostDragGesture -= OnHostDrag;
             surface.ContextAction -= OnContextAction;
         }
+        ChromiumFrameScope? finalScope;
+        lock (_gate) finalScope = FrameScopeLocked(_frameViewport);
+        if (finalScope is not null) ReportFrameSummary("retirement", finalScope);
         await _lease.DisposeAsync().ConfigureAwait(false);
         lock (_gate) _disposed = true;
         _clipboardSerial.Dispose();

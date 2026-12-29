@@ -46,6 +46,13 @@ public interface IChromiumEngineView
     void PresentFrame(byte[] encoded);
 }
 
+// Payload-free receipt of an actual Chromium frame publication. Gecko uses the
+// same surface but does not supply this Chromium session/presentation metadata.
+internal sealed record ChromiumFrameScope(string Target, string Session, long Document, long Presentation, ChromiumViewport Viewport);
+internal sealed record ChromiumFrameStamp(ChromiumFrameScope Scope, long Arrival, long? InteractiveVersion = null,
+    long? InputBaseline = null);
+internal sealed record ChromiumFramePublication(ChromiumFrameStamp Stamp, long Count);
+
 /// <summary>UI-thread state: input uses only the viewport of the displayed, decoded frame.</summary>
 internal sealed class ChromiumViewportFrameState
 {
@@ -181,8 +188,36 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                 context.DrawImage(_image, new Rect(_image.Size), new Rect(Bounds.Size));
         }
     }
-    private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch, Rect? Region, bool CheckDamage);
+    private sealed record PendingFrame(byte[] Encoded, ChromiumViewport? Viewport, long Epoch, Rect? Region, bool CheckDamage, ChromiumFrameStamp? Stamp);
     private PendingFrame? _latestFrame;
+    private long _chromiumPresentation;
+    private long _chromiumInteractiveVersion;
+    private long _chromiumPublications, _chromiumFallbackRejected;
+    private ChromiumFramePublication? _chromiumPublication;
+    internal bool PublicationAttached => _attached;
+    internal ChromiumFramePublication? LatestChromiumPublication => Volatile.Read(ref _chromiumPublication);
+    internal long ChromiumPublicationCount => Interlocked.Read(ref _chromiumPublications);
+    internal long ChromiumFallbackRejected => Interlocked.Read(ref _chromiumFallbackRejected);
+    internal void ObserveChromiumPresentation(long generation) => Volatile.Write(ref _chromiumPresentation, generation);
+    internal void ObserveChromiumInteractiveVersion(long version) => Volatile.Write(ref _chromiumInteractiveVersion, version);
+
+    private bool CanPublishChromiumFallback(ChromiumFrameStamp? stamp)
+    {
+        if (stamp is not { InteractiveVersion: { } version }) return true;
+        if (stamp.Scope.Presentation != Volatile.Read(ref _chromiumPresentation) ||
+            version != Volatile.Read(ref _chromiumInteractiveVersion)) return false;
+        // A normal current frame may finish decoding while the earlier one-shot
+        // image is in flight. Never replace that legitimate fresh publication.
+        var published = LatestChromiumPublication;
+        return stamp.InputBaseline is { } baseline &&
+            (published is null || published.Stamp.Scope != stamp.Scope || published.Stamp.Arrival <= baseline);
+    }
+
+    private void RecordChromiumPublication(PendingFrame frame)
+    {
+        if (frame.Stamp is { } stamp)
+            Volatile.Write(ref _chromiumPublication, new ChromiumFramePublication(stamp, Interlocked.Increment(ref _chromiumPublications)));
+    }
     private Task? _decoder;
     private long _frameEpoch;
     private bool _decoderClosed;
@@ -242,9 +277,11 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     /// queue so notifications never accumulate unboundedly.</summary>
     public void PresentFrame(byte[] encoded) => PresentFrame(encoded, null);
 
-    internal void PresentFrame(byte[] encoded, ChromiumViewport? viewport, Rect? region = null, bool checkDamage = false)
+    internal void PresentFrame(byte[] encoded, ChromiumViewport? viewport, Rect? region = null, bool checkDamage = false,
+        ChromiumFrameStamp? stamp = null)
     {
         if (encoded is null || encoded.Length == 0) return;
+        if (!CanPublishChromiumFallback(stamp)) { Interlocked.Increment(ref _chromiumFallbackRejected); return; }
         if (region == null) FramePresented?.Invoke(encoded);
         var received = Interlocked.Increment(ref _framesReceived);
         if (!_reportedReceived)
@@ -256,7 +293,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         {
             if (_decoderClosed) return;
             if (region != null && _latestFrame is { Region: null }) return;
-            _latestFrame = new(encoded, viewport, _frameEpoch, region, checkDamage);
+            _latestFrame = new(encoded, viewport, _frameEpoch, region, checkDamage, stamp);
             if (_attached) _decoder ??= Task.Run(DecodeFramesAsync);
         }
     }
@@ -315,6 +352,14 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                     lock (_gate)
                     {
                         if (!_attached || _decoderClosed || frame.Epoch != _frameEpoch) return;
+                        // The extra one-shot fallback may finish after the original
+                        // presentation has departed, even at identical geometry.
+                        // Retain the normal stream's existing epoch/viewport guards.
+                        if (!CanPublishChromiumFallback(frame.Stamp))
+                        {
+                            Interlocked.Increment(ref _chromiumFallbackRejected);
+                            return;
+                        }
                         if (frame.Viewport is { } requested && (requested != _frameViewport.Requested ||
                             requested != _frameViewport.Acknowledged)) return;
                         if (frame.Region is { } region)
@@ -328,6 +373,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                             var y = target.Height / _frameViewport.Displayed.Height;
                             _region.Replace(image, new Rect(target.X + region.X * x, target.Y + region.Y * y,
                                 region.Width * x, region.Height * y));
+                            RecordChromiumPublication(frame);
                             return;
                         }
                         decoded = null; // the surface now owns this bitmap
@@ -450,6 +496,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         _canCrop = _frameViewport.CanAcceptInput;
         (previous as IDisposable)?.Dispose();
         InvalidateVisual();
+        RecordChromiumPublication(frame);
     }
 
     public override void Render(DrawingContext context)
