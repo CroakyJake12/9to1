@@ -68,6 +68,12 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantCanonicalBri
     public IAssistantOriginalPersistentMemoryInputOwner? OriginalMemoryOwner => _memory;
     public HomePersonalDenFactory OriginalHomeDenFactory => _home;
 
+    /// <summary>Read-only host catalogue for cross-app consumers. No page,
+    /// presentation controller, legacy import or execution binding is acquired.</summary>
+    public static Task<AssistantCatalogueObservation> ReadRosterAsync(HomePersonalDenFactory source,
+        AuthenticatedResourceActor expected, Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+        AssistantCanonicalMembershipSource.ReadRosterAsync(source, expected, scope, retain, token);
+
     public Task<AssistantCatalogueObservation> ListAsync(CancellationToken token = default) =>
         ReadCatalogueAsync(false, token);
 
