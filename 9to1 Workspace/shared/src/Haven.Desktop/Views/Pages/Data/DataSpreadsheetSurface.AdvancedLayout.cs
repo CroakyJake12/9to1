@@ -82,15 +82,6 @@ internal sealed partial class DataSpreadsheetSurface
         PublishLayoutChanged();
     }
 
-    private void LoadLayoutFromSheet(DataSheet? sheet)
-    {
-        _layoutState = sheet is null
-            ? DataSpreadsheetLayoutState.Empty
-            : CloneLayoutState(DataSpreadsheetLayoutMetadata.Read(sheet.Metadata));
-        _resizeAxis = SpreadsheetResizeAxis.None;
-        _resizeIndex = -1;
-    }
-
     private void PublishLayoutChanged()
     {
         ClampOffsets();

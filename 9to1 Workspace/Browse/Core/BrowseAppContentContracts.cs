@@ -11,6 +11,14 @@ public sealed record BrowseAppContentRequest(Guid TabId, AppContentAddress Addre
     public BoardPageRestoreHint? BoardPageRestoreHint { get; init; }
 }
 
+/// <summary>Neutral presentation-only failure for an exact original Home saved Board request.
+/// The exception carries no resolved item metadata, content, permission or navigation capability.</summary>
+internal sealed class BrowseSavedBoardLinkUnavailable(BrowseAppContentRequest request)
+    : InvalidOperationException("This saved Board link cannot be opened.")
+{
+    internal BrowseAppContentRequest Request { get; } = request;
+}
+
 /// <summary>Thread-neutral immutable observation from the exact current Board owner, never a
 /// new document read/write or an authority grant. Other native owners do not supply a hint.</summary>
 public interface IBrowseBoardPageRestoreSource

@@ -1289,11 +1289,18 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                     FileNotFoundException => "The saved item couldn’t be found. Check its location in Files.",
                     _ => "The saved location is still here. Try reopening it from Apps. You can find details in Browser tools under Diagnostics."
                 };
-                try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
+                var drained = false;
+                try
+                {
+                    await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false);
+                    drained = true;
+                }
                 catch (Exception cleanup)
                 {
                     tab.Status = AppendCleanupFailure(tab.Status, failure, cleanup);
                 }
+                if (drained && failure is BrowseSavedBoardLinkUnavailable unavailable)
+                    ApplyVerifiedSavedBoardLinkGuidance(tab, address, unavailable);
                 RetainAppSource(SaveTabsAsync(CancellationToken.None));
             }
         }
@@ -1329,6 +1336,33 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                     throw;
                 }
             }
+        }
+    }
+
+    // Plain guidance only after the original admitted source has actually drained.
+    // Never publish resolved metadata or create an opening action from this failure.
+    private void ApplyVerifiedSavedBoardLinkGuidance(TabRuntime tab, AppContentAddress address,
+        BrowseSavedBoardLinkUnavailable unavailable)
+    {
+        var request = unavailable.Request;
+        lock (_nativeSourceGate)
+        {
+            if (_disposed || _nativeRetiring || _windowPreparation is not null ||
+                !_tabs.Contains(tab) || tab.NavigationGeneration != 0 || !tab.Address.Equals(address) ||
+                !request.Address.Equals(address) || request.TabId != tab.Id || request.ProfileId != tab.ProfileId ||
+                request.Privacy != BrowserTabPrivacy.Standard || tab.Privacy != BrowserTabPrivacy.Standard ||
+                address.Namespace != AppContentNamespace.NativeApp || address.Authority != "boards" ||
+                address.ResourceSegments is not (["files-open", ..] or ["files-edit", ..]) ||
+                tab.EngineState != BrowseEngineState.Unsupported || tab.NativePage != BrowserNativePage.None ||
+                tab.AppOwner is not null || tab.AppOwners.Count != 0 || tab.Host is not null || tab.PendingHosts.Count != 0)
+                return;
+            var record = _drainedStartupFailures.LastOrDefault(item => ReferenceEquals(item.Record.Request, request)).Record;
+            if (record?.OriginalInitialization.Exception is not { } graph) return;
+            var leaves = StartupFailureLeaves(graph);
+            if (leaves.Count != 1 || !ReferenceEquals(leaves.Single(), unavailable)) return;
+
+            tab.Status = "This saved Board link cannot be opened.";
+            tab.RestoreGuidance = "This saved Board link cannot be opened. Find the Board in Home Library and choose it there.";
         }
     }
 

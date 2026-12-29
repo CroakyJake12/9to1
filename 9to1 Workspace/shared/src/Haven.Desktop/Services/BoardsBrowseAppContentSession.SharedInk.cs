@@ -129,6 +129,20 @@ internal sealed partial class BoardsBrowseAppContentSession
 
     private CuiCommandOutcome ExecuteSharedInkCommand(string command)
     {
+        // Only the accepted command's actual original native input can establish
+        // this known negative. A missing/unknown/new owner is not a general CanDraw
+        // admission here: first page layout and preparation must remain available.
+        var drawingInput = command switch
+        {
+            "boards.ink.page.pen" or "boards.ink.page.marker" or "boards.ink.page.erase" or
+                "boards.ink.page.thin" or "boards.ink.page.thick" => _pageInkInput,
+            "boards.ink.pen" or "boards.ink.marker" or "boards.ink.black" or "boards.ink.blue" or
+                "boards.ink.thin" or "boards.ink.thick" => _sharedInkInput,
+            _ => null
+        };
+        if (drawingInput is not null && drawingInput.TryGetCurrentMissingNativeLibraryFailure(out var unavailable))
+            return KnownMissingNativeLibrary(unavailable);
+
         if (command is "boards.ink.page.pen" or "boards.ink.page.marker" or "boards.ink.page.erase" or "boards.ink.page.text")
         {
             _pageInkMode = command != "boards.ink.page.text";
@@ -146,7 +160,20 @@ internal sealed partial class BoardsBrowseAppContentSession
             _ => _sharedInkStyle
         };
         RefreshSharedInk(command == "boards.ink.refresh"); _bindings.DrawingChanged();
+        // The explicit retry remains a real renderer refresh. It may recover;
+        // only report a failure when that exact selected native input still
+        // retains a current missing-library failure after the genuine retry.
+        if (command == "boards.ink.refresh" &&
+            _sharedInkInput is { } refreshed && refreshed.TryGetCurrentMissingNativeLibraryFailure(out var retryUnavailable))
+            return KnownMissingNativeLibrary(retryUnavailable);
         return new(true, false, "Succeeded", _sharedInkStatus, null);
+    }
+
+    private CuiCommandOutcome KnownMissingNativeLibrary(string status)
+    {
+        _sharedInkStatus = status;
+        _bindings.DrawingChanged();
+        return new(false, false, "SharedEngineUnavailable", status, null);
     }
 
     private ValueTask<CanvasSharedInkCommitResult> QueueSharedInkCommit(CanvasSharedInkStrokeRequest request, CancellationToken caller)

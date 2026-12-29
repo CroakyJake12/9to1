@@ -155,19 +155,6 @@ public sealed partial class DataPage
 
     private void ResetSpreadsheetHistory() { _spreadsheetUndo.Clear(); _spreadsheetRedo.Clear(); UpdateSpreadsheetHistoryButtons(); }
 
-    private static int CompareSortRows(SpreadsheetSortRow left, SpreadsheetSortRow right, bool ascending)
-    {
-        var comparison = CompareSortCells(left.Cell, right.Cell); if (comparison == 0) comparison = left.Row.CompareTo(right.Row); return ascending ? comparison : -comparison;
-    }
-
-    private static int CompareSortCells(DataCell? left, DataCell? right)
-    {
-        var leftText = left?.Value ?? string.Empty; var rightText = right?.Value ?? string.Empty; if (leftText.Length == 0 || rightText.Length == 0) return leftText.Length == rightText.Length ? 0 : leftText.Length == 0 ? 1 : -1;
-        if (double.TryParse(leftText, NumberStyles.Float, CultureInfo.InvariantCulture, out var leftNumber) && double.TryParse(rightText, NumberStyles.Float, CultureInfo.InvariantCulture, out var rightNumber)) return leftNumber.CompareTo(rightNumber);
-        if (DateTimeOffset.TryParse(leftText, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var leftDate) && DateTimeOffset.TryParse(rightText, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var rightDate)) return leftDate.CompareTo(rightDate);
-        if (bool.TryParse(leftText, out var leftBool) && bool.TryParse(rightText, out var rightBool)) return leftBool.CompareTo(rightBool); return StringComparer.CurrentCultureIgnoreCase.Compare(leftText, rightText);
-    }
-
     private static DataSheetEditSnapshot CaptureSheetSnapshot(DataWorkbook workbook, DataSheet sheet) => new(
         workbook.Id, sheet.Id, sheet.Cells.Select(CloneCell).ToList(), new Dictionary<string, string>(sheet.Metadata, StringComparer.Ordinal),
         workbook.Tables.Where(value => value.SheetId == sheet.Id).Select(CloneTableDefinition).ToList(),
@@ -202,5 +189,4 @@ public sealed partial class DataPage
     private static string ColumnNameForTools(int column) { var value = column + 1; var result = string.Empty; while (value > 0) { value--; result = (char)('A' + value % 26) + result; value /= 26; } return result; }
 
     private sealed record DataSheetEditSnapshot(Guid WorkbookId, Guid SheetId, List<DataCell> Cells, Dictionary<string, string> Metadata, List<DataTableDefinition> Tables, List<DataValidationRule> Validations, List<DataChartDefinition> Charts, List<DataDrawingObject> Drawings, List<DataNamedRange> NamedRanges);
-    private sealed record SpreadsheetSortRow(int Row, DataCell? Cell);
 }
