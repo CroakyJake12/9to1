@@ -81,19 +81,19 @@
                   <Container Type="Wrap" CellGap="8" IsVisible="{Binding Peer}" Margin="0 6 0 0">
                     <Button Action="mesh.connect" AccessibleName="Connect" IsVisible="{Binding Disconnected}" CornerRadius="18" Padding="12 8">
                       <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                        <Image Source="icon:link" Width="16" Height="16" VerticalAlignment="Center" />
+                        <Image id="mesh-connect-icon" Source="icon:link" Width="16" Height="16" VerticalAlignment="Center" />
                         <Text Text="Connect" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
                       </Container>
                     </Button>
                     <Button Action="mesh.file" AccessibleName="Send file" IsVisible="{Binding Connected}" CornerRadius="18" Padding="12 8">
                       <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                        <Image Source="icon:file" Width="16" Height="16" VerticalAlignment="Center" />
+                        <Image id="mesh-file-icon" Source="icon:file" Width="16" Height="16" VerticalAlignment="Center" />
                         <Text Text="Send file" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
                       </Container>
                     </Button>
                     <Button Action="mesh.clipboard" AccessibleName="Send clipboard" IsVisible="{Binding Connected}" CornerRadius="18" Padding="12 8">
                       <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                        <Image Source="icon:paste" Width="16" Height="16" VerticalAlignment="Center" />
+                        <Image id="mesh-clipboard-icon" Source="icon:paste" Width="16" Height="16" VerticalAlignment="Center" />
                         <Text Text="Send clipboard" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
                       </Container>
                     </Button>
@@ -103,19 +103,19 @@
                     <Container Type="Wrap" CellGap="8">
                       <Button Action="mesh.sync-chat" AccessibleName="Chat" IsVisible="{Binding ChooseChat}" CornerRadius="18" Padding="12 8">
                         <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                          <Image Source="icon:chat" Width="16" Height="16" VerticalAlignment="Center" />
+                          <Image id="mesh-sync-chat-icon" Source="icon:chat" Width="16" Height="16" VerticalAlignment="Center" />
                           <Text Text="Chat" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
                         </Container>
                       </Button>
                       <Button Action="mesh.sync-files" AccessibleName="File" IsVisible="{Binding ChooseFiles}" CornerRadius="18" Padding="12 8">
                         <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                          <Image Source="icon:file" Width="16" Height="16" VerticalAlignment="Center" />
+                          <Image id="mesh-sync-files-icon" Source="icon:file" Width="16" Height="16" VerticalAlignment="Center" />
                           <Text Text="File" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
                         </Container>
                       </Button>
                       <Button Action="mesh.sync-settings" AccessibleName="Settings" IsVisible="{Binding ChooseSettings}" CornerRadius="18" Padding="12 8">
                         <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
-                          <Image Source="icon:settings" Width="16" Height="16" VerticalAlignment="Center" />
+                          <Image id="mesh-sync-settings-icon" Source="icon:settings" Width="16" Height="16" VerticalAlignment="Center" />
                           <Text Text="Settings" FontWeight="600" FontSize="13" VerticalAlignment="Center" />
                         </Container>
                       </Button>
