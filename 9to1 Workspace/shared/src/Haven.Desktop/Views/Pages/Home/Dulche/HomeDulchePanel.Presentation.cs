@@ -10,6 +10,16 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICuiRepeatItemBindingContext,
     ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
+    private bool _showDiagnostics;
+    internal void SetDiagnostics(bool enabled)
+    {
+        if (_showDiagnostics == enabled) return;
+        _showDiagnostics = enabled;
+        _bindings.Set("LocalDiagnostics", enabled);
+        _bindings.Set("ShowServiceStatus", enabled || !_connected);
+        _presentationChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
     private bool _libraryVisible = true, _detailsVisible, _catalogueVisible, _replacingModels;
     private string? _selectedModelId, _performanceModel;
     private readonly Dictionary<string, string> _modelOutputs = new(StringComparer.Ordinal);
@@ -44,6 +54,7 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
                 System.Globalization.StringInfo.GetNextTextElement(model.Label.Trim()).ToUpperInvariant(),
             "state" => StateLabel(model),
             "route" => string.Join(" · ", new[] { Value(model.Data, "engine"), Value(model.Data, "gpu"), Value(model.Data, "quantization") }.Where(text => text.Length > 0)),
+            "hascontext" => _showDiagnostics || ReportedContext(model.Data) is not null,
             "context" => ReportedContext(model.Data) is { } context ? $"{context:N0} tokens configured" : "Context not reported",
             "detailslabel" => "Details for " + model.Label,
             "issue" => Value(model.Data, "error") is { Length: > 0 } error ? error : Value(model.Data, "last_error"),
@@ -114,7 +125,8 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
         .GroupBy(model => Value(model, "id"), StringComparer.Ordinal)
         .Where(group => group.Count() == 1)
         .Select(group => group.Single())
-        .Select(model => new Item(Value(model, "id"), Value(model, "name") is { Length: > 0 } name ? name : Value(model, "id"), model)).ToArray();
+        .Select(model => new Item(Value(model, "id"),
+            HavenOS.Home.HomeModelLabels.Name(Value(model, "name"), Value(model, "id")), model)).ToArray();
 
     private void RefreshModelRows()
     {
@@ -162,7 +174,7 @@ internal sealed partial class HomeDulchePanel : ICuiWritableBindingContext, ICui
             "loading" or "resuming" => "Starting model…", "recovering" => "Recovering after an engine failure…",
             "suspended" or "manual_suspended" or "manually_suspended" or "suspended_manual" => "Paused · Resume to use this model",
             "waiting_for_resources" or "resource_suspended" or "suspended_resource" => "Waiting for resources",
-            "failed" => "Stopped after an error", "" => "State not reported", _ => state.Replace('_', ' ')
+            "failed" => "Stopped after an error", "" or "unknown" => "Unavailable", _ => state.Replace('_', ' ')
         };
     }
 

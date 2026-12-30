@@ -13,25 +13,23 @@
   <Theme Name="user_preference">
     <Page AccessibleName="Dulche local inference" Background="{Resource CuiTransparentBrush}">
       <Container id="dulche-root" Type="Vertical Stack" CellGap="8" MinWidth="0" Background="{Resource CuiTransparentBrush}">
-        <Text id="dulche-status" Text="Connecting to local service…" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+        <Text id="dulche-status" IsVisible="{Binding ShowServiceStatus, fallback=true}" Text="Connecting to local service…" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
         <Text id="dulche-message" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Dulche run status" IsVisible="{Binding HasRunStatus, fallback=false}" />
         <Container id="dulche-library" Type="Vertical Stack" CellGap="15" IsVisible="{Binding LibraryVisible, fallback=true}" AccessibleName="Configured local models">
           <Container Type="Wrap" CellGap="12">
-            <Text Text="On this device" FontSize="20" FontRole="SectionTitle" VerticalAlignment="Center" />
+            <Text Text="On this device" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
             <Text Text="{Binding LocalModelCount}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           </Container>
           <Repeat Source="{Binding LocalModels}" As="local" Key="{Binding local.id}" Panel="Vertical Stack">
-            <Container id="dulche-local-card" Type="Grid" ColumnSizes="44 1fr Auto" Padding="18" Margin="0 0 0 10" CellGap="14" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
-              <Container Type="Overlay" Width="44" Height="44" VerticalAlignment="Center" CornerRadius="12" Background="{Resource CuiPanel2Brush}">
-                <Text Text="{Binding local.initial}" FontSize="22" FontWeight="800" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Container>
+            <Container id="dulche-local-card" Type="Grid" ColumnSizes="23 1fr Auto" Padding="16 12" Margin="0 0 0 6" CellGap="12" CornerRadius="17" Background="{Resource CuiPanelBrush}">
+              <Image Source="icon:cpu" Width="19" Height="19" VerticalAlignment="Center" />
               <Container Type="Vertical Stack" Column="1" CellGap="6">
                 <Container Type="Wrap" CellGap="9">
-                  <Text Text="{Binding local.name}" FontSize="17" FontWeight="750" TextWrapping="Wrap" />
+                  <Text Text="{Binding local.name}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
                   <Text Text="{Binding local.state}" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" FontSize="12" FontWeight="600" TextWrapping="Wrap" />
                 </Container>
                 <Text Text="{Binding local.route}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Text Text="{Binding local.context}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="{Binding local.context}" IsVisible="{Binding local.hascontext}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Button id="dulche-local-details" Action="InspectLocalModel" Content="Details" AccessibleName="{Binding local.detailslabel}" Column="2" VerticalAlignment="Center" MinHeight="32" Padding="12 6" CornerRadius="{Resource CuiControlRadius}" />
             </Container>
@@ -201,7 +199,7 @@
               </Container>
               <Text Text="This device setting applies to the Dulche service. Choosing an option prepares a change; Apply saves it. Manual suspension stays separate." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Model identity" FontSize="12" FontWeight="700" />
-              <Text Text="{Binding SelectedModelIdentity}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text Text="{Binding SelectedModelIdentity}" IsVisible="{Binding LocalDiagnostics, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Text Text="Advanced profile settings" FontSize="15" FontWeight="700" Margin="0 8 0 0" />
               <Input id="dulche-profile-settings" Type="Text" PlaceholderText="Profile settings as JSON" AccessibleName="GPU, context and inference profile settings" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" MaxHeight="160" />
               <Text Text="Profile changes remain a draft until you save them in Performance." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

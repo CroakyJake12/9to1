@@ -35,7 +35,7 @@ public sealed partial class HomeDiscoverPage
         if (model.InitialCloudBudget is > 0 and var supplied && model.Locality == HomeDiscoverLocality.Cloud)
             return $"{supplied:N0} token budget";
         if (estimated && model.ContextLimit is > 0 and var working) return $"{working:N0} tokens · Estimated";
-        return model.ContextLimit is > 0 and var capacity ? $"{capacity:N0} token capacity" : "Context unreported";
+        return model.ContextLimit is > 0 and var capacity ? $"{capacity:N0} token capacity" : ShowDiagnostics ? "Context unreported" : "";
     }
 
     private async Task ReadSavedProfilesAsync(long epoch, CancellationToken token)
@@ -141,7 +141,7 @@ public sealed partial class HomeDiscoverPage
         await ReadModelProfileAsync(++_profileEpoch, token);
     }
 
-    private static bool TryGetSavedProfileValue(object item, string path, out object? value)
+    private bool TryGetSavedProfileValue(object item, string path, out object? value)
     {
         value = null;
         if (item is not SavedProfileRow row) return false;
@@ -152,7 +152,7 @@ public sealed partial class HomeDiscoverPage
             "target" => row,
             "name" => row.Listing.DisplayName,
             "model" => current is { } model
-                ? $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId} · {model.Identity.ModelId}"
+                ? ModelLabel(model) + " · " + ModelSource(model)
                 : "Model not in the current catalogue",
             "role" => row.Listing.RoleSummary,
             "visibility" => row.Listing.ShowInPicker

@@ -667,6 +667,7 @@ public sealed partial class App
                     recommendations: new HomeDashboardModelSource(new Haven.Infrastructure.LocalModelHardwareProbe(),
                         _services.GetRequiredService<IHuggingFaceModelService>(), async token => await ObserveActorAsync(token),
                         () => IsCurrent && !privacy.Current.LocalOnlyMode))
+                    .WithDiagnostics(chatDiagnostics)
                     .WithCloudModels(new DesktopCloudModels(_services, _actor.ProfileId)),
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 PrepareNewTabChatDraftAsync, AdmitHomeAsync, () => IsCurrent, _windowLifetime,

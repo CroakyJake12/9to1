@@ -1998,7 +1998,7 @@ public sealed partial class HomeDiscoverPage
             : model?.Locality == HomeDiscoverLocality.Cloud ? "Provider managed" : "Auto");
         _bindings.Set("profile.name", _profileName);
         _bindings.Set("profile.model", model is null ? string.Empty
-            : $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId} · {model.Identity.ModelId}");
+            : ModelLabel(model) + " · " + ModelSource(model));
         _bindings.Set("profile.description", _profileDescription);
         _bindings.Set("profile.roleDescription", _profileRoleDescription);
         _bindings.Set("profile.modelNickname", _profileModelNickname);
@@ -2062,7 +2062,7 @@ public sealed partial class HomeDiscoverPage
                 supported = raw == true;
             }
             var origin = source ?? (supported ? defaultSource : EvidenceSource.Unknown);
-            var availability = origin == EvidenceSource.Unknown ? "Unknown" :
+            var availability = origin == EvidenceSource.Unknown ? (ShowDiagnostics ? "Unknown" : "Unconfirmed") :
                 supported ? key == "Tools" && evidence?.ToolFormatAccepted == true ? "Schema accepted" : "Supported" : "Unavailable";
             return origin == EvidenceSource.Unknown ? $"{label} · {availability}" :
                 $"{label} · {availability} ({CapabilityFacts.Label(origin)})";
@@ -2074,8 +2074,7 @@ public sealed partial class HomeDiscoverPage
         };
         foreach (var flag in (model?.Capabilities ?? new HashSet<string>()).Order(StringComparer.Ordinal))
             if (flag is not ("Tools" or "Vision"))
-                facts.Add(Capability(flag switch { "UsageReporting" => "Usage reporting", "StructuredOutput" => "Structured output", _ => flag },
-                    flag, null));
+                facts.Add(Capability(HomeModelLabels.Capability(flag), flag, null));
         _bindings.Set("profile.capabilityEvidence", string.Join(Environment.NewLine,
             facts.Chunk(2).Select(pair => string.Join("    •    ", pair))));
         var source = evidence?.Context ?? defaultSource;

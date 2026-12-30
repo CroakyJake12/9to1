@@ -22,6 +22,21 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
     private readonly HomeDiscoverCatalog _catalog;
     private readonly HomeHuggingFaceBrowser _huggingFace;
     private readonly HomeDulchePanel? _dulche;
+    private HavenLayoutPreferences<ChatDiagnostics>? _diagnostics;
+    private bool ShowDiagnostics => _diagnostics?.Current?.Value.Enabled == true;
+
+    internal HomeDiscoverPage WithDiagnostics(HavenLayoutPreferences<ChatDiagnostics> preferences)
+    {
+        _diagnostics = preferences;
+        return this;
+    }
+
+    private void DiagnosticsChanged(HavenLayoutPreferences<ChatDiagnostics>.Snapshot snapshot)
+    {
+        if (!_active || _disposed || !ReferenceEquals(snapshot, _diagnostics?.Current)) return;
+        RefreshPresentation();
+        _presentationChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(null));
+    }
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly CuiControlLoader _loader;
     private readonly CuiViewModel _bindings = new();
@@ -143,7 +158,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         _loader.WireBindings(loaded.Root);
         _models.ItemTemplate = new FuncDataTemplate<HomeDiscoverModel>((model, _) => new TextBlock
         {
-            Text = model is null ? string.Empty : $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId} · {model.Locality} · {model.InstallState} · {model.ConnectionState}",
+            Text = model is null ? string.Empty : ModelLabel(model) + " · " + ModelSource(model),
             TextWrapping = TextWrapping.Wrap
         });
         _models.SelectionChanged += (_, _) =>
@@ -212,6 +227,11 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
     {
         if (_disposed) return;
         _active = true;
+        if (_diagnostics is not null)
+        {
+            _diagnostics.Committed -= DiagnosticsChanged;
+            _diagnostics.Committed += DiagnosticsChanged;
+        }
         _dulche?.Activate();
         if (!_browsing) return;
         var selected = SelectedModels().Select(model => model.Identity.StableKey).ToHashSet(StringComparer.Ordinal);
@@ -288,13 +308,55 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         return (++_generation, _readCancellation.Token);
     }
     private bool Current(long generation, CancellationToken token) => !_disposed && !_work.IsRetiring && !token.IsCancellationRequested && generation == _generation;
-    private string Describe(HomeDiscoverModel model) =>
-        $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId}\n" +
-        $"Model ID: {model.Identity.ModelId} · {model.Locality} · {model.InstallState} · {model.ConnectionState}\n" +
-        $"Architecture: {model.Architecture ?? "Unknown"} · Parameters: {model.ParameterInformation ?? "Unknown"} · Format: {model.QuantizationOrFormat ?? "Unknown"}\n" +
-        $"Context: {ContextSummary(model)} · Cost: {model.CostClass ?? "Unknown"} · Residency: {model.Residency ?? "Unknown"}\n" +
-        $"Capabilities: {(model.Capabilities is { Count: > 0 } ? string.Join(", ", model.Capabilities.Order()) : "Unknown")}";
-    public void Deactivate() { _catalogueLimits.Clear(); ClearCloudInput(); _active = false; _shortlist = null; _reviewingDownload = false; _recommendationGeneration++; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
+    private static string ModelLabel(HomeDiscoverModel model) =>
+        HomeModelLabels.Name(model.DisplayName ?? model.Name, model.Identity.ModelId);
+
+    private string ModelSource(HomeDiscoverModel model)
+    {
+        if (ShowDiagnostics) return $"{model.Identity.ProviderId} · {model.Identity.ModelId}";
+        if (model.Identity.ProviderId == DulcheSocketModelProvider.ProviderId) return "This device";
+        return _providerFilter.ItemsSource?.OfType<ProviderChoice>().FirstOrDefault(item =>
+            item.Id == model.Identity.ProviderId)?.Name ?? LocationLabel(model.Locality);
+    }
+
+    private string Describe(HomeDiscoverModel model)
+    {
+        var lines = new List<string> { ModelLabel(model) + " · " + ModelSource(model),
+            AvailabilityLabel(model.InstallState) + " · " + ConnectionLabel(model.ConnectionState) };
+        void Fact(string label, string? value)
+        {
+            if (ShowDiagnostics || !string.IsNullOrWhiteSpace(value) &&
+                value.ToLowerInvariant() is not ("unknown" or "not reported" or "unreported"))
+                lines.Add(label + " · " + (value ?? "Unknown"));
+        }
+        Fact("Architecture", model.Architecture);
+        Fact("Parameters", model.ParameterInformation);
+        Fact("Format", model.QuantizationOrFormat);
+        Fact("Context", ContextSummary(model));
+        Fact("Cost", model.CostClass);
+        Fact("Residency", model.Residency);
+        Fact("Capabilities", HomeModelLabels.Capabilities(model.Capabilities));
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    public void Deactivate()
+    {
+        if (_diagnostics is not null) _diagnostics.Committed -= DiagnosticsChanged;
+        _catalogueLimits.Clear();
+        ClearCloudInput();
+        _active = false;
+        _shortlist = null;
+        _reviewingDownload = false;
+        _recommendationGeneration++;
+        _huggingFaceActivated = false;
+        _generation++;
+        _modelDetailsEpoch++;
+        _savedProfilesEpoch++;
+        _readCancellation?.Cancel();
+        _huggingFace.Deactivate();
+        _dulche?.Deactivate();
+        RefreshPresentation();
+    }
     public Task? OriginalClose => _work.OriginalClose;
     public Task<bool> TryPrepareToCloseAsync(CancellationToken cancellationToken)
     {

@@ -268,6 +268,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
                     (Number(resources?["host_available_mib"]) is { } available ? $"\n{available:N0} MiB RAM available" : "\nAvailable RAM has not been reported."));
                 var policy = Array.IndexOf(DulcheLocalClient.Policies, Value(status, "policy"));
                 _bindings.Set("ObservedLoadPolicy", policy >= 0 ? "Current service policy: " + DulcheLocalClient.PolicyNames[policy] : "The service has not reported its loading policy.");
+                _bindings.Set("ShowServiceStatus", _showDiagnostics);
                 Text("status", $"Connected · {models.Length} configured model{(models.Length == 1 ? "" : "s")}");
                 await RefreshInferenceManagementAsync(token);
                 if (CanUseGpuPanel() && !_operating)
@@ -287,7 +288,15 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
             }, "status", () => _connected = false);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || !_active) { }
-        catch (Exception error) when (error is not OutOfMemoryException) { _connected = false; if (_active) Text("status", "Dulche is unavailable. Check the local service."); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            _connected = false;
+            if (_active)
+            {
+                _bindings.Set("ShowServiceStatus", true);
+                Text("status", "Dulche is unavailable. Check the local service.");
+            }
+        }
         finally { _polling = false; if (_active && !_lifetime.IsCancellationRequested) Render(); }
     }
     private void Replace(string key, IEnumerable<Item> source, string? preferred)

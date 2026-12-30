@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -93,7 +92,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
                 "name" => session.Name,
                 "state" => HomeModelApplicationEditor.StateLabel(session.State),
                 "allocation" => session.ConfirmedTokens is { } tokens
-                    ? $"{tokens:N0} tokens" : "Allocation unknown",
+                    ? $"{tokens:N0} tokens" : ShowDiagnostics ? "Allocation unknown" : "Allocation unconfirmed",
                 "confirmed" => session.ConfirmedTokens is > 0,
                 _ => null
             };
@@ -104,27 +103,27 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         value = path.ToLowerInvariant() switch
         {
             "key" => model.Identity.StableKey, "target" => model,
-            "name" => model.DisplayName ?? model.Name,
-            "monogram" => ModelMonogram(model),
-            "provider" => model.Identity.ProviderId,
+            "name" => ModelLabel(model),
+            "provider" => ModelSource(model),
             "location" => LocationLabel(model.Locality),
             "availability" => model.Identity.ProviderId == DulcheSocketModelProvider.ProviderId &&
                 model.InstallState == HomeDiscoverInstallState.Unknown
                 ? _dulche?.ObservedModelState(model.Identity.ModelId) ?? "Dulche"
                 : model.Locality == HomeDiscoverLocality.Cloud ? "Cloud" : AvailabilityLabel(model.InstallState),
             "connection" => ConnectionLabel(model.ConnectionState),
-            "routesummary" => model.Identity.ProviderId + " · " + LocationLabel(model.Locality) + " · " +
-                ContextSummary(model),
+            "routesummary" => string.Join(" · ", new[] { ModelSource(model), ContextSummary(model) }
+                .Where(part => part.Length > 0)),
             "needsattention" => model.ConnectionState != HomeDiscoverConnectionState.Connected,
             "attention" => ConnectionLabel(model.ConnectionState),
+            "hascapabilities" => ShowDiagnostics || model.Capabilities is { Count: > 0 },
             "capabilities" => model.Capabilities is { Count: > 0 }
-                ? string.Join(" · ", model.Capabilities.Order(StringComparer.OrdinalIgnoreCase)) : "Capabilities not reported",
+                ? HomeModelLabels.Capabilities(model.Capabilities) : "Capabilities not reported",
             "requirements" => model.ContextLimit is { } context
                 ? model.Evidence?.Context == global::Haven.Core.ModelEvidenceSource.Estimated
                     ? $"Estimated working limit · {context:N0} tokens"
                     : $"Reported context capacity · {context:N0} tokens"
-                : "Context capacity not reported",
-            "detailslabel" => "Details for " + (model.DisplayName ?? model.Name),
+                : ShowDiagnostics ? "Context capacity not reported" : "",
+            "detailslabel" => "Details for " + ModelLabel(model),
             "comparelabel" => SelectedModels().Any(selected => selected.Identity == model.Identity) ? "Remove from comparison" : "Compare",
             "selected" => SelectedModels().Any(selected => selected.Identity == model.Identity),
             _ => null
@@ -369,7 +368,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         try
         {
             var providers = new[] { _allProviders }.Concat(page.Providers.OrderBy(provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
-                .Select(provider => new ProviderChoice(provider.ProviderId, provider.DisplayName))).ToArray();
+                .Select(provider => new ProviderChoice(provider.ProviderId, HomeModelLabels.Provider(provider.DisplayName)))).ToArray();
             _providerFilter.ItemsSource = providers;
             _providerFilter.SelectedItem = providers.FirstOrDefault(provider => provider.Id == selectedProvider) ?? _allProviders;
         }
@@ -429,6 +428,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
              model.Locality == HomeDiscoverLocality.Cloud && model.ConnectionState == HomeDiscoverConnectionState.Connected ||
              model.InstallState == HomeDiscoverInstallState.Installed &&
                 (_dulche is null || model.Identity.ProviderId != DulcheSocketModelProvider.ProviderId))).ToArray();
+        _dulche?.SetDiagnostics(ShowDiagnostics);
         _bindings.Set("models.rows", _visibleModels);
         _bindings.Set("models.discover", _section == "discover");
         _bindings.Set("models.canFind", _view != "catalogue");
@@ -437,8 +437,8 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.downloaded", _section == "downloaded");
         _bindings.Set("models.created", _section == "created");
         _bindings.Set("models.filtersExpanded", _view == "discover" && _filtersExpanded);
-        var extraFilters = (provider is null ? 0 : 1) + (install is null ? 0 : 1) + (_category.SelectedIndex == 4 ? 1 : 0) + (_capabilityFilter == "Code" ? 1 : 0);
-        _bindings.Set("models.moreFiltersLabel", extraFilters == 0 ? "More filters" : $"More filters ({extraFilters})");
+        var extraFilters = (provider is null ? 0 : 1) + (install is null ? 0 : 1) + (_category.SelectedIndex > 0 || _capabilityFilter is not null ? 1 : 0);
+        _bindings.Set("models.moreFiltersLabel", _filtersExpanded ? "Hide filters" : extraFilters == 0 ? "Filters" : $"Filters ({extraFilters})");
         _bindings.Set("models.filterAll", _category.SelectedIndex == 0 && _capabilityFilter is null);
         _bindings.Set("models.filterChat", _category.SelectedIndex == 1 && _capabilityFilter is null);
         _bindings.Set("models.filterImage", _category.SelectedIndex == 2 && _capabilityFilter is null);
@@ -476,7 +476,7 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.subtitle", _view switch
         {
             "mine" => "Local models and connected cloud providers.",
-            "profiles" => "Saved profiles for this local profile, each with its exact model, role instructions and picker visibility.",
+            "profiles" => "Manage role instructions and which profiles appear in the picker.",
             "created" => "Models, adapters and fine-tunes produced through Train.",
             "details" => "Capabilities and requirements reported by the provider.",
             "local-details" => "Inspect the selected model, then choose an action.",
@@ -489,15 +489,15 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.count", $"{_visibleModels.Length} model{(_visibleModels.Length == 1 ? "" : "s")}");
         _bindings.Set("models.compareCount", SelectedModels().Length == 0 ? "Compare models" : $"Compare ({SelectedModels().Length})");
         _bindings.Set("models.canChoose", _openModelPicker is not null && _active && !_disposed && !_work.IsRetiring);
-        _bindings.Set("models.pickerReason", _openModelPicker is null ? "The shared model picker is unavailable in this view." : "Choose the model for the intended role in the shared picker.");
+        _bindings.Set("models.pickerReason", _openModelPicker is null ? "The shared model picker is unavailable in this view." : "Choose the current model for chat, vision or voice.");
         _bindings.Set("models.backLabel", _reviewingDownload ? "Back to recommendations" : "Back to models");
         _bindings.Set("models.backVisible", _view is "details" or "local-details" or "compare");
         _bindings.Set("models.hasInspected", _inspectedModel is not null);
-        _bindings.Set("model.name", _inspectedModel?.DisplayName ?? _inspectedModel?.Name ?? "Model no longer present");
+        _bindings.Set("model.name", _inspectedModel is { } named ? ModelLabel(named) : "Model no longer present");
         _bindings.Set("model.metadata", _inspectedModel is { } inspected ? Describe(inspected) : "Refresh discovery to inspect a current catalogue entry.");
         _bindings.Set("model.fit", _inspectedModel?.HardwareFitEstimate ?? "Not checked by this catalogue. Inspect the local runtime before loading.");
         _bindings.Set("model.capabilities", _inspectedModel?.Capabilities is { Count: > 0 } capabilities
-            ? string.Join(" · ", capabilities.Order(StringComparer.OrdinalIgnoreCase)) : "The provider has not reported capabilities for this model.");
+            ? HomeModelLabels.Capabilities(capabilities) : ShowDiagnostics ? "Capabilities not reported" : "");
         _bindings.Set("models.providerHeading", _view == "mine" ? "Connected models" : "Model catalogue");
         RefreshSavedProfiles();
         RefreshModelPreferences();
@@ -522,13 +522,13 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         _bindings.Set("models.headerRows", narrow ? "Auto Auto" : "Auto");
         _bindings.Set("models.headerActionColumn", narrow ? 0 : 1);
         _bindings.Set("models.headerActionRow", narrow ? 1 : 0);
-        var stackedSearch = width < 760;
+        var stackedSearch = width < 680;
         _bindings.Set("models.searchColumns", stackedSearch ? "1fr" : "1fr Auto");
         _bindings.Set("models.searchRows", stackedSearch ? "Auto Auto" : "Auto");
         _bindings.Set("models.searchActionColumn", stackedSearch ? 0 : 1);
         _bindings.Set("models.searchActionRow", stackedSearch ? 1 : 0);
         _bindings.Set("models.cardColumns", narrow ? "1fr" : "1fr Auto");
-        _bindings.Set("models.catalogueCardColumns", narrow ? "48 1fr" : "48 1fr Auto");
+        _bindings.Set("models.catalogueCardColumns", narrow ? "23 1fr" : "23 1fr Auto");
         _bindings.Set("models.catalogueActionColumn", narrow ? 1 : 2);
         _bindings.Set("models.cardRows", narrow ? "Auto Auto" : "Auto");
         _bindings.Set("models.cardActionColumn", narrow ? 0 : 1);
@@ -566,12 +566,6 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
         public void OnNext(object? value) => changed();
         public void OnCompleted() { }
         public void OnError(Exception error) => throw error;
-    }
-
-    private static string ModelMonogram(HomeDiscoverModel model)
-    {
-        var name = (model.DisplayName ?? model.Name).Trim();
-        return name.Length == 0 ? "?" : StringInfo.GetNextTextElement(name).ToUpperInvariant();
     }
 
     private static string LocationLabel(HomeDiscoverLocality value) => value switch
