@@ -1798,8 +1798,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         };
         _scene.MessageActionRequested += OnMessageActionRequested;
         _scene.MarkdownCodeActionRequested += OnMarkdownCodeActionRequested;
-        _scene.ContextRemoveRequested += (_, entryId) => _ = RemoveContextEntryAsync(entryId);
-        _scene.ContextExpanded += (_, _) => RefreshVisibleContextWindow();
+        _scene.ComposerView.Bindings.RemoveContext = entryId =>
+            _contextReadout?.Target == CaptureOriginalConversationTarget() ? RemoveContextEntryAsync(entryId) : Task.CompletedTask;
+        _scene.ComposerView.Bindings.ContextOpened = RefreshVisibleContextWindow;
         _scene.AttachmentRemoveRequested += OnAttachmentRemoveRequested;
         Scene.InputSubmitted += OnInputSubmitted;
         Scene.PointerPressedOutside += OnOriginalPointerPressedOutside;
@@ -4141,6 +4142,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         HashSet<Guid> covered = [];
         var load = ++_contextLoad;
         _contextReadout = null;
+        _scene.ComposerView.Bindings.SetContextEntries("", []);
         try
         {
             if (_scene.ComposerSource.ConversationActions is NativeConversationOptions options)
@@ -4184,7 +4186,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var readout = new ContextReadout(target, entries.Count,
             entries.Sum(entry => (long)ChatContextUsage.EstimateTokens(entry.Content)), covered);
         _contextReadout = entries.Count == 0 ? null : readout;
-        _scene.SetContextEntries(BuildContextSummaryLine(readout, null), mapped);
+        _scene.ComposerView.Bindings.SetContextEntries(BuildContextSummaryLine(readout, null), mapped);
         if (_contextReadout is not null) await AwaitChatOriginalAsync(RefreshContextWindowAsync(readout));
     }
 
@@ -4234,7 +4236,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private void RefreshVisibleContextWindow()
     {
-        if (_contextReadout is { } readout && !_disposed && !_originalWork.IsRetiring && !_scene.ContextDismissed &&
+        if (_contextReadout is { } readout && !_disposed && !_originalWork.IsRetiring && !_scene.ComposerView.Bindings.ContextDismissed &&
             readout.Target == CaptureOriginalConversationTarget())
             _ = RunChatNestedOriginalAsync(() => RefreshContextWindowAsync(readout));
     }
@@ -4247,11 +4249,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var selected = _selectedModel;
         var selection = _readoutSelection = _modelSelectionRevision;
         var revision = ++_readoutRevision;
-        bool Current() => revision == _readoutRevision && !_disposed && ReferenceEquals(readout, _contextReadout) && !_scene.ContextDismissed &&
+        bool Current() => revision == _readoutRevision && !_disposed && ReferenceEquals(readout, _contextReadout) && !_scene.ComposerView.Bindings.ContextDismissed &&
             readout.Target == CaptureOriginalConversationTarget() && selection == _modelSelectionRevision &&
             ReferenceEquals(selected, _selectedModel);
         if (!Current()) return;
-        _scene.SetContextSummary(BuildContextSummaryLine(readout, null));
+        _scene.ComposerView.Bindings.SetContextSummary(BuildContextSummaryLine(readout, null));
         if (!CanUseSelectedModel || selected?.ProviderIdentity is null || ProfileContexts is not { } profiles) return;
         try
         {
@@ -4259,12 +4261,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 _preferences.GenerationOptions.ContextLimit, RequireChatOriginal().Token));
             if (!Current() || !ReferenceEquals(profiles, ProfileContexts)) return;
             var window = ChatModelPreferences.ApplyEffort(selected, _effortOverride ?? _preferences.DefaultEffort, saved);
-            _scene.SetContextSummary(BuildContextSummaryLine(readout, window));
+            _scene.ComposerView.Bindings.SetContextSummary(BuildContextSummaryLine(readout, window));
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or System.Data.Common.DbException)
         {
             RetainHandledOriginalChatCause(exception);
-            if (Current()) _scene.SetContextSummary(BuildContextSummaryLine(readout, null));
+            if (Current()) _scene.ComposerView.Bindings.SetContextSummary(BuildContextSummaryLine(readout, null));
         }
     }
 

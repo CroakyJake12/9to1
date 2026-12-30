@@ -332,6 +332,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (path.StartsWith("Context.", StringComparison.Ordinal)) return ContextValue(path, out value);
         if (path.StartsWith("Translate.", StringComparison.Ordinal)) return TranslationValue(path, out value);
         if (TryGetConversationOptionValue(path, out value) || TryReadQueue(path, out value) ||
             TryReadRegister(path, out value)) return true;
@@ -608,6 +609,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command is "composer.context-toggle" or "composer.context-dismiss" or "composer.context-remove")
+            return ContextAction(command, parameter);
         if (QueueCommand(command)) return DispatchQueueAction(command, parameter);
         if (IsBlockedBySafetyLock(command) || command == "composer.add" && (!CanEditItems || !_source.HasAdd))
             return ValueTask.FromException(new InvalidOperationException("This conversation action is no longer available. The draft was retained."));
@@ -1068,6 +1071,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             return value != null;
         }
         if (item is RegisterItem registered) return ReadRegisterItem(registered, path, out value);
+        if (item is ChatSceneContextEntry entry) return ContextItem(entry, path, out value);
         if (item is ChatQueuedText queued) return ReadQueueItem(queued, path, out value);
         if (item is ConversationApprovalLevel level) return TryGetApprovalItem(level, path, out value);
         if (TryGetHavenContextItemValue(item, path, out value)) return true;

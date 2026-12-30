@@ -6,6 +6,7 @@
     <Action name="shelf.previous" command="shelf.previous" />
     <Action name="composer.submit" command="composer.submit" parameter="{Binding Event}" />
     <Action name="composer.register-select.Key" command="composer.register-select" parameter="{Binding registered.Key}" />
+    <Action name="RemoveContextEntry" command="composer.context-remove" parameter="{Binding entry}" />
     <Action name="composer.followup-toggle.Id" command="composer.followup-toggle" parameter="{Binding followup.Id}" />
     <Action name="composer.followup-earlier.Id" command="composer.followup-earlier" parameter="{Binding followup.Id}" />
     <Action name="composer.followup-later.Id" command="composer.followup-later" parameter="{Binding followup.Id}" />
@@ -68,6 +69,38 @@
         BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="0">
+      <If Condition="{Binding Context.Visible}">
+        <Container id="composer-context" Type="Vertical Stack" CellGap="7" Margin="6 2 6 6" Padding="8 3"
+                   Background="{Resource CuiInputSurfaceBrush}" CornerRadius="14" AccessibleName="Conversation context">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+            <Button id="context-disclosure" Action="composer.context-toggle" Background="Transparent" BorderWidth="0"
+                    Padding="4 5" MinHeight="32" CornerRadius="10" HorizontalContentAlignment="Stretch" AccessibleName="{Binding Context.Caption}">
+              <Container Type="Grid" ColumnSizes="16 1fr" CellGap="6" IsHitTestVisible="False">
+                <Image Source="{Binding Context.Chevron}" Width="13" Height="13" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding Context.Summary}" TextWrapping="Wrap" FontSize="12" FontWeight="550" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Button Column="1" Action="composer.context-dismiss" AccessibleName="Dismiss context" Tooltip="Dismiss context"
+                    Background="Transparent" BorderWidth="0" Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="6" CornerRadius="10">
+              <Image Source="icon:close" Width="14" Height="14" />
+            </Button>
+          </Container>
+          <If Condition="{Binding Context.Expanded}">
+            <Container Type="Vertical Stack" CellGap="8" Padding="5 0 8 8" MaxHeight="146" VerticalScrolling="True" HorizontalScrolling="False">
+              <Repeat Source="{Binding Context.Rows}" As="entry" Key="{Binding entry.Id}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="{Binding entry.Description}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+                    <Text Text="{Binding entry.Preview}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                  <Button Column="1" Action="RemoveContextEntry" IsVisible="{Binding entry.CanRemove}" Content="Remove"
+                          AccessibleName="{Binding entry.RemoveLabel}" MinHeight="32" FontSize="12" Padding="8 4" CornerRadius="10" VerticalAlignment="Top" />
+                </Container>
+              </Repeat>
+            </Container>
+          </If>
+        </Container>
+      </If>
       <If Condition="{Binding Composer.FollowUpsVisible}">
         <Container id="composer-pending" Type="Vertical Stack" CellGap="5" Margin="10 6" MaxHeight="225"
                    VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Pending follow-ups">
