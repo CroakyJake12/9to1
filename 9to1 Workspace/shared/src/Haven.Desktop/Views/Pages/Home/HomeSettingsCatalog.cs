@@ -97,12 +97,14 @@ internal static class HomeSettingsCatalog
             "Configured schedules stay visibly inactive until the scheduler acknowledges them.",
             Actions: [Launch("Automations", "Open the app that owns reusable workflows and schedules.", "automations")]),
         new("local-general", "local", "General", "window", "Services, storage and preferences for this device.",
-            "settings storage settings advanced disk recovery device services updates diagnostics runtime",
+            "settings storage disk recovery device services updates diagnostics runtime",
             "Device storage, background service and recovery controls are unavailable here.",
             Actions: [Related("haven-storage-cache", "Review device storage use and rebuildable caches."),
                 Related("haven-services", "Review background services, recovery and diagnostics."),
                 Related("haven-model-memory", "Review local model runtime residency and memory."),
                 Related("local-apps"), Related("local-models"), Related("local-notifications")]),
+        new("advanced", "local", "Advanced", "sliders", "Developer options for this profile on this device.",
+            "debug mode diagnostics chat composer attachments troubleshooting fork"),
         new("local-apps", "local", "Installed Apps", "apps", "Apps and packages available on this device.",
             "installed apps updates packages", "Package installation, updates and rollback are unavailable here.",
             Actions: [
@@ -218,7 +220,7 @@ internal static class HomeSettingsCatalog
         "account" or "home-account" => "account",
         "settings-models" => "ai",
         "settings-provider" => "ai-providers",
-        "settings-storage" or "settings-advanced" => "local-general",
+        "settings-storage" => "local-general",
         _ => ByRoute.TryGetValue(route, out var destination) ? destination.Key : null
     };
 

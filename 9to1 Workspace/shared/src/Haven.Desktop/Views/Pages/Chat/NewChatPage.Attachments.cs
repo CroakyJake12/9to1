@@ -153,7 +153,7 @@ public sealed partial class NewChatPage
             RememberDraftCatalogue();
         RefreshAttachmentStatus();
         RefreshResponseControls();
-        _scene.SetStatus("Attachment removed from this chat.");
+        _scene.SetDiagnostic("Attachment removed from this chat.");
         FocusComposer();
     }
 

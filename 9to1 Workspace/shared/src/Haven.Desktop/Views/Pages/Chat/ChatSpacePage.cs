@@ -141,11 +141,15 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     // Standalone hosts keep their authored width. Only the admitted Spaces
     // route can supply the same profile preference as ordinary Chat.
     private double _readingWidth = 820d;
-    private sealed record ReadingColumn(HavenLayoutPreferences<ConversationLayout> Layout, Func<bool> IsPublished);
+    private sealed record ReadingColumn(HavenLayoutPreferences<ConversationLayout> Layout, Func<bool> IsPublished,
+        HavenLayoutPreferences<ChatDiagnostics>? Diagnostics);
     private ReadingColumn? _readingColumn;
     private Action<HavenLayoutPreferences<ConversationLayout>.Snapshot>? _widthChanged;
 
-    internal void BindHostedReadingWidth(HavenLayoutPreferences<ConversationLayout> layout, Func<bool> isPublished)
+    private Action<HavenLayoutPreferences<ChatDiagnostics>.Snapshot>? _diagnosticsChanged;
+
+    internal void BindHostedReadingWidth(HavenLayoutPreferences<ConversationLayout> layout, Func<bool> isPublished,
+        HavenLayoutPreferences<ChatDiagnostics>? diagnostics = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         lock (_gate)
@@ -153,7 +157,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             _work.DemandAdmission();
             if (_hostedNavigation is null || _active || _readingColumn is not null)
                 throw new InvalidOperationException("The original Team view must own its reading width.");
-            _readingColumn = new(layout, isPublished);
+            _readingColumn = new(layout, isPublished, diagnostics);
         }
     }
 
@@ -176,8 +180,18 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             DetachReadingWidthLocked();
             _widthChanged = Apply;
             column.Layout.Committed += _widthChanged;
+            if (column.Diagnostics is { } diagnostics)
+            {
+                _diagnosticsChanged = snapshot =>
+                {
+                    if (IsCurrent(generation) && column.IsPublished() && ReferenceEquals(diagnostics.Current, snapshot))
+                        _bindings.ShowComposerDiagnostics(snapshot.Value.Enabled);
+                };
+                diagnostics.Committed += _diagnosticsChanged;
+            }
         }
         if (column.Layout.Current is { } current) Apply(current);
+        if (column.Diagnostics?.Current is { } saved) _diagnosticsChanged?.Invoke(saved);
     }
 
     private void DetachReadingWidthLocked()
@@ -185,6 +199,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         if (_readingColumn is { } column && _widthChanged is { } changed)
             column.Layout.Committed -= changed;
         _widthChanged = null;
+        if (_readingColumn?.Diagnostics is { } diagnostics && _diagnosticsChanged is { } listener)
+            diagnostics.Committed -= listener;
+        _diagnosticsChanged = null;
     }
 
     public Task ActivateAsync(CancellationToken cancellationToken)

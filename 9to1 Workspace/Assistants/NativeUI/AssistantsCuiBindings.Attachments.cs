@@ -11,7 +11,20 @@ public sealed partial class AssistantsCuiBindings
     private string? _attachmentStatus;
     internal void ConfigureOriginalAttachmentPicker() { _hasAttachmentPicker = true; Refresh(); }
     internal void SetAttachmentBusy(bool value) { _attachmentBusy = value; Refresh(); }
-    internal void SetAttachmentStatus(string value) { _attachmentStatus = value; Refresh(); }
+    private bool _showComposerDiagnostics;
+    private bool _attachmentNoticeIsDiagnostic;
+    public void ShowComposerDiagnostics(bool show)
+    {
+        if (_showComposerDiagnostics == show) return;
+        _showComposerDiagnostics = show;
+        RefreshAttachments();
+    }
+    internal void SetAttachmentStatus(string value, bool diagnostic = false)
+    {
+        _attachmentNoticeIsDiagnostic = diagnostic;
+        _attachmentStatus = value;
+        Refresh();
+    }
     private bool CanChangeAttachments => Current && !_unavailable && !_snapshot.IsRetiring &&
         _snapshot.ConversationBinding is not null && !_streaming && !Busy;
     private void RefreshAttachments()
@@ -23,7 +36,8 @@ public sealed partial class AssistantsCuiBindings
         Set("HasDraftAttachments", _attachmentRows.Count != 0);
         Set("CanPickAttachment", CanChangeAttachments && _hasAttachmentPicker && valid);
         Set("CanDetachAttachment", CanChangeAttachments && valid);
-        var status = !valid ? "This saved attachment list needs attention before it can be changed." : _attachmentStatus;
+        var status = !valid ? "This saved attachment list needs attention before it can be changed." :
+            _attachmentNoticeIsDiagnostic && !_showComposerDiagnostics ? null : _attachmentStatus;
         Set("AttachmentStatus", status ?? "");
         Set("HasAttachmentStatus", !string.IsNullOrWhiteSpace(status));
     }

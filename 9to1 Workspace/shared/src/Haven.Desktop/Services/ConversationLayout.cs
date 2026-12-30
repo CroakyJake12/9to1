@@ -3,6 +3,10 @@ using Haven.Application;
 
 namespace Haven.Desktop.Services;
 
+// A separate guarded record avoids changing the format of existing width
+// preferences. Missing data always means diagnostics are hidden.
+internal sealed record ChatDiagnostics([property: System.Text.Json.Serialization.JsonRequired] bool Enabled);
+
 internal enum ConversationWidth { Compact, Natural, Wide }
 
 internal sealed record ConversationLayout(ConversationWidth Width)
@@ -32,12 +36,18 @@ internal sealed class ConversationLayoutService
 {
     private AuthenticatedResourceActor? _actor;
     private HavenLayoutPreferences<ConversationLayout>? _store;
+    private HavenLayoutPreferences<ChatDiagnostics>? _diagnostics;
 
-    public void Attach(AuthenticatedResourceActor actor, HavenLayoutPreferences<ConversationLayout> store)
+    public void Attach(AuthenticatedResourceActor actor, HavenLayoutPreferences<ConversationLayout> store,
+        HavenLayoutPreferences<ChatDiagnostics> diagnostics)
     {
         _actor = actor;
         _store = store;
+        _diagnostics = diagnostics;
     }
+
+    public HavenLayoutPreferences<ChatDiagnostics>? DiagnosticsFor(AuthenticatedResourceActor actor) =>
+        _actor == actor ? _diagnostics : null;
 
     public HavenLayoutPreferences<ConversationLayout>? For(AuthenticatedResourceActor actor) =>
         _actor == actor ? _store : null;

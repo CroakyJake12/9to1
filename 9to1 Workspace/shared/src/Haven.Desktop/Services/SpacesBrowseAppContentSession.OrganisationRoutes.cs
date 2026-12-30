@@ -270,7 +270,8 @@ internal sealed partial class SpacesBrowseAppContentSession
                     _historyOriginalActor == finalAuthority.Actor && ReferenceEquals(layout.For(finalAuthority.Actor), column) &&
                     _publishedTeamRoute is { } current && current.Authority == finalAuthority &&
                     ReferenceEquals(current.Page, actualPage) && ReferenceEquals(current.Navigation, navigation) &&
-                    ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, actualPage) && navigation.IsCurrent);
+                    ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, actualPage) && navigation.IsCurrent,
+                    layout.DiagnosticsFor(finalAuthority.Actor));
             actualPage.BindHostedOptions(CreateOptionsOwner(target =>
             {
                 var shown = actualPage.Controller.State;

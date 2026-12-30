@@ -28,6 +28,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RefreshLocalGeneralBindings()
     {
+        RefreshDebugMode();
         var visible = _category == "local-general" && AppPaths is not null;
         _bindings.Set("SettingsLocalGeneralVisible", visible);
         _bindings.Set("ShowProjectTaskSetup", visible && CanSetProjectTasks);

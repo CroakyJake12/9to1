@@ -95,6 +95,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     internal void BindContentWidth(HavenLayoutPreferences<ConversationLayout>? preferences) =>
         _scene.BindContentWidth(preferences);
 
+    internal void BindDiagnostics(HavenLayoutPreferences<ChatDiagnostics>? preferences) =>
+        _scene.BindDiagnostics(preferences);
+
     internal void BindOutcomes(HomeModelOutcomes outcomes, AuthenticatedResourceActor actor, Guid tabId)
     {
         outcomes.Bind(actor, tabId, ConversationId);
@@ -954,7 +957,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             case AgentDefinition agent:
                 _activeAgent = agent;
                 RefreshAttachmentStatus();
-                SetProjectionStatus($"{agent.Name} selected.");
+                ShowComposerDiagnostic($"{agent.Name} selected.");
                 break;
             case CapabilityDefinition capability:
                 AttachCapability(capability);
@@ -962,7 +965,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             case PromptDefinition instruction:
                 if (_activeInstructions.All(item => item.Id != instruction.Id)) _activeInstructions.Add(instruction);
                 RefreshAttachmentStatus();
-                SetProjectionStatus($"{PromptCatalog.DisplayName(instruction)} added.");
+                ShowComposerDiagnostic($"{PromptCatalog.DisplayName(instruction)} added.");
                 break;
             case ChatActionMode actionMode:
                 if (_chatOptions is not null && _chatOptions.Conversation.Id == _conversation.Id)
@@ -978,7 +981,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 break;
             case ModeDefinition app:
                 _taskAttachments.AttachApp(app);
-                SetProjectionStatus($"{app.Name} attached to this chat.");
+                ShowComposerDiagnostic($"{app.Name} attached to this chat.");
                 RefreshAttachmentStatus();
                 break;
         }
@@ -996,7 +999,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             _taskAttachments.RemoveCapability(capability.Id);
             RememberDraftCatalogue();
-            SetProjectionStatus($"{capability.Name} removed from this chat context.");
+            ShowComposerDiagnostic($"{capability.Name} removed from this chat context.");
             RefreshAttachmentStatus();
             return;
         }
@@ -1213,8 +1216,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (added > 0)
         {
             var status = $"{added} file{(added == 1 ? "" : "s")} attached to this chat and added to File Library.";
-            if (failed > 0) status += $" {failed} file{(failed == 1 ? "" : "s")} could not be attached.";
-            _scene.SetStatus(status);
+            if (failed > 0) _scene.SetStatus(status + $" {failed} file{(failed == 1 ? "" : "s")} could not be attached.");
+            else _scene.SetDiagnostic(status);
         }
     }
 
@@ -1223,6 +1226,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private async Task AddFilesLegacyFallbackOriginalBodyAsync(IEnumerable<string> paths)
     {
         var added = 0;
+        var hadFailure = false;
         foreach (var path in paths)
         {
             var extension = Path.GetExtension(path).ToLowerInvariant();
@@ -1249,12 +1253,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 RetainHandledOriginalChatCause(exception);
+                hadFailure = true;
                 SetProjectionStatus($"Could not attach {Path.GetFileName(path)}: {exception.Message}");
             }
         }
         if (added > 0)
         {
-            SetProjectionStatus($"{added} file{(added == 1 ? "" : "s")} attached to this chat.");
+            if (!hadFailure) ShowComposerDiagnostic($"{added} file{(added == 1 ? "" : "s")} attached to this chat.");
             RefreshAttachmentStatus();
         }
     }
@@ -3115,7 +3120,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
                 {
                     if (CurrentInlinePermission() is null)
-                        SetProjectionStatus("Permission response recorded");
+                        ShowComposerDiagnostic("Permission response recorded");
                 }));
             }
             catch (Exception error) when (error is not OperationCanceledException)
@@ -3982,9 +3987,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var owner = _availableApps.FirstOrDefault(app => app.Key.Equals(capability.OwnerAppKey, StringComparison.OrdinalIgnoreCase));
         _taskAttachments.AttachCapability(capability, owner);
         RememberDraftCatalogue();
-        SetProjectionStatus(ActiveCapabilitiesForCurrentChat().Contains(ActiveCapability.FromDefinition(capability))
-            ? $"{capability.Name} added for this message."
-            : EffectiveChatActionMode == ChatActionMode.AllowBasicActions
+        if (ActiveCapabilitiesForCurrentChat().Contains(ActiveCapability.FromDefinition(capability)))
+            ShowComposerDiagnostic($"{capability.Name} added for this message.");
+        else
+            SetProjectionStatus(EffectiveChatActionMode == ChatActionMode.AllowBasicActions
                 ? $"{capability.Name} needs the full tool set. Open Permissions, then Low-risk tools."
                 : $"{capability.Name} is unavailable in the current tool selection.");
         RefreshAttachmentStatus();
@@ -4234,6 +4240,16 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             SetProjectionStatus(string.IsNullOrWhiteSpace(status) ? null : status);
             DemandOriginalChatPublication();
         }));
+    }
+
+    // Successful local edits have an inline representation. Forward the
+    // optional receipt only to the display, never as a provider instruction.
+    private void ShowComposerDiagnostic(string text)
+    {
+        DemandOriginalChatCurrent();
+        _projectionStatus = null;
+        _scene.SetDiagnostic(text);
+        PublishProjectionState();
     }
 
     private void SetProjectionStatus(string? status)

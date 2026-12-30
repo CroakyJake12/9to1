@@ -390,7 +390,7 @@ public sealed partial class NewChatPage
         {
             if (observed.Disposition != OriginalChatQuestionStreamDisposition.AnswerSupplied || observed.Question is null) return false;
             ReleaseOriginalQuestionProjection(admission);
-            SetProjectionStatus("Answer supplied. The original model returned its follow-up.");
+            ShowComposerDiagnostic("Answer supplied. The original model returned its follow-up.");
             RefreshMessage(reply);
             return true;
         }

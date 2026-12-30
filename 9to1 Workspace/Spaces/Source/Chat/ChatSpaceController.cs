@@ -319,7 +319,7 @@ public sealed partial class ChatSpaceController
             {
                 _composerVersion++;
                 return state with { Composer = state.Composer with { Attachments = [.. state.Composer.Attachments, attachment] },
-                    Status = new($"Attached {attachment.OriginalName}", ChatSpaceStatusTone.Success, true) };
+                    Status = new($"Attached {attachment.OriginalName}", ChatSpaceStatusTone.Success, false) { IsDiagnostic = true } };
             }, view);
             await SaveCurrentDraftAsync(view, cancellationToken).ConfigureAwait(false);
         }
@@ -453,7 +453,7 @@ public sealed partial class ChatSpaceController
             Change(state => state with
             {
                 Composer = state.Composer with { Tools = state.Composer.Tools.Where(tool => tool.Id != expected.Id).ToArray() },
-                Status = new("Tool removed from this draft.", ChatSpaceStatusTone.Success, true)
+                Status = new("Tool removed from this draft.", ChatSpaceStatusTone.Success, false) { IsDiagnostic = true }
             }, view);
         }
         catch (Exception error) when (error is not OperationCanceledException) { Fail(error, view); }

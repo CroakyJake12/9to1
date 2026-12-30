@@ -324,6 +324,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             SelectCategory(_initialCategory, _initialThemePage, scroll: false);
         }
         _active = true;
+        if (DebugPreferences is { } diagnostics)
+        {
+            diagnostics.Committed -= OnDebugChange;
+            diagnostics.Committed += OnDebugChange;
+        }
         if (_category == "layout") RefreshLayoutEditors();
         UpdateAdditionalOwners();
         return _work.RunAsync(async original =>
@@ -347,6 +352,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal void Deactivate()
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
+        if (DebugPreferences is { } diagnostics) diagnostics.Committed -= OnDebugChange;
         _connectionOverviewReady = false;
         _v10GuardianLoaded = false;
 #if !ANDROID
@@ -391,6 +397,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         NativeHomeThemePreferences.BindAppearanceLayout(_loader, _bindings, ApplyAppearance);
         HomeSettingsInputs.BindSwitch(_bindings, "MemoryEnabled", () => Apply("Memory.Toggle"));
         HomeSettingsInputs.BindSelect(_bindings, "MemoryFrequencies", frequency => Apply("Memory.Frequency", frequency), "Name");
+        HomeSettingsInputs.BindSwitch(_bindings, "SettingsDebugEnabled", () => Apply("Settings.ToggleDebug"));
         HomeSettingsInputs.BindSwitch(_bindings, "ProjectTasksEnabled", () => Apply("SettingsProjectTasks"));
         HomeSettingsInputs.BindSelect(_bindings, "DulchePolicyChoices", command => Apply((string)command));
         HomeSettingsInputs.BindSelect(_bindings, "FontSources", command => Apply((string)command));
@@ -569,6 +576,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when command.StartsWith("Toolbar.", StringComparison.Ordinal) => ToolbarAvailable(command),
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
         "SettingsLayoutAccessibility" => _category == "layout",
+        "Settings.ToggleDebug" => CanSetDebugMode,
         "SetContentWidth" => _category == "layout" && CanSetContentWidth,
         "SettingsAccessibilityShortcuts" => _category == "accessibility",
         "SettingsInterfaceScaleApply" => CanApplyInterfaceScale,
@@ -713,6 +721,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             case "SettingsOptionsAccessibility":
                 OpenRelatedCategory("accessibility");
                 return ValueTask.CompletedTask;
+            case "Settings.ToggleDebug":
+                return SetDebugModeAsync(cancellationToken);
             case "SetContentWidth":
                 return SetContentWidthAsync(parameter, cancellationToken);
             case "SettingsLayoutOpenNewTab":
@@ -1542,6 +1552,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private async Task StopAsync()
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
+        if (DebugPreferences is { } diagnostics) diagnostics.Committed -= OnDebugChange;
         EndLayoutDrag();
         DeactivateAdditionalOwners();
         RetireInterfaceScale();

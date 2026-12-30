@@ -355,8 +355,39 @@ internal sealed partial class ChatHavenScene : IDisposable
         RecoveryView.Refresh();
     }
 
+    private HavenLayoutPreferences<ChatDiagnostics>? _diagnostics;
+    private Action<bool>? _onDiagnostics;
+    private string? _diagnosticText;
+    private bool DebugEnabled => _diagnostics?.Current?.Value.Enabled == true;
+
+    internal void BindDiagnostics(HavenLayoutPreferences<ChatDiagnostics>? preferences, Action<bool>? notify = null)
+    {
+        if (_diagnostics is not null) _diagnostics.Committed -= DiagnosticsChanged;
+        _diagnostics = preferences;
+        _onDiagnostics = notify;
+        if (preferences is null) return;
+        preferences.Committed += DiagnosticsChanged;
+        notify?.Invoke(DebugEnabled);
+        RefreshLegacyStatusPresentation();
+    }
+
+    private void DiagnosticsChanged(HavenLayoutPreferences<ChatDiagnostics>.Snapshot snapshot)
+    {
+        if (_disposed || !ReferenceEquals(_diagnostics?.Current, snapshot)) return;
+        RefreshLegacyStatusPresentation();
+        _onDiagnostics?.Invoke(snapshot.Value.Enabled);
+    }
+
+    public void SetDiagnostic(string text)
+    {
+        _diagnosticText = text;
+        _recoveryBindings.Status = null;
+        RefreshLegacyStatusPresentation();
+    }
+
     public void SetStatus(string? value)
     {
+        _diagnosticText = null;
         // The authored recovery row is the single canonical home for the model-unavailable status.
         // It projects the ACTUAL scene status read-only. The legacy status sentence is retired
         // exactly while that row is the active projection (recovery visible); other genuine chat
@@ -372,7 +403,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     /// duplicated below that row.</summary>
     private void RefreshLegacyStatusPresentation()
     {
-        var text = _recoveryBindings.Status ?? string.Empty;
+        var text = _recoveryBindings.Status ?? (DebugEnabled ? _diagnosticText : null) ?? string.Empty;
         var showLegacy = !_recoveryBindings.Visible && !_recoveryBindings.ResponseVisible && !string.IsNullOrWhiteSpace(text);
         Status.Content = showLegacy ? text : string.Empty;
         Status.SetValue(HavenProperties.Visibility, showLegacy ? HavenVisibility.Visible : HavenVisibility.Collapsed);
@@ -1289,6 +1320,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        BindDiagnostics(null);
         BindContentWidth(null);
         _activeMessagePopup?.Dismiss();
         _activeMessagePopup = null;

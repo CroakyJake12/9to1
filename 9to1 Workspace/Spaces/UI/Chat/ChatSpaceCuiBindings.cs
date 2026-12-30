@@ -60,6 +60,17 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     private Func<string, bool?>? _extensionAvailability;
     private Func<string?>? _deliveryRefusal;
     private string? _sendAdvice;
+    private bool _showDiagnostics;
+
+    public void ShowComposerDiagnostics(bool show)
+    {
+        if (_showDiagnostics == show) return;
+        _showDiagnostics = show;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    private string? VisibleStatus(ChatSpaceViewState state) => _sendAdvice ??
+        (state.Status.IsDiagnostic && !_showDiagnostics ? null : state.Status.Message);
     public void BindDeliveryGate(Func<string?> refusal) =>
         _deliveryRefusal = refusal ?? throw new ArgumentNullException(nameof(refusal));
 
@@ -202,9 +213,9 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             case "Layout.RecentHeight": value = _narrow ? 160d : 100000d; return true;
             case "RecentSearchQuery": value = _recentSearchQuery; return true;
             case "Models": value = snapshot.Models; return true;
-            case "Status.Message": value = _sendAdvice ?? snapshot.Status.Message; return true;
+            case "Status.Message": value = VisibleStatus(snapshot) ?? string.Empty; return true;
             case "Status.Visible":
-                var label = _sendAdvice ?? snapshot.Status.Message;
+                var label = VisibleStatus(snapshot);
                 value = !string.IsNullOrWhiteSpace(label) &&
                     !string.Equals(label, "Ready", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(label, "Chat Space ready", StringComparison.OrdinalIgnoreCase);

@@ -110,7 +110,7 @@ public sealed partial class AssistantsNativeCuiSurface
             var current = _controller.Snapshot;
             var actual = current.Revision >= saved.Revision ? current : saved;
             if (actual.Revision >= _appliedSnapshot) ApplySnapshot(actual);
-            Bindings.SetAttachmentStatus(message);
+            Bindings.SetAttachmentStatus(message, diagnostic: true);
         });
     }
 }

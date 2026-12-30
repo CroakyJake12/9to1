@@ -798,6 +798,20 @@
               <Text Text="{Binding DulchePolicyStatus}" IsVisible="{Binding HasDulchePolicyStatus, fallback=false}"
                     Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
+            <Container id="home-settings-advanced" Type="Vertical Stack" CellGap="10" Padding="18"
+                       Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" IsVisible="{Binding SettingsAdvancedVisible, fallback=false}">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16">
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Debug Mode" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text Text="Show extra Chat notices when you add or remove files and tools. Errors and permission requests always appear."
+                        FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Input id="home-chat-debug" Type="Switch" Column="1" AccessibleName="Debug Mode"
+                       IsChecked="{Binding SettingsDebugEnabled, Mode=TwoWay, type=bool}" VerticalAlignment="Center"
+                       IsEnabled="{Binding SettingsDebugCanChange, fallback=false}" />
+              </Container>
+              <Text Text="{Binding SettingsDebugStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+            </Container>
             <Container id="home-settings-local-general" Type="Vertical Stack" CellGap="8" Padding="18"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="14"
                        IsVisible="{Binding SettingsLocalGeneralVisible, fallback=false}">

@@ -129,7 +129,10 @@ public enum ChatSpaceStatusTone
     Error
 }
 
-public sealed record ChatSpaceStatus(string Message, ChatSpaceStatusTone Tone, bool Announce);
+public sealed record ChatSpaceStatus(string Message, ChatSpaceStatusTone Tone, bool Announce)
+{
+    public bool IsDiagnostic { get; init; }
+}
 
 /// <summary>Non-terminal inline permission request presented in Chat while the original tool call waits.</summary>
 public sealed record ChatSpacePermissionCard(

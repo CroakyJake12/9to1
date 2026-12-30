@@ -627,12 +627,17 @@ public sealed partial class App
             var conversationLayout = new HavenLayoutPreferences<ConversationLayout>(
                 _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "conversation",
                 ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, ConversationLayout.Default, layout => Enum.IsDefined(layout.Width));
+            var chatDiagnostics = new HavenLayoutPreferences<ChatDiagnostics>(
+                _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "chat-diagnostics",
+                ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new(false), _ => true);
+            await chatDiagnostics.RestoreAsync(currentToken);
+            DemandCurrent();
             await conversationLayout.RestoreAsync(currentToken);
             DemandCurrent();
             _contentLayout = conversationLayout;
             Resources[CuiContentWidth.ResourceKey] = (conversationLayout.Current?.Value ?? ConversationLayout.Default).ContentWidth;
             conversationLayout.Committed += ApplyContentWidth;
-            _services.GetRequiredService<ConversationLayoutService>().Attach(_actor, conversationLayout);
+            _services.GetRequiredService<ConversationLayoutService>().Attach(_actor, conversationLayout, chatDiagnostics);
             var outcomes = _services.GetRequiredService<HomeModelOutcomes>();
             await outcomes.RestoreAsync(_actor, OutcomePreferences(_actor), currentToken);
             DemandCurrent();
@@ -699,6 +704,7 @@ public sealed partial class App
                     KeyboardPreferences = keyboard,
                     ReadKeyboardAutomations = ReadKeyboardAutomationsAsync,
                     ConversationPreferences = conversationLayout,
+                    DebugPreferences = chatDiagnostics,
                     MemoryOwner = _services.GetService<OriginalSpaceRequestPolicySource>(),
                     SidebarPreferences = sidebar,
                     SidebarLocations = bookmarks => SidebarLocations(request, bookmarks),
