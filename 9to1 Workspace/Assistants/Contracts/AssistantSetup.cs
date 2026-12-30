@@ -12,7 +12,7 @@ public sealed record AssistantSetup
 {
     public bool Advanced { get; init; }
     public AssistantIntegrationMode Integrations { get; init; }
-    public ConversationApprovalLevel Approval { get; init; } = ConversationApprovalLevel.AllowBasicCommands;
+    public ConversationApprovalLevel Approval { get; init; } = ConversationApprovalPolicyService.DefaultLevel;
     public bool AllowMesh { get; init; }
     public ImmutableArray<Guid> Exclusions { get; init; } = [];
 

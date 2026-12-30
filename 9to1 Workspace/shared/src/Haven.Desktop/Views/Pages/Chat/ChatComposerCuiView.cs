@@ -615,7 +615,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 Refresh();
                 return ValueTask.CompletedTask;
             case "composer.set-approval-policy" when CanSetApproval && parameter is string approvalLevel &&
-                Enum.TryParse<ConversationApprovalLevel>(approvalLevel, out var selectedApproval) && Enum.IsDefined(selectedApproval):
+                Enum.TryParse<ConversationApprovalLevel>(approvalLevel, out var selectedApproval) && Enum.IsDefined(selectedApproval) &&
+                approvalLevel == selectedApproval.ToString():
                 return SetApprovalPolicyAsync(selectedApproval);
             case "composer.set-approval-policy":
                 return ValueTask.FromException(new InvalidOperationException("The original conversation approval choice is unavailable."));
@@ -919,6 +920,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             };
             return value != null;
         }
+        if (item is ConversationApprovalLevel level) return TryGetApprovalItem(level, path, out value);
         if (TryGetHavenContextItemValue(item, path, out value)) return true;
         value = null;
         if (item is ChatComposerChip chip)

@@ -18,6 +18,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Haven.Core\Haven.Core.csproj" />
+    <!-- Use the same wire values and labels as Guardian without referencing a policy implementation. -->
+    <ProjectReference Include="..\NineToOne.V10\Contracts\NineToOne.V10.Contracts.csproj" />
     <ProjectReference Include="..\Haven.SceneGraph\Haven.SceneGraph.csproj" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../../../../framework/CUI/AI/NineToOne.Cui.AI.csproj" /></ItemGroup>

@@ -93,6 +93,34 @@ public sealed partial class ChatComposerBindings
         }
     }
 
+    private static readonly ConversationApprovalLevel[] ApprovalLevels = Enum.GetValues<ConversationApprovalLevel>();
+
+    private static string ApprovalIcon(ConversationApprovalLevel level) => level switch
+    {
+        ConversationApprovalLevel.BlockAllActions or ConversationApprovalLevel.AlwaysAsk => "avares://Haven/Assets/approval-ask.svg",
+        ConversationApprovalLevel.AllowBasicCommands or ConversationApprovalLevel.AutoReview => "avares://Haven/Assets/approval-review.svg",
+        _ => "avares://Haven/Assets/approval-auto.svg"
+    };
+
+    private bool TryGetApprovalItem(ConversationApprovalLevel level, string path, out object? value)
+    {
+        value = path switch
+        {
+            "Key" => level.ToString(),
+            "Title" => ConversationApprovalPolicyService.Label(level) + (level switch
+            {
+                ConversationApprovalPolicyService.DefaultLevel => " (Default)",
+                ConversationApprovalLevel.AllowAllActions => " (Not Recommended)",
+                _ => ""
+            }),
+            "Description" => ConversationApprovalPolicyService.Description(level),
+            "Icon" => ApprovalIcon(level),
+            "Indicator" => _optionsConversationOwner?.Current?.ApprovalPolicy?.Level == level ? "✓" : "",
+            _ => null
+        };
+        return value is not null;
+    }
+
     private bool TryGetConversationOptionValue(string path, out object? value)
     {
         value = null;
@@ -137,23 +165,10 @@ public sealed partial class ChatComposerBindings
                 value = _optionsConversationOwner?.Current?.ApprovalPolicy is { SessionOnly: true }
                     ? "This temporary conversation · session only" : "This conversation · saved locally";
                 return true;
-            case "Composer.ApprovalIndicator.BlockAllActions":
-            case "Composer.ApprovalIndicator.AlwaysAsk":
-            case "Composer.ApprovalIndicator.AllowBasicCommands":
-            case "Composer.ApprovalIndicator.AutoReview":
-            case "Composer.ApprovalIndicator.TrustedAccess":
-            case "Composer.ApprovalIndicator.AllowAllActions":
-                value = _optionsConversationOwner?.Current?.ApprovalPolicy?.Level.ToString() == path[(path.LastIndexOf('.') + 1)..] ? "✓" : "";
-                return true;
+            case "Composer.ApprovalLevels": value = ApprovalLevels; return true;
             case "Composer.PermissionIcon":
                 value = _source.ConversationActions?.Current is { SupportsApprovalPolicy: true, ApprovalPolicy: { } approval }
-                    ? approval.Level switch
-                    {
-                        ConversationApprovalLevel.BlockAllActions or ConversationApprovalLevel.AlwaysAsk => "avares://Haven/Assets/approval-ask.svg",
-                        ConversationApprovalLevel.AllowBasicCommands or ConversationApprovalLevel.AutoReview => "avares://Haven/Assets/approval-review.svg",
-                        _ => "avares://Haven/Assets/approval-auto.svg"
-                    }
-                    : "avares://Haven/Assets/composer-permissions.svg";
+                    ? ApprovalIcon(approval.Level) : "avares://Haven/Assets/composer-permissions.svg";
                 return true;
             case "Composer.PermissionsHeading":
                 value = _permissionsExpanded ? "Back to options" : "Tool availability";

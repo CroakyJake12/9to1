@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Haven.Core;
+using ApprovalLevelDescriptor = NineToOne.V10.Contracts.ApprovalLevelDescriptor;
 
 namespace Haven.Application;
 
@@ -10,12 +11,12 @@ namespace Haven.Application;
 [System.Text.Json.Serialization.JsonConverter(typeof(ApprovalModeJsonConverter))]
 public enum ConversationApprovalLevel
 {
-    BlockAllActions = 0,
-    AlwaysAsk = 1,
-    AllowBasicCommands = 2,
-    AutoReview = 3,
-    TrustedAccess = 4,
-    AllowAllActions = 5
+    BlockAllActions = ApprovalLevelDescriptor.BlockAllActions,
+    AlwaysAsk = ApprovalLevelDescriptor.AlwaysAsk,
+    AllowBasicCommands = ApprovalLevelDescriptor.AllowBasicCommands,
+    AutoReview = ApprovalLevelDescriptor.AutoReview,
+    TrustedAccess = ApprovalLevelDescriptor.TrustedAccess,
+    AllowAllActions = ApprovalLevelDescriptor.AllowAllActions
 }
 
 // Old Assistant profiles used numbers 0, 1 and 2. Write the new unambiguous
@@ -95,27 +96,16 @@ public sealed class ConversationApprovalPolicyService(
     }
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
 
-    public static string Label(ConversationApprovalLevel level) => level switch
-    {
-        ConversationApprovalLevel.BlockAllActions => "Block All Actions",
-        ConversationApprovalLevel.AlwaysAsk => "Always Ask",
-        ConversationApprovalLevel.AllowBasicCommands => "Allow Basic Commands",
-        ConversationApprovalLevel.AutoReview => "Auto-Review",
-        ConversationApprovalLevel.TrustedAccess => "Trusted Access",
-        ConversationApprovalLevel.AllowAllActions => "Allow All Actions",
-        _ => throw new ArgumentOutOfRangeException(nameof(level))
-    };
+    // A missing row carried no permission to run unattended in the older
+    // schema. Preserve that boundary for existing and new conversations.
+    public const ConversationApprovalLevel DefaultLevel = ConversationApprovalLevel.AlwaysAsk;
 
-    public static string Description(ConversationApprovalLevel level) => level switch
-    {
-        ConversationApprovalLevel.BlockAllActions => "The model cannot take any actions.",
-        ConversationApprovalLevel.AlwaysAsk => "Ask before each action unless you saved an exact approval.",
-        ConversationApprovalLevel.AllowBasicCommands => "Allow reads and isolated work. Ask before changes and device commands.",
-        ConversationApprovalLevel.AutoReview => "Check the risk of each action. Ask when it needs review.",
-        ConversationApprovalLevel.TrustedAccess => "Allow permitted actions. Ask before potentially destructive operations.",
-        ConversationApprovalLevel.AllowAllActions => "Skip optional prompts. Source and device restrictions still apply.",
-        _ => string.Empty
-    };
+    public static string Label(ConversationApprovalLevel level) => Enum.IsDefined(level)
+        ? ApprovalLevelDescriptor.Levels[(int)level].Label
+        : throw new ArgumentOutOfRangeException(nameof(level));
+
+    public static string Description(ConversationApprovalLevel level) => Enum.IsDefined(level)
+        ? ApprovalLevelDescriptor.Levels[(int)level].Description : string.Empty;
 
     private static void Validate(Conversation conversation)
     {
@@ -147,7 +137,7 @@ public sealed class ConversationApprovalPolicyService(
         if (conversation.IsTemporary)
         {
             value = entry.Current is { SessionOnly: true } temporary ? temporary :
-                new(conversation.Id, ConversationApprovalLevel.AllowBasicCommands, 0, SessionOnly: true);
+                new(conversation.Id, DefaultLevel, 0, SessionOnly: true);
         }
         else
         {

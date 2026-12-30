@@ -708,7 +708,7 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
         await AuditAsync("approval.default_selected", ctx, new ResourceRef("approval-default", "guardian", "policy"),
             level, ct).ConfigureAwait(false);
         return BuildPermissionsPage(updated, new PermissionsPageRequest(null, "Approval defaults"),
-            $"Approval default '{level}' is selected with a check mark, concise explanation and scope; it cannot widen file, app, internet, device or sandbox authority, and conversation narrowing plus protected-action review remain governed by the existing permission rules.");
+            $"Guardian preference saved as {level}. Existing chat choices and protected actions keep their own restrictions.");
     }
 
     public async Task<PermissionsApprovalHistoryView> OpenApprovalHistoryAsync(
@@ -755,11 +755,22 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
 
     private static string NormalizeApprovalLevel(string? value)
     {
-        var allowed = new[] { "Ask for approval", "Approve for me", "Run automatically" };
-        var match = allowed.FirstOrDefault(level => string.Equals(level, value?.Trim(), StringComparison.OrdinalIgnoreCase));
-        return match ?? throw V10Guard.Validation("trust.approval_default_invalid", "F-TRUST",
-            "Approval default level must be Ask for approval, Approve for me or Run automatically.");
+        var text = value?.Trim();
+        var match = ApprovalLevelDescriptor.Levels.FirstOrDefault(level =>
+            string.Equals(level.Label, text, StringComparison.OrdinalIgnoreCase));
+        return match?.Label ?? throw V10Guard.Validation("trust.approval_default_invalid", "F-TRUST",
+            "Choose a current approval level.");
     }
+
+    // Read the old Guardian display strings once, without treating any of them
+    // as an authority to execute a command. New selections use current labels.
+    private static string StoredApprovalLabel(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "ask for approval" => ApprovalLevelDescriptor.Levels[ApprovalLevelDescriptor.AlwaysAsk].Label,
+        "approve for me" => ApprovalLevelDescriptor.Levels[ApprovalLevelDescriptor.AllowBasicCommands].Label,
+        "run automatically" => ApprovalLevelDescriptor.Levels[ApprovalLevelDescriptor.TrustedAccess].Label,
+        _ => NormalizeApprovalLevel(value)
+    };
 
     private static string NormalizeHistoryTimeFilter(string? value)
     {
@@ -933,21 +944,11 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
         var pending = state.PendingOffline.OrderByDescending(item => item.At)
             .Select(item => new PermissionsPendingTargetView(item.TargetId, item.State, item.Acknowledged,
                 VisiblyPending: !item.Acknowledged)).ToArray();
-        var defaults = new[]
-        {
-            ApprovalDefault("Ask for approval", "Ask for approval",
-                "Protected actions ask before proceeding.", true,
-                "Protected actions pause for an explicit approval decision.", "All protected actions",
-                state.ApprovalDefaultLevel),
-            ApprovalDefault("approve-for-me", "Approve for me",
-                "Low-risk actions may proceed while significant actions still ask.", false,
-                "Approve low-risk protected actions within the authorised boundary while significant actions still ask.",
-                "Authorised actions within the current task and permission boundary", state.ApprovalDefaultLevel),
-            ApprovalDefault("run-automatically", "Run automatically",
-                "Routine authorised actions run without repeated prompts; significant actions still follow protected-action review.", false,
-                "Run routine authorised actions without repeated prompts only within existing file, app, internet, device and sandbox authority.",
-                "Routine authorised actions within the existing permission boundary", state.ApprovalDefaultLevel)
-        };
+        var selectedLevel = StoredApprovalLabel(state.ApprovalDefaultLevel);
+        var defaults = ApprovalLevelDescriptor.Levels.Select(item =>
+            ApprovalDefault(item.Key, item.Label, item.Description,
+                item.Code == ApprovalLevelDescriptor.AlwaysAsk, item.Description,
+                "Guardian preference within current access restrictions", selectedLevel)).ToArray();
         var message = messageOverride
             ?? $"Permissions & trust shows Access permissions, Review history and the {tab} tab; selecting a grant row opens its detail panel without renewing or expanding access. {rows.Length} granted grant(s), {blocked.Length} blocked caller(s) and {pending.Length} pending offline target(s).";
         return new(
@@ -1487,7 +1488,8 @@ public sealed class PermissionAuthority : IPermissionAuthority, IPermissionsTrus
         public List<RevokedAccess> Revocations { get; set; } = [];
         public List<StoredBlockedCaller> BlockedCallers { get; set; } = [];
         public List<StoredPendingOffline> PendingOffline { get; set; } = [];
-        public string ApprovalDefaultLevel { get; set; } = "Ask for approval";
+        public string ApprovalDefaultLevel { get; set; } =
+            ApprovalLevelDescriptor.Levels[ApprovalLevelDescriptor.AlwaysAsk].Label;
         public Dictionary<string, List<DateTimeOffset>> RateUses { get; set; } = new(StringComparer.Ordinal);
     }
 

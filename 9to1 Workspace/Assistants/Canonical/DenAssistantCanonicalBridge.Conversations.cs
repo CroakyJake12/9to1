@@ -117,7 +117,7 @@ public sealed partial class DenAssistantCanonicalBridge
             string.IsNullOrWhiteSpace(title) ? "New conversation" : title, selected?.Container.Id, null, false, false, now, now);
         var defaults = ReadMetadata<DefinitionMetadata>(definition, DefinitionKey)?.Configuration.Setup;
         defaults?.Validate();
-        if (defaults is { Approval: not ConversationApprovalLevel.AllowBasicCommands } && _chat.ConversationApprovalPolicies is null)
+        if (defaults is { Approval: not ConversationApprovalPolicyService.DefaultLevel } && _chat.ConversationApprovalPolicies is null)
             throw new AssistantCommandRefusedException("The current host cannot apply the assistant’s default approval policy.");
         var metadataPending = new MembershipMetadata(1, identity.DefinitionId, operationId, kind, "pending", conversation, selected?.Project.Reference);
         var pending = new SessionRecord { Id = sessionId, NamespaceId = identity.NamespaceId, ConversationId = conversationId.ToString("D"),
@@ -134,13 +134,13 @@ public sealed partial class DenAssistantCanonicalBridge
         // Copy approval cadence once. Never change a pre-existing conversation,
         // grant resources, or bypass a separate Task/Home review.
         var options = ReadMetadata<DefinitionMetadata>(currentDefinition, DefinitionKey)?.Configuration.Setup;
-        if (options != null && options.Approval != ConversationApprovalLevel.AllowBasicCommands)
+        if (options != null && options.Approval != ConversationApprovalPolicyService.DefaultLevel)
         {
             options.Validate();
             var approvals = _chat.ConversationApprovalPolicies
                 ?? throw new AssistantCommandRefusedException("Conversation approval settings are unavailable.");
             var before = await _originals.Source(() => approvals.ReadAsync(conversation, token)).ConfigureAwait(false);
-            if (before.Revision != 0 || before.SessionOnly || before.Level != ConversationApprovalLevel.AllowBasicCommands)
+            if (before.Revision != 0 || before.SessionOnly || before.Level != ConversationApprovalPolicyService.DefaultLevel)
                 throw new AssistantCommandRefusedException("The new conversation already has a permission choice. Its setting was kept.");
             var definitionBeforeSave = await DefinitionAsync(home, identity, token).ConfigureAwait(false);
             if (definitionBeforeSave.Revision != expectedDefinitionRevision)

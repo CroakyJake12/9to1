@@ -308,7 +308,11 @@ internal sealed partial class HomeSettingsDestinationPage
             : snapshot.AuditChainValid ? "Audit chain verified for " + snapshot.AuditTotal + " recorded event(s)."
             : "Audit chain integrity could not be verified. Do not treat the review history as intact.");
 
-        const Haven.Application.ConversationApprovalLevel currentDefault = Haven.Application.ConversationApprovalLevel.AllowBasicCommands;
+        const Haven.Application.ConversationApprovalLevel currentDefault = Haven.Application.ConversationApprovalPolicyService.DefaultLevel;
+        var label = Haven.Application.ConversationApprovalPolicyService.Label(currentDefault);
+        _bindings.Set("SettingsV10ApprovalIntroduction",
+            $"New chats start at {label}. Choose a level in the composer for each chat. " +
+            "File, app, network, device and sandbox restrictions still apply.");
         _bindings.Set("SettingsV10ApprovalLevels", Enum.GetValues<Haven.Application.ConversationApprovalLevel>()
             .Select(level => ApprovalLevelRow(currentDefault, level, Haven.Application.ConversationApprovalPolicyService.Description(level),
                 level == currentDefault ? "Default for new conversations" : "Choose in the conversation composer")).ToArray());

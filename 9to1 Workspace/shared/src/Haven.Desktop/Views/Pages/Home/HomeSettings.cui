@@ -400,7 +400,7 @@
                          IsVisible="{Binding SettingsV10DefaultsVisible, fallback=false}">
                 <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16">
                   <Text Text="Shared approval levels" FontSize="16" FontRole="SectionTitle" />
-                  <Text Text="These are the shared permission levels used by the composer. New conversations start at Ask for approval. A conversation can narrow its level from the composer; protected-action review and file, app, internet, device and sandbox authority are never widened by an approval level."
+                  <Text Text="{Binding SettingsV10ApprovalIntroduction}"
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Repeat id="home-settings-v10-approval-levels" Source="{Binding SettingsV10ApprovalLevels}" As="level" Key="{Binding level.Key}">
                     <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10" Padding="10 8"

@@ -125,7 +125,7 @@ public sealed class SqliteConversationApprovalPolicyStore(ISqliteConnectionFacto
         command.Parameters.AddWithValue("$id", conversationId.ToString("D"));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            return new(conversationId, ConversationApprovalLevel.AllowBasicCommands, 0);
+            return new(conversationId, ConversationApprovalPolicyService.DefaultLevel, 0);
         var level = (ConversationApprovalLevel)reader.GetInt32(0);
         var revision = reader.GetInt64(1);
         if (!Enum.IsDefined(level) || revision < 1)

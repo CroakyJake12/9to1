@@ -128,7 +128,7 @@ public sealed partial class AssistantsCuiBindings
         Set("ConnectorModes", ConnectorModes);
         Set("ConnectorModeIndex", blacklist ? 1 : 0);
         Set("ApprovalModes", ApprovalModes);
-        Set("ApprovalModeIndex", (int)(setup?.Approval ?? ConversationApprovalLevel.AllowBasicCommands));
+        Set("ApprovalModeIndex", (int)(setup?.Approval ?? ConversationApprovalPolicyService.DefaultLevel));
         Set("BasicSetup", !advanced);
         Set("AdvancedSetup", advanced);
         Set("ResetAdvanced", edit?.ResettingAdvanced == true);
@@ -144,7 +144,7 @@ public sealed partial class AssistantsCuiBindings
         Set("OverrideHint", !custom ? "Use the integrations available to you. Existing permissions still apply."
             : blacklist ? count == 0 ? "Nothing excluded." : $"{count} excluded."
             : count == 0 ? "Only selected integrations can be used. None selected." : $"{count} allowed by this list.");
-        Set("ApprovalHint", ConversationApprovalPolicyService.Description(setup?.Approval ?? ConversationApprovalLevel.AllowBasicCommands));
+        Set("ApprovalHint", ConversationApprovalPolicyService.Description(setup?.Approval ?? ConversationApprovalPolicyService.DefaultLevel));
         foreach (var name in EditorSections)
         {
             Set("Open" + name, _sections.Contains(name));
