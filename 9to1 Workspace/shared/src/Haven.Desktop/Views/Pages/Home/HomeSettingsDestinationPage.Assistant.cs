@@ -95,7 +95,7 @@ internal sealed partial class HomeSettingsDestinationPage
             ? Avalonia.Layout.HorizontalAlignment.Right
             : Avalonia.Layout.HorizontalAlignment.Center;
         if (!show) return;
-        host.Width = expanded ? Math.Clamp(Bounds.Width - 48, 208, 464) : 112;
+        host.Width = expanded ? Math.Clamp(Bounds.Width - 48, 208, 464) : double.NaN;
         host.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         host.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
         host.MaxHeight = expanded ? Math.Max(140, Bounds.Height - 88) : 48;

@@ -25,6 +25,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _customModalOpen;
     private bool _customIsRepo;
     private bool _customAdvancedOpen;
+    private string _connectorFilter = "all";
 
     private IPrivacyPreferenceStore? _privacyStore;
     private IBackgroundLearningScheduler? _learningScheduler;
@@ -75,6 +76,11 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("NativeMcpConnections", Array.Empty<object>());
         _bindings.Set("NativeInstalledConnectors", Array.Empty<object>());
         _bindings.Set("NativeAvailableConnectors", Array.Empty<object>());
+        _bindings.Set("NativeConnectorFilterChips", Array.Empty<object>());
+        _bindings.Set("NativeConnectorsSearchPlaceholder", "Search actions & connectors");
+        _bindings.Set("NativeEmptyInstalledTitle", "You haven't connected anything yet");
+        _bindings.Set("NativeEmptyInstalledDescription", "Pick a connector below or use + Custom above to add your own.");
+        _bindings.Set("HasNativeExtStatus", false);
         _bindings.Set("NativeNoInstalledConnectors", true);
         _bindings.Set("NativeInstalledHeading", "Installed (0)");
         _bindings.Set("NativeDiscoverHeading", "Available");
@@ -166,6 +172,7 @@ internal sealed partial class HomeSettingsDestinationPage
                 or "NativeSettings.ToggleCustomModal" or "NativeSettings.CustomModeMcp" or "NativeSettings.CustomModeRepo"
                 or "NativeSettings.ToggleCustomAdvanced" or "NativeSettings.SubmitCustom"
                 or "NativeSettings.ConnectorAdd" or "NativeSettings.ConnectorManage"
+                or "NativeSettings.FilterConnectors"
                 => _category is "ai-plugins" or "ai-skills",
             "NativeSettings.RefreshConnections" or "NativeSettings.ConnectService" or "NativeSettings.DisconnectService"
                 or "NativeSettings.RefreshMcp" or "NativeSettings.RemoveMcp"
@@ -228,6 +235,9 @@ internal sealed partial class HomeSettingsDestinationPage
         if (showExtensions)
         {
             _customIsRepo = _category == "ai-skills";
+            _connectorFilter = "all";
+            _bindings.Set("HasNativeExtStatus", false);
+            _bindings.Set("NativeExtStatus", string.Empty);
             PublishCustomModalState();
             PublishVisualConnectors();
             _ = _work.RunAsync(async original =>
@@ -351,6 +361,13 @@ internal sealed partial class HomeSettingsDestinationPage
                         break;
                     case "NativeSettings.ConnectorManage":
                         if (parameter is string manageKey) await HandleVisualConnectorManageAsync(manageKey, linked.Token);
+                        break;
+                    case "NativeSettings.FilterConnectors":
+                        if (parameter is string filterKey)
+                        {
+                            _connectorFilter = filterKey;
+                            PublishVisualConnectors();
+                        }
                         break;
                     case "NativeSettings.RefreshConnections":
                         await RefreshNativeServiceConnectionsAsync(linked.Token);
@@ -649,10 +666,15 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("NativeExtInstalledLabels", _extVisibleInstalled.Select(p => $"{p.Manifest.DisplayName} · {p.Manifest.Version}").ToArray());
         _bindings.Set("HasNativeExtInstalled", _extVisibleInstalled.Count > 0);
         _bindings.Set("NativeExtInstalledIndex", _extVisibleInstalled.Count > 0 ? Math.Clamp(ReadInt("NativeExtInstalledIndex"), 0, _extVisibleInstalled.Count - 1) : -1);
-        _bindings.Set("NativeExtStatus", $"{_extSources.Count} source(s), {_extVisibleAvailable.Count} available, {_extVisibleInstalled.Count} installed package(s).");
         UpdateSelectedAvailableExtension();
         UpdateSelectedInstalledExtension();
         PublishVisualConnectors();
+    }
+
+    private void SetConnectorFeedback(string message)
+    {
+        _bindings.Set("NativeExtStatus", message);
+        _bindings.Set("HasNativeExtStatus", !string.IsNullOrWhiteSpace(message));
     }
 
     private void PublishCustomModalState()
@@ -669,6 +691,24 @@ internal sealed partial class HomeSettingsDestinationPage
     private void PublishVisualConnectors()
     {
         if (!IsAlive) return;
+        var isSkills = _category == "ai-skills";
+        _bindings.Set("NativeConnectorsSearchPlaceholder", isSkills ? "Search skills" : "Search actions & connectors");
+        _bindings.Set("NativeEmptyInstalledTitle", isSkills ? "You haven't installed any skills yet" : "You haven't connected anything yet");
+        _bindings.Set("NativeEmptyInstalledDescription", isSkills
+            ? "Use + Custom above to add a skill repository."
+            : "Pick a connector below or use + Custom above to add your own.");
+
+        var chips = isSkills
+            ? new[] { ("all", "All"), ("installed", "Installed"), ("available", "Available") }
+            : new[] { ("all", "All"), ("services", "Services"), ("mcp", "MCP"), ("plugins", "Plugins") };
+        if (!chips.Any(c => c.Item1 == _connectorFilter)) _connectorFilter = "all";
+        _bindings.Set("NativeConnectorFilterChips", chips.Select(c => new Dictionary<string, object?>
+        {
+            ["Key"] = c.Item1,
+            ["Label"] = c.Item2,
+            ["Selected"] = _connectorFilter == c.Item1
+        }).ToArray());
+
         var query = _extSearch.Text?.Trim() ?? string.Empty;
         bool Matches(string name, string desc) => string.IsNullOrWhiteSpace(query)
             || name.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -677,99 +717,111 @@ internal sealed partial class HomeSettingsDestinationPage
         var installed = new List<Dictionary<string, object?>>();
         var available = new List<Dictionary<string, object?>>();
 
-        if (_category == "ai-plugins" && _serviceConnections is not null)
+        if (!isSkills && _serviceConnections is not null)
         {
-            foreach (var svc in _serviceConnections.Services)
+            if (_connectorFilter is "all" or "services")
             {
-                var desc = svc.IsConnected
-                    ? $"{svc.AccountLabel} · {svc.LastSyncLabel}"
-                    : "Read and manage calendar events with 9to1.";
-                if (!Matches(svc.DisplayName, desc)) continue;
-                if (svc.IsConnected)
+                foreach (var svc in _serviceConnections.Services)
                 {
+                    var desc = svc.IsConnected
+                        ? $"{svc.AccountLabel} · {svc.LastSyncLabel}"
+                        : "Read and manage calendar events with 9to1.";
+                    if (!Matches(svc.DisplayName, desc)) continue;
+                    if (svc.IsConnected)
+                    {
+                        installed.Add(new Dictionary<string, object?>
+                        {
+                            ["Key"] = "svc:" + svc.Kind,
+                            ["Name"] = svc.DisplayName,
+                            ["Description"] = desc,
+                            ["Icon"] = "icon:calendar",
+                            ["ActionLabel"] = "Disconnect"
+                        });
+                    }
+                    else
+                    {
+                        available.Add(new Dictionary<string, object?>
+                        {
+                            ["Key"] = "svc:" + svc.Kind,
+                            ["Name"] = svc.DisplayName,
+                            ["Description"] = desc,
+                            ["Icon"] = "icon:calendar",
+                            ["ActionLabel"] = "Connect " + svc.DisplayName,
+                            ["AccessibleAdd"] = "Connect " + svc.DisplayName
+                        });
+                    }
+                }
+            }
+
+            if (_connectorFilter is "all" or "mcp")
+            {
+                foreach (var mcp in _serviceConnections.ExternalConnections)
+                {
+                    var desc = $"{mcp.ProviderLabel} · {mcp.ConnectionLabel}";
+                    if (!Matches(mcp.DisplayName, desc)) continue;
                     installed.Add(new Dictionary<string, object?>
                     {
-                        ["Key"] = "svc:" + svc.Kind,
-                        ["Name"] = svc.DisplayName,
+                        ["Key"] = "mcp:" + mcp.Id.ToString("D"),
+                        ["Name"] = mcp.DisplayName,
                         ["Description"] = desc,
-                        ["Icon"] = "icon:calendar",
-                        ["ActionLabel"] = "Disconnect"
+                        ["Icon"] = "icon:link",
+                        ["ActionLabel"] = "Remove"
                     });
                 }
-                else
+
+                foreach (var sug in _serviceConnections.SuggestedConnections)
                 {
+                    if (!Matches(sug.DisplayName, sug.Description)) continue;
                     available.Add(new Dictionary<string, object?>
                     {
-                        ["Key"] = "svc:" + svc.Kind,
-                        ["Name"] = svc.DisplayName,
-                        ["Description"] = desc,
-                        ["Icon"] = "icon:calendar",
-                        ["ActionLabel"] = "Connect " + svc.DisplayName,
-                        ["AccessibleAdd"] = "Connect " + svc.DisplayName
+                        ["Key"] = "sug:" + sug.Key,
+                        ["Name"] = sug.DisplayName,
+                        ["Description"] = sug.Description,
+                        ["Icon"] = sug.Key == "custom-mcp" ? "icon:plus" : "icon:link",
+                        ["ActionLabel"] = sug.ActionLabel,
+                        ["AccessibleAdd"] = "Add " + sug.DisplayName
                     });
                 }
             }
+        }
 
-            foreach (var mcp in _serviceConnections.ExternalConnections)
+        if ((!isSkills && _connectorFilter is "all" or "plugins") || (isSkills && _connectorFilter is "all" or "installed"))
+        {
+            foreach (var pkg in _extVisibleInstalled)
             {
-                var desc = $"{mcp.ProviderLabel} · {mcp.ConnectionLabel}";
-                if (!Matches(mcp.DisplayName, desc)) continue;
+                var desc = string.IsNullOrWhiteSpace(pkg.Manifest.Description)
+                    ? $"{pkg.Manifest.Version} · {(pkg.IsEnabled ? "Enabled" : "Disabled")}"
+                    : pkg.Manifest.Description;
+                if (!Matches(pkg.Manifest.DisplayName, desc)) continue;
                 installed.Add(new Dictionary<string, object?>
                 {
-                    ["Key"] = "mcp:" + mcp.Id.ToString("D"),
-                    ["Name"] = mcp.DisplayName,
+                    ["Key"] = "pkg-inst:" + pkg.Id.ToString("D"),
+                    ["Name"] = pkg.Manifest.DisplayName,
                     ["Description"] = desc,
-                    ["Icon"] = "icon:link",
-                    ["ActionLabel"] = "Remove"
+                    ["Icon"] = "icon:apps",
+                    ["ActionLabel"] = pkg.IsEnabled ? "Disable" : "Enable"
                 });
             }
+        }
 
-            foreach (var sug in _serviceConnections.SuggestedConnections)
+        if ((!isSkills && _connectorFilter is "all" or "plugins") || (isSkills && _connectorFilter is "all" or "available"))
+        {
+            foreach (var pkg in _extVisibleAvailable)
             {
-                if (!Matches(sug.DisplayName, sug.Description)) continue;
+                var desc = string.IsNullOrWhiteSpace(pkg.Manifest.Description)
+                    ? $"{pkg.Manifest.Version} by {pkg.Manifest.Author}"
+                    : pkg.Manifest.Description;
+                if (!Matches(pkg.Manifest.DisplayName, desc)) continue;
                 available.Add(new Dictionary<string, object?>
                 {
-                    ["Key"] = "sug:" + sug.Key,
-                    ["Name"] = sug.DisplayName,
-                    ["Description"] = sug.Description,
-                    ["Icon"] = sug.Key == "custom-mcp" ? "icon:plus" : "icon:link",
-                    ["ActionLabel"] = sug.ActionLabel,
-                    ["AccessibleAdd"] = "Add " + sug.DisplayName
+                    ["Key"] = "pkg-avail:" + pkg.Manifest.PackageId,
+                    ["Name"] = pkg.Manifest.DisplayName,
+                    ["Description"] = desc,
+                    ["Icon"] = "icon:apps",
+                    ["ActionLabel"] = "Install " + pkg.Manifest.DisplayName,
+                    ["AccessibleAdd"] = "Install " + pkg.Manifest.DisplayName
                 });
             }
-        }
-
-        foreach (var pkg in _extVisibleInstalled)
-        {
-            var desc = string.IsNullOrWhiteSpace(pkg.Manifest.Description)
-                ? $"{pkg.Manifest.Version} · {(pkg.IsEnabled ? "Enabled" : "Disabled")}"
-                : pkg.Manifest.Description;
-            if (!Matches(pkg.Manifest.DisplayName, desc)) continue;
-            installed.Add(new Dictionary<string, object?>
-            {
-                ["Key"] = "pkg-inst:" + pkg.Id.ToString("D"),
-                ["Name"] = pkg.Manifest.DisplayName,
-                ["Description"] = desc,
-                ["Icon"] = "icon:apps",
-                ["ActionLabel"] = pkg.IsEnabled ? "Disable" : "Enable"
-            });
-        }
-
-        foreach (var pkg in _extVisibleAvailable)
-        {
-            var desc = string.IsNullOrWhiteSpace(pkg.Manifest.Description)
-                ? $"{pkg.Manifest.Version} by {pkg.Manifest.Author}"
-                : pkg.Manifest.Description;
-            if (!Matches(pkg.Manifest.DisplayName, desc)) continue;
-            available.Add(new Dictionary<string, object?>
-            {
-                ["Key"] = "pkg-avail:" + pkg.Manifest.PackageId,
-                ["Name"] = pkg.Manifest.DisplayName,
-                ["Description"] = desc,
-                ["Icon"] = "icon:apps",
-                ["ActionLabel"] = "Install " + pkg.Manifest.DisplayName,
-                ["AccessibleAdd"] = "Install " + pkg.Manifest.DisplayName
-            });
         }
 
         _bindings.Set("NativeInstalledConnectors", installed.ToArray());

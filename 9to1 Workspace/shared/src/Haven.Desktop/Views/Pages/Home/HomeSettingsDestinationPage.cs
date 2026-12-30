@@ -978,6 +978,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 ["IsTreeChild"] = isTreeChild,
                 ["HasTreeContinue"] = isTreeChild && nextIsSameParent,
                 ["IsTreeLast"] = isTreeChild && !nextIsSameParent,
+                ["TreeOpacity"] = row.Selected ? 0.16d : 0.42d,
                 ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
                 ["Height"] = row.Parent is null ? 44d : 38d,
                 ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
@@ -1059,6 +1060,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _links = BrowserDestinations(item.Key)
             .Concat(HomeSettingsCatalog.Children(item.Key).Select(child => HomeSettingsCatalog.Related(child.Key)))
             .Concat(item.Actions ?? []).ToArray();
+        _bindings.Set("SettingsHasCatalogLinks", _links.Count > 0);
         _bindings.Set("SettingsCatalogLinks", _links.Select((link, index) =>
         {
             var related = link.Category is { } key ? HomeSettingsCatalog.Get(key) : null;

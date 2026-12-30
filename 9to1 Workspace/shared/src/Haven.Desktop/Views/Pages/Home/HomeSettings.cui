@@ -31,13 +31,15 @@
     <Action name="NativeSettingsRemoveMcp" command="NativeSettings.RemoveMcp" parameter="{Binding mcp.Id}" />
     <Action name="NativeSettingsConnectorAdd" command="NativeSettings.ConnectorAdd" parameter="{Binding item.Key}" />
     <Action name="NativeSettingsConnectorManage" command="NativeSettings.ConnectorManage" parameter="{Binding item.Key}" />
+    <Action name="NativeSettingsFilterConnectors" command="NativeSettings.FilterConnectors" parameter="{Binding chip.Key}" />
   </Actions>
   <Variable Type="bool" ID="ScheduledWorkFormOpen">False</Variable>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
-      <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiShellMaterial}">
+      <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiWorkspaceMaterial}">
         <Container id="home-settings-nav" Type="Grid" RowSizes="Auto 1fr Auto" Role="navigation" AccessibleName="Settings categories"
-                   MaxHeight="{Binding SettingsNavHeight}" Padding="{Binding SettingsNavPadding, fallback=13 10}" CellGap="{Binding SettingsNavGap, fallback=10}" Background="{Resource CuiChromeMaterial}">
+                   MaxHeight="{Binding SettingsNavHeight}" Margin="14 14 0 14" CornerRadius="20" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+                   Padding="{Binding SettingsNavPadding, fallback=13 10}" CellGap="{Binding SettingsNavGap, fallback=10}" Background="{Resource CuiPanelBrush}">
           <Container id="home-settings-nav-header" Type="Grid" ColumnSizes="{Binding SettingsNavHeaderColumns, fallback=1fr}"
                      RowSizes="{Binding SettingsNavHeaderRows, fallback=Auto Auto}" CellGap="{Binding SettingsNavGap, fallback=10}">
             <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10" Padding="10 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
@@ -85,19 +87,21 @@
                 </Button>
                 <Container id="home-settings-tree-stem" Type="Overlay" Width="1.5" Margin="18 0 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Resource CuiLineStrongBrush}"
-                           Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.HasTreeContinue, fallback=false}" />
+                           Opacity="{Binding entry.TreeOpacity, fallback=0.42}" IsHitTestVisible="False" IsVisible="{Binding entry.HasTreeContinue, fallback=false}" />
                 <Container id="home-settings-tree-stem-last" Type="Overlay" Width="1.5" Height="21" Margin="18 0 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Top" Background="{Resource CuiLineStrongBrush}"
-                           Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeLast, fallback=false}" />
+                           Opacity="{Binding entry.TreeOpacity, fallback=0.42}" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeLast, fallback=false}" />
                 <Container id="home-settings-tree-branch" Type="Overlay" Width="10" Height="1.5" Margin="18 2 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Center" Background="{Resource CuiLineStrongBrush}"
-                           Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeChild, fallback=false}" />
+                           Opacity="{Binding entry.TreeOpacity, fallback=0.42}" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeChild, fallback=false}" />
               </Container>
             </Repeat>
             <Text Text="No matching settings" IsVisible="{Binding SettingsNoMatches}" Margin="10 6" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
-          <Container id="home-settings-assistant-dock" Row="2" Type="Overlay" HorizontalAlignment="Center"
-                     IsVisible="{Binding SettingsAssistantDocked, fallback=false}" />
+          <Container Row="2" Type="Grid" ColumnSizes="1fr" HorizontalAlignment="Stretch"
+                     IsVisible="{Binding SettingsAssistantDocked, fallback=false}">
+            <Container id="home-settings-assistant-dock" Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Container>
         </Container>
         <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}" Background="{Resource CuiWorkspaceMaterial}">
           <Container id="home-settings-catalog-page" Type="Vertical Stack" IsVisible="{Binding SettingsCatalogSelected}"
@@ -1005,8 +1009,8 @@
                 <Container id="home-settings-connectors-search-box" Type="Grid" ColumnSizes="Auto 1fr" CellGap="8"
                            Padding="12 0" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" MinHeight="38">
                   <Image Source="icon:search" Width="15" Height="15" VerticalAlignment="Center" />
-                  <Input id="home-settings-ext-search" Column="1" Type="Text" EmbeddedInput="True" AccessibleName="Search connectors"
-                         PlaceholderText="Search connectors and skills" Height="36" FontSize="13" Background="Transparent" BorderWidth="0" VerticalContentAlignment="Center" />
+                  <Input id="home-settings-ext-search" Column="1" Type="Text" EmbeddedInput="True" AccessibleName="{Binding NativeConnectorsSearchPlaceholder}"
+                         PlaceholderText="{Binding NativeConnectorsSearchPlaceholder}" Height="36" FontSize="13" Background="Transparent" BorderWidth="0" VerticalContentAlignment="Center" />
                 </Container>
                 <Button id="home-settings-connectors-custom-btn" Column="1" Action="NativeSettings.ToggleCustomModal"
                         AccentRole="Primary" CornerRadius="19" Padding="16 8" MinHeight="38">
@@ -1015,6 +1019,14 @@
                     <Text Text="Custom" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
                   </Container>
                 </Button>
+              </Container>
+
+              <Container id="home-settings-connectors-filters" Type="Wrap" CellGap="6">
+                <Repeat Source="{Binding NativeConnectorFilterChips}" As="chip" Key="{Binding chip.Key}" Panel="Wrap">
+                  <Button id="home-settings-connector-filter-chip" Action="NativeSettingsFilterConnectors" Content="{Binding chip.Label}"
+                          SelectionRole="Navigation" Selected="{Binding chip.Selected}" CornerRadius="16" Padding="13 6" Margin="0 0 6 4"
+                          FontSize="12.5" FontWeight="600" BorderWidth="0" Background="{Resource CuiPanelBrush}" />
+                </Repeat>
               </Container>
 
               <Container id="home-settings-custom-modal" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
@@ -1072,14 +1084,11 @@
 
               <Container id="home-settings-connectors-installed-section" Type="Vertical Stack" CellGap="10">
                 <Text id="home-settings-connectors-installed-title" Text="{Binding NativeInstalledHeading}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-                <Container id="home-settings-connectors-empty-installed" Type="Grid" ColumnSizes="1fr Auto" CellGap="12"
+                <Container id="home-settings-connectors-empty-installed" Type="Vertical Stack" CellGap="3"
                            Padding="16 14" CornerRadius="14" Background="{Resource CuiSurfaceMaterial}"
                            IsVisible="{Binding NativeNoInstalledConnectors, fallback=true}">
-                  <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-                    <Text Text="Nothing connected yet" FontSize="14" FontWeight="650" />
-                    <Text Text="Pick a connector below or add your own custom MCP server or repository." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                  </Container>
-                  <Button Column="1" Action="NativeSettings.ToggleCustomModal" Content="+ Add custom" VerticalAlignment="Center" CornerRadius="18" Padding="14 7" />
+                  <Text id="home-settings-connectors-empty-title" Text="{Binding NativeEmptyInstalledTitle}" FontSize="14" FontWeight="650" />
+                  <Text id="home-settings-connectors-empty-desc" Text="{Binding NativeEmptyInstalledDescription}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
                 <Repeat Source="{Binding NativeInstalledConnectors}" As="item" Key="{Binding item.Key}" Panel="Wrap">
                   <Container id="home-settings-inst-card" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Width="460" Padding="14 12" Margin="0 0 12 10"
@@ -1126,7 +1135,7 @@
                 </Container>
               </Container>
 
-              <Text id="home-settings-ext-status" Text="{Binding NativeExtStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+              <Text id="home-settings-ext-status" Text="{Binding NativeExtStatus}" IsVisible="{Binding HasNativeExtStatus, fallback=false}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
             </Container>
             <Container id="home-settings-dulche-lifecycle" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
                        CornerRadius="14" Padding="18" CellGap="8" IsVisible="{Binding SettingsDulcheLifecycleVisible, fallback=false}">
@@ -1174,7 +1183,8 @@
               </Container>
               <Text id="home-settings-local-general-status" Text="{Binding SettingsLocalGeneralStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="10">
+            <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="10" IsVisible="{Binding SettingsHasCatalogLinks, fallback=false}">
+              <Text id="home-settings-catalog-links-heading" Text="You May Be Looking For" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" Margin="2 4 0 2" />
               <Repeat id="home-settings-catalog-links" Source="{Binding SettingsCatalogLinks}" As="link" Key="{Binding link.Key}">
                 <Button id="home-settings-catalog-link" Action="OpenSettingsDirectoryLink" AccessibleName="{Binding link.AccessibleName}"
                         Interactive="{Binding link.Available}" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}"
@@ -1339,7 +1349,7 @@
             <Container Type="Vertical Stack" CellGap="6">
               <Text id="home-settings-theme-options-title" Text="Theme options" FontSize="24" FontRole="PageTitle" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="0" Padding="0">
+            <Container Type="Vertical Stack" CellGap="0" Padding="20 4" CornerRadius="18" Background="{Resource CuiPanelBrush}">
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Text Text="Appearance mode" FontSize="14" FontWeight="700" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -1407,7 +1417,7 @@
               <Text Text="{Binding HomeAppearanceStatus}" IsVisible="{Binding SettingsHasAppearanceStatus, fallback=false}"
                     FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="0" Padding="0">
+            <Container Type="Vertical Stack" CellGap="0" Padding="20 4" CornerRadius="18" Background="{Resource CuiPanelBrush}">
               <Text Text="Related settings" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
