@@ -18,7 +18,9 @@
                    Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderBrush="{Resource CuiLineBrush}"
                    accessible-name="Permission gate">
           <Text Text="{Binding permission.Title}" FontWeight="650" FontSize="14" TextWrapping="Wrap" />
-          <Text Text="{Binding permission.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Container id="permission-details" Type="Vertical Stack" MaxHeight="280" VerticalScrolling="True" HorizontalScrolling="False">
+            <Text Text="{Binding permission.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
           <Container Type="Wrap" CellGap="8">
             <Button id="permission-cancel" action="Cancel" IsVisible="{Binding permission.CancelVisible}" Content="Deny" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
             <Button id="permission-approve-once" action="ApproveOnce" IsVisible="{Binding permission.ApproveOnceVisible}" Content="Allow Once" AccentRole="Primary" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />

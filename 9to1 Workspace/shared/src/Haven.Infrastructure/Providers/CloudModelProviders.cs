@@ -54,7 +54,7 @@ internal static class ProviderHttp
     }
 
     internal static string? ToolSystemPrompt(OllamaToolRequest request) =>
-        CanReportUpdates(request) ? request.SystemPrompt + ChatAssistantUpdates.Instruction : request.SystemPrompt;
+        CanReportUpdates(request) ? NativeClock.BeforeSnapshot(request.SystemPrompt, ChatAssistantUpdates.Instruction) : request.SystemPrompt;
 
     internal static bool HasPublicText(OllamaToolRequest request, JsonElement message, int callCount) =>
         CanReportUpdates(request) && callCount > 0 && message.ValueKind == JsonValueKind.Object &&

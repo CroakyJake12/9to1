@@ -166,6 +166,7 @@ public sealed partial class ChatSessionService
                             yield return ChatStreamEvent.Question(Question.Observe(decision.Outcome));
                             yield break;
                         }
+                        budget.RecordAnswer(response.ToolCalls[0], answer);
                         turns.Add(answer);
                         Execution?.Update(ChatExecutionStage.Preparing, "Continuing with your answer");
                         continue;

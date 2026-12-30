@@ -238,6 +238,19 @@ public sealed class ConversationApprovalPolicyService(
         _ => CapabilityRiskClass.Consequential
     };
 
+    private static string ApprovalDetail(DulcheExecutionPolicyDecision decision, string description)
+    {
+        var provider = decision.Provider switch
+        {
+            DulcheExecutionProviderKind.DulcheRitz => "Ritz · runs on this device with access to local files and the network",
+            DulcheExecutionProviderKind.DulcheSandbox => "Isolated code session · no host files or network",
+            DulcheExecutionProviderKind.Blitz => "Blitz · visible app surface",
+            DulcheExecutionProviderKind.ExternalMcp => "External connection",
+            _ => "9to1"
+        };
+        return $"{provider}\n{decision.Reason}\n{SensitiveTextRedactor.Redact(description, 8192)}";
+    }
+
     private static string CallDigest(OllamaToolCall call)
     {
         var arguments = call.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
@@ -297,7 +310,7 @@ public sealed class ConversationApprovalPolicyService(
             permit.RequestId = id;
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.PermissionRequest,
                 "Allow " + call.Name.Replace('_', ' ') + "?",
-                SensitiveTextRedactor.Redact(description, 1200) + $"\n{decision.Provider} · {decision.Reason}" +
+                ApprovalDetail(decision, description) +
                     (decision.CanRemember ? "\nSaved choices apply to this exact tool and arguments. Always Allow applies across this profile." : ""),
                 "conversation-approval:" + conversation.Id.ToString("N"), "Conversation approval", null,
                 [], decision.CanRemember ? ["Deny", "Allow Once", "Allow in this Thread", "Always Allow"] : ["Deny", "Allow Once"],

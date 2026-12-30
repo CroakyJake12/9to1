@@ -72,24 +72,35 @@ public static class NativeClock
         TimeProvider? clock = null)
     {
         var basis = systemPrompt ?? "";
-        var previousStart = basis.LastIndexOf(SnapshotStart, StringComparison.Ordinal);
-        if (previousStart >= 0 && basis.EndsWith(SnapshotEnd, StringComparison.Ordinal))
-        {
-            var from = previousStart + SnapshotStart.Length;
-            var length = basis.Length - from - SnapshotEnd.Length;
-            if (length >= 0)
-            {
-                var previous = basis.Substring(from, length);
-                try
-                {
-                    var prior = JsonSerializer.Deserialize<NativeClockSnapshot>(previous, Wire);
-                    if (prior is not null && Serialize(prior) == previous)
-                        basis = basis[..previousStart];
-                }
-                catch (JsonException) { /* Preserve non-owned system prompt text. */ }
-            }
-        }
+        var prior = SnapshotOffset(basis);
+        if (prior >= 0) basis = basis[..prior];
         return basis + SnapshotStart + Serialize(Capture(trustedZone, clock)) + SnapshotEnd; // No model-written content is interpreted as a clock reading.
+    }
+
+    /// <summary>Keep model, tool and interaction instructions in the stable prefix.
+    /// Only the exact trusted time suffix changes between requests.</summary>
+    public static string BeforeSnapshot(string? prompt, string instruction)
+    {
+        var text = prompt ?? "";
+        var offset = SnapshotOffset(text);
+        return offset < 0 ? text + instruction : text.Insert(offset, instruction);
+    }
+
+    private static int SnapshotOffset(string basis)
+    {
+        var start = basis.LastIndexOf(SnapshotStart, StringComparison.Ordinal);
+        if (start < 0 || !basis.EndsWith(SnapshotEnd, StringComparison.Ordinal)) return -1;
+        var from = start + SnapshotStart.Length;
+        var length = basis.Length - from - SnapshotEnd.Length;
+        if (length < 0) return -1;
+        var previous = basis.Substring(from, length);
+        try
+        {
+            var prior = JsonSerializer.Deserialize<NativeClockSnapshot>(previous, Wire);
+            if (prior is not null && Serialize(prior) == previous) return start;
+        }
+        catch (JsonException) { /* A non-owned suffix must stay intact. */ }
+        return -1;
     }
 
     public static WorkspaceToolResult Execute(OllamaToolCall call, NativeClockZone? trustedZone = null,

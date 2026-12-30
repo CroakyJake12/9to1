@@ -131,9 +131,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     {
         Dispatcher.UIThread.VerifyAccess();
         lock (_gate)
-            return _active && !_work.IsRetiring && branch != Guid.Empty &&
-                _controller.State is { IsSafetyLocked: false, IsLoading: false, Conversation: { } displayed } &&
-                displayed.Id == conversation && displayed.CurrentBranchId == branch;
+            if (!_active || _work.IsRetiring || branch == Guid.Empty) return false;
+        return _controller.State is { IsSafetyLocked: false, IsLoading: false, Conversation: { } displayed } &&
+            displayed.Id == conversation && displayed.CurrentBranchId == branch;
     }
     internal CuiSceneHost OriginalHost => _host;
     public new event PropertyChangedEventHandler? PropertyChanged;

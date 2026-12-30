@@ -288,11 +288,14 @@ public static class SpaceRequestPolicyConstraints
 
     internal static bool RequiresWebApproval(OriginalSpacePolicySnapshot snapshot, ToolRuntimeKind runtime, string toolName) =>
         snapshot.Policy.Context.WebAccess == SpaceWebAccessPolicy.Ask &&
-        runtime == ToolRuntimeKind.Browser && toolName is "web_search" or "web_fetch";
+        (runtime == ToolRuntimeKind.Browser && toolName is "web_search" or "web_fetch" ||
+            runtime == ToolRuntimeKind.Platform &&
+            DulcheExecutionPolicyService.Provider(runtime, toolName) == DulcheExecutionProviderKind.DulcheRitz);
 
     internal static ModelRequestToolSelectionConstraints IntersectForDispatch(OriginalSpacePolicySnapshot snapshot,
         ToolAvailabilityPlan plan, IReadOnlyList<OllamaToolDefinition> selected, IReadOnlyCollection<ActiveCapability> configured,
-        IReadOnlyList<PluginToolBinding> plugins, ModelRequestToolSelectionConstraints? existing, bool canAskForPublicWeb)
+        IReadOnlyList<PluginToolBinding> plugins, ModelRequestToolSelectionConstraints? existing, bool canAskForPublicWeb,
+        bool canReviewDeviceCommands = false)
     {
         var policy = snapshot.Policy;
         // Existing tool plans do not carry source-qualified result provenance or a per-read
@@ -322,11 +325,18 @@ public static class SpaceRequestPolicyConstraints
             }
             if (runtime == ToolRuntimeKind.Platform)
             {
-                // Native discovery and network-isolated execution cannot widen web access.
-                // Shell access on the device needs an unrestricted network policy.
                 var key = PlatformToolRuntime.CapabilityFor(definition.Name);
-                return !deniedConnections && key is not null && configured.Any(item => item.Key == key) &&
-                    (key is "tool-register" or "dulche-sandbox" || policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed);
+                if (deniedConnections || key is null || !configured.Any(item => item.Key == key) ||
+                    policy.Context.SourceOnly) return false;
+                // Discovery, the network-isolated sandbox and in-app annotations
+                // cannot issue device shell requests. The combined Blitz/Ritz
+                // action must pass the same gate as a direct device command.
+                var device = DulcheExecutionPolicyService.Provider(runtime, definition.Name) ==
+                    DulcheExecutionProviderKind.DulcheRitz;
+                if (!device) return key is "tool-register" or "dulche-sandbox" or "blitz-surface";
+                if (!configured.Any(item => item.Key == "dulche-ritz")) return false;
+                return policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed ||
+                    canReviewDeviceCommands && RequiresWebApproval(snapshot, runtime, definition.Name);
             }
             if (policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed) return true;
             // Only an owning, inline approval producer can offer public reads under Ask.

@@ -465,6 +465,9 @@ public sealed record OllamaToolTurn(
     /// The separate live question receipt remains reserved for an admitted user choice.</summary>
     public string? ToolCallId { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? SessionArtifact { get; init; }
+
     // An opaque token only. No provider payload is stored with a turn.
     [System.Text.Json.Serialization.JsonIgnore]
     public object? ProviderTurnKey { get; init; }

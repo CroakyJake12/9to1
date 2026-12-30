@@ -272,6 +272,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
                         if (chunk.Length == 0 && (selected.Descriptor is null ||
                             selected.Descriptor.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ||
                             selected.Descriptor.ProviderId.Equals("anthropic", StringComparison.OrdinalIgnoreCase))) continue;
+                        request.GenerationRate?.ObservePublicOutput(chunk);
                         yield return chunk;
                     }
                 }
@@ -502,6 +503,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     var response = await AwaitExactTaskAsync(originalFrame).ConfigureAwait(false);
                     if (response is null || response.ToolCalls is null)
                         throw new InvalidDataException("The provider returned a malformed tool response.");
+                    request.GenerationRate?.ObservePublicOutput(response.Content);
                     var outward = response with { EffectiveModel = selected.Descriptor, ExecutionContext = state.Context };
                     return AttachOriginalQuestionOfferReceipt(request, questionRoute, selected, state, outward);
                 }

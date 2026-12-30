@@ -442,16 +442,15 @@ public sealed partial class ChatSessionService
                     {
                         var ownerId = team.ReplyId(request.TaskId is null ? participant.ParticipantId :
                             collaboration.LeaderParticipantId!);
-                        if (route!.Profile.Approval == ConversationApprovalLevel.BlockAllActions)
+                        if (route!.Profile.Approval == ConversationApprovalLevel.BlockAllActions ||
+                            !Enum.IsDefined(route.Profile.Approval))
                             return Fail("This participant blocks tool actions.");
                         var ask = request.TaskId is not null ||
                             DulcheExecutionPolicyService.Provider(runtime, call.Name) == DulcheExecutionProviderKind.DulcheRitz &&
                                 toolContext.CommandPermission != PermissionMode.FullAccess ||
-                            route!.Profile.Approval == ConversationApprovalLevel.AlwaysAsk ||
+                            DulcheExecutionPolicyService.NeedsReview(route.Profile.Approval, runtime, call) ||
                             runtime is ToolRuntimeKind.Plugin or ToolRuntimeKind.Calendar or ToolRuntimeKind.Mcp ||
                             runtime == ToolRuntimeKind.Browser && toolContext.BrowserPermission == PermissionMode.Ask ||
-                            route.Profile.Approval == ConversationApprovalLevel.AllowBasicCommands &&
-                                ConversationApprovalPolicyService.Risk(runtime, call.Name) >= CapabilityRiskClass.Consequential ||
                             team.Policy is { } space && SpaceRequestPolicyConstraints.RequiresWebApproval(space.Snapshot, runtime, call.Name);
                         approval = await policies.AcquireForDispatchAsync(conversation, call, runtime, participantOperationId,
                             invocationId, $"{participant.DisplayName} — {DescribeTool(call)}", turnToken,
@@ -461,10 +460,13 @@ public sealed partial class ChatSessionService
                     if (!approval.Allowed)
                     {
                         var detail = approval.Refusal ?? "Conversation approval was withheld.";
-                        return new WorkspaceToolResult(
-                            new ToolActivity(Guid.NewGuid(), call.Name.Replace('_', ' '), detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
-                            "Tool not dispatched: " + detail);
+                        return ChatToolRound.Trace(call, Fail(detail), approval.Basis);
                     }
+                    if (team?.Policy is { } policy &&
+                        SpaceRequestPolicyConstraints.RequiresWebApproval(policy.Snapshot, runtime, call.Name) &&
+                        DulcheExecutionPolicyService.Provider(runtime, call.Name) == DulcheExecutionProviderKind.DulcheRitz &&
+                        approval is not { ExplicitlyApproved: true, Basis: "Allow Once" })
+                        throw new UnauthorizedAccessException("This team needs a one-time decision for the device command.");
                     await policies.ValidateAsync(conversation, call, approval, turnToken).ConfigureAwait(false);
                     execToken = approval.Token;
                 }

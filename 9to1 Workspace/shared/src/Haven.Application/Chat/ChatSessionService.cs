@@ -1443,6 +1443,9 @@ public sealed partial class ChatSessionService(
                 (explicitCapabilities?.Contains(ToolCapability.Tools) == true ||
                  generationOptions?.RequestedToolSelectionConstraints?.Allows(NativeClock.ToolName) == true));
 
+        var blockActions = chatTools is not null && _conversationApprovalPolicies is { } policyOwner &&
+            (await ordinaryOriginal!.Read(() => policyOwner.ReadAsync(conversation, cancellationToken),
+                cancellationToken).ConfigureAwait(false)).Level == ConversationApprovalLevel.BlockAllActions;
         var modelPlan = availabilityPlan.RestrictToModel(turnModel);
         var modelCapabilities = FilterCapabilitiesForTurn(
             modelPlan.FilterCapabilities(selectedRegisteredCapabilities),
@@ -1463,7 +1466,7 @@ public sealed partial class ChatSessionService(
         }
 
         var originalQuestionToolSelection = generationOptions?.RequestedToolSelectionConstraints;
-        var toolDefinitions = RestrictOriginalRequestToolDefinitions(needsTools || offerBuiltIns
+        var toolDefinitions = RestrictOriginalRequestToolDefinitions(!blockActions && (needsTools || offerBuiltIns)
             ? modelPlan.Definitions
                 .Where(definition => ordinaryOriginal is null
                     ? IsToolSelectedForTurn(modelPlan, definition.Name, requiredCapabilities)
@@ -1478,7 +1481,11 @@ public sealed partial class ChatSessionService(
         {
             var selectedSpaceTools = SpaceRequestPolicyConstraints.IntersectForDispatch(originalSpacePolicy.Snapshot,
                 modelPlan, toolDefinitions, selectedRegisteredCapabilities, pluginBindings,
-                generationOptions?.RequestedToolSelectionConstraints, canAskForPublicWeb: chatTools is not null);
+                generationOptions?.RequestedToolSelectionConstraints, canAskForPublicWeb: chatTools is not null,
+                canReviewDeviceCommands: chatTools is not null && admittedInput is not null && !conversation.IsTemporary &&
+                    !canonicalIntent && !translating && resumedInput is null && remediations is not null &&
+                    _conversationApprovalPolicies is not null && originalBranch is IConversationAdmittedChatInputInvocation &&
+                    originalBranch.BranchId == admittedInput.BranchId && originalBranch.ConversationId == conversation.Id);
             generationOptions = generationOptions! with { RequestedToolSelectionConstraints = selectedSpaceTools };
             toolDefinitions = toolDefinitions.Where(definition => selectedSpaceTools.Allows(definition.Name)).ToArray();
         }
@@ -1489,7 +1496,7 @@ public sealed partial class ChatSessionService(
             ? computerPassCandidate
             : null;
         var canUseTools = toolDefinitions.Length > 0;
-        if (!canUseTools && ordinaryOriginal?.ChatCapabilityRegistry is not null && !translating &&
+        if (!blockActions && !canUseTools && ordinaryOriginal?.ChatCapabilityRegistry is not null && !translating &&
             (capabilities.Any(item => item.Key is "web-search" or "browser-use" or "current-time" ||
                 ExternalConnectionNaming.IsConnectionCapability(item.Key) ||
                 item.ImplementationKey.StartsWith(PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal)) ||
@@ -1587,6 +1594,7 @@ public sealed partial class ChatSessionService(
                     _ => " This model has no verified tool support."
                 });
         }
+        if (blockActions) system += "\nThis chat blocks all actions. Respond with text only.";
         if (selectedContext.Summary.Length != 0) system += "\n\n" + selectedContext.Summary;
         if (requestedOutcome is { } chosen)
             system += "\n\n" + OutcomeInstruction(chosen, canonicalIntent);
@@ -1987,6 +1995,8 @@ public sealed partial class ChatSessionService(
                                 await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
                         }, decisionGate)
                         : null;
+                    if (spaceAsk && deviceCommand && liveChat is null)
+                        throw new UnauthorizedAccessException("This Space requires an exact, visible device-command approval.");
                     using var approval = available && approvalOwner is not null
                         ? await approvalOwner.AcquireForDispatchAsync(conversation, call, selectedRuntime, execution.OperationId,
                             invocationId, DescribeTool(call), approvalLifetime ?? token,
@@ -1999,14 +2009,16 @@ public sealed partial class ChatSessionService(
                         invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
                             ToolInvocationObservationStatus.DeniedBeforeDispatch, null, startedAt, DateTimeOffset.UtcNow,
                             retryOf, "CONVERSATION_APPROVAL_WITHHELD"));
-                        return new WorkspaceToolResult(
+                        return ChatToolRound.Trace(call, new WorkspaceToolResult(
                             new ToolActivity(Guid.NewGuid(), call.Name.Replace('_', ' '), detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
                             "Tool not dispatched: " + detail,
                             new ToolFailureDescriptor("CONVERSATION_APPROVAL_WITHHELD", ToolFailureKind.PermissionRequired,
                                 detail, "conversation-approval", "Conversation approval",
                                 new RecoveryRiskAssessment(false, false, false, false, true, false, false, 1.0),
-                                Retryable: false));
+                                Retryable: false)), approval.Basis);
                     }
+                    if (spaceAsk && deviceCommand && approval is not { ExplicitlyApproved: true, Basis: "Allow Once" })
+                        throw new UnauthorizedAccessException("Review this device command and its network access before running it.");
                     if (approval is not null) token = approval.Token;
                     if (available && deferStageUntilApproved)
                     {
@@ -3273,7 +3285,12 @@ public sealed partial class ChatSessionService(
     private static string DescribeTool(OllamaToolCall call)
     {
         if (PlatformToolRuntime.CapabilityFor(call.Name) is not null)
-            return SensitiveTextRedactor.Redact($"{call.Name} {JsonSerializer.Serialize(call.Arguments)}", 1200);
+        {
+            var fields = call.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>
+                pair.Key + " = " + (pair.Value.ValueKind == JsonValueKind.String
+                    ? pair.Value.GetString() : pair.Value.GetRawText()));
+            return SensitiveTextRedactor.Redact(call.Name + "\n" + string.Join("\n", fields), 7900);
+        }
         if (call.Name.Contains("command", StringComparison.OrdinalIgnoreCase) &&
             call.Arguments.TryGetValue("command", out var command) &&
             command.ValueKind == JsonValueKind.String &&

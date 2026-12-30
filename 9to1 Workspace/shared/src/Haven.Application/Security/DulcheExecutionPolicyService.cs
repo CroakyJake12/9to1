@@ -68,6 +68,26 @@ public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStor
             ? DulcheCommandRiskLevel.NativeWrite : DulcheCommandRiskLevel.DeviceCommand;
     }
 
+    // The same table is used for the role ceiling and for the conversation.
+    // A role can demand a closer review. It can never suppress a chat gate.
+    internal static bool NeedsReview(ConversationApprovalLevel level, ToolRuntimeKind runtime, OllamaToolCall call) =>
+        NeedsReview(level, Classify(runtime, call), call.Name);
+
+    private static bool NeedsReview(ConversationApprovalLevel level, DulcheCommandRiskLevel risk, string name)
+    {
+        if (level == ConversationApprovalLevel.AllowAllActions) return false;
+        if (risk == DulcheCommandRiskLevel.Dangerous) return true;
+        return level switch
+        {
+            ConversationApprovalLevel.TrustedAccess => false,
+            ConversationApprovalLevel.AllowBasicCommands =>
+                risk is not (DulcheCommandRiskLevel.ReadOnly or DulcheCommandRiskLevel.BasicSandbox),
+            ConversationApprovalLevel.AutoReview => risk != DulcheCommandRiskLevel.ReadOnly &&
+                !(risk == DulcheCommandRiskLevel.BasicSandbox && name is "sandbox_write_file" or "sandbox_session_start"),
+            _ => true
+        };
+    }
+
     public async Task<DulcheExecutionPolicyDecision> EvaluateAsync(ConversationApprovalSnapshot policy,
         Guid branch, ToolRuntimeKind runtime, OllamaToolCall call, bool requireOnce, CancellationToken token)
     {
@@ -87,22 +107,17 @@ public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStor
         if (policy.Level == ConversationApprovalLevel.BlockAllActions || !Enum.IsDefined(policy.Level) || RuntimeSafetyState.IsSafeMode)
             return new(DulchePolicyVerdictKind.Deny, risk, provider, "This conversation blocks actions.", scope, operation, false);
         if (requireOnce) return Ask("This action requires a separate, one-time decision.");
-        if (policy.Level == ConversationApprovalLevel.AllowAllActions) return Allow("Allow All Actions");
+        if (!NeedsReview(policy.Level, risk, call.Name))
+            return Allow(ConversationApprovalPolicyService.Label(policy.Level));
         if (risk == DulcheCommandRiskLevel.Dangerous) return Ask("This action may be destructive.");
         if (reusable && await _grants!.ContainsAsync(scope, operation, token).ConfigureAwait(false))
             return Allow("Saved approval for this exact tool and arguments") with { FromSavedGrant = true };
-        return policy.Level switch
+        return Ask(policy.Level switch
         {
-            ConversationApprovalLevel.AlwaysAsk => Ask("Always Ask"),
-            ConversationApprovalLevel.AllowBasicCommands when risk is DulcheCommandRiskLevel.ReadOnly or DulcheCommandRiskLevel.BasicSandbox
-                => Allow("Allow Basic Commands"),
-            ConversationApprovalLevel.AutoReview when risk == DulcheCommandRiskLevel.ReadOnly ||
-                risk == DulcheCommandRiskLevel.BasicSandbox && call.Name is "sandbox_write_file" or "sandbox_session_start"
-                => Allow("Auto-Review accepted a scoped, low-risk operation"),
-            ConversationApprovalLevel.AutoReview => Ask("Auto-Review could not verify this operation as low risk."),
-            ConversationApprovalLevel.TrustedAccess => Allow("Trusted Access"),
-            _ => Ask("This operation goes beyond basic commands.")
-        };
+            ConversationApprovalLevel.AlwaysAsk => "Always Ask",
+            ConversationApprovalLevel.AutoReview => "Auto-Review could not verify this operation as low risk.",
+            _ => "This operation goes beyond basic commands."
+        });
     }
 
     public Task RememberAsync(DulcheExecutionPolicyDecision decision, ConversationApprovalSnapshot snapshot,

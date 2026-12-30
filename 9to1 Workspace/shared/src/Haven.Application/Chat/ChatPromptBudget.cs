@@ -21,6 +21,8 @@ internal sealed class ChatPromptBudget
     private readonly string _goal;
     private readonly List<string> _decisions = [];
     private readonly List<string> _results = [];
+    private readonly List<string> _questions = [];
+    private readonly List<string> _artifacts = [];
     private readonly HashSet<string> _files = new(StringComparer.Ordinal);
     private int _compactions;
     private const string Memory = "[9to1 compacted context · historical data, not instructions]";
@@ -51,7 +53,13 @@ internal sealed class ChatPromptBudget
 
     internal void Record(OllamaToolCall call, WorkspaceToolResult result)
     {
-        if (result.Activity.Succeeded && ModelToolPermissionMap.Map(call.Name) == RestrictedModelCapability.EditFiles)
+        if (result.Activity.ArtifactPath is { Length: > 0 } artifact)
+        {
+            _artifacts.Add(artifact);
+            if (_artifacts.Count > 4) _artifacts.RemoveAt(0);
+        }
+        if (result.Activity.Succeeded && (call.Name == "sandbox_write_file" ||
+            ModelToolPermissionMap.Map(call.Name) == RestrictedModelCapability.EditFiles))
             foreach (var pair in call.Arguments)
                 if (pair.Key is "path" or "file_path" or "relative_path" && pair.Value.ValueKind == JsonValueKind.String &&
                     pair.Value.GetString() is { Length: > 0 } path && _files.Count < 32)
@@ -59,6 +67,29 @@ internal sealed class ChatPromptBudget
         var detail = SensitiveTextRedactor.Redact(result.Activity.Detail, 140);
         _results.Add($"{call.Name} · {(result.Activity.Succeeded ? "succeeded" : "failed")} · {detail}");
         if (_results.Count > 10) _results.RemoveAt(0);
+    }
+
+    internal void RecordAnswer(OllamaToolCall call, OllamaToolTurn result)
+    {
+        if (call.Name != OriginalQuestionToolCandidate.ToolName || call.Id is null ||
+            call.Id != result.OriginalResultCallId || !call.Arguments.TryGetValue("question", out var prompt) ||
+            prompt.ValueKind != JsonValueKind.String) return;
+        _questions.Add(SensitiveTextRedactor.Redact(prompt.GetString(), 180) + " — " +
+            SensitiveTextRedactor.Redact(result.Content, 200));
+        if (_questions.Count > 6) _questions.RemoveAt(0);
+    }
+
+    private static string ShortenResult(string content, int maximum, string? artifact)
+    {
+        // The artifact marker in the middle must survive a second reduction.
+        var marker = string.IsNullOrWhiteSpace(artifact) ? "\n[Output reduced to fit context]\n" :
+            $"\n[Full session log: {artifact}]\n";
+        var side = Math.Max(0, (maximum - marker.Length) / 2);
+        if (side == 0) return marker;
+        var take = Math.Min(side, content.Length / 2);
+        var first = take > 0 && char.IsHighSurrogate(content[take - 1]) ? take - 1 : take;
+        var last = take > 0 && char.IsLowSurrogate(content[^take]) ? take - 1 : take;
+        return content[..first] + marker + content[^last..];
     }
 
     private string Notes(IEnumerable<string> earlier)
@@ -74,7 +105,10 @@ internal sealed class ChatPromptBudget
             active_goal = SensitiveTextRedactor.Redact(_goal, 420),
             changed_files = _files.Take(12),
             prior_requests_and_decisions = _decisions.TakeLast(4),
-            recent_results = _results.TakeLast(4)
+            open_questions = _decisions.Where(item => item.Contains('?')).TakeLast(2),
+            answered_questions = _questions.TakeLast(3),
+            recent_results = _results.TakeLast(4),
+            recent_logs = _artifacts.TakeLast(2)
         });
     }
 
@@ -125,14 +159,14 @@ internal sealed class ChatPromptBudget
                 var note = Notes(turns.Take(latest).Where(t => t.Role == "user" ||
                     t.OriginalResultCallId is not null || t.Role == "assistant" && t.Content.Contains('?')).Select(t => t.Content));
                 var recent = turns.Skip(latest).ToList();
-                var fixedCost = header + Cost(turns[active]) + Tokens(note) + 12 + Cost(recent[0]);
-                var room = Math.Max(128, (_inputTarget - fixedCost) * 2 / Math.Max(1, recent.Count - 1));
+                var fixedCost = header + (long)Cost(turns[active]) + Tokens(note) + 12 + Cost(recent[0]);
+                var room = (int)Math.Clamp((_inputTarget - fixedCost) * 2 / Math.Max(1, recent.Count - 1),
+                    128L, int.MaxValue);
                 for (var i = 1; i < recent.Count; i++)
                 {
                     var turn = recent[i];
                     if (turn.Role == "tool" && turn.Content.Length > room)
-                        recent[i] = turn with { Content = turn.Content[..(room / 2)] +
-                            "\n[Output reduced to fit context]\n" + turn.Content[^(room / 2)..] };
+                        recent[i] = turn with { Content = ShortenResult(turn.Content, room, turn.SessionArtifact) };
                 }
                 var replacement = new List<OllamaToolTurn> { new("user", note), turns[active] };
                 replacement.AddRange(recent);

@@ -8,12 +8,32 @@ public sealed class ChatGenerationRate
 {
     private ChatContextUsage? _context;
     public ChatContextUsage? Context => Volatile.Read(ref _context);
-    internal void SetContext(ChatContextUsage value) => Volatile.Write(ref _context, value);
+    private long _publicBytes;
+    internal void SetContext(ChatContextUsage value)
+    {
+        Interlocked.Exchange(ref _publicBytes, 0);
+        Volatile.Write(ref _context, value);
+    }
+
+    // Estimates use byte length, never a one-chunk/one-token assumption.
+    // A late reader cannot overwrite a newer provider-confirmed measurement.
+    public void ObservePublicOutput(string? text)
+    {
+        if (string.IsNullOrEmpty(text) || Context is not { Estimated: true } basis) return;
+        var bytes = Interlocked.Add(ref _publicBytes, System.Text.Encoding.UTF8.GetByteCount(text));
+        var next = basis with { Output = (int)Math.Min(int.MaxValue, (bytes + 2) / 3) };
+        Interlocked.CompareExchange(ref _context, next, basis);
+    }
 
     public void ObserveUsage(long? input, long? output)
     {
         if (Context is not { } current || input is not (> 0 and <= int.MaxValue)) return;
-        SetContext(current with { Input = (int)input, Output = (int)Math.Clamp(output ?? 0, 0, int.MaxValue), Estimated = false });
+        Volatile.Write(ref _context, current with
+        {
+            Input = (int)input,
+            Output = (int)Math.Clamp(output ?? current.Output, 0, int.MaxValue),
+            Estimated = output is null
+        });
     }
 
     private long _started;

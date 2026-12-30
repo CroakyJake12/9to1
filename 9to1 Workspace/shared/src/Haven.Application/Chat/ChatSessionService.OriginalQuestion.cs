@@ -221,7 +221,7 @@ public sealed partial class ChatSessionService
                 Options = (request.Options ?? throw new InvalidOperationException("The original tool policy is unavailable."))
                     with { RequestedToolSelectionConstraints = _selection },
                 OriginalQuestionCandidate = Candidate,
-                SystemPrompt = request.SystemPrompt + QuestionInstruction
+                SystemPrompt = NativeClock.BeforeSnapshot(request.SystemPrompt, QuestionInstruction)
             };
         }
 

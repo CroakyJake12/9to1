@@ -93,8 +93,13 @@ public sealed partial class ChatSessionService
         CollaborativeRunRequest request, CollaborativeToolContext context, CancellationToken token)
     {
         if (RuntimeSafetyState.IsSafeMode || team.Turn.ActionMode == ChatActionMode.JustChat ||
+            route.Profile.Approval == ConversationApprovalLevel.BlockAllActions || !Enum.IsDefined(route.Profile.Approval) ||
             !route.Model.Supports(ToolCapability.Tools) || route.Options.ActionLimit == 0 ||
             team.Turn.Progress is null || team.Turn.AttachmentIds.Count != 0) return null;
+
+        if (_conversationApprovalPolicies is null ||
+            (await _conversationApprovalPolicies.ReadAsync(team.Turn.Coordination.Conversation, token)
+                .ConfigureAwait(false)).Level == ConversationApprovalLevel.BlockAllActions) return null;
 
         // A conversation grant is only a ceiling. Resolve both stable capability
         // IDs and keys before discovery so another role's connector is never queried.
@@ -122,7 +127,8 @@ public sealed partial class ChatSessionService
         if (plan is not null && team.Policy is { } parent)
         {
             var narrowed = SpaceRequestPolicyConstraints.IntersectForDispatch(parent.Snapshot, plan,
-                offered, selection.Capabilities, context.PluginBindings, constraints, canAskForPublicWeb: true);
+                offered, selection.Capabilities, context.PluginBindings, constraints, canAskForPublicWeb: true,
+                canReviewDeviceCommands: team.Turn.Progress is not null && team.Branch is IConversationPendingInput);
             offered = offered.Where(tool => narrowed.Allows(tool.Name)).ToArray();
         }
 

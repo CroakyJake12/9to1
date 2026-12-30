@@ -11,7 +11,7 @@ internal static class ChatToolRound
     internal sealed record Completed(OllamaToolCall Call, WorkspaceToolResult Result)
     {
         internal OllamaToolTurn ToTurn() => new("tool", Result.Output, ToolName: Call.Name)
-            { ToolCallId = Call.Id };
+            { ToolCallId = Call.Id, SessionArtifact = Result.Activity.ArtifactPath };
     }
 
     internal static async Task<Completed[]> RunAsync(IReadOnlyList<OllamaToolCall> calls,

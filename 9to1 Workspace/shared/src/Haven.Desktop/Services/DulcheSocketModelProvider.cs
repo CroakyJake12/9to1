@@ -195,7 +195,7 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             specialist_id = request.Options?.SpecialistId?.ToString("D"),
             messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(request.Messages,
                 request.AllowAssistantUpdates && request.ExecutionContext is null
-                    ? request.SystemPrompt + ChatAssistantUpdates.Instruction : request.SystemPrompt),
+                    ? NativeClock.BeforeSnapshot(request.SystemPrompt, ChatAssistantUpdates.Instruction) : request.SystemPrompt),
             tools = request.Tools.Select(tool => new
             {
                 type = "function",
