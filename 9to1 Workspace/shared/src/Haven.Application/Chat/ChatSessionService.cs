@@ -1076,7 +1076,7 @@ public sealed partial class ChatSessionService(
             prompt,
             null,
             null,
-            null,
+            generationOptions?.InlineInput?.MetadataFor(prompt),
             now);
 
         // Old callers retain their early presentation-only user event. Exact admitted

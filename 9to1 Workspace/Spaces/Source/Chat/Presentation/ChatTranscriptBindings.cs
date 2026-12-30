@@ -263,6 +263,11 @@ internal sealed class ChatTranscriptBindings :
                 "AvatarVisible" => message.AvatarVisible && !string.IsNullOrWhiteSpace(message.AvatarSource),
                 "AvatarSource" => message.AvatarSource ?? string.Empty,
                 "Content" => message.Content,
+                "HasInlineItems" => isUser && message.InlineChips.Count > 0,
+                "InlineBody" when isUser && message.InlineChips.Count > 0 => new CuiInlineText(
+                    message.Content, message.InlineChips.Select(item =>
+                        new CuiInlinePill(item.Position.Offset, item.Label, item.Icon)).ToArray(),
+                    static (key, ink) => NineToOne.Web.BrowserCanonicalIcons.DrawCatalogIcon(key, ink)),
                 "HasSteeringNote" => message.Role == MessageRole.Assistant && !string.IsNullOrWhiteSpace(message.SteeringNote),
                 "SteeringNote" => message.SteeringNote ?? string.Empty,
                 "HasAssistantUpdates" => message.Role == MessageRole.Assistant && !string.IsNullOrEmpty(message.AssistantUpdates),
@@ -286,8 +291,8 @@ internal sealed class ChatTranscriptBindings :
                 "LiveStageIconSource" => liveStageIconSource,
                 "StageText" => message.StageText ?? string.Empty,
                 "HasGeneratedContent" => message.HasGeneratedContent,
-                "HasAttachments" => message.Attachments.Count > 0,
-                "Attachments" => message.Attachments,
+                "HasAttachments" => OtherAttachments(message).Count > 0,
+                "Attachments" => OtherAttachments(message),
                 "HasCitations" => message.Citations.Count > 0,
                 "Citations" => message.Citations,
                 "HasTools" => hasTools,
@@ -521,6 +526,14 @@ internal sealed class ChatTranscriptBindings :
         ChatTranscriptAction.Forget => message.ShowForget && message.CanForget,
         _ => false
     };
+
+    private static IReadOnlyList<ChatTranscriptAttachment> OtherAttachments(ChatTranscriptMessage message)
+    {
+        if (message.Role != MessageRole.User || message.InlineChips.Count == 0 || message.Attachments.Count == 0)
+            return message.Attachments;
+        return message.Attachments.Where(file => !message.InlineChips.Any(item =>
+            item.Position.Kind == "attachment" && item.Position.Id == file.Id)).ToArray();
+    }
 
     private static string FormatActivityOutcome(IReadOnlyList<ChatTranscriptToolActivity> activities)
     {

@@ -605,6 +605,7 @@ public sealed partial class ChatSpaceController
                     message.CreatedAt.LocalDateTime.ToString("g"), message.ModelName, [], [],
                     ChatTranscriptMetadata.ReadToolActivities(message), message.Role == MessageRole.Assistant)
                 {
+                    InlineChips = ChatInlineInput.Read(message),
                     Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
                 };
             }

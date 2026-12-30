@@ -108,7 +108,12 @@
               <Container id="chat-message-bubble" Type="Overlay" HorizontalAlignment="{Binding message.BubbleAlignment}">
                 <Container id="chat-message-user-surface" Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="20" IsVisible="{Binding message.IsUser}" />
                 <Container id="chat-message-text-inner" Type="Vertical Stack" Padding="{Binding message.ContentPadding}">
-                  <Object Type="ChatMarkdown" id="chat-message-markdown" Text="{Binding message.Content}" AccessibleName="Message content" />
+                  <If Condition="{Binding message.HasInlineItems}">
+                    <Object Type="ChatInlineMessage" id="chat-message-inline" Text="{Binding message.InlineBody}" AccessibleName="Message with inline items" />
+                  </If>
+                  <If Condition="!{Binding message.HasInlineItems}">
+                    <Object Type="ChatMarkdown" id="chat-message-markdown" Text="{Binding message.Content}" AccessibleName="Message content" />
+                  </If>
                 </Container>
               </Container>
 

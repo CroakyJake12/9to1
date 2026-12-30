@@ -39,6 +39,7 @@ internal sealed record ChatSceneMessage(
     IReadOnlyList<ToolActivity>? ToolActivities = null,
     string? ModelName = null)
 {
+    internal IReadOnlyList<ChatInlineChip> InlineChips { get; init; } = [];
     // A label can change when the catalogue arrives. Only the original
     // conversation, displayed branch and message identify the progress row.
     internal (Guid Conversation, Guid? Branch, long Generation)? ProgressOwner { get; init; }
@@ -1067,6 +1068,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 ShowForget: false, CanForget: false)
             {
                 ScopeKey = scope,
+                InlineChips = message.InlineChips,
                 ReadingAloud = _readingId == id,
                 OfferModelChoice = isAssistant && !message.IsStreaming && !_modelAvailable &&
                     !_safetyLocked && !_isSending && ManageLocalModelsRequested is not null,

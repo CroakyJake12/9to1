@@ -145,6 +145,7 @@ public sealed record ChatTranscriptMessage(
 {
     public IChatTranscriptRow? OriginalRow { get; init; }
     public string? ActivityStatus { get; init; }
+    public IReadOnlyList<ChatInlineChip> InlineChips { get; init; } = [];
     public bool ReadingAloud { get; init; }
     public bool OfferModelChoice { get; init; }
     /// <summary>Explicit public progress text, separate from the answer, stages and action log.</summary>

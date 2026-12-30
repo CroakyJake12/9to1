@@ -695,6 +695,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
                 ShowForget: true, CanForget: canForget && !message.IsStreaming)
             {
+                InlineChips = message.InlineChips,
                 ActivityStatus = terminalStatus,
                 AssistantUpdates = isAssistant && displayed is not null && message.Progress.Updates is { } updates &&
                     updateParents?.Contains(updates.UserMessageId) == true

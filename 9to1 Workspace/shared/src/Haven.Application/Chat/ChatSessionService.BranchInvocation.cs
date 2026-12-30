@@ -47,14 +47,15 @@ public sealed partial class ChatSessionService
     /// user-message object, storage write or permission. Only the bound native
     /// source can register this same intent for the original ordinary send.</summary>
     public PersistedChatInputIntent ReserveFirstChatInput(IConversationRepository repository,
-        IOriginalSpaceRequestPolicySource source, Conversation chat, string prompt)
+        IOriginalSpaceRequestPolicySource source, Conversation chat, string prompt, ChatInlineInput? inline = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
         if (!ReferenceEquals(conversations, repository) || repository is not IConversationAdmittedChatInputRepository actual ||
             !ReferenceEquals(source, Volatile.Read(ref _originalSpacePolicySource)) || source is not IOriginalChatQuestionNativeSource)
             throw new InvalidOperationException("The original Chat store or Spaces session changed. Reopen Chat.");
-        var user = new ChatMessage(Guid.NewGuid(), chat.Id, MessageRole.User, prompt, null, null, null, DateTimeOffset.UtcNow);
-        return PersistedChatInputIntent.ReserveFirstMessage(actual, chat, user);
+        var user = new ChatMessage(Guid.NewGuid(), chat.Id, MessageRole.User, prompt, null, null,
+            inline?.MetadataFor(prompt), DateTimeOffset.UtcNow);
+        return PersistedChatInputIntent.ReserveFirstMessage(actual, chat, user, inline);
     }
 
     public IAsyncEnumerable<ChatStreamEvent> SendOnBranchAsync(

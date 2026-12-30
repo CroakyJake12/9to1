@@ -86,7 +86,7 @@ public sealed class PersistedChatInputIntent
     public bool CreatesChat => ReservedFirstMessage is not null;
 
     internal static PersistedChatInputIntent ReserveFirstMessage(IConversationAdmittedChatInputRepository repository,
-        Conversation original, ChatMessage user)
+        Conversation original, ChatMessage user, ChatInlineInput? inline = null)
     {
         if (repository is not IConversationCreateOnlyRepository ||
             repository is not IConversationCoordinationSource { Coordination: { } store } ||
@@ -95,7 +95,8 @@ public sealed class PersistedChatInputIntent
                 ContainerId: null, LessonId: null } || original.SpaceId != SpaceRegistry.ChatSpaceId ||
             original.Id == Guid.Empty || original.CreatedAt == default || original.UpdatedAt < original.CreatedAt ||
             string.IsNullOrWhiteSpace(original.Title) ||
-            user is not { Role: MessageRole.User, IsCompacted: false, AgentName: null, ModelName: null, MetadataJson: null } ||
+            user is not { Role: MessageRole.User, IsCompacted: false, AgentName: null, ModelName: null } ||
+            user.MetadataJson != inline?.MetadataFor(user.Content) ||
             user.ConversationId != original.Id || user.Id == Guid.Empty || user.CreatedAt == default ||
             string.IsNullOrWhiteSpace(user.Content))
             throw new InvalidOperationException("A new, unbound ordinary Chat and its original first message are required.");

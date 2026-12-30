@@ -59,6 +59,7 @@ public sealed partial class AssistantsNativeCuiSurface
                 ShowForget: false, CanForget: false)
             {
                 OriginalRow = row,
+                InlineChips = row.InlineChips,
                 ActivityStatus = row.Activity,
                 Usage = row.IsUser ? null : progress.Usage,
                 SteeringNote = row.IsUser ? null : progress.SteeringNote,

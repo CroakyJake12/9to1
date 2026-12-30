@@ -53,6 +53,9 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         NineToOne.Web.BrowserCanonicalIcons.Register(registry, imageResolver);
         registry.RegisterObjectRenderer("ChatMarkdown", _ => createOriginalMessage?.Invoke() ?? CreateMarkdownView());
+        // Only passive user rows use this slot. Never create an Assistant
+        // generated-content host or make a sent reference executable here.
+        registry.RegisterObjectRenderer("ChatInlineMessage", _ => CreateMessageBody());
         registry.RegisterObjectRenderer("ChatGeneratedContent", _ =>
             new GeneratedContentSlot(this, Interlocked.Increment(ref _nextGeneratedSlot)));
         registry.BindAuthoredControl("chat-transcript-scroll", _ =>

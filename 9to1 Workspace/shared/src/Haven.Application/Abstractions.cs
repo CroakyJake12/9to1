@@ -292,6 +292,11 @@ public sealed record ChatDelta(string? Content = null, string? Thinking = null);
 /// </summary>
 public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimit = 32768, int ActionLimit = 24)
 {
+    // Live presentation receipt only. It is never part of a provider payload,
+    // a saved model configuration or a grant to resolve an attachment.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatInlineInput? InlineInput { get; init; }
+
     /// <summary>Optional response budget for a bounded app turn. Independent of context capacity.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? OutputTokenLimit { get; init; }

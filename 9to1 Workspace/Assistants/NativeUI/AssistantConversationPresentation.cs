@@ -9,6 +9,7 @@ public sealed record AssistantMessagePresentation(Guid Id, string RoleLabel, str
     string Thinking = "", string Activity = "") : IChatTranscriptRow
 {
     public bool IsUser { get; init; }
+    public IReadOnlyList<ChatInlineChip> InlineChips { get; init; } = [];
     public ChatResponseProgress Progress { get; init; }
     public IReadOnlyList<ToolActivity> Tools { get; init; } = [];
     public ChatAssistantUpdates? Updates { get; init; }
@@ -139,6 +140,7 @@ public sealed partial class AssistantConversationPresentation
         message.Role == MessageRole.User ? "You" : message.AgentName ?? message.Role.ToString(), message.Content)
         {
             IsUser = message.Role == MessageRole.User,
+            InlineChips = ChatInlineInput.Read(message),
             Tools = recovered?.For(message) ?? ChatTranscriptMetadata.ReadToolActivities(message),
             Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
         };

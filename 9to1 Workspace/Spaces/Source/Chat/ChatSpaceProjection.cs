@@ -39,6 +39,7 @@ public static class ChatSpaceProjection
                 ReadResponseProgressLabel(message),
                 message.Role == MessageRole.User)
             {
+                InlineChips = ChatInlineInput.Read(message),
                 Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
             }).ToArray();
         var branches = data.Branches

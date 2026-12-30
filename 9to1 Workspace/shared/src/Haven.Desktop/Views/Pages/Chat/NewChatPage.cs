@@ -3271,6 +3271,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _recoveredTools.For(message),
             MessageModelLabel(message.ModelName))
         {
+            InlineChips = display == message.Content ? ChatInlineInput.Read(message) : [],
             ProgressOwner = progress.Steps is { Count: > 0 } || progress.Updates is not null
                 ? DisplayedProgressOwner(message) : null
         };
