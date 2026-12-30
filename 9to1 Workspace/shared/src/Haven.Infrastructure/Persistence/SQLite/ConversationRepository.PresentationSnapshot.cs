@@ -43,6 +43,8 @@ public sealed partial class ConversationRepository
 
         var messages = await ReadBranchMessagesAsync(connection, transaction, actual.Id, current.Id,
             includeCompacted: true, cancellationToken).ConfigureAwait(false);
+        messages = await WithOutstandingToolsAsync(connection, transaction, actual.Id, current.Id, messages, cancellationToken)
+            .ConfigureAwait(false);
         var attachments = await ConversationProductionRepository.ReadConversationAttachmentsAsync(connection, transaction,
             actual.Id, null, cancellationToken).ConfigureAwait(false);
         var draft = await ConversationProductionRepository.ReadConversationDraftAsync(connection, transaction,

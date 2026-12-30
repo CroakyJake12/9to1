@@ -209,6 +209,8 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
     public Action<Action>? OriginalSource { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatBranchOptions? Options { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IChatQuestionSurface? QuestionSurface { get; init; }
     public ChatCoordinationSnapshot? Coordination { get; init; }
     public IReadOnlyList<ModelDescriptor> EligibleModels { get; init; } = [];
     public IReadOnlyList<ChatSpaceToolReference> SelectedTools { get; init; } = [];

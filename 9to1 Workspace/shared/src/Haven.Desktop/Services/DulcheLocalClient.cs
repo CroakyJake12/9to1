@@ -341,6 +341,10 @@ public sealed partial class DulcheLocalClient
                     if (generation != null && chunk?["usage"] is JsonObject usage &&
                         usage["completion_tokens"] is JsonValue count && count.TryGetValue<long>(out var tokens))
                         generation.Observe(null, tokens);
+                    if (generation != null && chunk?["usage"] is JsonObject stats &&
+                        stats["prompt_tokens"] is JsonValue supplied && supplied.TryGetValue<long>(out var inputCount))
+                        generation.ObserveUsage(inputCount, stats["completion_tokens"] is JsonValue generated &&
+                            generated.TryGetValue<long>(out var outputCount) ? outputCount : null);
                     if (chunk is not null) observe?.Invoke(chunk);
                     var choice = chunk?["choices"]?.AsArray().FirstOrDefault();
                     finishReason = choice?["finish_reason"]?.GetValue<string>() ?? finishReason;

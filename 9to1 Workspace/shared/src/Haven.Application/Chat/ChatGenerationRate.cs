@@ -6,6 +6,16 @@ namespace Haven.Application;
 /// starts a new measurement. No request, text, or account information is kept.</summary>
 public sealed class ChatGenerationRate
 {
+    private ChatContextUsage? _context;
+    public ChatContextUsage? Context => Volatile.Read(ref _context);
+    internal void SetContext(ChatContextUsage value) => Volatile.Write(ref _context, value);
+
+    public void ObserveUsage(long? input, long? output)
+    {
+        if (Context is not { } current || input is not (> 0 and <= int.MaxValue)) return;
+        SetContext(current with { Input = (int)input, Output = (int)Math.Clamp(output ?? 0, 0, int.MaxValue), Estimated = false });
+    }
+
     private long _started;
     private double? _reported;
     public double? TokensPerSecond { get; private set; }

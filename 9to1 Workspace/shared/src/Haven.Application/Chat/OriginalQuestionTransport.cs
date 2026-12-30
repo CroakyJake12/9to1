@@ -41,6 +41,10 @@ public interface IOriginalQuestionToolOfferReceipt
     string? SoleQuestionCallId { get; }
 }
 
+/// <summary>The registered managed desktop adapter preserves exact function IDs,
+/// including requests with a named reasoning mode. This is not an action grant.</summary>
+public interface IDulcheQuestionTransport : IOriginalPrivateContextModelProvider { }
+
 public interface IOriginalQuestionToolTransportSource
 {
     bool IsIssuedOriginalQuestionToolOfferReceipt(OllamaToolRequest sameRequest,

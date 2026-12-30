@@ -66,7 +66,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             : clipboard;
         _teamEditor = teamEditor;
         _teamEditor?.SetConversationId(conversationId);
-        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), _clipboard, avatarResolver, remediations);
+        _controller = new ChatSpaceController(backend ?? throw new ArgumentNullException(nameof(backend)), _clipboard, avatarResolver, remediations)
+            { QuestionSurface = new TeamQuestionSurface(this) };
         _teamEditor?.BindCoordination(_controller.ReadCoordinationAsync, _controller.SaveCoordinationAsync);
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
@@ -91,7 +92,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _bindings.BindDeliveryGate(DeliveryRefusal);
         _composerView = composerView;
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
-        _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync));
+        _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync),
+            new ChatQuestionCardBindings(CurrentTeamQuestion, ResolveTeamQuestionAsync), theme: null);
         _transcriptView = new ChatTranscriptCuiView(DispatchTranscriptActionAsync);
         _transcriptView.SetContentMaxWidth(_readingWidth);
         _transcriptView.SetReadingInset(0d);
@@ -629,16 +631,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             var citations = message.Citations.Count == 0
                 ? Array.Empty<ChatTranscriptCitation>()
                 : message.Citations.Select(item => new ChatTranscriptCitation(item.Number, item.Title, item.Source)).ToArray();
-            var tools = message.ToolActivities.Count == 0
-                ? Array.Empty<ChatTranscriptToolActivity>()
-                : message.ToolActivities.Select(activity => new ChatTranscriptToolActivity(
-                    activity.Id,
-                    ChatHavenScene.ToolActivityStatus(activity),
-                    activity.Title,
-                    ChatHavenScene.ToolActivityMeta(activity),
-                    activity.Detail,
-                    activity.Succeeded,
-                    activity.HasDeferredInvocations)).ToArray();
+            var tools = message.ToolActivities.Select(ChatTranscriptToolActivity.From).ToArray();
             // The original producer assigns one reply ID per participant.
             // A displayed name cannot identify a participant or a branch.
             var scope = isAssistant && displayed is { CurrentBranchId: { } branch } &&
@@ -683,6 +676,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                         ? updates.Display(displayed.Id, displayed.CurrentBranchId, message.Id, message.Content) : null,
                 ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
                 ScopeKey = scope,
+                Usage = isAssistant ? message.Progress.Usage : null,
                 ActiveStage = hasActiveProgress ? message.Progress.ActiveStage : null
             };
         }

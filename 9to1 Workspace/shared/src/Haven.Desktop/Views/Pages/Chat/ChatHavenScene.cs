@@ -979,15 +979,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 message.Role == MessageRole.System ? "System" : !isAssistant ? "You"
                 : namedAssistant ? agent!
                 : string.IsNullOrWhiteSpace(model) ? "Assistant" : model!;
-            var tools = (message.ToolActivities ?? []).Select(activity =>
-                new ChatTranscriptToolActivity(
-                    activity.Id,
-                    ToolActivityStatus(activity),
-                    activity.Title,
-                    ToolActivityMeta(activity),
-                    activity.Detail,
-                    activity.Succeeded,
-                    activity.HasDeferredInvocations)).ToArray();
+            var tools = (message.ToolActivities ?? []).Select(ChatTranscriptToolActivity.From).ToArray();
             // For a temporary or unbound view, close the disclosure when its
             // actual presentation changes. Never infer a branch from a label.
             var scope = message.ProgressOwner is { } owner
@@ -1034,18 +1026,11 @@ internal sealed partial class ChatHavenScene : IDisposable
                     _presentedMessages.TryGetValue(updates.UserMessageId, out var input) && input.Role == MessageRole.User
                         ? updates.Display(source.Conversation, source.Branch, id, message.Content) : null,
                 ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
+                Usage = isAssistant ? message.Progress.Usage : null,
                 ActiveStage = isLiveAssistant ? message.Progress.ActiveStage : null
             });
         }
         TranscriptView.SetMessages(projected);
-    }
-
-    internal static string ToolActivityMeta(ToolActivity activity)
-    {
-        var parts = new List<string>();
-        if (activity.Duration > TimeSpan.Zero) parts.Add($"{activity.Duration.TotalSeconds:0.#}s");
-        if (activity.LinesAdded != 0 || activity.LinesRemoved != 0) parts.Add($"+{activity.LinesAdded} -{activity.LinesRemoved}");
-        return string.Join(" · ", parts);
     }
 
     private static (bool Visible, string? Source) ResolveAvatar(MessageRole role)

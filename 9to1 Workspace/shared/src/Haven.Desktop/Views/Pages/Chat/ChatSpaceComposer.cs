@@ -13,6 +13,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOptionsSource
 {
     public HostedOptionsPort? OptionsPort { get; set; }
+    public IChatComposerConversationActions? ConversationActions { get; internal set; }
     private readonly Func<ChatSpaceViewState> _state;
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
     private readonly Func<IChatComposerInputPort?>? _inputPort;

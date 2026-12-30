@@ -140,7 +140,7 @@ public sealed class RemediationCoordinator(
     /// The input receipt and non-content metadata alone are not authority.</summary>
     internal async Task<OriginalUserChoiceIssueOutcome> RequestUserChoiceAsync(PersistedChatInputReceipt input,
         IConversationPendingInput originalBranch, Guid executionId, Guid actionId, Guid assistantMessageId,
-        ChatOrdinaryOriginalInvocation originalOwner, string providerCallId, OriginalUserChoiceDefinition definition,
+        IQuestionTurnOwner originalOwner, string providerCallId, OriginalUserChoiceDefinition definition,
         Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task<OriginalUserChoiceAdmission>> validateOriginalOwner,
         CancellationToken originalCancellation, CancellationToken cancellationToken)
     {

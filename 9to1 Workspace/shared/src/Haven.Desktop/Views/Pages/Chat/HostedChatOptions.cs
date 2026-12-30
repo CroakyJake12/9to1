@@ -37,6 +37,75 @@ public sealed partial class ChatSpacePage
         _controller.BindOriginalOptions(owner);
         var source = (ChatSpaceComposerSource)_composerView.Source;
         source.OptionsPort = new(() => _controller.State.ThreadSettings?.Original, SaveHostedOptionsAsync);
+        if (_teamPolicy is not null) source.ConversationActions = new TeamPolicyOptions(this, owner, _teamPolicy);
+    }
+
+    private ConversationApprovalPolicyService? _teamPolicy;
+    internal void SetApprovalOwner(ConversationApprovalPolicyService? policy) => _teamPolicy = policy;
+
+    internal void ObserveTeamPolicy()
+    {
+        if (_composerView.Source.ConversationActions is TeamPolicyOptions options)
+            options.ObserveIfChanged();
+    }
+
+    private sealed class TeamPolicyOptions(ChatSpacePage page, ChatBranchOptionsOwner owner,
+        ConversationApprovalPolicyService policies) : IChatComposerConversationActions
+    {
+        private ChatBranchOptions? _observed;
+        private ConversationApprovalSnapshot? _policy;
+        private long _epoch;
+        private ChatBranchOptions? Target => page._controller.State is
+            { IsLoading: false, IsSafetyLocked: false, ThreadSettings.Original: { } original } ? original : null;
+
+        public ChatComposerConversationOptions? Current => Target is not { } target ? null :
+            new(false, false, "", false, "", "Saved with this conversation", true,
+                ReferenceEquals(_observed, target) ? _policy : null,
+                !page._controller.CanStopActiveResponse && !page._controller.State.Composer.IsSending);
+
+        internal void ObserveIfChanged()
+        {
+            if (ReferenceEquals(Target, _observed) && _policy is not null) return;
+            _observed = Target;
+            _policy = null;
+            if (_observed is not null) _ = RefreshAsync().AsTask();
+        }
+
+        public ValueTask RefreshAsync() => UpdateAsync(null, default);
+        public ValueTask SetApprovalPolicy(ConversationApprovalSnapshot expected, ConversationApprovalLevel level) =>
+            UpdateAsync(expected, level);
+
+        private ValueTask UpdateAsync(ConversationApprovalSnapshot? expected, ConversationApprovalLevel level)
+        {
+            if (Target is not { } target || page._hostedNavigation is not { IsCurrent: true } navigation)
+                return expected is null ? ValueTask.CompletedTask : ValueTask.FromException(new ConversationComposerOptionsConflictException());
+            if (expected is not null && (Current is not { CanChangeApprovalPolicy: true } || expected != _policy))
+                return ValueTask.FromException(new ConversationComposerOptionsConflictException());
+            var epoch = Interlocked.Increment(ref _epoch);
+            return new(page.RunHostedNavigationAsync(navigation, async (original, ct) =>
+            {
+                // A host can replace a route during an observation. Settle the
+                // expected stale-read refusal inside the actual options operation.
+                // Do not convert a failed durable policy write into a successful one.
+                var conflict = await original.AwaitAsync(HostedOptionsPort.AttemptAsync(
+                    () => page.InvokeOriginalSource(() => owner.DemandCurrentAsync(target, ct))));
+                if (conflict is not null && expected is not null)
+                    throw new ConversationComposerOptionsConflictException();
+                var policy = conflict is not null ? null : await original.AwaitAsync(page.InvokeOriginalSource(() =>
+                    expected is null ? policies.ReadAsync(target.Conversation, ct) :
+                        policies.SetAsync(target.Conversation, expected, level, ct)));
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (epoch != Volatile.Read(ref _epoch) || !navigation.IsCurrent || !ReferenceEquals(target, Target)) return;
+                    _observed = target;
+                    _policy = policy;
+                    page._composerView.RefreshSurface();
+                }).GetTask());
+            }, CancellationToken.None));
+        }
+
+        public ValueTask SetTemporary(bool temporary) => ValueTask.FromException(new NotSupportedException());
+        public ValueTask CompactContext() => ValueTask.FromException(new NotSupportedException());
     }
 
     private async Task<string?> SaveHostedOptionsAsync(ChatBranchOptions target, ChatActionMode action,

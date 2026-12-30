@@ -109,6 +109,13 @@ public sealed partial class NewChatPage
             }
         }
 
+        internal void ReleaseAdmission(OriginalQuestionNativeAdmission admission)
+        {
+            lock (_gate)
+                if (ReferenceEquals(_admission, admission) && admission.Withdrawn.IsCompleted)
+                    _admission = null;
+        }
+
         internal void Retire()
         {
             OriginalQuestionNativeAdmission? admission;
@@ -332,20 +339,8 @@ public sealed partial class NewChatPage
             // The actual Application capability also enrolls this SAME decision
             // under the original Send. Do not use the permission resolver/ID or
             // reclassify an unknown failure as a retryable refusal.
-            var actual = intent.Cancel
-                ? capability.CancelAsync(intent.Presentation.Observation, admission, linked.Token)
-                : intent.Option is { } option
-                    ? capability.SubmitOptionAsync(intent.Presentation.Observation, admission, option, linked.Token)
-                    : capability.SubmitWrittenAsync(intent.Presentation.Observation, admission,
-                        intent.WrittenText ?? throw new InvalidOperationException("The original question answer is missing."), linked.Token);
-            var decision = await commandOwner.AwaitAsync(actual).ConfigureAwait(false);
-            if (!ReferenceEquals(decision.Observation, intent.Presentation.Observation))
-                throw new InvalidOperationException("The original question decision returned another observation.");
-            if (decision.Disposition == OriginalChatQuestionDecisionDisposition.RefusedBeforeCommit)
-                return ChatQuestionResolution.RefusedBeforeCommit();
-            if (decision.Disposition != (intent.Cancel ? OriginalChatQuestionDecisionDisposition.Cancelled : OriginalChatQuestionDecisionDisposition.Received))
-                throw new InvalidOperationException("The original question decision was not acknowledged.");
-            return ChatQuestionResolution.Acknowledged(decision);
+            var actual = intent.ExecuteAsync(capability, admission, linked.Token);
+            return intent.Resolve(await commandOwner.AwaitAsync(actual).ConfigureAwait(false));
         });
     }
 
@@ -435,7 +430,11 @@ public sealed partial class NewChatPage
         IOriginalChatQuestionNativeAdmission sameAdmission)
     {
         var actual = RequireOriginalQuestionAdmission(registration, sameAdmission);
-        return Dispatcher.UIThread.InvokeAsync(() => ReleaseOriginalQuestionProjection(actual)).GetTask();
+        return Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            ReleaseOriginalQuestionProjection(actual);
+            registration.ReleaseAdmission(actual);
+        }).GetTask();
     }
 
     private void RetireWithdrawnQuestionPresentation()

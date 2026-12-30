@@ -96,7 +96,11 @@ internal sealed class DulcheCommandRunner(ToolOutputArchive archive)
         {
             await Task.WhenAll(stdout, stderr, process.WaitForExitAsync(lifetime.Token)).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested || token.IsCancellationRequested)
+        {
+            // The owner still needs a receipt for this started process. Settle
+            // the actual child below, even if the consumer has stopped reading.
+        }
         finally
         {
             if (!process.HasExited)
@@ -106,13 +110,13 @@ internal sealed class DulcheCommandRunner(ToolOutputArchive archive)
                 await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             }
         }
-        token.ThrowIfCancellationRequested();
+        var cancelled = token.IsCancellationRequested;
         var expired = timeout.IsCancellationRequested;
         var code = process.ExitCode;
-        var result = expired ? $"Timed out after {seconds} seconds" : $"Exit code {code}";
+        var result = cancelled ? "Stopped" : expired ? $"Timed out after {seconds} seconds" : $"Exit code {code}";
         var text = output.Finish();
         return new WorkspaceToolResult(new ToolActivity(Guid.NewGuid(), name.Replace('_', ' '), result,
-            !expired && code == 0, Stopwatch.GetElapsedTime(start), DateTimeOffset.UtcNow)
+            !cancelled && !expired && code == 0, Stopwatch.GetElapsedTime(start), DateTimeOffset.UtcNow)
             { ExitCode = code, OutputExcerpt = text, ArtifactPath = output.Artifact }, result + "\n" + text);
     }
 
@@ -123,6 +127,7 @@ internal sealed class DulcheCommandRunner(ToolOutputArchive archive)
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private StreamWriter? _writer;
         private long _total;
+        private bool _published;
         public string? Artifact => _writer is null ? null : path;
 
         public void Append(string prefix, string text)
@@ -149,8 +154,9 @@ internal sealed class DulcheCommandRunner(ToolOutputArchive archive)
                     _last.Append(safe);
                     if (_last.Length > ToolOutputArchive.Excerpt / 2) _last.Remove(0, _last.Length - ToolOutputArchive.Excerpt / 2);
                 }
-                if (progress is not null && _clock.ElapsedMilliseconds >= 200)
+                if (progress is not null && (!_published || _clock.ElapsedMilliseconds >= 200))
                 {
+                    _published = true;
                     _clock.Restart();
                     var displayed = (_writer is null ? _first : _last).ToString();
                     progress(displayed.Length > 1200 ? displayed[^1200..] : displayed);

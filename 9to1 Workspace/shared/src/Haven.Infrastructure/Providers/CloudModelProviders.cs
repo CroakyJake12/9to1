@@ -526,6 +526,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         if (usage.TryGetProperty("completion_tokens_details", out var completionDetails) && completionDetails.ValueKind == JsonValueKind.Object)
             reasoning = ReadInt64(completionDetails, "reasoning_tokens");
         if (input is null && output is null && cached is null && reasoning is null) return;
+        generation?.ObserveUsage(input, output);
         generation?.Observe(null, output);
         usageCapture.Set(new ProviderUsageSnapshot(Id, model, input, output, cached, reasoning, UsageMeasurementKind.ProviderConfirmed, DateTimeOffset.UtcNow));
     }

@@ -15,7 +15,7 @@ internal static class ChatToolRound
     }
 
     internal static async Task<Completed[]> RunAsync(IReadOnlyList<OllamaToolCall> calls,
-        Func<OllamaToolCall, Task<WorkspaceToolResult>> dispatch, Action<Completed> completed,
+        Func<OllamaToolCall, Task<WorkspaceToolResult>> dispatch, Func<Completed, Task> completed,
         bool allowParallel, CancellationToken token)
     {
         var ordered = new Completed[calls.Count];
@@ -44,23 +44,68 @@ internal static class ChatToolRound
                 var call = calls[index];
                 var result = await dispatch(call).ConfigureAwait(false);
                 ordered[index] = new Completed(call, result);
-                completed(ordered[index]);
+                await completed(ordered[index]).ConfigureAwait(false);
             }
             finally { if (independent) reads.Release(); }
         }
     }
 
-    internal static WorkspaceToolResult Trace(OllamaToolCall call, WorkspaceToolResult result, string basis)
+    internal static async Task CheckpointAsync(IConversationBranchInvocation? branch, ChatMessage input,
+        Guid operation, Guid reply, OllamaToolCall call, WorkspaceToolResult result, bool userVisible = true)
+    {
+        if (branch is null) return;
+        if (branch is not IChatToolJournal journal || reply == Guid.Empty || result.Activity.IsRunning)
+            throw new InvalidOperationException("The current branch cannot retain this tool receipt.");
+        // This is a receipt, not a new execution. A Stop immediately after an
+        // effect must not erase the fact that it completed.
+        using var flush = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var activity = result.Activity with
+        {
+            Title = SensitiveTextRedactor.Redact(result.Activity.Title, 200),
+            Detail = SensitiveTextRedactor.Redact(result.Activity.Detail, 1200),
+            OutputExcerpt = SensitiveTextRedactor.Redact(result.Activity.OutputExcerpt ?? result.Output, ToolOutputArchive.Excerpt),
+            ArgumentSummary = SensitiveTextRedactor.Redact(result.Activity.ArgumentSummary ??
+                JsonSerializer.Serialize(call.Arguments), 1024)
+        };
+        await journal.RecordAsync(input, operation, reply, call.Id, call.Name, activity, userVisible, flush.Token).ConfigureAwait(false);
+    }
+
+    // Output previews stay in the live transcript. Only the final receipt enters the journal.
+    internal static Action<string>? Preview(OllamaToolCall call, Guid id, string basis, Action<ToolActivity>? publish)
+    {
+        if (publish is null) return null;
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        var title = call.Name.Replace('_', ' ');
+        var arguments = SensitiveTextRedactor.Redact(JsonSerializer.Serialize(call.Arguments), 1024);
+        return output => publish(new ToolActivity(id, title, "", false,
+            System.Diagnostics.Stopwatch.GetElapsedTime(start), DateTimeOffset.UtcNow)
+        {
+            IsRunning = true, ArgumentSummary = arguments, PermissionBasis = basis,
+            OutputExcerpt = SensitiveTextRedactor.Redact(output, 1200)
+        });
+    }
+
+    internal static WorkspaceToolResult Trace(OllamaToolCall call, WorkspaceToolResult result, string basis,
+        Guid? invocation = null)
     {
         var activity = result.Activity;
         return result with
         {
             Activity = activity with
             {
+                Id = invocation ?? activity.Id, IsRunning = false,
                 ArgumentSummary = SensitiveTextRedactor.Redact(JsonSerializer.Serialize(call.Arguments), 1024),
                 PermissionBasis = basis, ExitCode = activity.ExitCode ?? result.OriginalProcessResult?.ExitCode,
                 OutputExcerpt = activity.OutputExcerpt ?? SensitiveTextRedactor.Redact(result.Output, ToolOutputArchive.Excerpt)
             }
         };
     }
+}
+
+/// <summary>Implemented by the exact admitted branch. No re-executable command,
+/// original question token or provider continuation is read back from this table.</summary>
+public interface IChatToolJournal
+{
+    Task RecordAsync(ChatMessage input, Guid operation, Guid reply, string? callId,
+        string name, ToolActivity activity, bool userVisible, CancellationToken token);
 }

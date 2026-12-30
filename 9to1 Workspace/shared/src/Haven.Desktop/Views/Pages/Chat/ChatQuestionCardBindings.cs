@@ -24,6 +24,25 @@ internal sealed class ChatQuestionDecisionIntent(ChatQuestionPresentation presen
     internal bool Cancel { get; } = cancel;
     internal OriginalChatQuestionOptionObservation? Option { get; } = option;
     internal string? WrittenText { get; } = writtenText;
+
+    internal Task<OriginalChatQuestionDecisionReceipt> ExecuteAsync(OriginalChatQuestionPresentationCapability capability,
+        object owner, CancellationToken token) => Cancel
+            ? capability.CancelAsync(Presentation.Observation, owner, token)
+            : Option is { } chosen
+                ? capability.SubmitOptionAsync(Presentation.Observation, owner, chosen, token)
+                : capability.SubmitWrittenAsync(Presentation.Observation, owner,
+                    WrittenText ?? throw new InvalidOperationException("The original answer is missing."), token);
+
+    internal ChatQuestionResolution Resolve(OriginalChatQuestionDecisionReceipt decision)
+    {
+        if (!ReferenceEquals(decision.Observation, Presentation.Observation))
+            throw new InvalidOperationException("The original question decision returned another observation.");
+        if (decision.Disposition == OriginalChatQuestionDecisionDisposition.RefusedBeforeCommit)
+            return ChatQuestionResolution.RefusedBeforeCommit();
+        if (decision.Disposition != (Cancel ? OriginalChatQuestionDecisionDisposition.Cancelled : OriginalChatQuestionDecisionDisposition.Received))
+            throw new InvalidOperationException("The original question decision was not acknowledged.");
+        return ChatQuestionResolution.Acknowledged(decision);
+    }
 }
 
 /// <summary>The native source either returns the actual source-issued decision receipt
@@ -37,10 +56,8 @@ internal sealed class ChatQuestionResolution
     internal static ChatQuestionResolution RefusedBeforeCommit() => new(null);
 }
 
-/// <summary>Native local draft/selection and exact row action binding. There is no
-/// actual question source or response hook in this change. A future source returns
-/// success only for an acknowledged receipt and a typed refusal only before commitment;
-/// unknown write/owner failures must not be presented as safe retry.</summary>
+/// <summary>Local draft and option bindings. Only an explicit decision from
+/// the original, still-visible row may submit an answer.</summary>
 internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
 {
     private sealed class OptionRow(QuestionRow owner, OriginalChatQuestionOptionObservation option)

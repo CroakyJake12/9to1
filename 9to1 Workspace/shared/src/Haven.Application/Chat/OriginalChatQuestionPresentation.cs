@@ -72,7 +72,7 @@ public sealed class OriginalChatQuestionDecisionReceipt
 public sealed class OriginalChatQuestionPresentationCapability
 {
     private readonly OriginalUserChoice _original;
-    private readonly ChatOrdinaryOriginalInvocation _originalOwner;
+    private readonly IQuestionTurnOwner _originalOwner;
     private readonly object _nativeOwnerReceipt;
     private readonly Func<object, OriginalChatQuestionObservation, CancellationToken, Task<OriginalUserChoiceAdmission>> _validateNativeOwner;
     private readonly object _decisionGate = new();

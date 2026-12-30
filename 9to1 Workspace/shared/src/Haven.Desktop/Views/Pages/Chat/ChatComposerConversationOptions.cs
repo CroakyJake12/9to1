@@ -120,7 +120,7 @@ public sealed partial class ChatComposerBindings
                     _ => "Basic actions"
                 };
                 return true;
-            case "Composer.HasConversationOptions": value = _source.ConversationActions?.Current is not null; return true;
+            case "Composer.HasConversationOptions": value = _source is not ChatSpaceComposerSource && _source.ConversationActions?.Current is not null; return true;
             case "Composer.TemporaryLabel": value = _source.ConversationActions?.Current?.IsTemporary == true ? "Temporary · On" : "Temporary · Off"; return true;
             case "Composer.IsTemporary": value = _source.ConversationActions?.Current?.IsTemporary == true; return true;
             case "Composer.CanChangeTemporary": value = HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true; return true;
@@ -163,7 +163,10 @@ public sealed partial class ChatComposerBindings
                 try
                 {
                     if (_settingsOpen && generation == _optionsGeneration && ReferenceEquals(owner, _optionsConversationOwner))
+                    {
+                        _returnToDraft = true;
                         DismissOptions(restoreFocus: true);
+                    }
                 }
                 catch (Exception error) { failures.Add(error); }
                 try { await admitted.ConfigureAwait(false); }

@@ -45,7 +45,16 @@ public static class ChatTranscriptMetadata
     {
         ArgumentNullException.ThrowIfNull(previous);
         ArgumentNullException.ThrowIfNull(actual);
-        return previous.Where(item => item.Id != actual.Id).Append(actual).ToArray();
+        // A new output chunk must never reorder concurrent actions or reopen a finished one.
+        for (var i = 0; i < previous.Count; i++)
+        {
+            if (previous[i].Id != actual.Id) continue;
+            if (actual.IsRunning && !previous[i].IsRunning) return previous;
+            var revised = previous.ToArray();
+            revised[i] = actual;
+            return revised;
+        }
+        return [.. previous, actual];
     }
 
     public static ChatMessage AppendToolActivity(ChatMessage message, ToolActivity actual)

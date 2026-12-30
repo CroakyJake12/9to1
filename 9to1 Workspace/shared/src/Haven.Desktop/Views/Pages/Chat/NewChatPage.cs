@@ -68,6 +68,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private readonly TaskAttachmentContext _taskAttachments = new();
     private readonly Dictionary<Guid, Guid> _progressOperations = [];
     private (long Generation, ChatAssistantUpdates Batch)? _liveAssistantUpdates;
+    private (Guid Reply, ChatProgressClock Clock)? _liveBudget;
     private readonly Dictionary<Guid, long> _thinkingStartTick = [];
     private readonly Dictionary<Guid, long> _thinkingEndTick = [];
     private readonly Dictionary<(Guid MessageId, int SurfaceIndex), ChatGenUiSurfaceMount> _generatedSurfaces = [];
@@ -2855,6 +2856,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 break;
             case ChatStreamEventKind.AssistantStarted when streamEvent.MessageId is { } assistantId:
                 _liveAssistantUpdates = null;
+                _liveBudget = streamEvent.DisplayProgress is { } clock ? (assistantId, clock) : null;
                 _streamingMessages.Add(assistantId);
                 _thinkingStartTick[assistantId] = Environment.TickCount64;
                 _thinkingEndTick.Remove(assistantId);
@@ -3196,6 +3198,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
             progress = _stoppedResponses.Contains(message.Id) ? new("Response stopped", null, null) :
                 ChatProgressText.ForMessage(message, live, isStreaming, elapsed);
+            if (isStreaming && _liveBudget is { } meter && meter.Reply == message.Id)
+                progress = progress with { Usage = meter.Clock.Usage };
             if (isStreaming && _liveAssistantUpdates is { } currentUpdates && currentUpdates.Generation == _originalPresentationGeneration &&
                 currentUpdates.Batch.MessageId == message.Id &&
                 _progressOperations.TryGetValue(message.Id, out var ownerId) && currentUpdates.Batch.OperationId == ownerId)
@@ -3884,6 +3888,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // Reassert the model-availability dimension the safety publish just ignored.
         PublishOriginalModelGateVisual();
         _streamingMessages.Clear();
+        _liveBudget = null;
         _progressOperations.Clear();
         _liveAssistantUpdates = null;
         _stoppedResponses.Clear();

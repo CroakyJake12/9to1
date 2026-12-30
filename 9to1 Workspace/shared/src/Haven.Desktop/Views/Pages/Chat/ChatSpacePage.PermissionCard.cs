@@ -35,6 +35,8 @@ public sealed partial class ChatSpacePage
                 _teamPermissionPresentation = new(card.RequestId, card.Title, card.Explanation, card.Actions,
                     card.CanRespond, new TeamPermissionOwner(card, navigation, generation));
         }
+        if (_teamQuestion is { } question && CurrentTeamQuestion() is null)
+            WithdrawTeamQuestion(question);
         _permissionCard.Refresh();
     }
 

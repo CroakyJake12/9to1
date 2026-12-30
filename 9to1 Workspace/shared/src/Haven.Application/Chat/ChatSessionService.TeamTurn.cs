@@ -80,7 +80,7 @@ public sealed partial class ChatSessionService
             }
             if (policy?.Snapshot.Policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Agent) == true)
                 throw new InvalidOperationException("This Space does not allow agent conversations.");
-            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch);
+            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources);
             return await SendCollaborativeCoreAsync(conversation, current.Conversation, prompt, selectedModel, effort,
                 grant, recipients, directedToAllAgents, options, null, capabilities, filePermission, commandPermission,
                 browserPermission, token, team).ConfigureAwait(false);
@@ -165,9 +165,11 @@ public sealed partial class ChatSessionService
     /// input share one branch handle. No role can change the selected branch or team.</summary>
     private sealed class TeamExecution(ChatSessionService owner, ChatTeamTurn turn, ChatTeamRoster roster,
         ModelDescriptor defaultModel, GenerationOptions options, OriginalSpacePolicyBinding? policy,
-        IConversationAdmittedChatInputInvocation branch) : IDisposable
+        IConversationAdmittedChatInputInvocation branch, CloudflareOriginalTaskLedger sources) : IDisposable
     {
         internal ChatTeamTurn Turn => turn;
+        internal CloudflareOriginalTaskLedger Sources => sources;
+        internal PersistedChatInputReceipt? Receipt { get; private set; }
         internal ChatTeamRoster Roster => roster;
         internal ChatBranchAttachmentGuard? Files => options.OriginalPrivateContext as ChatBranchAttachmentGuard;
         internal OriginalSpacePolicyBinding? Policy => policy;
@@ -190,7 +192,7 @@ public sealed partial class ChatSessionService
         private readonly record struct ReplyKey(Guid InputId, Guid BranchId, Guid TeamId, long Revision,
             string Participant, string? TaskId, string Trigger);
         private sealed record Measurement(Guid Operation, int Round, ChatStageDuration[] Stages, double? Rate,
-            ChatAssistantUpdates? Updates);
+            ChatAssistantUpdates? Updates, ChatContextUsage? Context);
         private readonly ConcurrentDictionary<ReplyKey, Measurement?> _measurements = new();
         private string? _inputTrigger;
 
@@ -235,7 +237,7 @@ public sealed partial class ChatSessionService
             // Ambiguous observations and already consumed keys remain unusable
             // for this turn. Never guess a run from the participant or sequence.
             var measurement = new Measurement(snapshot.OperationId, request.Round,
-                ChatStageDuration.Capture(snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond, updates);
+                ChatStageDuration.Capture(snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond, updates, rate.Context);
             _measurements.AddOrUpdate(key, measurement, static (_, _) => null);
         }
 
@@ -255,6 +257,7 @@ public sealed partial class ChatSessionService
                 updates.AppendTo(metadata);
             metadata["stages"] = JsonSerializer.SerializeToNode(observation.Stages);
             if (observation.Rate is > 0) metadata["tokensPerSecond"] = observation.Rate.Value;
+            if (observation.Context is { } usage) metadata["contextUsage"] = JsonSerializer.SerializeToNode(usage);
         }
 
         private readonly ConcurrentDictionary<string, Guid> _replyIds = new(StringComparer.Ordinal);
@@ -352,6 +355,7 @@ public sealed partial class ChatSessionService
                 if (!ReferenceEquals(message, receipt.Message) || turn.Coordination.BranchId != receipt.BranchId ||
                     receipt.TurnId == Guid.Empty || !turn.AttachmentIds.SequenceEqual(receipt.AttachmentIds))
                     throw new InvalidOperationException("The saved team input did not match the submitted message.");
+                Receipt = receipt;
                 _input = message;
                 _inputTrigger = trigger.MessageId;
                 Files?.Accept(message);
@@ -361,7 +365,7 @@ public sealed partial class ChatSessionService
                 // content are never promoted to general history.
                 var prior = await branch.GetContextMessagesAsync(token).ConfigureAwait(false);
                 History = ChatContextWindow.Build(prior.TakeWhile(item => item.Id != message.Id).ToArray(),
-                    Math.Clamp(options.ContextLimit, 1, ChatContextWindow.DefaultCharacterBudget));
+                    (int)Math.Clamp(4L * options.ContextLimit, 1L, 4_194_304L));
                 return;
             }
             await branch.AddMessageAsync(message, token).ConfigureAwait(false);

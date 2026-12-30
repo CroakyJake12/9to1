@@ -86,6 +86,9 @@ internal sealed partial class SpacesBrowseAppContentSession
             _address = TeamConversationAddress(route.Space.Id, conversationId);
             publishedEpoch = _routeEpoch;
         }
+        // The host now recognises the exact conversation. An earlier observation
+        // during Activate or Navigate would ask Home to validate the previous route.
+        route.Page.ObserveTeamPolicy();
         _spacesPage?.NotifyNavigationPublished();
         PublishStateChanged();
         return publishedEpoch;

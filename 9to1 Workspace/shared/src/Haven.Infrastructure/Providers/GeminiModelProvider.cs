@@ -151,7 +151,11 @@ public sealed class GeminiModelProvider(
             var text = channel.Append(ReadText(document.RootElement));
             if (text.Length > 0) yield return text;
         }
-        if (lastUsage is not null) usageCapture.Set(lastUsage);
+        if (lastUsage is not null)
+        {
+            request.GenerationRate?.ObserveUsage(lastUsage.InputTokens, lastUsage.OutputTokens);
+            usageCapture.Set(lastUsage);
+        }
     }
 
     /// <summary>
@@ -167,7 +171,11 @@ public sealed class GeminiModelProvider(
             cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-        if (ReadUsage(document.RootElement, request.Model) is { } usage) usageCapture.Set(usage);
+        if (ReadUsage(document.RootElement, request.Model) is { } usage)
+        {
+            request.GenerationRate?.ObserveUsage(usage.InputTokens, usage.OutputTokens);
+            usageCapture.Set(usage);
+        }
         return PublicAssistantChannel.Filter(ReadText(document.RootElement));
     }
 
@@ -184,7 +192,11 @@ public sealed class GeminiModelProvider(
             cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-        if (ReadUsage(document.RootElement, request.Model) is { } usage) usageCapture.Set(usage);
+        if (ReadUsage(document.RootElement, request.Model) is { } usage)
+        {
+            request.GenerationRate?.ObserveUsage(usage.InputTokens, usage.OutputTokens);
+            usageCapture.Set(usage);
+        }
 
         var calls = new List<OllamaToolCall>();
         foreach (var part in EnumerateCandidateParts(document.RootElement))

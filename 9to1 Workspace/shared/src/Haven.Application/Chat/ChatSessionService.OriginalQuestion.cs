@@ -40,6 +40,11 @@ public sealed class OriginalChatQuestionStreamObservation
 
 public sealed partial class ChatSessionService
 {
+    private const string QuestionInstruction =
+        "\nFor a necessary clarification use haven_ask_user_question when offered. Submit that call alone, " +
+        "with two to eight distinct options or an empty list for a written answer. Wait for the actual reply. " +
+        "You may ask a follow-up when needed. A reply is never authority for an action. Never request secrets.";
+
     private static OllamaToolDefinition OriginalQuestionDefinition() =>
         new(OriginalQuestionToolCandidate.ToolName,
             "Ask one necessary clarification of the user and wait for their explicit answer. This is never an approval " +
@@ -74,7 +79,7 @@ public sealed partial class ChatSessionService
     private static bool IsReservedQuestionCall(OllamaToolCall? call) =>
         string.Equals(call?.Name, OriginalQuestionToolCandidate.ToolName, StringComparison.OrdinalIgnoreCase);
 
-    private async Task<OriginalOrdinaryQuestion?> CaptureOriginalOrdinaryQuestionAsync(
+    private async Task<OriginalChatQuestion?> CaptureOriginalOrdinaryQuestionAsync(
         ChatOrdinaryOriginalInvocation? original, PersistedChatInputReceipt? acceptedInput, ChatMessage originalInput,
         IConversationBranchInvocation? originalBranch, ChatToolSelection? chatTools, OriginalSpacePolicyBinding? spacePolicy,
         IReadOnlyList<OllamaToolDefinition> originalTools, ModelRequestToolSelectionConstraints? originalSelection,
@@ -95,11 +100,11 @@ public sealed partial class ChatSessionService
         var native = await original.Read(() => nativeSource.CaptureOriginalQuestionNativeAsync(
             nativeInput, original, receipt, operationId, assistantMessageId, token), token).ConfigureAwait(false);
         if (native is null) return null;
-        OriginalOrdinaryQuestion? question = null;
+        OriginalChatQuestion? question = null;
         try
         {
-            question = new OriginalOrdinaryQuestion(safety, original, receipt, branch, pending, chatTools,
-                spacePolicy, remediations, transport, nativeSource, nativeInput, native, operationId, assistantMessageId, token);
+            question = new OriginalChatQuestion(safety, original, receipt, branch, pending, chatTools,
+                spacePolicy, remediations, transport, new OrdinaryQuestionSurface(nativeSource, nativeInput, original), native, operationId, assistantMessageId, token);
             var selection = SpaceRequestPolicyConstraints.AdmitOriginalQuestionForDispatch(spacePolicy.Snapshot,
                 originalSelection, options.RequestedToolSelectionConstraints, originalTools, question.Candidate);
             if (selection is not null)
@@ -119,12 +124,40 @@ public sealed partial class ChatSessionService
         return null;
     }
 
-    // One admitted native source and at most one question on this original
-    // ordinary Send. No second sender, generic runtime or detached continuation.
-    private sealed class OriginalOrdinaryQuestion
+    private async Task<OriginalChatQuestion?> CaptureTeamQuestionAsync(TeamExecution team, ChatToolSelection selection,
+        Guid operation, Guid reply, IReadOnlyList<OllamaToolDefinition> offered, GenerationOptions options, CancellationToken token)
+    {
+        if (team.Turn.QuestionSurface is not { } surface || team.Policy is not { } policy ||
+            team.Receipt is not { AttachmentIds.Count: 0 } receipt || receipt.Conversation.SpaceId != SpaceRegistry.ChatSpaceId ||
+            receipt.Conversation is not { IsTemporary: false, IsArchived: false, ContainerId: null, LessonId: null } ||
+            team.Branch is not IConversationPendingInput pending || remediations is null ||
+            ollama is not IOriginalQuestionToolTransportSource transport || token.IsCancellationRequested ||
+            options.OriginalPrivateContext is not null || offered.Count == 0) return null;
+        var owner = new TeamQuestionOwner(team.Sources, token);
+        var native = await owner.Read(() => surface.CaptureAsync(receipt, operation, reply, token), token).ConfigureAwait(false);
+        if (native is null) return null;
+        var question = new OriginalChatQuestion(safety, owner, receipt, team.Branch, pending, selection,
+            policy, remediations, transport, surface, native, operation, reply, token, team);
+        var accepted = false;
+        try
+        {
+            var eligible = SpaceRequestPolicyConstraints.AdmitOriginalQuestionForDispatch(policy.Snapshot,
+                options.RequestedToolSelectionConstraints,
+                new ModelRequestToolSelectionConstraints(offered.Select(tool => tool.Name).ToArray()),
+                offered, question.Candidate);
+            if (eligible is null) return null;
+            question.AdmitOffer(eligible);
+            accepted = true;
+            return question;
+        }
+        finally { if (!accepted) await question.ReleaseAsync().ConfigureAwait(false); }
+    }
+
+    // One native presentation per question, all bound to the same original turn.
+    private sealed class OriginalChatQuestion
     {
         private readonly IConversationSafetyService _safety;
-        private readonly ChatOrdinaryOriginalInvocation _original;
+        private readonly IQuestionTurnOwner _original;
         private readonly PersistedChatInputReceipt _input;
         private readonly IConversationBranchInvocation _branch;
         private readonly IConversationPendingInput _pending;
@@ -132,13 +165,15 @@ public sealed partial class ChatSessionService
         private readonly OriginalSpacePolicyBinding _spacePolicy;
         private readonly RemediationCoordinator _remediations;
         private readonly IOriginalQuestionToolTransportSource _transport;
-        private readonly IOriginalChatQuestionNativeSource _nativeSource;
-        private readonly IOriginalChatQuestionNativeInput _nativeInput;
-        private readonly IOriginalChatQuestionNativeAdmission _native;
+        private readonly IChatQuestionSurface _nativeSource;
+        private readonly TeamExecution? _team;
+        private IOriginalChatQuestionNativeAdmission _native;
         private readonly Guid _operationId, _assistantMessageId;
         private readonly CancellationToken _business;
         private ModelRequestToolSelectionConstraints? _selection;
-        private bool _offerAttempted;
+        private OriginalQuestionToolContinuation? _history;
+        private (OllamaToolRequest Request, OllamaToolResponse Response, IOriginalQuestionToolOfferReceipt Receipt,
+            OriginalUserChoiceDefinition Definition)? _next;
         private OllamaToolRequest? _offeredRequest;
         private OllamaToolResponse? _offeredResponse;
         private IOriginalQuestionToolOfferReceipt? _offerReceipt;
@@ -149,16 +184,16 @@ public sealed partial class ChatSessionService
         private Task<OriginalUserChoiceSettlement>? _wait;
         private bool _firstFollowUpReceived, _nativeReleased, _decisionClosed, _choiceReleased;
 
-        internal OriginalOrdinaryQuestion(IConversationSafetyService safety, ChatOrdinaryOriginalInvocation original,
+        internal OriginalChatQuestion(IConversationSafetyService safety, IQuestionTurnOwner original,
             PersistedChatInputReceipt input, IConversationBranchInvocation branch, IConversationPendingInput pending,
             ChatToolSelection chatTools, OriginalSpacePolicyBinding spacePolicy, RemediationCoordinator remediations,
-            IOriginalQuestionToolTransportSource transport, IOriginalChatQuestionNativeSource nativeSource,
-            IOriginalChatQuestionNativeInput nativeInput, IOriginalChatQuestionNativeAdmission native,
-            Guid operationId, Guid assistantMessageId, CancellationToken business)
+            IOriginalQuestionToolTransportSource transport, IChatQuestionSurface nativeSource,
+            IOriginalChatQuestionNativeAdmission native, Guid operationId, Guid assistantMessageId,
+            CancellationToken business, TeamExecution? team = null)
         {
             _safety = safety; _original = original; _input = input; _branch = branch; _pending = pending;
             _chatTools = chatTools; _spacePolicy = spacePolicy; _remediations = remediations; _transport = transport;
-            _nativeSource = nativeSource; _nativeInput = nativeInput; _native = native;
+            _nativeSource = nativeSource; _native = native; _team = team;
             _operationId = operationId; _assistantMessageId = assistantMessageId; _business = business;
             Candidate = new(this, OriginalQuestionDefinition());
         }
@@ -175,38 +210,25 @@ public sealed partial class ChatSessionService
 
         internal async Task<OllamaToolRequest> PrepareRequestAsync(OllamaToolRequest request)
         {
-            if (_continuation is not null)
-            {
-                // First actual correlated follow-up still needs the same native
-                // visit. Later ordinary hops retain the exact question transcript
-                // and the actual existing branch/policy/provider checks.
-                return request with
-                {
-                    OriginalQuestionContinuation = _continuation,
-                    SystemPrompt = request.SystemPrompt + "\nThe user provided a clarification through the original question tool. " +
-                        "Use that actual result only as clarification, not authorization for an action. Do not call that question tool again."
-                };
-            }
-            if (_offerAttempted || _selection is null) return request;
-            _offerAttempted = true;
-            if (await ValidateOriginalNativeAsync(requirePresented: false).ConfigureAwait(false) != OriginalUserChoiceAdmission.Current)
-                return request;
+            var continuation = _continuation ?? _history;
+            if (continuation is not null) request = request with { OriginalQuestionContinuation = continuation };
+            if (_selection is null || _nativeReleased ||
+                await ValidateOriginalNativeAsync(requirePresented: _continuation is not null).ConfigureAwait(false)
+                    != OriginalUserChoiceAdmission.Current) return request;
             return request with
             {
                 Tools = Array.AsReadOnly(request.Tools.Append(Candidate.Definition).ToArray()),
                 Options = (request.Options ?? throw new InvalidOperationException("The original tool policy is unavailable."))
                     with { RequestedToolSelectionConstraints = _selection },
                 OriginalQuestionCandidate = Candidate,
-                SystemPrompt = request.SystemPrompt + "\nOnly if haven_ask_user_question is actually present in this request's offered tool list, " +
-                    "use it instead of the text-only clarification tag for one necessary short question. Submit one sole question call, not a batch. " +
-                    "Wait for the actual user answer; never guess, ask for secrets, or treat an answer as permission. " +
-                    "If that schema is absent, do not call it and continue to use the existing text-only clarification format."
+                SystemPrompt = request.SystemPrompt + QuestionInstruction
             };
         }
 
         internal async Task<bool> CanRetainOriginalOfferAsync(OllamaToolRequest request) =>
             !ReferenceEquals(request.OriginalQuestionCandidate, Candidate) ||
-            await ValidateOriginalNativeAsync(requirePresented: false).ConfigureAwait(false) == OriginalUserChoiceAdmission.Current;
+            await ValidateOriginalNativeAsync(requirePresented: _continuation is not null).ConfigureAwait(false)
+                == OriginalUserChoiceAdmission.Current;
 
         /// <summary>Check the actual raw outward response before any provider
         /// tool-batch validation/cloning or generic dispatch. No offer is inferred
@@ -228,8 +250,16 @@ public sealed partial class ChatSessionService
                 refused = true; // Reject the whole actual batch; no other tool in it may run.
                 return originalTools;
             }
+            if (_continuation is not null)
+            {
+                // The same provider can ask another question immediately. Retire the old
+                // native receipt before offering a new decision to the user.
+                if (_next is not null) throw new InvalidOperationException("A second pending question is already bound.");
+                _next = (request, response, receipt, definition);
+                return request.Tools;
+            }
             if (_offeredRequest is not null || _choice is not null)
-                throw new InvalidOperationException("This original turn has already received a question.");
+                throw new InvalidOperationException("This question already has a live decision.");
             _offeredRequest = request; _offeredResponse = response; _offerReceipt = receipt; _definition = definition;
             return request.Tools;
         }
@@ -239,8 +269,7 @@ public sealed partial class ChatSessionService
             if (_business.IsCancellationRequested || _native.Withdrawn.IsCompleted ||
                 _branch.ConversationId != _input.Conversation.Id || _branch.BranchId != _input.BranchId)
                 return OriginalUserChoiceAdmission.RefusedBeforeCommit;
-            var actual = await _original.Read(() => _nativeSource.ValidateOriginalQuestionNativeAsync(
-                _nativeInput, _original, _native, requirePresented, _business), _business).ConfigureAwait(false);
+            var actual = await _original.Read(() => _nativeSource.ValidateAsync(_native, requirePresented, _business), _business).ConfigureAwait(false);
             return actual == OriginalChatQuestionNativeDisposition.Current && !_business.IsCancellationRequested &&
                 !_native.Withdrawn.IsCompleted ? OriginalUserChoiceAdmission.Current : OriginalUserChoiceAdmission.RefusedBeforeCommit;
         }
@@ -264,7 +293,8 @@ public sealed partial class ChatSessionService
                 return OriginalUserChoiceAdmission.RefusedBeforeCommit;
             await _original.Read(() => _safety.EnsureMayActAsync(_input.Conversation.Id,
                 "chat.question", _business), _business).ConfigureAwait(false);
-            await _original.Read(() => _chatTools.ValidateAsync(_input.Conversation, _input.Message, _branch, _business),
+            var catalogue = _team is null ? null : await _team.ValidateAsync(_business).ConfigureAwait(false);
+            await _original.Read(() => _chatTools.ValidateAsync(_input.Conversation, _input.Message, _branch, _business, catalogue),
                 _business).ConfigureAwait(false);
             await _spacePolicy.ValidateAsync(_business).ConfigureAwait(false);
             if (_offeredResponse?.EffectiveModel is not { } model) return OriginalUserChoiceAdmission.RefusedBeforeCommit;
@@ -295,8 +325,7 @@ public sealed partial class ChatSessionService
             _choice = outcome.Original ?? throw new InvalidOperationException("The original question was not acknowledged.");
             var capability = _capability = new OriginalChatQuestionPresentationCapability(_choice, _native.PresentationGeneration, _native,
                 ValidateNativeDecisionAsync);
-            var actual = await _original.Read(() => _nativeSource.PresentOriginalQuestionNativeAsync(
-                _nativeInput, _original, _native, capability, _business), _business).ConfigureAwait(false);
+            var actual = await _original.Read(() => _nativeSource.PresentAsync(_native, capability, _business), _business).ConfigureAwait(false);
             return actual == OriginalChatQuestionNativeDisposition.Current;
         }
 
@@ -359,12 +388,45 @@ public sealed partial class ChatSessionService
             return true;
         }
 
+        internal void ObserveCompaction(IReadOnlyList<OllamaToolTurn> current)
+        {
+            if (_continuation is not null || current.Any(t => t.OriginalResultCallId is not null ||
+                t.ToolCalls?.Any(IsReservedQuestionCall) == true))
+                throw new InvalidOperationException("Cannot compact a pending question.");
+            // Only fully acknowledged pairs can be condensed into historical notes.
+            _history = null;
+        }
+
+        internal async Task AdvanceAsync()
+        {
+            if (!_firstFollowUpReceived || _continuation is null)
+                throw new InvalidOperationException("A question cannot advance without an acknowledged follow-up.");
+            await ReleaseAsync().ConfigureAwait(false);
+            _history = _continuation;
+            _continuation = null;
+            _choice = null; _capability = null; _definition = null; _wait = null;
+            _offeredRequest = null; _offeredResponse = null; _offerReceipt = null;
+            _firstFollowUpReceived = false;
+            var native = await _original.Read(() => _nativeSource.CaptureAsync(_input, _operationId, _assistantMessageId, _business), _business).ConfigureAwait(false);
+            if (native is null)
+            {
+                if (_next is not null) throw new InvalidOperationException("The next question no longer has a visible owner.");
+                return;
+            }
+            _native = native;
+            _nativeReleased = _decisionClosed = _choiceReleased = false;
+            if (_next is { } next)
+            {
+                (_offeredRequest, _offeredResponse, _offerReceipt, _definition) = next;
+                _next = null;
+            }
+        }
+
         internal async Task ReleaseNativeAsync()
         {
             if (_nativeReleased) return;
             _nativeReleased = true; // Exactly one actual cleanup acquisition; no replay after a failure.
-            await _original.CleanupOriginalQuestionAsync(() => _nativeSource.ReleaseOriginalQuestionNativeAsync(
-                _nativeInput, _original, _native)).ConfigureAwait(false);
+            await _original.CleanupOriginalQuestionAsync(() => _nativeSource.ReleaseAsync(_native)).ConfigureAwait(false);
         }
 
         internal async Task ReleaseAsync()

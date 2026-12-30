@@ -133,7 +133,7 @@ internal sealed class OriginalUserChoice
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal OriginalUserChoice(RemediationCoordinator issuer, RemediationRequest request,
-        ChatOrdinaryOriginalInvocation originalOwner, PersistedChatInputReceipt originalInput, IConversationPendingInput originalBranch,
+        IQuestionTurnOwner originalOwner, PersistedChatInputReceipt originalInput, IConversationPendingInput originalBranch,
         string providerCallId, OriginalUserChoiceDefinition definition,
         Func<IConversationPendingInput, PersistedChatInputReceipt, CancellationToken, Task<OriginalUserChoiceAdmission>> validateOriginalOwner,
         CancellationToken originalCancellation)
@@ -171,7 +171,7 @@ internal sealed class OriginalUserChoice
 
     internal RemediationCoordinator Issuer { get; }
     internal RemediationRequest Request { get; }
-    internal ChatOrdinaryOriginalInvocation OriginalOwner { get; }
+    internal IQuestionTurnOwner OriginalOwner { get; }
     internal PersistedChatInputReceipt OriginalInput { get; }
     internal IConversationPendingInput OriginalBranch { get; }
     internal string ProviderCallId { get; }

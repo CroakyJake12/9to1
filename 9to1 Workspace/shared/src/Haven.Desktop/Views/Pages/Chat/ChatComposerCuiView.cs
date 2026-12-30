@@ -179,6 +179,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         ? _draftResponseMode : _source.ResponseMode;
     internal event Action<bool>? OptionsVisibilityChanged;
     private bool _optionsDismissRestoresFocus;
+    private bool _returnToDraft;
     private bool _emojiOpen;
     private EmojiCatalogueSource _emojiGroup = EmojiCatalogueSource.Groups[0];
     private bool _focused;
@@ -232,7 +233,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (stopFirst) actions.Add(Item("stop", "composer.stop", _source.StopAccessibleName, "stop", _source.StopTooltip));
         var queued = Item("queue", "composer.queue", "Queue", "queue", "Keep this message for the next turn");
         if (preferQueue) actions.Add(queued);
-        if (steer) actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Send this instruction to the current task"));
+        if (steer) actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Use this instruction at the next tool boundary"));
         if (queue && !preferQueue) actions.Add(queued);
         if (canStop && !stopFirst) actions.Add(Item("stop", "composer.stop", _source.StopAccessibleName, "stop", _source.StopTooltip));
         if (!_source.IsSafetyLocked && _source.CanEnterVoice)
@@ -374,7 +375,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.HasFileDropNotice": value = CurrentFileNotice.Length > 0; return true;
             case "Composer.IsAttachOpen": value = _source.IsAttachOpen; return true;
             case "Composer.HasSettings": value = _source.HasSettings && !_floatingOptionsEntryPoint; return true;
-            case "Composer.HasPermissionSummary": value = _source.HasSettings && _floatingOptionsEntryPoint; return true;
+            case "Composer.HasPermissionSummary": value = _source.HasSettings &&
+                (_floatingOptionsEntryPoint || _source.ConversationActions?.Current?.SupportsApprovalPolicy == true); return true;
             case "Composer.ShowPermissionSummaryText": value = !_compactPermissionSummary; return true;
             case "Composer.PermissionSummaryAccessibleName":
                 TryGetConversationOptionValue("Composer.PermissionLabel", out var permissionLabel);
@@ -683,6 +685,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private async ValueTask OpenOptionsAsync(bool permissions = false)
     {
         var generation = ++_optionsGeneration;
+        _returnToDraft = false;
         OptionsOpenedFromPermissions = permissions;
         _optionsDismissRestoresFocus = false;
         _openingActionMode = _draftActionMode = _source.ActionMode;
@@ -735,7 +738,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         if (_settingsOpen && (!_source.HasSettings || !Equals(_optionsTarget, _source.ActionIdentity) ||
             (_savingOptionsGeneration != _optionsGeneration && !SameOptions) ||
-            (HasApprovalMenu && _openingApproval is not null && _openingApproval != _optionsConversationOwner?.Current?.ApprovalPolicy)))
+            // A synchronous policy write can publish the new value before the
+            // command returns its task. Let that command close its own popup.
+            (HasApprovalMenu && Volatile.Read(ref _activeConversationOption) == 0 &&
+                _openingApproval is not null && _openingApproval != _optionsConversationOwner?.Current?.ApprovalPolicy)))
             DismissOptions();
         else
             Refresh();
@@ -758,6 +764,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         "Changes apply to this branch after you save.");
 
     internal long OptionsGeneration => _optionsGeneration;
+
+    internal bool ConsumeDraftFocus()
+    {
+        var restore = _returnToDraft;
+        _returnToDraft = false;
+        return restore;
+    }
 
     internal bool ConsumeOptionsFocusRestoration()
     {
@@ -1464,12 +1477,33 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             // Explicit X/Save/Escape owns focus restoration even if hiding the authored
             // panel has already returned focus elsewhere. Outside clicks keep their target.
             var explicitClose = _bindings.ConsumeOptionsFocusRestoration();
+            var returnToDraft = _bindings.ConsumeDraftFocus();
             var preserveFocus = !explicitClose && ChatConversationToolsCuiView.HasActionableOutsideFocus(owner, panel);
             Reclaim();
             if (!_closing && !preserveFocus && _optionsPopup is null &&
                 _bindings.OptionsGeneration == openingGeneration && Equals(_bindings.Source.ActionIdentity, openingContext) &&
                 anchor.IsEffectivelyVisible && anchor.IsAttachedToVisualTree() && owner is not Window { IsActive: false })
-                anchor.Focus(NavigationMethod.Unspecified);
+            {
+                if (returnToDraft)
+                {
+                    // Relayout may replace the anchor with another instance of
+                    // the same authored permissions button. The registered panel
+                    // can also own the initial focus while its portal closes.
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_closing || _optionsPopup is not null || _bindings.OptionsGeneration != openingGeneration ||
+                            !Equals(_bindings.Source.ActionIdentity, openingContext) || owner is Window { IsActive: false }) return;
+                        var focused = owner.FocusManager?.GetFocusedElement();
+                        if (focused is Control control && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible &&
+                            !ReferenceEquals(control, anchor) && !ReferenceEquals(control, FindComposerTextBox()) &&
+                            !control.GetVisualAncestors().Any(v => ReferenceEquals(v, panel)) &&
+                            !(AutomationProperties.GetAutomationId(control) == "permissions-button" &&
+                              control.GetVisualAncestors().Any(v => ReferenceEquals(v, this)))) return;
+                        _input.Focus();
+                    }, DispatcherPriority.Background);
+                }
+                else anchor.Focus(NavigationMethod.Unspecified);
+            }
         }
         try
         {

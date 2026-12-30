@@ -65,11 +65,13 @@ internal static class TeamChatPageFactory
             : new AssistantTeamsPanel(collaborativeTeams, catalogueReader, conversationId);
         try
         {
-            return new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
+            var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversationId,
                 clipboard: services.GetService<IPlatformShellService>(), avatarResolver: ResolveChatSpaceAvatar,
                 collaborativeRoster: null,
                 teamEditor: teamEditor, remediations: services.GetService<RemediationCoordinator>(),
                 catalogueReader: catalogueReader);
+            page.SetApprovalOwner(sessions.ConversationApprovalPolicies);
+            return page;
         }
         catch
         {

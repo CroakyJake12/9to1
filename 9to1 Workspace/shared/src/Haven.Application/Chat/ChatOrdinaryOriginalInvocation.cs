@@ -10,8 +10,16 @@ public sealed record ConfiguredChatReads(IReadOnlyList<ActiveCapability> Availab
 
 /// <summary>Privately issued SAME ordinary producer and actual source ledger. No Task,
 /// permission or resource grant is issued; the app owns the explicit business token.</summary>
-public sealed class ChatOrdinaryOriginalInvocation
+public sealed class ChatOrdinaryOriginalInvocation : IQuestionTurnOwner
 {
+    bool IQuestionTurnOwner.OwnsOriginalQuestionToken(CancellationToken token) => OwnsOriginalQuestionToken(token);
+    Task<T> IQuestionTurnOwner.CaptureQuestionDecision<T>(Func<Task<T>> factory, Action<Task<T>> acquired) =>
+        CaptureQuestionDecision(factory, acquired);
+    Task<T> IQuestionTurnOwner.Read<T>(Func<Task<T>> factory, CancellationToken token) => Read(factory, token);
+    Task IQuestionTurnOwner.Read(Func<Task> factory, CancellationToken token) => Read(factory, token);
+    Task<T> IQuestionTurnOwner.WriteResult<T>(Func<Task<T>> factory) => WriteResult(factory);
+    Task IQuestionTurnOwner.CleanupOriginalQuestionAsync(Func<Task> factory) => CleanupOriginalQuestionAsync(factory);
+
     private enum Role { Read, DurableWrite, ProviderMove, BodyMove, EtaRead, Cleanup }
     private sealed record Source(Task Actual, Role Role, CancellationToken Token);
     internal readonly ChatSessionService Issuer;

@@ -131,6 +131,8 @@ public sealed record ToolActivity(
     int LinesAdded = 0,
     int LinesRemoved = 0)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsRunning { get; init; }
     public int? ExitCode { get; init; }
     public string? OutputExcerpt { get; init; }
     public string? ArtifactPath { get; init; }

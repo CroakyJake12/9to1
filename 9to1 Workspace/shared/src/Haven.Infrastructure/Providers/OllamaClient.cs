@@ -121,7 +121,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             }
             if (root.TryGetProperty("done", out var done) && done.GetBoolean())
             {
-                CaptureUsage(root, request.Model);
+                CaptureUsage(root, request.Model, request.GenerationRate);
                 yield break;
             }
         }
@@ -140,7 +140,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {SensitiveTextRedactor.Redact(detail, 800)}", null, response.StatusCode);
         }
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-        CaptureUsage(document.RootElement, request.Model);
+        CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var root = document.RootElement;
         var message = root.GetProperty("message");
         return PublicAssistantChannel.Filter(PublicContent(message.GetProperty("content"), ProviderHttp.IsPublicTextChannel(root, "assistant") &&
@@ -175,7 +175,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             new JsonDocumentOptions { AllowDuplicateProperties = false });
         if (document.RootElement.TryGetProperty("error", out var error))
             throw new InvalidOperationException(error.GetString() ?? "Ollama tool-call error.");
-        CaptureUsage(document.RootElement, request.Model);
+        CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var message = document.RootElement.GetProperty("message");
         var content = message.TryGetProperty("content", out var contentElement)
             ? PublicContent(contentElement, ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
@@ -293,11 +293,12 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
     /// <summary>
     /// Performs the capture usage step owned by this component.
     /// </summary>
-    private void CaptureUsage(JsonElement root, string model)
+    private void CaptureUsage(JsonElement root, string model, ChatGenerationRate? generation)
     {
         var input = ReadInt64(root, "prompt_eval_count");
         var output = ReadInt64(root, "eval_count");
         if (input is null && output is null) return;
+        generation?.ObserveUsage(input, output);
         usageCapture.Set(new ProviderUsageSnapshot(
             "ollama", model, input, output, null, null,
             UsageMeasurementKind.ProviderConfirmed, DateTimeOffset.UtcNow));

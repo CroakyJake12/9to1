@@ -42,7 +42,31 @@ public sealed record ChatTranscriptToolActivity(
     string Meta,
     string Detail,
     bool Succeeded,
-    bool HasDeferredInvocations);
+    bool HasDeferredInvocations)
+{
+    public bool IsRunning { get; init; }
+    public string? Arguments { get; init; }
+    public string? Output { get; init; }
+    public string? Artifact { get; init; }
+    public string? Permission { get; init; }
+
+    public static ChatTranscriptToolActivity From(ToolActivity item)
+    {
+        var status = item.IsRunning ? "Running" : item.Succeeded ? "Completed" : "Failed";
+        if (item.HasDeferredInvocations) status += " · follow-up registered";
+        var metadata = new List<string>();
+        if (item.Duration > TimeSpan.Zero) metadata.Add(item.Duration.TotalSeconds < 1
+            ? $"{item.Duration.TotalMilliseconds:0} ms" : $"{item.Duration.TotalSeconds:0.#} s");
+        if (item.ExitCode is { } code) metadata.Add($"Exit {code}");
+        if (item.LinesAdded != 0 || item.LinesRemoved != 0) metadata.Add($"+{item.LinesAdded} -{item.LinesRemoved}");
+        return new(item.Id, status, item.Title, string.Join(" · ", metadata), item.Detail, item.Succeeded,
+            item.HasDeferredInvocations)
+        {
+            Arguments = item.ArgumentSummary, Output = item.OutputExcerpt, Artifact = item.ArtifactPath,
+            IsRunning = item.IsRunning, Permission = item.PermissionBasis
+        };
+    }
+}
 
 /// <summary>One independently expandable public progress row aligned flush with message text.
 /// Never carries raw hidden reasoning, command arguments, file paths or tool output.</summary>
@@ -119,6 +143,7 @@ public sealed record ChatTranscriptMessage(
     /// <summary>Conversation/branch/message/participant scope prefix isolating per-step
     /// disclosures across branches, messages and Team participants.</summary>
     public string? ScopeKey { get; init; }
+    public ChatContextUsage? Usage { get; init; }
 
     /// <summary>Ordered per-occurrence public progress steps with independent disclosure state.</summary>
     public IReadOnlyList<ChatTranscriptProgressStep> ProgressSteps { get; init; } = [];

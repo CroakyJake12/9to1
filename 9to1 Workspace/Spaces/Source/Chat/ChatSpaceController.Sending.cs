@@ -416,6 +416,7 @@ public sealed partial class ChatSpaceController
                         ActionMode: originalRequest.ActionMode)
                     {
                         OriginalSource = originalSource, Coordination = team.Coordination, Options = originalRequest.Options,
+                        QuestionSurface = QuestionSurface,
                         SelectedTools = item.Composer.Tools, AttachmentIds = originalRequest.AttachmentIds,
                         InputAccepted = originalRequest.InputAccepted
                     };
@@ -475,7 +476,7 @@ public sealed partial class ChatSpaceController
                         {
                             responseState = explicitlyStopped ? "Stopped" : "Interrupted",
                             isPartial = true,
-                            toolActivities = partial.ToolActivities
+                            toolActivities = partial.ToolActivities.Where(item => !item.IsRunning)
                         });
                         var saved = new ChatMessage(partial.Id, conversationId, MessageRole.Assistant, partial.Content,
                             partial.SpeakerLabel, partial.ModelName, metadata, DateTimeOffset.UtcNow);
@@ -658,7 +659,9 @@ public sealed partial class ChatSpaceController
                     Array.AsReadOnly(request.AllowedActions.ToArray()),
                     _remediations is not null &&
                     (request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended));
-            else if (value.Kind == ChatStreamEventKind.AssistantCompleted && value.Message?.Id == permissionCard?.AssistantMessageId)
+            else if (permissionCard is not null &&
+                (_remediations?.CanResume(permissionCard.RequestId) != true ||
+                 value.Kind == ChatStreamEventKind.AssistantCompleted && value.Message?.Id == permissionCard.AssistantMessageId))
                 permissionCard = null;
             return state with
             {

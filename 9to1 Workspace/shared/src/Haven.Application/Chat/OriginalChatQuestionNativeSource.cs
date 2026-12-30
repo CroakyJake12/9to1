@@ -42,3 +42,58 @@ public interface IOriginalChatQuestionNativeSource
     Task ReleaseOriginalQuestionNativeAsync(IOriginalChatQuestionNativeInput input,
         ChatOrdinaryOriginalInvocation original, IOriginalChatQuestionNativeAdmission sameAdmission);
 }
+
+/// <summary>Each mounted chat page issues and retires its own native binding. Only
+/// the live turn holds the registered provider receipt and the actual answer.</summary>
+public interface IChatQuestionSurface
+{
+    Task<IOriginalChatQuestionNativeAdmission?> CaptureAsync(PersistedChatInputReceipt input,
+        Guid operationId, Guid replyId, CancellationToken token);
+    Task<OriginalChatQuestionNativeDisposition> ValidateAsync(IOriginalChatQuestionNativeAdmission admission,
+        bool presented, CancellationToken token);
+    Task<OriginalChatQuestionNativeDisposition> PresentAsync(IOriginalChatQuestionNativeAdmission admission,
+        OriginalChatQuestionPresentationCapability capability, CancellationToken token);
+    Task ReleaseAsync(IOriginalChatQuestionNativeAdmission admission);
+}
+
+internal sealed class OrdinaryQuestionSurface(IOriginalChatQuestionNativeSource source,
+    IOriginalChatQuestionNativeInput input, ChatOrdinaryOriginalInvocation original) : IChatQuestionSurface
+{
+    public Task<IOriginalChatQuestionNativeAdmission?> CaptureAsync(PersistedChatInputReceipt receipt,
+        Guid operation, Guid reply, CancellationToken token) =>
+        source.CaptureOriginalQuestionNativeAsync(input, original, receipt, operation, reply, token);
+    public Task<OriginalChatQuestionNativeDisposition> ValidateAsync(IOriginalChatQuestionNativeAdmission admission,
+        bool presented, CancellationToken token) =>
+        source.ValidateOriginalQuestionNativeAsync(input, original, admission, presented, token);
+    public Task<OriginalChatQuestionNativeDisposition> PresentAsync(IOriginalChatQuestionNativeAdmission admission,
+        OriginalChatQuestionPresentationCapability capability, CancellationToken token) =>
+        source.PresentOriginalQuestionNativeAsync(input, original, admission, capability, token);
+    public Task ReleaseAsync(IOriginalChatQuestionNativeAdmission admission) =>
+        source.ReleaseOriginalQuestionNativeAsync(input, original, admission);
+}
+
+internal interface IQuestionTurnOwner
+{
+    bool OwnsOriginalQuestionToken(CancellationToken token);
+    Task<T> CaptureQuestionDecision<T>(Func<Task<T>> factory, Action<Task<T>> acquired);
+    Task<T> Read<T>(Func<Task<T>> factory, CancellationToken token);
+    Task Read(Func<Task> factory, CancellationToken token);
+    Task<T> WriteResult<T>(Func<Task<T>> factory);
+    Task CleanupOriginalQuestionAsync(Func<Task> factory);
+}
+
+internal sealed class TeamQuestionOwner(CloudflareOriginalTaskLedger ledger, CancellationToken turn) : IQuestionTurnOwner
+{
+    public bool OwnsOriginalQuestionToken(CancellationToken token) => turn.CanBeCanceled && turn == token;
+    public Task<T> CaptureQuestionDecision<T>(Func<Task<T>> factory, Action<Task<T>> acquired) =>
+        ledger.Invoke(() =>
+        {
+            var task = ledger.Track(factory());
+            acquired(task);
+            return task;
+        });
+    public Task<T> Read<T>(Func<Task<T>> factory, CancellationToken token) => ledger.Invoke(factory);
+    public Task Read(Func<Task> factory, CancellationToken token) => ledger.Invoke(factory);
+    public Task<T> WriteResult<T>(Func<Task<T>> factory) => ledger.Invoke(factory);
+    public Task CleanupOriginalQuestionAsync(Func<Task> factory) => ledger.Invoke(factory);
+}

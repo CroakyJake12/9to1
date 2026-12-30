@@ -1511,10 +1511,10 @@ public sealed partial class ChatSessionService(
         var originalPromptContext = await (ordinaryOriginal is null ? ReadOriginalContextAsync()
             : ordinaryOriginal.Read(ReadOriginalContextAsync, cancellationToken)).ConfigureAwait(false);
 
+        var requestedWindow = generationOptions?.ContextLimit ?? 32768;
         var contextBudget = (int)Math.Clamp(
-            (long)(generationOptions?.ContextLimit ?? 32768) * 4L,
-            model.ProviderIdentity is { IsLocal: false } ? 1L : 8_000L,
-            131_072L);
+            (long)Math.Min(requestedWindow, turnModel.ReportedContextWindow ?? requestedWindow) * 4L,
+            1L, canonicalIntent ? 131_072L : 4_194_304L);
         // Read branch history and its replacements from the SAME original source. Configured
         // Space context may replace opaque page strings, but cannot discard ordinary history.
         // Source-only intentionally excludes both old raw history and its summaries.
@@ -1574,10 +1574,10 @@ public sealed partial class ChatSessionService(
             conversation, modelCapabilities, prompts ?? [], namedRole ? agentName : string.Empty, agentInstructions, duoMode,
             modelPlan.HasRuntime(ToolRuntimeKind.Workspace) ? workspaceRoot : null,
             projectContext, effectiveProjectInstructions, registeredContext, computerPass is not null, personalityDirective,
-            providerDefaultsDirective);
+            providerDefaultsDirective, ordinaryOriginal is not null && !translating && !canonicalIntent
+                ? ChatToolSelection.DescribeOffer(toolDefinitions) : null);
         if (ordinaryOriginal is not null && !translating && !canonicalIntent)
         {
-            system += ChatToolSelection.DescribeOffer(toolDefinitions);
             if (!canUseTools && availableCapabilities is { Count: > 0 } &&
                 !turnModel.Supports(ToolCapability.Tools))
                 system += "\nIf asked about enabling tools, explain the following." + (turnModel.ProviderIdentity?.ProviderId switch
@@ -1741,6 +1741,12 @@ public sealed partial class ChatSessionService(
             ? ChatAssistantUpdates.Start(userMessage, admittedInput.BranchId, assistantId, execution.OperationId)
             : null;
         var generationRate = new ChatGenerationRate();
+        progressClock.Generation = generationRate;
+        var budget = new ChatPromptBudget(turnModel, generationOptions, prompt, generationRate);
+        var compact = !canonicalIntent && !translating && originalAttachmentContext is null && appReferences is null &&
+            chatMemory is null && generationOptions?.OriginalPrivateContext is null && originalSpacePolicy?.Snapshot.CapturedContext is null;
+        budget.FitHistory(requestMessages, system, toolDefinitions,
+            compact ? selectedContext.Messages.Where(m => !contributingHistoryIds.Contains(m.Id)).ToArray() : null, compact);
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
         execution.Update(ChatExecutionStage.Thinking, language == null ? "Thinking" : "Translating into " + language.Name);
@@ -1872,7 +1878,7 @@ public sealed partial class ChatSessionService(
                 TaskRunOriginalResponseOperation? sourceResponse = null,
                 Func<RemediationRequest, bool>? permissionSignal = null,
                 Action<ToolActivity>? nestedActivity = null,
-                CancellationToken? approvalLifetime = null, ObservedChatApproval? observedApproval = null)
+                CancellationToken? approvalLifetime = null, bool deferStageUntilApproved = false)
             {
                 if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
                 // A constrained request offers only its fresh maintained intersection.
@@ -1972,15 +1978,13 @@ public sealed partial class ChatSessionService(
                                 await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
                         }, decisionGate)
                         : null;
-                    if (liveChat is not null) observedApproval?.Bind(invocationId);
                     using var approval = available && approvalOwner is not null
                         ? await approvalOwner.AcquireForDispatchAsync(conversation, call, selectedRuntime, execution.OperationId,
                             invocationId, DescribeTool(call), approvalLifetime ?? token,
                             request => permissionSignal?.Invoke(request), requireOnce, liveChat).ConfigureAwait(false) : null;
-                    observedApproval?.Settle();
                     if (approval is { Allowed: false })
                     {
-                        if (observedApproval is not null && execution.Snapshot.Stage == ChatExecutionStage.WaitingForApproval)
+                        if (deferStageUntilApproved && execution.Snapshot.Stage == ChatExecutionStage.WaitingForApproval)
                             execution.Update(ChatExecutionStage.Preparing, "Approval withheld", succeeded: false);
                         var detail = approval.Refusal!;
                         invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
@@ -1995,7 +1999,7 @@ public sealed partial class ChatSessionService(
                                 Retryable: false));
                     }
                     if (approval is not null) token = approval.Token;
-                    if (available && observedApproval is not null)
+                    if (available && deferStageUntilApproved)
                     {
                         // Keep the existing checks after publishing the action
                         // stage. An observer cannot bypass a final revalidation.
@@ -2089,11 +2093,13 @@ public sealed partial class ChatSessionService(
                                 if (Interlocked.Increment(ref callsUsed) > toolCallLimit)
                                     throw new InvalidOperationException("The turn has reached its tool-call limit.");
                                 ct.ThrowIfCancellationRequested();
-                                var inner = await ExecuteToolAsync(nested, sourceResponse, permissionSignal, nestedActivity, ct)
+                                var inner = await ExecuteToolAsync(nested, sourceResponse, permissionSignal, nestedActivity, ct, true)
                                     .ConfigureAwait(false);
+                                await ChatToolRound.CheckpointAsync(originalBranch, userMessage, execution.OperationId,
+                                    assistantId, nested, inner).ConfigureAwait(false);
                                 nestedActivity?.Invoke(inner.Activity);
                                 return inner;
-                            }, text => execution.Update(ChatExecutionStage.RunningCommand, "Running command", text));
+                            }, ChatToolRound.Preview(call, invocationId, approval.Basis, nestedActivity));
                         observed = await ordinaryOriginal.WriteResult(() => _platformTools.ExecuteAsync(call, context, token))
                             .ConfigureAwait(false);
                     }
@@ -2107,7 +2113,8 @@ public sealed partial class ChatSessionService(
                     }
                     approval?.Complete(observed);
                     if (chatTools is not null && approval is not null)
-                        observed = ChatToolRound.Trace(call, observed, approval.Basis);
+                        observed = ChatToolRound.Trace(call, observed, approval.Basis,
+                            selectedRuntime == ToolRuntimeKind.Platform ? invocationId : null);
                     invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
                         available ? ToolInvocationObservationStatus.RuntimeReturned : ToolInvocationObservationStatus.UnavailableBeforeDispatch,
                         available ? observed.Activity.Succeeded : null, startedAt, DateTimeOffset.UtcNow, retryOf, observed.Failure?.Code));
@@ -2152,7 +2159,7 @@ public sealed partial class ChatSessionService(
                 if (modelPlan.TryGetRuntime(call.Name, out var runtime))
                 {
                     runtimeKind = runtime;
-                    if (observedApproval is null)
+                    if (!deferStageUntilApproved)
                         execution.Update(StageForTool(call.Name, runtime), StatusForTool(call.Name), DescribeTool(call));
                     originalResult = await ObserveRuntimeAsync(runtime, commandPermission, cancellationToken, toolActionId).ConfigureAwait(false);
                 }
@@ -2321,9 +2328,9 @@ public sealed partial class ChatSessionService(
             // into a tool pass, changes bootstrap, or masks missing real tools.
             // Plain single saved built-in Chat only, with capacity for the
             // actual following provider response after a sole question call.
-            var originalQuestion = bootstrapCall is null && callsUsed == 0 && toolCallLimit >= 2 && reviewPasses == 0 &&
+            var originalQuestion = bootstrapCall is null && toolCallLimit - callsUsed >= 2 &&
                 !canonicalIntent && !translating && !goalExecution && duoMode == DuoMode.Solo && resumedInput is null &&
-                agentName == "Haven" && computerPass is null && string.IsNullOrWhiteSpace(reasoning?.ReasonId) &&
+                ordinaryOriginal?.ConfiguredChatReads is null && computerPass is null &&
                 images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } &&
                 originalAttachmentContext is null && appReferences is null && userMessageDerivation is null &&
                 selectedPersistentMemory.Count == 0 && string.IsNullOrWhiteSpace(workspaceRoot) &&
@@ -2355,6 +2362,11 @@ public sealed partial class ChatSessionService(
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-tool-turn", cancellationToken), cancellationToken)).ConfigureAwait(false);
                     var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
                     originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
+                    if (compact && budget.FitRound(turns, system, toolDefinitions, originalQuestion?.HasAnswerContinuation == true))
+                    {
+                        originalQuestion?.ObserveCompaction(turns);
+                        execution.Update(ChatExecutionStage.LoadingContext, "Compacted earlier steps");
+                    }
                     var originalRequest = new OllamaToolRequest(
                         turnModel.Name, turns, toolDefinitions, effort, NativeClock.WithFreshSnapshot(system), generationOptions)
                     {
@@ -2398,7 +2410,7 @@ public sealed partial class ChatSessionService(
                     // instead; don't claim an optional tool was offered.
                     if (originalQuestion is not null && !await originalQuestion.CanRetainOriginalOfferAsync(originalRequest).ConfigureAwait(false))
                     {
-                        originalRequest = ordinaryToolRequest;
+                        originalRequest = ordinaryToolRequest with { OriginalQuestionContinuation = originalRequest.OriginalQuestionContinuation };
                         await CaptureOriginalToolsAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
                     }
                     // An already received answer is not replayed or handed to a
@@ -2507,7 +2519,7 @@ public sealed partial class ChatSessionService(
                     // This is an actual same-provider follow-up response, not a
                     // guessed acknowledgement or an implied model decision.
                     yield return ChatStreamEvent.Question(originalQuestion.Observe(OriginalChatQuestionStreamDisposition.AnswerSupplied));
-                    await originalQuestion.ReleaseNativeAsync().ConfigureAwait(false);
+                    await originalQuestion.AdvanceAsync().ConfigureAwait(false);
                 }
                 // The SAME Pause/Stop owner may have withdrawn during the actual response.
                 // Its acquired response and cleanup have settled above; acquire no later
@@ -2605,19 +2617,22 @@ public sealed partial class ChatSessionService(
                 void PublishActivity(ToolActivity activity) => events.Writer.TryWrite(ChatStreamEvent.Activity(assistantId, activity));
                 Task<WorkspaceToolResult> Dispatch(OllamaToolCall call)
                 {
-                    var wait = extended ? new ObservedChatApproval() : null;
                     return ordinaryOriginal is null
                         ? ExecuteToolAsync(call, originalResponse, PublishPermission)
                         : ordinaryOriginal.Read(() => ExecuteToolAsync(call, originalResponse, PublishPermission,
-                            PublishActivity, pending.Token, wait), cancellationToken);
+                            PublishActivity, pending.Token, extended), cancellationToken);
                 }
                 async Task<ChatToolRound.Completed[]> RunBatchAsync()
                 {
                     try
                     {
-                        return await ChatToolRound.RunAsync(batch, Dispatch, item =>
+                        return await ChatToolRound.RunAsync(batch, Dispatch, async item =>
                         {
-                            if (!HasOriginalWriteWithdrawal(item.Call, item.Result)) PublishActivity(item.Result.Activity);
+                            if (HasOriginalWriteWithdrawal(item.Call, item.Result)) return;
+                            if (ordinaryOriginal is not null && !conversation.IsTemporary)
+                                await ordinaryOriginal.Write(() => ChatToolRound.CheckpointAsync(originalBranch, userMessage,
+                                    execution.OperationId, assistantId, item.Call, item.Result)).ConfigureAwait(false);
+                            PublishActivity(item.Result.Activity);
                         }, extended, pending.Token).ConfigureAwait(false);
                     }
                     finally { events.Writer.TryComplete(); }
@@ -2629,7 +2644,7 @@ public sealed partial class ChatSessionService(
                     await foreach (var signal in events.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
                     {
                         if (signal.PermissionRequest is { } gate && remediations?.CanResume(gate.Id) != true) continue;
-                        if (signal.ToolActivity is { } activity) toolActivities.Add(activity);
+                        if (signal.ToolActivity is { IsRunning: false } activity) toolActivities.Add(activity);
                         yield return signal;
                     }
                     results = await work.ConfigureAwait(false);
@@ -2647,6 +2662,7 @@ public sealed partial class ChatSessionService(
                     if (HasOriginalWriteWithdrawal(item.Call, item.Result)) yield break;
                     lastToolCall = item.Call;
                     lastToolResult = item.Result;
+                    budget.Record(item.Call, item.Result);
                     turns.Add(item.ToTurn());
                 }
             }
@@ -3005,10 +3021,11 @@ public sealed partial class ChatSessionService(
             await ordinaryOriginal.Write(() => chatMemory.RememberAsync(cancellationToken)).ConfigureAwait(false);
         }
         var tokensPerSecond = generationRate.TokensPerSecond;
+        var contextUsage = generationRate.Context;
         var assistantMetadata = chatMemory is not null
-            ? JsonSerializer.Serialize(new { toolActivities, stages, tokensPerSecond, chatMemory = chatMemory.Receipt })
-            : language == null ? JsonSerializer.Serialize(new { toolActivities, stages, tokensPerSecond }) :
-            JsonSerializer.Serialize(new { toolActivities, stages, tokensPerSecond, translation = new
+            ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, chatMemory = chatMemory.Receipt })
+            : language == null ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond }) :
+            JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, translation = new
             {
                 sourceId = userMessage.Id, locale = language.Code, primaryId = primaryTranslation?.Id ?? assistantId,
                 targets = languages!.Select(item => item.Code).ToArray()
@@ -3183,38 +3200,6 @@ public sealed partial class ChatSessionService(
             try { originalCustody.DeferredCompletionPublication?.Invoke(); }
             catch (Exception observerFailure) { taskCoordinator!.ReportAcknowledgedCompletionObservationFailure(originalCustody, observerFailure); }
             yield return completed;
-        }
-    }
-
-    // Presentation state for one call only. The original approval owner
-    // alone decides and dispatches. A late signal cannot resurrect its wait.
-    private sealed class ObservedChatApproval
-    {
-        private readonly object _gate = new();
-        private Guid _invocation;
-        private bool _settled;
-
-        internal void Bind(Guid invocation)
-        {
-            lock (_gate) _invocation = invocation;
-        }
-
-        internal void Settle()
-        {
-            lock (_gate) _settled = true;
-        }
-
-        internal bool TryShow(RemediationRequest request, ChatExecutionTracker execution,
-            RemediationCoordinator? owner, CancellationToken token)
-        {
-            lock (_gate)
-            {
-                if (_settled || _invocation == Guid.Empty || request.ActionId != _invocation ||
-                    request.ExecutionId != execution.OperationId || token.IsCancellationRequested ||
-                    owner?.CanResume(request.Id) != true) return false;
-                execution.Update(ChatExecutionStage.WaitingForApproval);
-                return true;
-            }
         }
     }
 
@@ -3598,7 +3583,8 @@ public sealed partial class ChatSessionService(
         string? registeredContext,
         bool computerUseEnabled,
         string? personalityDirective = null,
-        string? providerDefaultsDirective = null)
+        string? providerDefaultsDirective = null,
+        string? register = null)
     {
         var mode = conversation.Mode switch
         {
@@ -3627,6 +3613,7 @@ public sealed partial class ChatSessionService(
             builder.Append("\nDuo mode is Collaborate. Treat the user as a live collaborator, make shared workspace changes explicit, call out assumptions, and leave concise review points for the next human turn.");
         else if (duoMode == DuoMode.Supervise)
             builder.Append("\nDuo mode is Supervise. The user does most of the work. Watch for mistakes, risky assumptions, spaghetti-code trends, and repeated tedious work; offer concise, timely suggestions and propose automation without taking over unless asked.");
+        if (!string.IsNullOrWhiteSpace(register)) builder.Append(register);
         if (!string.IsNullOrWhiteSpace(projectContext))
             builder.Append("\nShared project context:\n").Append(projectContext.Trim());
         if (!string.IsNullOrWhiteSpace(projectInstructions))

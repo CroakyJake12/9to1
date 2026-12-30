@@ -119,7 +119,7 @@ public sealed class HavenChatSpaceTurnExecutor(
         var turn = new ChatTeamTurn(coordination, ids, request.ActionMode,
             request.EligibleModels, request.InputAccepted, progress, request.OriginalSource ??
                 throw new InvalidOperationException("The original team send is no longer active."))
-            { ExpectedComposerOptions = request.Options?.Saved };
+            { ExpectedComposerOptions = request.Options?.Saved, QuestionSurface = request.QuestionSurface };
         return await _sessions.SendCollaborativeOnBranchAsync(turn, request.Prompt, request.Model,
             _preferences.DefaultEffort, request.ToolGrant, request.DirectedParticipantIds, request.DirectedToAllAgents,
             options, _preferences.FilePermission, _preferences.CommandPermission,

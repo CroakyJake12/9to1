@@ -7,6 +7,7 @@ namespace HavenOS.Apps.Spaces.Chat;
 /// <summary>Owns a Chat presentation. Canonical records and execution remain in the backend.</summary>
 public sealed partial class ChatSpaceController
 {
+    public IChatQuestionSurface? QuestionSurface { get; init; }
     private const int RecentLimit = 24;
     private readonly IChatSpaceBackend _backend;
     private readonly IPlatformShellService? _clipboard;

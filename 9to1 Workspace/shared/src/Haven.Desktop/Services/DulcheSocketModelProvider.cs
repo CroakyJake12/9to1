@@ -12,7 +12,7 @@ using HavenOS.Apps.Dev.Autonomous;
 namespace Haven.Desktop.Services;
 
 /// <summary>Catalogue and inference through the same supervised device-local Dulche owner.</summary>
-internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client) : IOriginalPrivateContextModelProvider
+internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client) : IDulcheQuestionTransport
 {
     internal const string ProviderId = "dulche-local";
     private readonly DulcheCapabilityResolver _resolver = new();

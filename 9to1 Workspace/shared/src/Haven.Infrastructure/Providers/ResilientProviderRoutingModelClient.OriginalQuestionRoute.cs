@@ -8,6 +8,10 @@ public sealed partial class ResilientProviderRoutingModelClient
 {
     // This is an optional transport observation, not a second route selector or
     // source of authority. Only the existing actual candidate cohort is used.
+    private static bool CanCorrelateQuestion(IModelProvider provider) =>
+        InspectedOriginalToolResponseMethod(provider) is not null ||
+        provider is OllamaModelProvider or IDulcheQuestionTransport { IsLocal: true, Id: "dulche-local" };
+
     private static bool IsQuestionToolName(string? name) =>
         string.Equals(name, OriginalQuestionToolCandidate.ToolName, StringComparison.OrdinalIgnoreCase);
 
@@ -21,15 +25,10 @@ public sealed partial class ResilientProviderRoutingModelClient
         var hasQuestionHistory = request.Messages.Any(turn => turn is not null && ContainsQuestionHistory(turn));
         var hasExactResult = request.Messages.Any(turn => turn?.OriginalResultCallId is not null);
         if (request.OriginalQuestionContinuation is not null)
-        {
-            if (request.OriginalQuestionCandidate is not null || reserved.Length != 0)
-                throw new InvalidOperationException("The original question has already been requested.");
             RequireOriginalQuestionContinuation(request);
-            return;
-        }
-
-        if (hasQuestionHistory || hasExactResult)
+        else if (hasQuestionHistory || hasExactResult)
             throw new InvalidOperationException("An original question result requires its live source and transport receipt.");
+
         if (request.OriginalQuestionCandidate is not { } candidate)
         {
             if (reserved.Length != 0)
@@ -58,13 +57,13 @@ public sealed partial class ResilientProviderRoutingModelClient
         IReadOnlyList<SelectedProvider> candidates, RoutingState state) =>
         request.OriginalQuestionCandidate is not null
         && state.Context is null && state.Admission is null
-        // A named-reasoning port is a different actual adapter method, not the
-        // maintained ordinary tool-response path inspected below.
-        && string.IsNullOrWhiteSpace(request.ReasoningId) && candidates.Count > 0
+        && candidates.Count > 0
+        && (string.IsNullOrWhiteSpace(request.ReasoningId) || candidates.All(candidate =>
+            ObserveOriginalQuestionProvider(candidate) is IDulcheQuestionTransport))
         && candidates.All(candidate => candidate.Descriptor?.Supports(ToolCapability.Tools) == true
             && !UseOriginalSelectedModel(state, candidate)
             && ObserveOriginalQuestionProvider(candidate) is { } provider
-            && InspectedOriginalToolResponseMethod(provider) is not null);
+            && CanCorrelateQuestion(provider));
 
     private sealed class OriginalQuestionRoute(
         OllamaToolRequest routedRequest, IModelProvider? provider, OllamaToolDefinition? offeredDefinition)
@@ -84,7 +83,7 @@ public sealed partial class ResilientProviderRoutingModelClient
 
         var actual = ObserveOriginalQuestionProvider(selected);
         var offered = original.OriginalQuestionCandidate is { } candidate && canOffer
-            && actual is not null && InspectedOriginalToolResponseMethod(actual) is not null
+            && actual is not null && CanCorrelateQuestion(actual)
             && !UseOriginalSelectedModel(state, selected) ? candidate.Definition : null;
 
         // Freeze the actual outer sequence for the actual wire request. Other
@@ -111,11 +110,11 @@ public sealed partial class ResilientProviderRoutingModelClient
             if (!ReferenceEquals(route.Provider, receipt.Provider) || !IsOriginalQuestionProviderCurrent(receipt, selected, state))
                 throw new InvalidOperationException("The original question's model is no longer available.");
         }
-        else if (route.OfferedDefinition is { } definition)
+        if (route.OfferedDefinition is { } definition)
         {
             var current = ObserveOriginalQuestionProvider(selected);
             if (current is null || !ReferenceEquals(current, route.Provider)
-                || InspectedOriginalToolResponseMethod(current) is null
+                || !CanCorrelateQuestion(current)
                 || UseOriginalSelectedModel(state, selected)
                 || route.RoutedRequest.Tools.Count(tool => ReferenceEquals(tool, definition)) != 1
                 || route.RoutedRequest.Tools.Count(tool => IsQuestionToolName(tool.Name)) != 1)
@@ -141,16 +140,19 @@ public sealed partial class ResilientProviderRoutingModelClient
         && selected.Descriptor is { } model && model.Supports(ToolCapability.Tools)
         && SameQuestionModel(receipt.Model, model)
         && ReferenceEquals(ObserveOriginalQuestionProvider(selected), receipt.Provider)
-        && InspectedOriginalToolResponseMethod(receipt.Provider) is not null;
+        && CanCorrelateQuestion(receipt.Provider);
 
     private static bool SameQuestionModel(ProviderModelDescriptor original, ProviderModelDescriptor current) =>
         original.ProviderId == current.ProviderId && original.Name == current.Name && original.IsLocal == current.IsLocal;
 
     private OriginalQuestionOfferReceipt RequireOriginalQuestionContinuation(OllamaToolRequest request)
     {
-        if (request.ExecutionContext is not null || !string.IsNullOrWhiteSpace(request.ReasoningId)
+        if (request.ExecutionContext is not null
             || request.OriginalQuestionContinuation is not { } continuation
             || continuation.OfferedResponse.OriginalQuestionOfferReceipt is not OriginalQuestionOfferReceipt receipt
+            || request.ReasoningId != continuation.OfferedRequest.ReasoningId
+            || request.ReasoningTargetProviderId != continuation.OfferedRequest.ReasoningTargetProviderId
+            || request.ReasoningTargetModelName != continuation.OfferedRequest.ReasoningTargetModelName
             || !receipt.WasOffered || receipt.Call is not { } call
             || !ReferenceEquals(receipt.Candidate, continuation.Candidate)
             || !IsIssuedOriginalQuestionToolOfferReceipt(continuation.OfferedRequest, continuation.OfferedResponse, receipt))
@@ -165,9 +167,12 @@ public sealed partial class ResilientProviderRoutingModelClient
             || !ReferenceEquals(request.Messages[prefix.Count + 1], result)
             || request.Messages.Count(turn => ReferenceEquals(turn, assistant)) != 1
             || request.Messages.Count(turn => ReferenceEquals(turn, result)) != 1
-            || request.Messages.Count(turn => turn?.OriginalResultCallId is not null) != 1
-            || request.Messages.Count(turn => turn is not null && ContainsQuestionHistory(turn)) != 2
-            || request.Tools.Any(tool => IsQuestionToolName(tool?.Name))
+            // Each earlier pair was itself checked when this immutable prefix was issued.
+            // Only the current answer and no unbound question may follow that prefix.
+            || request.Messages.Skip(prefix.Count).Count(turn => turn?.OriginalResultCallId is not null) != 1
+            || request.Messages.Skip(prefix.Count).Count(turn => turn is not null && ContainsQuestionHistory(turn)) != 2
+            || request.Tools.Any(tool => IsQuestionToolName(tool?.Name) &&
+                !ReferenceEquals(tool, request.OriginalQuestionCandidate?.Definition))
             || assistant.Role != "assistant" || assistant.Content != receipt.Response!.Content
             || assistant.ToolName is not null || assistant.Images is { Count: > 0 }
             || assistant.ToolCalls is not { Count: 1 } calls || !call.Matches(calls[0])
@@ -209,7 +214,7 @@ public sealed partial class ResilientProviderRoutingModelClient
         && ReferenceEquals(providers.Find(original.Model.ProviderId), original.Provider)
         && original.Provider.Id == original.Model.ProviderId && original.Provider.IsLocal == original.Model.IsLocal
         && (original.WasOffered
-            ? InspectedOriginalToolResponseMethod(original.Provider) is not null
+            ? CanCorrelateQuestion(original.Provider)
                 && ReferenceEquals(original.OfferedDefinition, original.Candidate.Definition)
                 && original.RoutedRequest.Tools.Count(tool => ReferenceEquals(tool, original.OfferedDefinition)) == 1
             : !original.RoutedRequest.Tools.Any(tool => IsQuestionToolName(tool.Name)))

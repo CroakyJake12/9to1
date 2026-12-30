@@ -15,6 +15,10 @@ internal sealed class ChatTranscriptBindings :
     ICuiActionAvailability, INotifyPropertyChanged
 {
     private const string ToggleProgressStepCommand = "chat.transcript.toggle-progress-step";
+    private const string ToggleOutputCommand = "chat.transcript.toggle-output";
+    private readonly Dictionary<Guid, bool> _outputChoices = [];
+    private bool OutputExpanded(ChatTranscriptToolActivity activity) =>
+        _outputChoices.GetValueOrDefault(activity.Id, activity.IsRunning);
     private const string ToggleActivityCommand = "chat.transcript.toggle-activity";
     private const string ReviewDelete = "chat.transcript.delete";
     private const string CancelDelete = "chat.transcript.cancel-delete";
@@ -132,9 +136,9 @@ internal sealed class ChatTranscriptBindings :
             {
                 if (!_activityDisclosures.TryGetValue(message.Id, out var state))
                     _activityDisclosures[message.Id] = state = new DisclosureState();
-                var failed = message.ToolActivities.Any(item => !item.Succeeded);
+                var failed = message.ToolActivities.Any(item => !item.IsRunning && !item.Succeeded);
                 var deferred = message.ToolActivities.Any(item => item.HasDeferredInvocations);
-                state.DefaultExpanded = message.IsStreaming || failed || deferred;
+                state.DefaultExpanded = message.IsStreaming || failed || deferred || message.ToolActivities.Any(t => t.IsRunning);
             }
         }
         foreach (var stale in _activityDisclosures.Keys.Where(id => !nextIds.Contains(id)).ToArray())
@@ -148,6 +152,9 @@ internal sealed class ChatTranscriptBindings :
         _stepItems = nextStepItems;
         _attachments = nextAttachments;
         _citations = nextCitations;
+        var liveActivities = nextActivities.Select(item => item.Id).ToHashSet();
+        foreach (var id in _outputChoices.Keys.Where(id => !liveActivities.Contains(id)).ToArray())
+            _outputChoices.Remove(id);
         _activities = nextActivities;
         _published = rows.AsReadOnly();
         NotifyAll();
@@ -189,6 +196,7 @@ internal sealed class ChatTranscriptBindings :
         _attachments.Clear();
         _citations.Clear();
         _activities.Clear();
+        _outputChoices.Clear();
         _activityDisclosures.Clear();
         _expandedProgressSteps.Clear();
         NotifyAll();
@@ -298,6 +306,8 @@ internal sealed class ChatTranscriptBindings :
                 "DeleteReview" => ReferenceEquals(_deleteReview?.Source, original) ? _deleteReview : null,
                 "ShowForget" => message.ShowForget,
                 "CanForget" => message.CanForget,
+                "HasUsage" => message.Usage is not null,
+                "Usage" => message.Usage?.Display ?? string.Empty,
                 "HasRate" => !string.IsNullOrWhiteSpace(message.Rate),
                 "Rate" => message.Rate ?? string.Empty,
                 _ => null
@@ -362,6 +372,16 @@ internal sealed class ChatTranscriptBindings :
             {
                 "Id" => activity.Id,
                 "Status" => activity.Status,
+                "HasArguments" => !string.IsNullOrWhiteSpace(activity.Arguments) && activity.Arguments != "{}",
+                "Arguments" => activity.Arguments ?? string.Empty,
+                "HasPermission" => !string.IsNullOrWhiteSpace(activity.Permission),
+                "Permission" => activity.Permission ?? string.Empty,
+                "HasOutput" => !string.IsNullOrWhiteSpace(activity.Output) || !string.IsNullOrWhiteSpace(activity.Artifact),
+                "OutputLabel" => OutputExpanded(activity) ? "Hide output" : "Show output",
+                "OutputExpanded" => OutputExpanded(activity),
+                "Output" => activity.Output ?? string.Empty,
+                "HasArtifact" => !string.IsNullOrWhiteSpace(activity.Artifact),
+                "Artifact" => activity.Artifact ?? string.Empty,
                 "Title" => activity.Title,
                 "HasMeta" => !string.IsNullOrWhiteSpace(activity.Meta),
                 "Meta" => activity.Meta,
@@ -381,7 +401,7 @@ internal sealed class ChatTranscriptBindings :
     public bool? IsActionAvailable(string command)
     {
         if (command is CancelDelete or ConfirmDelete) return !_retired && _deleteReview is not null;
-        if (command is ToggleProgressStepCommand or ToggleActivityCommand or ReviewDelete || ActionCommands.ContainsKey(command))
+        if (command is ToggleProgressStepCommand or ToggleOutputCommand or ToggleActivityCommand or ReviewDelete || ActionCommands.ContainsKey(command))
             return !_retired;
         return null;
     }
@@ -389,6 +409,15 @@ internal sealed class ChatTranscriptBindings :
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (_retired) return ValueTask.CompletedTask;
+
+        if (command == ToggleOutputCommand)
+        {
+            if (parameter is not ChatTranscriptToolActivity activity || !_activities.Contains(activity))
+                return ValueTask.CompletedTask;
+            _outputChoices[activity.Id] = !OutputExpanded(activity);
+            NotifyAll();
+            return ValueTask.CompletedTask;
+        }
 
         if (command == ToggleProgressStepCommand)
         {
@@ -470,8 +499,10 @@ internal sealed class ChatTranscriptBindings :
 
     private static string FormatActivityOutcome(IReadOnlyList<ChatTranscriptToolActivity> activities)
     {
-        var parts = new List<string> { activities.Count == 1 ? "1 tool result" : $"{activities.Count} tool results" };
-        var failed = activities.Count(item => !item.Succeeded);
+        var parts = new List<string> { activities.Count == 1 ? "1 tool call" : $"{activities.Count} tool calls" };
+        var running = activities.Count(item => item.IsRunning);
+        if (running > 0) parts.Add($"{running} running");
+        var failed = activities.Count(item => !item.IsRunning && !item.Succeeded);
         var deferred = activities.Count(item => item.HasDeferredInvocations);
         if (failed > 0) parts.Add($"{failed} failed");
         if (deferred > 0) parts.Add(deferred == 1 ? "1 follow-up registered" : $"{deferred} follow-ups registered");

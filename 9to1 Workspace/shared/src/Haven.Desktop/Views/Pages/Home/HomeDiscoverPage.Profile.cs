@@ -1981,7 +1981,8 @@ public sealed partial class HomeDiscoverPage
             if (flag is not ("Tools" or "Vision"))
                 facts.Add(Capability(flag switch { "UsageReporting" => "Usage reporting", "StructuredOutput" => "Structured output", _ => flag },
                     flag, null));
-        _bindings.Set("profile.capabilityEvidence", string.Join("  ·  ", facts));
+        _bindings.Set("profile.capabilityEvidence", string.Join(Environment.NewLine,
+            facts.Chunk(2).Select(pair => string.Join("    •    ", pair))));
         var source = evidence?.Context ?? defaultSource;
         var loaded = evidence?.LoadedContext is { } actual && actual != capacity ? $"  ·  Loaded {actual:N0}" : "";
         var trained = evidence?.TrainedContext is { } maximum && maximum != capacity ? $"  ·  Trained {maximum:N0}" : "";
@@ -2000,7 +2001,7 @@ public sealed partial class HomeDiscoverPage
                 ? " · User Override" : " · Auto")
             : context is { Succeeded: true, EffectiveTokens: { } effective } ? $"{effective:N0} tokens" : "Not chosen");
         _bindings.Set("profile.contextExplanation", confirmed
-            ? $"Confirmed {(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "Set manually")} allocation. Device and runtime admission remain separate."
+            ? $"Confirmed {(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "User Override")} allocation. Device and runtime admission remain separate."
             : context?.Explanation ?? _profileContextStatus ?? "Choose Auto or Set Manually to set this model's context policy.");
         _bindings.Set("profile.contextHasStatus", !string.IsNullOrWhiteSpace(_profileContextStatus));
         _bindings.Set("profile.contextStatus", _profileContextStatus ?? "");
@@ -2009,7 +2010,7 @@ public sealed partial class HomeDiscoverPage
             (_typedContextTokens is not null || _profileContextTokens.HasValue));
         _bindings.Set("profile.showAllocation", !confirmed && capacity is > 0 && HasProfileRepositories);
         _bindings.Set("profile.confirmedContext", confirmed
-            ? $"{(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "Set manually")} · {_profileContext.EffectiveTokens:N0} tokens"
+            ? $"{(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "User Override")} · {_profileContext.EffectiveTokens:N0} tokens"
             : "");
         _bindings.Set("profile.showContextSave", !confirmed && CanConfigureContext && HasProfileRepositories);
         _bindings.Set("profile.canSaveContext", !confirmed && ProfileContextSaveAvailable && !_profileBusy);

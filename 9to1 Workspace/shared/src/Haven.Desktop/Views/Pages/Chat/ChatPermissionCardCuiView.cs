@@ -25,14 +25,11 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
     internal ChatPermissionCardCuiView(ChatPermissionCardBindings bindings, CuiThemePreferenceContext? theme = null)
         : this(bindings, null, theme) { }
 
-    // Existing ordinary/Team callers keep the permission-only overload. A future
-    // actual hosted ordinary question source may supply the separate optional binding.
+    // Chat and Team share one mounted card. Permission-only consumers keep the other overload.
     internal ChatPermissionCardCuiView(ChatPermissionCardBindings bindings, ChatQuestionCardBindings? questions,
         CuiThemePreferenceContext? theme)
     {
         _bindings = new(bindings, questions);
-        // Keep the original direct dispatcher on both currently shipped owners;
-        // the composite dispatcher is used only by a future explicit question source.
         _dispatcher = questions is null ? bindings : _bindings;
         _theme = theme;
         Content = _host;

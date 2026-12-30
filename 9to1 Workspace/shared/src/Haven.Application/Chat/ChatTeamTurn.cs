@@ -28,4 +28,6 @@ public sealed record ChatTeamTurn(ChatCoordinationSnapshot Coordination, IReadOn
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public ConversationComposerOptions? ExpectedComposerOptions { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IChatQuestionSurface? QuestionSurface { get; init; }
 }

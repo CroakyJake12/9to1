@@ -1,6 +1,7 @@
 <Cui id="spaces.chat.transcript" version="1">
   <Actions>
     <Action name="transcript.toggle-progress-step" command="chat.transcript.toggle-progress-step" parameter="{Binding step.ToggleKey}" />
+    <Action name="transcript.toggle-output" command="chat.transcript.toggle-output" parameter="{Binding activity}" />
     <Action name="transcript.toggle-activity" command="chat.transcript.toggle-activity" parameter="{Binding message.Id}" />
     <Action name="transcript.copy" command="chat.transcript.copy" parameter="{Binding message.Id}" />
     <Action name="transcript.edit" command="chat.transcript.edit" parameter="{Binding message.Id}" />
@@ -151,6 +152,24 @@
                               <Text Text="{Binding activity.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                             </If>
                           </Container>
+                          <If Condition="{Binding activity.HasPermission}">
+                            <Text Text="{Binding activity.Permission}" AccessibleName="Permission basis" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                          </If>
+                          <If Condition="{Binding activity.HasArguments}">
+                            <Text Text="{Binding activity.Arguments}" AccessibleName="Tool arguments" FontSize="12" TextWrapping="Wrap" />
+                          </If>
+                          <If Condition="{Binding activity.HasOutput}">
+                            <Button Action="transcript.toggle-output" Content="{Binding activity.OutputLabel}" MinHeight="34" Padding="8 4"
+                                    CornerRadius="9" HorizontalAlignment="Left" AccessibleName="{Binding activity.OutputLabel}" />
+                            <If Condition="{Binding activity.OutputExpanded}">
+                              <Container Type="Vertical Stack" CellGap="5" Padding="9" CornerRadius="9" Background="{Resource CuiWorkspaceBrush}">
+                                <Text Text="{Binding activity.Output}" FontSize="12" TextWrapping="Wrap" AccessibleName="Tool output" />
+                                <If Condition="{Binding activity.HasArtifact}">
+                                  <Text Text="{Binding activity.Artifact}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Full session log" />
+                                </If>
+                              </Container>
+                            </If>
+                          </If>
                           <If Condition="{Binding activity.HasDetail}">
                             <Text Text="{Binding activity.Detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                           </If>
@@ -230,6 +249,11 @@
                     <Text Text="Delete" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                   </Container>
                 </Button>
+              </If>
+              <If Condition="{Binding message.HasUsage}">
+                <Text id="chat-context-usage" Text="{Binding message.Usage}" FontSize="12" FontWeight="550"
+                      TextWrapping="Wrap" VerticalAlignment="Center" Margin="6 0 0 0" Foreground="{Resource CuiTextSoftBrush}"
+                      AccessibleName="{Binding message.Usage}" Tooltip="Context used by the latest model request. ≈ indicates an estimate." />
               </If>
               <If Condition="{Binding message.HasRate}">
                 <Text id="chat-message-rate" Text="{Binding message.Rate}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" Margin="6 0 0 0" VerticalAlignment="Center" />
