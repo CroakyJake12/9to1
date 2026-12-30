@@ -87,8 +87,7 @@ internal sealed class ChatPromptBudget
             _artifacts.Add(artifact);
             if (_artifacts.Count > 4) _artifacts.RemoveAt(0);
         }
-        if (result.Activity.Succeeded && (call.Name == "sandbox_write_file" ||
-            ModelToolPermissionMap.Map(call.Name) == RestrictedModelCapability.EditFiles))
+        if (result.Activity.Succeeded && ModelToolPermissionMap.Map(call.Name) == RestrictedModelCapability.EditFiles)
             foreach (var pair in call.Arguments)
                 if (pair.Key is "path" or "file_path" or "relative_path" && pair.Value.ValueKind == JsonValueKind.String &&
                     pair.Value.GetString() is { Length: > 0 } path && _files.Count < 32)

@@ -149,6 +149,7 @@ internal sealed class CodeModeBridge : IAsyncDisposable
         var args = request.GetProperty("arguments").EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal);
         var call = new OllamaToolCall(name, args, "nested-" + Guid.NewGuid().ToString("N"));
+        if (!register.AcceptsNested(call)) return new { ok = false, error = "Check the tool schema and argument types." };
         var result = await _invocation.InvokeNestedAsync(call, token).ConfigureAwait(false);
         return new { ok = result.Activity.Succeeded,
             summary = SensitiveTextRedactor.Redact(result.Activity.Detail, 1200),

@@ -75,6 +75,20 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         return new(registry, platform, admitted, revalidate);
     }
 
+    // Apply model deny rules before constructing the register, provider
+    // schemas or review prompt. This cannot widen the supplied intersection.
+    internal static async Task<OllamaToolDefinition[]> RestrictOfferAsync(OllamaToolDefinition[] offered,
+        ModelDescriptor model, Func<Task<ModelPermissionPolicy>> readPolicy)
+    {
+        if (!offered.Any(tool => ModelToolPermissionMap.Map(tool.Name) is not null)) return offered;
+        var descriptor = ProviderModelDescriptor.FromRequestDescriptor(model);
+        var policy = await readPolicy().ConfigureAwait(false);
+        var permitted = offered.Where(tool => ModelToolPermissionMap.EvaluateHere(policy, descriptor, tool.Name).Allowed).ToArray();
+        if (!permitted.Any(tool => tool.Name == "ritz_exec"))
+            permitted = permitted.Where(tool => tool.Name != "blitz_invoke_ritz").ToArray();
+        return permitted;
+    }
+
     internal bool Offers(ToolRuntimeKind runtime, string name) => runtime switch
     {
         ToolRuntimeKind.NativeClock => name == NativeClock.ToolName && Has("current-time"),
@@ -102,9 +116,10 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         foreach (var call in response.ToolCalls)
         {
             if (call is null || call.Arguments is null || string.IsNullOrWhiteSpace(call.Name) ||
-                !offered.Any(definition => definition.Name == call.Name) ||
+                offered.FirstOrDefault(item => item.Name == call.Name) is not { } definition ||
+                PlatformToolRuntime.CapabilityFor(call.Name) is not null && !PlatformToolRuntime.ArgumentsMatch(definition, call) ||
                 call.Id is { } id && (string.IsNullOrWhiteSpace(id) || id.Length > 512 || id.Trim() != id || id.Any(char.IsControl) || !issued.Add(id)))
-                throw new InvalidDataException("The model returned a repeated or unrequested tool call.");
+                throw new InvalidDataException("The model returned a repeated, invalid or unrequested tool call.");
             var arguments = call.Arguments.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
             verified.Add(call with { Arguments = new System.Collections.ObjectModel.ReadOnlyDictionary<string,
                 System.Text.Json.JsonElement>(arguments) });

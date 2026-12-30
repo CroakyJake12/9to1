@@ -295,6 +295,9 @@ public sealed partial class ChatSessionService
         if (team is not null)
         {
             await team.ValidateAsync(token).ConfigureAwait(false);
+            offered = await ChatToolSelection.RestrictOfferAsync(offered, model, () =>
+                team.Sources.AwaitAsync(team.Sources.Invoke(() => modelPermissions!.GetOriginalPolicyAsync(token))))
+                .ConfigureAwait(false);
             system.Append(ChatToolSelection.DescribeOffer(offered));
             if (offered.Any(tool => tool.Name == DelegateTaskName))
                 system.Append("\nUse the assignment tool to request help from another roster member. Only a returned worker result is evidence of completed work.");
@@ -524,18 +527,12 @@ public sealed partial class ChatSessionService
                 var catalogue = await team!.ValidateAsync(current).ConfigureAwait(false) ??
                     throw new UnauthorizedAccessException("This team has no original tool selection.");
                 await selection!.ValidateAsync(conversation, team.Input, team.Branch, current, catalogue).ConfigureAwait(false);
-                if (call.Name == "blitz_invoke_ritz")
+                if (ModelToolPermissionMap.Map(call.Name) is not null)
                 {
-                    var screen = await modelPermissions!.EvaluateAsync(actual!, RestrictedModelCapability.ComputerUse,
-                        acrossMesh: actual!.ProviderId == MeshRemoteModelProvider.MeshProviderId, current).ConfigureAwait(false);
-                    if (!screen.Allowed) throw new UnauthorizedAccessException("This assistant model cannot use Blitz.");
-                }
-                if (ModelToolPermissionMap.Map(call.Name) is { } restricted)
-                {
-                    var permission = await modelPermissions!.EvaluateAsync(actual!, restricted,
-                        acrossMesh: actual!.ProviderId == MeshRemoteModelProvider.MeshProviderId, current).ConfigureAwait(false);
-                    if (!permission.Allowed)
-                        throw new InvalidOperationException("The current assistant model cannot perform this action.");
+                    var policy = await team.Sources.AwaitAsync(team.Sources.Invoke(() =>
+                        modelPermissions!.GetOriginalPolicyAsync(current))).ConfigureAwait(false);
+                    if (!ModelToolPermissionMap.EvaluateHere(policy, actual!, call.Name).Allowed)
+                        throw new UnauthorizedAccessException("The current assistant model cannot perform this action.");
                 }
             }
 

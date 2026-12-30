@@ -109,8 +109,7 @@ public sealed class PlatformToolRuntime
             !_byName.TryGetValue(call.Name, out var entry))
             return Fail(call.Name, "Tool unavailable", "This action is outside the current offer.", started);
         var def = entry.Descriptor.Definition;
-        if (def.Required.Any(key => !call.Arguments.ContainsKey(key)) ||
-            call.Arguments.Keys.Any(key => !def.Properties.ContainsKey(key)))
+        if (!ArgumentsMatch(def, call))
             return Fail(call.Name, "Invalid tool arguments", "Check the tool schema and supply only its declared arguments.", started);
         try
         {
@@ -121,6 +120,28 @@ public sealed class PlatformToolRuntime
             var detail = SensitiveTextRedactor.Redact(ex.Message, 600);
             return Fail(call.Name, "Action failed", detail, started);
         }
+    }
+
+    // An explicitly supplied value of the wrong type must never select a
+    // default directory, session or payload. Only omitted options can default.
+    internal static bool ArgumentsMatch(OllamaToolDefinition definition, OllamaToolCall call)
+    {
+        if (definition.Name != call.Name || definition.Required.Any(key => !call.Arguments.ContainsKey(key))) return false;
+        foreach (var (key, value) in call.Arguments)
+        {
+            if (!definition.Properties.TryGetValue(key, out var schema) ||
+                schema is not IReadOnlyDictionary<string, object> fields || !fields.TryGetValue("type", out var type)) return false;
+            var valid = type switch
+            {
+                "string" => value.ValueKind == JsonValueKind.String && !value.GetString()!.Contains('\0'),
+                "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
+                "number" => value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && double.IsFinite(number),
+                _ => false
+            };
+            if (!valid) return false;
+        }
+        return true;
     }
 
     public static OllamaToolDefinition Def(string name, string description, Dictionary<string, object> properties, params string[] required) =>
@@ -173,6 +194,9 @@ public sealed class ToolRegister(IReadOnlyList<OllamaToolDefinition> offered)
     private readonly Dictionary<string, OllamaToolDefinition> _definitions = offered.ToDictionary(d => d.Name, StringComparer.Ordinal);
 
     public bool Contains(string name) => _definitions.ContainsKey(name);
+
+    internal bool AcceptsNested(OllamaToolCall call) => _definitions.TryGetValue(call.Name, out var definition) &&
+        (PlatformToolRuntime.CapabilityFor(call.Name) is null || PlatformToolRuntime.ArgumentsMatch(definition, call));
 
     private static string Category(string toolName)
     {

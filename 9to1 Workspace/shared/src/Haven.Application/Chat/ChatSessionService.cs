@@ -1503,6 +1503,11 @@ public sealed partial class ChatSessionService(
             toolDefinitions = toolDefinitions.Where(definition => selectedSpaceTools.Allows(definition.Name)).ToArray();
         }
 
+        if (chatTools is not null)
+            toolDefinitions = await ChatToolSelection.RestrictOfferAsync(toolDefinitions, turnModel, () =>
+                ordinaryOriginal!.Read(() => modelPermissions!.GetOriginalPolicyAsync(cancellationToken), cancellationToken))
+                .ConfigureAwait(false);
+
         var computerPass = toolDefinitions.Any(definition =>
                 modelPlan.TryGetRuntime(definition.Name, out var runtime) &&
                 runtime == ToolRuntimeKind.Computer)
@@ -1938,6 +1943,21 @@ public sealed partial class ChatSessionService(
                 var actionParentId = activeActionId ?? parentActionId;
                 var invocationEvidence = new System.Collections.Concurrent.ConcurrentQueue<ToolInvocationEvidence>();
 
+                async Task<ModelPermissionDecision> CheckModelAsync(CancellationToken current)
+                {
+                    if (ModelToolPermissionMap.Map(call.Name) is null) return ModelPermissionDecision.Allow;
+                    var descriptor = effectivePermissionModel ?? ProviderModelDescriptor.FromRequestDescriptor(turnModel);
+                    var policy = await (ordinaryOriginal is null ? modelPermissions!.GetOriginalPolicyAsync(current) :
+                        ordinaryOriginal.Read(() => modelPermissions!.GetOriginalPolicyAsync(current), current)).ConfigureAwait(false);
+                    return ModelToolPermissionMap.EvaluateHere(policy, descriptor, call.Name);
+                }
+
+                async Task DemandCurrentModelAsync(CancellationToken current)
+                {
+                    if (!(await CheckModelAsync(current).ConfigureAwait(false)).Allowed)
+                        throw new UnauthorizedAccessException("Model permissions changed. The tool did not run.");
+                }
+
                 async Task<WorkspaceToolResult> ObserveRuntimeAsync(ToolRuntimeKind selectedRuntime, PermissionMode permission,
                     CancellationToken token, Guid invocationId, Guid? retryOf = null)
                 {
@@ -2012,6 +2032,7 @@ public sealed partial class ChatSessionService(
                                 currentToken), currentToken).ConfigureAwait(false);
                             if (originalSpacePolicy is not null)
                                 await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
+                            await DemandCurrentModelAsync(currentToken).ConfigureAwait(false);
                         }, decisionGate)
                         : null;
                     if (spaceAsk && deviceCommand && liveChat is null)
@@ -2060,6 +2081,7 @@ public sealed partial class ChatSessionService(
                     {
                         await chatTools.ValidateAsync(conversation, userMessage, originalBranch, token).ConfigureAwait(false);
                         await safety.EnsureMayActAsync(conversation.Id, $"chat.tool.{call.Name}", token).ConfigureAwait(false);
+                        await DemandCurrentModelAsync(token).ConfigureAwait(false);
                     }
                     if (approval is not null)
                         await approvalOwner!.ValidateAsync(conversation, call, approval, token).ConfigureAwait(false);
@@ -2121,12 +2143,6 @@ public sealed partial class ChatSessionService(
                         if (!available || _platformTools is null || approval is null || ordinaryOriginal is null ||
                             originalBranch is null || permissionSignal is null || chatTools is null)
                             throw new UnauthorizedAccessException("This turn has no live platform tool owner.");
-                        if (call.Name == "blitz_invoke_ritz")
-                        {
-                            var check = await modelPermissions!.EvaluateAsync(effectivePermissionModel ?? ProviderModelDescriptor.FromRequestDescriptor(turnModel),
-                                RestrictedModelCapability.ComputerUse, acrossMesh: false, token).ConfigureAwait(false);
-                            if (!check.Allowed) throw new UnauthorizedAccessException("This model cannot use Blitz.");
-                        }
                         var context = new PlatformToolInvocation(conversation.Id, originalBranch.BranchId, toolDefinitions,
                             async (nested, ct) =>
                             {
@@ -2163,10 +2179,9 @@ public sealed partial class ChatSessionService(
                     return observed;
                 }
 
-                if (modelPermissions is not null && ModelToolPermissionMap.Map(call.Name) is { } restrictedCapability)
+                if (modelPermissions is not null && ModelToolPermissionMap.Map(call.Name) is not null)
                 {
-                    var permissionDecision = await modelPermissions.EvaluateAsync(
-                        effectivePermissionModel ?? ProviderModelDescriptor.FromRequestDescriptor(turnModel), restrictedCapability, acrossMesh: false, cancellationToken).ConfigureAwait(false);
+                    var permissionDecision = await CheckModelAsync(approvalLifetime ?? cancellationToken).ConfigureAwait(false);
                     if (!permissionDecision.Allowed)
                     {
                         PublishBoundEvent(new ExecutionEvent(

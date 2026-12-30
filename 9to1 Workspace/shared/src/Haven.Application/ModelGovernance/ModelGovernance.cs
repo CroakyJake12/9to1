@@ -238,10 +238,21 @@ public static class ModelPersonalityPrompt
 /// <summary>Maps concrete tool names onto model-restricted capabilities for permission enforcement.</summary>
 public static class ModelToolPermissionMap
 {
+    // The operation takes place on this device even when a remote model
+    // proposes it. Apply device and mesh-wide rules from one policy snapshot.
+    internal static ModelPermissionDecision EvaluateHere(ModelPermissionPolicy policy, ProviderModelDescriptor model, string name)
+    {
+        if (Map(name) is not { } capability) return ModelPermissionDecision.Allow;
+        var decision = ModelPermissionEvaluator.Evaluate(policy, model, capability);
+        return decision.Allowed && name == "blitz_invoke_ritz"
+            ? ModelPermissionEvaluator.Evaluate(policy, model, RestrictedModelCapability.ComputerUse)
+            : decision;
+    }
+
     public static RestrictedModelCapability? Map(string? toolName) => toolName?.Trim() switch
     {
         null or "" => null,
-        "write_file" or "replace_in_file" or "apply_change_set" => RestrictedModelCapability.EditFiles,
+        "write_file" or "replace_in_file" or "apply_change_set" or "sandbox_write_file" => RestrictedModelCapability.EditFiles,
         "run_command" or "run_tests" or "build_project" or "code_mode_execute" or "sandbox_exec" or "sandbox_run_python"
             or "blitz_invoke_ritz" => RestrictedModelCapability.RunCommands,
         var name when name.StartsWith("ritz_", StringComparison.Ordinal) => RestrictedModelCapability.RunCommands,

@@ -32,7 +32,7 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
                 ["command"] = PlatformToolRuntime.Str("Shell command to execute inside the sandbox."),
                 ["session_id"] = PlatformToolRuntime.Str("Optional sandbox session ID (defaults to 'default')."),
                 ["timeout_seconds"] = PlatformToolRuntime.Int("Optional timeout in seconds (default 30, max 120).")
-            }, "command"), IsMutating: true),
+            }, "command"), IsMutating: true, RestrictedModelCapability.RunCommands),
         new(PlatformToolRuntime.Def("sandbox_run_python",
             "Run a Python script inside an isolated Dulche_Sandbox session for calculations, data analysis, file/document/media generation, or code testing.",
             new()
@@ -40,7 +40,7 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
                 ["code"] = PlatformToolRuntime.Str("Python source code to execute."),
                 ["session_id"] = PlatformToolRuntime.Str("Optional sandbox session ID (defaults to 'default')."),
                 ["timeout_seconds"] = PlatformToolRuntime.Int("Optional timeout in seconds (default 45, max 120).")
-            }, "code"), IsMutating: true),
+            }, "code"), IsMutating: true, RestrictedModelCapability.RunCommands),
         new(PlatformToolRuntime.Def("sandbox_write_file",
             "Write a file inside a Dulche_Sandbox session working directory.",
             new()
@@ -48,7 +48,7 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
                 ["relative_path"] = PlatformToolRuntime.Str("Relative path inside the sandbox."),
                 ["content"] = PlatformToolRuntime.Str("Text content to write."),
                 ["session_id"] = PlatformToolRuntime.Str("Optional sandbox session ID (defaults to 'default').")
-            }, "relative_path", "content"), IsMutating: true),
+            }, "relative_path", "content"), IsMutating: true, RestrictedModelCapability.EditFiles),
         new(PlatformToolRuntime.Def("sandbox_read_file",
             "Read a file from a Dulche_Sandbox session working directory.",
             new()
@@ -72,7 +72,7 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
                 ["script"] = PlatformToolRuntime.Str("Python orchestration script using `import ninetoone_mcp as mcp`."),
                 ["session_id"] = PlatformToolRuntime.Str("Optional persistent sandbox session ID (defaults to 'codemode')."),
                 ["timeout_seconds"] = PlatformToolRuntime.Int("Optional timeout in seconds (default 60, max 180).")
-            }, "script"), IsMutating: true)
+            }, "script"), IsMutating: true, RestrictedModelCapability.RunCommands)
     ];
 
     public async Task<WorkspaceToolResult> ExecuteAsync(OllamaToolCall call, PlatformToolInvocation invocation,
