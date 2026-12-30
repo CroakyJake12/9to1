@@ -18,7 +18,7 @@
           <Container Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="1">
             <Repeat Source="{Binding Rows}" As="row" Key="{Binding row.Key}" Panel="Vertical Stack">
               <Button id="settings-nav-item" action="SelectSetting" AccessibleName="{Binding row.Accessible}" Tooltip="{Binding row.Accessible}"
-                Selected="{Binding row.Selected}" Padding="{Binding row.Padding}" BorderWidth="0" CornerRadius="6"
+                SelectionRole="Navigation" Selected="{Binding row.Selected}" Padding="{Binding row.Padding}" BorderWidth="0" CornerRadius="6"
                 Margin="1 1 1 1" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}">
                 <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8">
                   <Image Source="{Binding row.IconSource}" IsVisible="{Binding row.HasIcon}" Width="16" Height="16" VerticalAlignment="Center" />

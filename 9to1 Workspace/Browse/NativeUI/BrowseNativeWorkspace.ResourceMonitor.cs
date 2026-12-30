@@ -85,7 +85,7 @@ public sealed partial class BrowseNativeWorkspace
             "queued" or "waiting" => "Waiting",
             "unavailable" or "unknown" => "Unavailable",
             "ready" or "idle" or "loaded" => "Idle",
-            _ => data.RuntimePhase
+            _ => MonitorDebug ? data.RuntimePhase : "Unavailable"
         };
         if (data.ActiveRequests > 0 && phase == "Idle") phase = "Working";
         return $"{name} · {phase}";
@@ -100,13 +100,43 @@ public sealed partial class BrowseNativeWorkspace
         _ => "No measured generation speed yet"
     };
 
-    private static string Memory(long free, long total, long? used = null) =>
-        $"{free / 1024d:N1} GiB free · {(used ?? (total - free)) / 1024d:N1} of {total / 1024d:N1} GiB used";
+    private bool MonitorDebug => _hostContext is IHavenResourceMonitorContext { ShowResourceDiagnostics: true };
 
-    private string MonitorGraphicsMemory()
+    private string MonitorActivity()
     {
-        if (_monitor is not { Gpus.Count: > 0 } data) return "VRAM unavailable";
-        return string.Join("\n", data.Gpus.Select(gpu =>
-            $"{gpu.Name} · {Memory(gpu.FreeMiB, gpu.TotalMiB, gpu.UsedMiB)}"));
+        if (_monitor is not { } data) return string.Empty;
+        var parts = new List<string>(2);
+        if (MonitorDebug || data.ActiveRequests > 0)
+            parts.Add(data.ActiveRequests == 1 ? "1 request" : $"{data.ActiveRequests} requests");
+        if (data.ActiveAgents is { } agents && (agents > 0 || MonitorDebug))
+            parts.Add(agents == 1 ? "1 agent task" : $"{agents} agent tasks");
+        return string.Join(" · ", parts);
+    }
+
+    private sealed record MemoryRow(string Key, string Name, string Label, string Description, long Used, long Total);
+
+    private MemoryRow[] MonitorMemory()
+    {
+        if (_monitor is not { } data) return [];
+        var rows = new List<MemoryRow>();
+        void Add(string key, string title, string fullName, long used, long total, long free)
+        {
+            if (total <= 0 || used < 0 || used > total || free < 0 || free > total) return;
+            var label = $"{used / 1024d:N1} / {total / 1024d:N1} GiB";
+            var description = $"{fullName} · {label} used · {free / 1024d:N1} GiB free";
+            rows.Add(new(key, title, label, description, used, total));
+        }
+        Add("ram", "RAM", "System memory", data.RamTotalMiB - data.RamAvailableMiB,
+            data.RamTotalMiB, data.RamAvailableMiB);
+        for (var i = 0; i < data.Gpus.Count; ++i)
+        {
+            var gpu = data.Gpus[i];
+            var name = gpu.Name.Replace("NVIDIA ", "", StringComparison.OrdinalIgnoreCase)
+                .Replace("GeForce ", "", StringComparison.OrdinalIgnoreCase).Trim();
+            if (string.IsNullOrEmpty(name)) name = $"GPU {i + 1}";
+            Add($"gpu-{i}", name, string.IsNullOrWhiteSpace(gpu.Name) ? name : gpu.Name,
+                gpu.UsedMiB, gpu.TotalMiB, gpu.FreeMiB);
+        }
+        return rows.ToArray();
     }
 }

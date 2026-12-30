@@ -59,8 +59,8 @@
             <Repeat Source="{Binding TabStripGroups}" As="stripGroup" Key="{Binding stripGroup.Key}" Panel="Horizontal Stack">
               <Container id="BrowseTabPresentationGroup" Type="Horizontal Stack" CellGap="0" Margin="{Binding Browse.TabMargin}" Padding="{Binding stripGroup.Padding}" CornerRadius="11" Background="{Binding stripGroup.Background}" AccessibleDescription="{Binding stripGroup.Description}">
               <Repeat Source="{Binding stripGroup.Tabs}" As="tab" Key="{Binding tab.Key}" Panel="Horizontal Stack">
-              <Container id="BrowseTabRow" Type="Grid" CompoundFocus="True" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="{Binding Browse.TabMaximumWidth}" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
-                <Button id="BrowseTabButton" HorizontalContentAlignment="Stretch" action="SelectTab" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="34" Padding="11 0 6 0" FontSize="13" FontRole="{Binding tab.TitleRole}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9">
+              <Container id="BrowseTabRow" HoverTint="Default" Type="Grid" CompoundFocus="True" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="{Binding Browse.TabMaximumWidth}" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
+                <Button id="BrowseTabButton" HoverTint="None" HorizontalContentAlignment="Stretch" action="SelectTab" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="34" Padding="11 0 6 0" FontSize="13" FontRole="{Binding tab.TitleRole}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9">
                   <Container Type="Grid" ColumnSizes="Auto 1fr" IsHitTestVisible="False" VerticalAlignment="Center">
                     <If Condition="{Binding tab.HasIcon}">
                       <Image id="BrowseTabIconSlot" Source="{Binding tab.IconSource}" Width="17" Height="17" Margin="0 0 8 0" VerticalAlignment="Center" />
@@ -90,7 +90,7 @@
                     <Button Type="Menu Item" Content="Close tabs to the right" action="TabContextCloseRight" IsVisible="{Binding tab.CanContextCloseRight}" Interactive="{Binding tab.CanContextCloseRight}" />
                     <Button Type="Menu Item" Content="Close tab" action="CloseTabRow" Interactive="{Binding tab.ContextCanClose}" />
                   </Container>
-                <Button id="BrowseCloseTabRowButton" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="24" MinHeight="24" Width="24" MinWidth="24" Margin="0 0 5 0" VerticalAlignment="Center" Padding="0" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="6"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+                <Button id="BrowseCloseTabRowButton" HoverTint="None" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="24" MinHeight="24" Width="24" MinWidth="24" Margin="0 0 5 0" VerticalAlignment="Center" Padding="0" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="6"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
                 <Container Type="Overlay" ColumnSpan="2" IsHitTestVisible="False">
                   <Container id="BrowseTabDropSwapBeforeIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapBefore}" HorizontalAlignment="Left" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
                   <Container id="BrowseTabDropSwapAfterIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapAfter}" HorizontalAlignment="Right" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
@@ -494,7 +494,7 @@
       <Container Type="Vertical Stack" IsVisible="{Binding AskChoicesOpen}" CellGap="3" MaxHeight="252" VerticalScrolling="True" HorizontalScrolling="False">
         <Text Text="No matching references. Try a different name or choose Files." IsVisible="{Binding AskEmpty}" FontSize="13" TextWrapping="Wrap" />
         <Repeat Source="{Binding AskCandidates}" As="candidate" Key="{Binding candidate.Key}">
-          <Button id="BrowseAskChoice" action="AddAskReference" Interactive="{Binding Can.AskAdd}" Selected="{Binding candidate.Current}" AccessibleName="{Binding candidate.Hint}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" MinHeight="36" Padding="10 5" Background="{Resource CuiPanel2Brush}" BorderWidth="0">
+          <Button id="BrowseAskChoice" action="AddAskReference" Interactive="{Binding Can.AskAdd}" SelectionRole="Navigation" Selected="{Binding candidate.Current}" AccessibleName="{Binding candidate.Hint}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="10" MinHeight="36" Padding="10 5" Background="{Resource CuiPanel2Brush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
               <Text Text="{Binding candidate.Label}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               <Text Text="{Binding candidate.Kind}" Column="1" Color="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" />
@@ -596,7 +596,7 @@
 
         <Container Type="Grid" Height="1" Margin="8 6 8 4" Background="{Resource CuiLineBrush}" />
         <Text Text="Browser" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="10 5 0 2" />
-        <Button id="BrowseWebToolsHeader" action="9to1.Browse.ToggleTools" Selected="{Binding ToolsOpen}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+        <Button id="BrowseWebToolsHeader" action="9to1.Browse.ToggleTools" SelectionRole="Navigation" Selected="{Binding ToolsOpen}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-tools.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Browser tools" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
@@ -613,7 +613,7 @@
             <Text Text="Allow pop-ups" VerticalAlignment="Center" FontSize="12" />
             <Input Type="Switch" Column="1" id="BrowseAllowPopupsSwitch" Checked="{Binding AllowPopups, Mode=TwoWay}" Interactive="{Binding Can.AllowPopups}" AccessibleName="Allow pop-ups for this site" />
           </Container>
-          <Button id="BrowseEngineOptionsHeader" IsVisible="{Binding IsWebPage}" action="9to1.Browse.ToggleEngineOptions" Selected="{Binding EngineOptionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Button id="BrowseEngineOptionsHeader" IsVisible="{Binding IsWebPage}" action="9to1.Browse.ToggleEngineOptions" SelectionRole="Navigation" Selected="{Binding EngineOptionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Engine &amp; site settings" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Image id="BrowseEngineOptionsChevronIcon" Column="1" Source="{Binding EngineOptionsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
@@ -638,7 +638,7 @@
               <Button id="BrowseResetSiteEngineButton" Selected="{Binding SiteUsesDefault}" SelectionRole="Navigation" Padding="10 6" FontSize="12" MinHeight="30" CornerRadius="15" BorderWidth="0" Background="Transparent" action="9to1.Browse.ResetSiteEngine" Interactive="{Binding Can.ResetSiteEngine}" AccessibleName="Use the default browser for this site">Default</Button>
             </Container>
           </Container>
-          <Button id="BrowseDiagnosticsHeader" action="9to1.Browse.ToggleDiagnostics" Selected="{Binding DiagnosticsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Button id="BrowseDiagnosticsHeader" action="9to1.Browse.ToggleDiagnostics" SelectionRole="Navigation" Selected="{Binding DiagnosticsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Diagnostics" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Image id="BrowseDiagnosticsChevronIcon" Column="1" Source="{Binding DiagnosticsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
@@ -656,7 +656,7 @@
           </Container>
         </Container>
 
-        <Button id="BrowseManagePageHeader" action="9to1.Browse.ToggleManagePage" Selected="{Binding ManagePageOpen}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+        <Button id="BrowseManagePageHeader" action="9to1.Browse.ToggleManagePage" SelectionRole="Navigation" Selected="{Binding ManagePageOpen}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-page.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Page &amp; tabs" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
@@ -693,7 +693,7 @@
               <Button id="BrowseZoomResetButton" action="9to1.Browse.ZoomReset" Interactive="{Binding Can.ZoomReset}" AccessibleName="Reset zoom" Height="28" MinHeight="28" MinWidth="30" Padding="8 2" FontSize="12">Reset</Button>
             </Container>
           </Container>
-          <Button id="BrowseFindPageHeader" action="9to1.Browse.ToggleFindPage" Selected="{Binding FindPageOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Button id="BrowseFindPageHeader" action="9to1.Browse.ToggleFindPage" SelectionRole="Navigation" Selected="{Binding FindPageOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Find on page" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Image id="BrowseFindPageChevronIcon" Column="1" Source="{Binding FindPageChevron}" Width="16" Height="16" VerticalAlignment="Center" />
@@ -706,7 +706,7 @@
               <Button id="BrowseFindNextButton" action="9to1.Browse.FindNext" Interactive="{Binding Can.FindNext}">Next</Button>
             </Container>
           </Container>
-          <Button id="BrowseTabLayoutHeader" action="9to1.Browse.ToggleTabLayout" Selected="{Binding TabLayoutOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Button id="BrowseTabLayoutHeader" action="9to1.Browse.ToggleTabLayout" SelectionRole="Navigation" Selected="{Binding TabLayoutOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Tabs &amp; groups" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Image id="BrowseTabLayoutChevronIcon" Column="1" Source="{Binding TabLayoutChevron}" Width="16" Height="16" VerticalAlignment="Center" />
@@ -739,7 +739,7 @@
               </Container>
             </Repeat>
           </Container>
-          <Button id="BrowseSplitOptionsHeader" action="9to1.Browse.ToggleSplitOptions" Selected="{Binding SplitOptionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Button id="BrowseSplitOptionsHeader" action="9to1.Browse.ToggleSplitOptions" SelectionRole="Navigation" Selected="{Binding SplitOptionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Split view" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Image id="BrowseSplitOptionsChevronIcon" Column="1" Source="{Binding SplitOptionsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
@@ -760,7 +760,7 @@
             <Button id="BrowseRetrySplitLayoutButton" action="9to1.Browse.SaveSplitViewLayout" IsVisible="{Binding HasUnsavedSplitViewLayout}" Interactive="{Binding Can.SaveSplitViewLayout}">Retry saving split layout</Button>
             <Button id="BrowseRetryTabPlacementButton" action="9to1.Browse.SaveTabPlacement" IsVisible="{Binding HasUnsavedTabPlacement}" Interactive="{Binding Can.SaveTabPlacement}">Retry saving tab layout</Button>
           </Container>
-          <Button id="BrowseTabActionsHeader" action="9to1.Browse.ToggleTabActions" Selected="{Binding TabActionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Button id="BrowseTabActionsHeader" action="9to1.Browse.ToggleTabActions" SelectionRole="Navigation" Selected="{Binding TabActionsOpen}" HorizontalContentAlignment="Stretch" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Grid" ColumnSizes="1fr Auto" VerticalAlignment="Center">
               <Text Text="Tab actions" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Image id="BrowseTabActionsChevronIcon" Column="1" Source="{Binding TabActionsChevron}" Width="16" Height="16" VerticalAlignment="Center" />
@@ -776,7 +776,7 @@
 
         <Container Type="Grid" Height="1" Margin="8 6 8 4" Background="{Resource CuiLineBrush}" IsVisible="{Binding Haven.Embedded}" />
         <Text Text="Workspace" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="10 5 0 2" IsVisible="{Binding Haven.Embedded}" />
-        <Button id="BrowseWorkspaceToolsHeader" action="9to1.Browse.ToggleWorkspaceTools" Selected="{Binding WorkspaceToolsOpen}" IsVisible="{Binding HasAnyWorkspaceTool}" HorizontalContentAlignment="Stretch" Padding="10 0" Height="38" MinHeight="38" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+        <Button id="BrowseWorkspaceToolsHeader" action="9to1.Browse.ToggleWorkspaceTools" SelectionRole="Navigation" Selected="{Binding WorkspaceToolsOpen}" IsVisible="{Binding HasAnyWorkspaceTool}" HorizontalContentAlignment="Stretch" Padding="10 0" Height="38" MinHeight="38" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-explore.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Workspace tools" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
@@ -795,13 +795,13 @@
           <Button id="BrowseExperimentsToolItem" action="9to1.Browse.ToggleExperiments" IsVisible="{Binding Haven.ExperimentsAvailable}" Selected="{Binding Haven.ExperimentsOpen}" Interactive="{Binding Can.ToggleExperiments}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Experiments</Button>
           <Button id="BrowseBlitzToolItem" action="9to1.Browse.ToggleBlitz" IsVisible="{Binding Haven.BlitzAvailable}" Selected="{Binding Haven.BlitzOpen}" Interactive="{Binding Can.ToggleBlitz}" HorizontalContentAlignment="Left" Padding="8 6" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Computer use</Button>
         </Container>
-        <Button id="BrowseIntegrationsToolItem" Action="9to1.Browse.ToggleIntegrations" IsVisible="{Binding Haven.IntegrationsAvailable}" Selected="{Binding Haven.IntegrationsOpen}" Interactive="{Binding Can.ToggleIntegrations}" HorizontalContentAlignment="Stretch" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+        <Button id="BrowseIntegrationsToolItem" Action="9to1.Browse.ToggleIntegrations" IsVisible="{Binding Haven.IntegrationsAvailable}" SelectionRole="Navigation" Selected="{Binding Haven.IntegrationsOpen}" Interactive="{Binding Can.ToggleIntegrations}" HorizontalContentAlignment="Stretch" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr" VerticalAlignment="Center">
             <Image id="BrowseIntegrationsIcon" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-tools.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Integrations" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
           </Container>
         </Button>
-        <Button id="BrowseResourceMonitorButton" action="9to1.Browse.ToggleResourceMonitor" IsVisible="{Binding MonitorAvailable}" Interactive="{Binding Can.ToggleResourceMonitor}" Selected="{Binding MonitorOpen}" AccessibleName="Resource monitor" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+        <Button id="BrowseResourceMonitorButton" action="9to1.Browse.ToggleResourceMonitor" IsVisible="{Binding MonitorAvailable}" Interactive="{Binding Can.ToggleResourceMonitor}" SelectionRole="Navigation" Selected="{Binding MonitorOpen}" AccessibleName="Resource monitor" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-monitor.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Resource monitor" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
@@ -813,12 +813,20 @@
           <Text Text="{Binding MonitorModel}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" />
           <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding MonitorHasData}">
             <Text Text="{Binding MonitorLoaded}" IsVisible="{Binding MonitorHasLoaded}" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding MonitorActivity}" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding MonitorRate}" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding MonitorRam}" FontSize="12" TextWrapping="Wrap" />
-            <Text Text="{Binding MonitorVram}" FontSize="12" TextWrapping="Wrap" />
+            <Text Text="{Binding MonitorActivity}" IsVisible="{Binding MonitorHasActivity}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding MonitorRate}" IsVisible="{Binding MonitorShowRate}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
+            <Repeat Source="{Binding MonitorMemory}" As="meter" Key="{Binding meter.Key}">
+              <Container Type="Vertical Stack" CellGap="5" Margin="0 6 0 0" Tooltip="{Binding meter.Description}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                  <Text Text="{Binding meter.Name}" FontSize="12" FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                  <Text Column="1" Text="{Binding meter.Label}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Input Type="Progress" AccessibleName="{Binding meter.Description}" Minimum="0" Maximum="{Binding meter.Total}" Value="{Binding meter.Used}" WriteBack="false" Height="6" />
+              </Container>
+            </Repeat>
+            <Text Text="Memory readings unavailable" IsVisible="{Binding MonitorNoMemory}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Text Text="{Binding MonitorStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Text Text="{Binding MonitorStatus}" IsVisible="{Binding MonitorShowStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Button id="BrowseResourceMonitorRefresh" action="9to1.Browse.RefreshResourceMonitor" IsVisible="{Binding MonitorCanRetry}" Interactive="{Binding Can.RefreshResourceMonitor}" AccessibleName="Refresh local activity" HorizontalAlignment="Left" Padding="10 5">Refresh</Button>
         </Container>
 
@@ -846,7 +854,7 @@
           </Container>
         </Button>
 
-        <Button id="BrowseStorageHeader" action="9to1.Browse.ToggleStoragePanel" IsVisible="{Binding ShowStorage}" Selected="{Binding StoragePanelOpen}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+        <Button id="BrowseStorageHeader" action="9to1.Browse.ToggleStoragePanel" IsVisible="{Binding ShowStorage}" SelectionRole="Navigation" Selected="{Binding StoragePanelOpen}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/mode-files.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
             <Text Column="1" Text="Storage" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />

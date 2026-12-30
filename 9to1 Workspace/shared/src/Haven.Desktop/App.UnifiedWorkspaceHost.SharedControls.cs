@@ -147,6 +147,9 @@ public sealed partial class App
             public IReadOnlyList<HavenUsageWindow> UsageWindows => []; // no canonical usage-window service
             public IHavenAutomationControlGateway? Automations => new AutomationGateway(_host);
 
+            public bool ShowResourceDiagnostics => _host._actor is { } actor &&
+                _host._services.GetService<ConversationLayoutService>()?.DiagnosticsFor(actor)?.Current?.Value.Enabled == true;
+
             public async Task<HavenResourceMonitorSnapshot?> ReadResourceMonitorAsync(
                 CancellationToken cancellationToken = default)
             {

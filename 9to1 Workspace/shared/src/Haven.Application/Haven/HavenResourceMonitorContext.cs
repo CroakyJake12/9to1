@@ -25,5 +25,6 @@ public sealed record HavenResourceMonitorSnapshot(
 /// the section with a truthful unavailable state.</summary>
 public interface IHavenResourceMonitorContext
 {
+    bool ShowResourceDiagnostics => false;
     Task<HavenResourceMonitorSnapshot?> ReadResourceMonitorAsync(CancellationToken cancellationToken = default);
 }

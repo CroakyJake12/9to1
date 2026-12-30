@@ -833,6 +833,12 @@ public static class CuiThemeResourceApplier
         ApplyTextSelectionResources(resources, primary, accentPanel, accentText, highContrast: false);
         resources["CuiSliderThumbEdgeBrush"] = resources["CuiAccentPrimaryBrush"];
         ApplyApplicationSurfaceRoles(resources);
+        // Long lists and menu disclosures use a low-chroma selection. Keep the
+        // stronger action colour for primary buttons and compact segments.
+        var row = Blend(Blend(accentPanel, accentText, dark ? .09 : .035), ink, dark ? .15 : .09);
+        resources["CuiNavigationSelectionBrush"] = new SolidColorBrush(row);
+        resources["CuiNavigationSelectionForegroundBrush"] = new SolidColorBrush(
+            CuiContrast.EnsureForegroundContrast(accentText, row, 4.5));
     }
 
     private static void ApplyPlayfulActionInk(IResourceDictionary resources, string role, string state, Color preferred)

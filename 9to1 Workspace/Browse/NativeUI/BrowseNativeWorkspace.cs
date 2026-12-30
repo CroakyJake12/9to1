@@ -503,15 +503,18 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "MonitorOpen" => _monitorOpen,
             "MonitorChevron" => _monitorOpen ? "icon:chevron-down" : "icon:chevron-right",
             "MonitorModel" => MonitorModel(),
-            "MonitorHasLoaded" => _monitor is { LoadedModels.Count: > 0 },
+            "MonitorHasLoaded" => _monitor is { LoadedModels.Count: > 0 } details && (MonitorDebug ||
+                details.LoadedModels.Count > 1 || !string.Equals(details.SelectedModel, details.LoadedModels[0], StringComparison.Ordinal)),
             "MonitorLoaded" => _monitor is { LoadedModels.Count: > 0 } loaded
                 ? "Loaded · " + string.Join(", ", loaded.LoadedModels) : string.Empty,
             "MonitorRate" => MonitorRate(),
-            "MonitorActivity" => _monitor is { } activity
-                ? $"{activity.ActiveRequests} local requests" + (activity.ActiveAgents is { } count ? $" · {count} agent tasks" : "")
-                : string.Empty,
-            "MonitorRam" => _monitor is { RamTotalMiB: > 0 } ram ? "RAM · " + Memory(ram.RamAvailableMiB, ram.RamTotalMiB) : "RAM unavailable",
-            "MonitorVram" => MonitorGraphicsMemory(),
+            "MonitorShowRate" => _monitor is { } snapshot && (MonitorDebug ||
+                snapshot.TokensPerSecond is not null || snapshot.ActiveRequests > 1),
+            "MonitorActivity" => MonitorActivity(),
+            "MonitorHasActivity" => MonitorActivity().Length != 0,
+            "MonitorMemory" => MonitorMemory(),
+            "MonitorNoMemory" => _monitor is not null && MonitorMemory().Length == 0,
+            "MonitorShowStatus" => _monitorError is not null || (MonitorDebug && _monitor is not null),
             "MonitorStatus" => _monitorError ?? (_monitor is null ? "" : $"Updated {_monitor.UpdatedAt.ToLocalTime():T}"),
             "MonitorHasData" => _monitor is not null,
             "MonitorCanRetry" => _monitorError is not null,
@@ -1860,7 +1863,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;
         value = null;
-        if (item is BrowseChrome.PausedTab paused && _snapshot.PausedTabs.Any(row => ReferenceEquals(row, paused)))
+        if (item is MemoryRow memory)
+            value = path switch
+            {
+                "Key" => memory.Key, "Name" => memory.Name, "Label" => memory.Label,
+                "Used" => memory.Used, "Total" => memory.Total, "Description" => memory.Description,
+                _ => null
+            };
+        else if (item is BrowseChrome.PausedTab paused && _snapshot.PausedTabs.Any(row => ReferenceEquals(row, paused)))
             value = path switch { "Key" => paused.Id.ToString("D"), "Target" => paused, "Title" => paused.Title,
                 "Label" => "Retry " + paused.Title, _ => null };
         else if (item is TabStripGroup strip && _tabStripGroups.Any(current => ReferenceEquals(current, strip)))
