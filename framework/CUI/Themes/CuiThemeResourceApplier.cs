@@ -492,6 +492,9 @@ public static class CuiThemeResourceApplier
         ApplyTextSelectionResources(resources, palette.Accent, palette.Panel, palette.Text, settings.HighContrast);
         resources["CuiSelectionIndicatorBrush"] = new SolidColorBrush(palette.Accent);
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
+        resources["CuiSurfaceShadow"] = new BoxShadows();
+        resources["CuiSurfaceRimThickness"] = new Thickness(0);
+        resources["CuiSurfaceRimBrush"] = Brushes.Transparent;
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
         ApplyGlowSurfaceResources(resources, palette, settings);
         ApplyPopupRowSurface(resources, settings);
@@ -742,9 +745,9 @@ public static class CuiThemeResourceApplier
             ? new SolidColorBrush(neutralDisabledSurface) : null;
         resources["CuiDisabledPrimaryForegroundBrush"] = !settings.HighContrast
             ? new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.TextSoft, neutralDisabledSurface, 4.5)) : null;
-        var actionBase = Blend(palette.Accent, Color.Parse("#080C18"), .44);
+        var actionBase = Color.Parse("#FF0B0D18");
         BoxShadows ActionBase(double offset) => comic
-            ? new BoxShadows(new BoxShadow { OffsetY = offset * settings.DisplayScale, Color = actionBase })
+            ? new BoxShadows(new BoxShadow { OffsetX = Math.Max(1, offset - 1) * settings.DisplayScale, OffsetY = offset * settings.DisplayScale, Blur = 0, Color = actionBase })
             : new BoxShadows();
         resources["CuiComicPrimaryShadow"] = ActionBase(4);
         resources["CuiComicPrimaryHoverShadow"] = ActionBase(5);

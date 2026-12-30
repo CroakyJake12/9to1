@@ -13,29 +13,55 @@ internal static class CuiPresetSurfaceResources
         if (palette.Theme == CuiTheme.Bubble)
         {
             var bubbleDark = palette.TideBase.ToHsl().L < .5;
-            // Bubble: airy diagonal pastel-sky gradient in Light, deep twilight-blue gradient in Dark,
-            // with soft top-lit milky panel sheen.
+            var scale = settings.DisplayScale;
+            // Bubble: airy diagonal pastel-sky gradient in Light (Maths Revision reference),
+            // deep twilight-blue gradient in Dark, with soft top-lit milky cards, white rims & puffy shadows.
             resources["CuiWorkspaceBrush"] = bubbleDark
-                ? Gradient(125, (0, Color.Parse("#101827")), (.52, Mix(palette.TideBase, palette.Accent, .05)), (1, Mix(palette.TideColour, palette.Accent, .10)))
-                : Gradient(125, (0, Color.Parse("#EEF5FC")), (.5, Mix(palette.TideBase, palette.Accent, .04)), (1, Mix(Color.Parse("#D5E6F8"), palette.Accent, .08)));
+                ? Gradient(125, (0, Color.Parse("#0F1726")), (.50, Mix(palette.TideBase, palette.Accent, .06)), (1, Mix(palette.TideColour, palette.Accent, .11)))
+                : Gradient(125, (0, Color.Parse("#EEF5FC")), (.48, Mix(Color.Parse("#E2EFFA"), palette.Accent, .04)), (1, Mix(Color.Parse("#D2E5F7"), palette.Accent, .07)));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
             resources["CuiPanelBrush"] = bubbleDark
-                ? Gradient(90, (0, Color.FromArgb(0xD8, 0x24, 0x34, 0x50)), (1, Color.FromArgb(0xC8, 0x1B, 0x28, 0x3E)))
-                : Gradient(90, (0, Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF)), (1, Color.FromArgb(0xD4, 0xF3, 0xF8, 0xFE)));
+                ? Gradient(90, (0, Color.FromArgb(0xDC, 0x25, 0x36, 0x54)), (1, Color.FromArgb(0xCC, 0x1B, 0x29, 0x40)))
+                : Gradient(90, (0, Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF)), (1, Color.FromArgb(0xDE, 0xF3, 0xF8, 0xFE)));
             resources["CuiShellMaterial"] = resources["CuiPanelBrush"];
             resources["CuiChromeMaterial"] = resources["CuiPanelBrush"];
             resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
             resources["CuiFloatingSurfaceMaterial"] = resources["CuiPanel2Brush"];
+            resources["CuiSurfaceRimThickness"] = new Thickness(bubbleDark ? 1 * scale : 1.5 * scale);
+            resources["CuiSurfaceRimBrush"] = new SolidColorBrush(bubbleDark
+                ? Color.FromArgb(0x46, 0xB8, 0xD8, 0xFF)
+                : Color.FromArgb(0xE8, 0xFF, 0xFF, 0xFF));
+            resources["CuiSurfaceShadow"] = new BoxShadows(new BoxShadow
+            {
+                OffsetY = (bubbleDark ? 5 : 4) * scale,
+                Blur = (bubbleDark ? 20 : 18) * scale,
+                Spread = 0,
+                Color = bubbleDark ? Color.FromArgb(0x5A, 0x06, 0x0C, 0x18) : Color.FromArgb(0x1C, 0x1B, 0x3B, 0x6B)
+            });
             return;
         }
         if (palette.Theme == CuiTheme.Cinematic)
         {
             var comicDark = palette.TideBase.ToHsl().L < .5;
-            // Comic: high-energy saturated diagonal backdrop (deep comic indigo in Dark, warm sunlit paper in Light).
+            var scale = settings.DisplayScale;
+            // Comic: high-energy arcade/comic backdrop with crisp graphic rims and hard offset shadows
+            // (Fortnite / Jam Track / Scott Pilgrim references).
             resources["CuiWorkspaceBrush"] = comicDark
-                ? Gradient(135, (0, Mix(Color.Parse("#37238A"), palette.Accent, .08)), (.55, palette.TideBase), (1, Color.Parse("#170E3B")))
-                : Gradient(135, (0, Color.Parse("#FFF9EA")), (.55, palette.TideBase), (1, Mix(Color.Parse("#FFDF9A"), palette.Accent, .06)));
+                ? RadialComicBackdrop(Color.Parse("#442BB5"), Color.Parse("#251664"), Color.Parse("#150B3D"))
+                : RadialComicBackdrop(Color.Parse("#FFF9E6"), Color.Parse("#FFEBB8"), Color.Parse("#FFD578"));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
+            resources["CuiSurfaceRimThickness"] = new Thickness(2 * scale);
+            resources["CuiSurfaceRimBrush"] = new SolidColorBrush(comicDark
+                ? Color.FromArgb(0xCC, 0xC6, 0xB8, 0xFF)
+                : Color.Parse("#FF11131D"));
+            resources["CuiSurfaceShadow"] = new BoxShadows(new BoxShadow
+            {
+                OffsetX = 4 * scale,
+                OffsetY = 4 * scale,
+                Blur = 0,
+                Spread = 0,
+                Color = comicDark ? Color.FromArgb(0xEE, 0x07, 0x08, 0x14) : Color.Parse("#FF11131D")
+            });
             return;
         }
         if (palette.Theme is not (CuiTheme.FrostedGlass or CuiTheme.Metallic or CuiTheme.Western)) return;
@@ -44,30 +70,43 @@ internal static class CuiPresetSurfaceResources
         var dark = palette.TideBase.ToHsl().L < .5;
         if (palette.Theme == CuiTheme.FrostedGlass)
         {
-            // Frosted Glass: luminous pastel-aurora backdrop in Light (Chats reference),
-            // warm atmospheric smoked-bokeh gradient in Dark (Hi Robbie reference).
+            var scale = settings.DisplayScale;
+            // Frosted Glass: multi-orb luminous pastel aurora in Light (Chats reference),
+            // rich warm atmospheric amber/espresso bokeh in Dark (Hi Robbie reference).
             resources["CuiWorkspaceBrush"] = dark
-                ? Gradient(135,
-                    (0, Mix(Color.Parse("#2B1F1B"), palette.Accent, .10)),
-                    (.45, Mix(Color.Parse("#443025"), palette.Accent, .16)),
-                    (1, Mix(Color.Parse("#191414"), palette.Accent, .06)))
-                : Gradient(135,
-                    (0, Mix(Color.Parse("#ECE3FA"), palette.Accent, .06)),
-                    (.50, Mix(Color.Parse("#FAF0E8"), palette.Accent, .04)),
-                    (1, Mix(Color.Parse("#E7E2FA"), palette.Accent, .08)));
+                ? FrostedBokehBackdrop(
+                    Color.Parse("#130C09"),
+                    (new Point(0.24, 0.30), 0.56, Color.FromArgb(0xD8, 0x9C, 0x55, 0x26)),
+                    (new Point(0.76, 0.24), 0.52, Color.FromArgb(0xC0, 0xB8, 0x6A, 0x32)),
+                    (new Point(0.55, 0.82), 0.62, Color.FromArgb(0xB8, 0x6D, 0x3A, 0x20)))
+                : FrostedBokehBackdrop(
+                    Color.Parse("#FAF6FE"),
+                    (new Point(0.82, 0.16), 0.58, Color.FromArgb(0xCC, 0xCF, 0xB4, 0xFA)),
+                    (new Point(0.18, 0.42), 0.56, Color.FromArgb(0xD4, 0xFD, 0xDF, 0xC8)),
+                    (new Point(0.78, 0.84), 0.58, Color.FromArgb(0xC4, 0xEC, 0xCE, 0xF7)));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
-            // V6 asks for 38px diffusion; the native material contract supports
-            // at most 32px. Keep that capability limit explicit and renderable.
             var blur = Math.Min(38, CuiMaterialBrush.MaximumBlurRadius);
-            var pane = new CuiMaterialBrush(palette.Panel, 1, blur);
+            var glassPanelColor = dark ? Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x94, 0xFF, 0xFF, 0xFF);
+            var pane = new CuiMaterialBrush(glassPanelColor, 1, blur);
             var floating = new CuiMaterialBrush(palette.Panel2, 1, blur);
-            resources["CuiPanelBrush"] = new SolidColorBrush(palette.Panel);
+            resources["CuiPanelBrush"] = new SolidColorBrush(glassPanelColor);
             resources["CuiShellMaterial"] = pane;
             resources["CuiChromeMaterial"] = pane;
             resources["CuiSurfaceMaterial"] = pane;
             resources["CuiFloatingSurfaceMaterial"] = floating;
             resources["CuiPopupSurfaceBrush"] = floating;
             resources["CuiPopupOpaqueFallbackBrush"] = new SolidColorBrush(Composite(palette.Panel2, palette.TideBase));
+            resources["CuiSurfaceRimThickness"] = new Thickness(1 * scale);
+            resources["CuiSurfaceRimBrush"] = new SolidColorBrush(dark
+                ? Color.FromArgb(0x46, 0xFF, 0xFF, 0xFF)
+                : Color.FromArgb(0xDA, 0xFF, 0xFF, 0xFF));
+            resources["CuiSurfaceShadow"] = new BoxShadows(new BoxShadow
+            {
+                OffsetY = (dark ? 8 : 6) * scale,
+                Blur = (dark ? 26 : 22) * scale,
+                Spread = 0,
+                Color = dark ? Color.FromArgb(0x64, 0x06, 0x04, 0x03) : Color.FromArgb(0x16, 0x36, 0x26, 0x52)
+            });
             return;
         }
         switch (palette.Theme)
@@ -112,50 +151,64 @@ internal static class CuiPresetSurfaceResources
         switch (palette.Theme)
         {
             case CuiTheme.Bubble:
-                // Glossy bubble selection pill matching the "Difficult to Mastered" reference:
-                // soft lavender-blue to sky-cyan wash with deep navy ink in Light, luminous sky-indigo in Dark.
+                // Glossy bubble selection pill matching the "Difficult to Mastered" reference,
+                // plus soft sky-cerulean primary buttons/sliders instead of harsh neon blue.
                 if (!dark)
                 {
-                    var left = Mix(Color.Parse("#D4E1FF"), palette.Accent, .16);
-                    var right = Mix(Color.Parse("#DCF4FC"), palette.Accent, .10);
+                    var left = Mix(Color.Parse("#D4E2FF"), palette.Accent, .14);
+                    var right = Mix(Color.Parse("#DCF5FD"), palette.Accent, .08);
                     var pill = Gradient(0, (0, left), (1, right));
                     var ink = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(Color.Parse("#13345B"), left, 7));
                     resources["CuiNavigationSelectionBrush"] = pill;
                     resources["CuiNavigationSelectionForegroundBrush"] = ink;
                     resources["CuiSelectionBrush"] = pill;
                     resources["CuiSelectionForegroundBrush"] = ink;
+                    var bubblePrimary = Gradient(90, (0, Color.Parse("#4B96F7")), (1, Color.Parse("#2B7CEB")));
+                    resources["CuiAccentPrimaryBrush"] = bubblePrimary;
+                    resources["CuiAccentBrush"] = bubblePrimary;
+                    resources["CuiAccentPrimaryForegroundBrush"] = Brushes.White;
                 }
                 else
                 {
-                    var left = Mix(Color.Parse("#2B497D"), palette.Accent, .28);
-                    var right = Mix(Color.Parse("#255A7C"), palette.Accent, .20);
+                    var left = Mix(Color.Parse("#2C4C82"), palette.Accent, .26);
+                    var right = Mix(Color.Parse("#245D80"), palette.Accent, .18);
                     var pill = Gradient(0, (0, left), (1, right));
                     var ink = new SolidColorBrush(Color.Parse("#F4F9FF"));
                     resources["CuiNavigationSelectionBrush"] = pill;
                     resources["CuiNavigationSelectionForegroundBrush"] = ink;
                     resources["CuiSelectionBrush"] = pill;
                     resources["CuiSelectionForegroundBrush"] = ink;
+                    var bubblePrimary = Gradient(90, (0, Color.Parse("#5CA6FF")), (1, Color.Parse("#3A88F0")));
+                    resources["CuiAccentPrimaryBrush"] = bubblePrimary;
+                    resources["CuiAccentBrush"] = bubblePrimary;
+                    resources["CuiAccentPrimaryForegroundBrush"] = Brushes.White;
                 }
                 break;
             case CuiTheme.FrostedGlass:
                 if (dark)
                 {
-                    // Luminous solid white active pill on smoked glass (Hi Robbie "Living Room" reference).
-                    var pill = new SolidColorBrush(Color.FromArgb(0xF6, 0xFF, 0xFF, 0xFF));
+                    // Luminous solid white active pill on smoked glass (Hi Robbie "Living Room" reference),
+                    // paired with warm luminous amber-coral accents matching the smart-home sliders.
+                    var pill = new SolidColorBrush(Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF));
                     var ink = new SolidColorBrush(Color.Parse("#181414"));
                     resources["CuiNavigationSelectionBrush"] = pill;
                     resources["CuiNavigationSelectionForegroundBrush"] = ink;
                     resources["CuiSelectionBrush"] = pill;
                     resources["CuiSelectionForegroundBrush"] = ink;
+                    var warmPrimary = Gradient(90, (0, Color.Parse("#F08E59")), (1, Color.Parse("#D96F3B")));
+                    resources["CuiAccentPrimaryBrush"] = warmPrimary;
+                    resources["CuiAccentBrush"] = warmPrimary;
+                    resources["CuiAccentPrimaryForegroundBrush"] = Brushes.White;
                 }
                 else
                 {
-                    // Crisp luminous frosted violet/accent active pill in Light (Chats reference).
-                    var fill = Mix(palette.Accent, Color.Parse("#A873F5"), .25);
-                    var pill = new SolidColorBrush(fill);
-                    var ink = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(Colors.White, fill, 4.5));
-                    resources["CuiNavigationSelectionBrush"] = pill;
-                    resources["CuiNavigationSelectionForegroundBrush"] = ink;
+                    // Soft dreamy lavender-violet active pills & primary accents (Chats reference).
+                    var fill = Gradient(0, (0, Color.Parse("#AC78F7")), (1, Color.Parse("#915BF0")));
+                    resources["CuiNavigationSelectionBrush"] = fill;
+                    resources["CuiNavigationSelectionForegroundBrush"] = Brushes.White;
+                    resources["CuiAccentPrimaryBrush"] = fill;
+                    resources["CuiAccentBrush"] = fill;
+                    resources["CuiAccentPrimaryForegroundBrush"] = Brushes.White;
                 }
                 break;
             case CuiTheme.Cinematic:
@@ -228,5 +281,53 @@ internal static class CuiPresetSurfaceResources
         };
         foreach (var (offset, colour) in stops) brush.GradientStops.Add(new GradientStop(colour, offset));
         return brush.ToImmutable();
+    }
+
+    private static IBrush RadialComicBackdrop(Color center, Color mid, Color edge)
+    {
+        var radial = new RadialGradientBrush
+        {
+            Center = new RelativePoint(0.55, 0.25, RelativeUnit.Relative),
+            GradientOrigin = new RelativePoint(0.55, 0.25, RelativeUnit.Relative),
+            RadiusX = new RelativeScalar(0.85, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(0.85, RelativeUnit.Relative)
+        };
+        radial.GradientStops.Add(new GradientStop(center, 0));
+        radial.GradientStops.Add(new GradientStop(mid, 0.55));
+        radial.GradientStops.Add(new GradientStop(edge, 1));
+        return radial.ToImmutable();
+    }
+
+    private static IBrush FrostedBokehBackdrop(Color baseColor, params (Point Center, double Radius, Color Glow)[] orbs)
+    {
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing
+        {
+            Brush = new SolidColorBrush(baseColor),
+            Geometry = new RectangleGeometry(new Rect(0, 0, 1, 1))
+        });
+        foreach (var (center, radius, glow) in orbs)
+        {
+            var radial = new RadialGradientBrush
+            {
+                Center = new RelativePoint(center.X, center.Y, RelativeUnit.Relative),
+                GradientOrigin = new RelativePoint(center.X, center.Y, RelativeUnit.Relative),
+                RadiusX = new RelativeScalar(radius, RelativeUnit.Relative),
+                RadiusY = new RelativeScalar(radius, RelativeUnit.Relative)
+            };
+            radial.GradientStops.Add(new GradientStop(glow, 0));
+            radial.GradientStops.Add(new GradientStop(Color.FromArgb(0, glow.R, glow.G, glow.B), 1));
+            group.Children.Add(new GeometryDrawing
+            {
+                Brush = radial,
+                Geometry = new RectangleGeometry(new Rect(0, 0, 1, 1))
+            });
+        }
+        return new DrawingBrush(group)
+        {
+            Stretch = Stretch.Fill,
+            SourceRect = new RelativeRect(0, 0, 1, 1, RelativeUnit.Relative),
+            DestinationRect = new RelativeRect(0, 0, 1, 1, RelativeUnit.Relative)
+        };
     }
 }

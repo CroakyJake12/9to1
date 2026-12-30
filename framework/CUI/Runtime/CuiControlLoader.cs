@@ -2979,6 +2979,9 @@ public sealed partial class CuiControlLoader : IDisposable
             $"CUI resource '{resource.Key}' is unavailable in this scope.", resource.Span));
         if (value is string literal) ApplyLiteralProperty(control, property, literal, resource.Span, level, scaleMetric: false);
         else ApplyTypedProperty(control, property, value, resource.Span, level);
+        if (control is CuiContainerControl container && property.Equals("Background", StringComparison.OrdinalIgnoreCase)
+            && resource.Key is "CuiPanelBrush" or "CuiSurfaceMaterial")
+            container.EnableThemeSurfaceElevation();
     }
 
     private void ApplyTypedProperty(Control control, string property, object? value, CuiSourceSpan span, CuiPropertyLevel level = CuiPropertyLevel.Instance)

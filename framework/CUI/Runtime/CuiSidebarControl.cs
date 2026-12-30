@@ -22,6 +22,7 @@ public class CuiSidebarControl : CuiContainerControl
         BorderThickness = new Thickness(0);
         Padding = new Thickness(12, 10);
         ClipToBounds = true;
+        EnableThemeSurfaceElevation();
         _backgroundSubscription = this.GetResourceObservable("CuiPanelBrush").Subscribe(new SidebarBrushObserver(brush =>
         {
             if (brush is IBrush resolved)
