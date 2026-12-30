@@ -18,6 +18,7 @@ public sealed partial class AssistantsCuiBindings
         if (_showComposerDiagnostics == show) return;
         _showComposerDiagnostics = show;
         RefreshAttachments();
+        if (Current) ComposerChanged?.Invoke();
     }
     internal void SetAttachmentStatus(string value, bool diagnostic = false)
     {
@@ -31,6 +32,8 @@ public sealed partial class AssistantsCuiBindings
     {
         var data = _snapshot.Conversation;
         var valid = AssistantDraftAttachmentProjection.TryRead(data, out var selected);
+        if (valid && !selected.Select(item => item.Id).SequenceEqual(_attachmentRows.Select(row => row.Original.Id)))
+            RestorePromptItems(data);
         _attachmentRows = valid ? selected.Select(item => new AttachmentRow(item)).ToArray() : [];
         Set("DraftAttachments", _attachmentRows);
         Set("HasDraftAttachments", _attachmentRows.Count != 0);

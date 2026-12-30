@@ -23,6 +23,7 @@ public sealed partial class AssistantsCuiBindings
     {
         _promptConversation = data?.Conversation.Id;
         _prompt = data?.Draft?.Content ?? "";
+        RestorePromptItems(data);
     }
     internal ConversationBranchRow? CurrentConversationBranchRow(object? item) =>
         CanChangeConversationBranch && item is ConversationBranchRow row && !row.Original.IsCurrent &&

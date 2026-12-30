@@ -81,6 +81,7 @@ internal sealed partial class NativeAssistantsDesktopPage
                 () => binding.CurrentTask is { State: TaskExecutionLifecycle.Running or TaskExecutionLifecycle.Suspended
                     or TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked });
             var scene = _conversation = new ChatHavenScene(resolver, content: content);
+            source.BindInline(scene);
             var display = _provider.GetService<ConversationLayoutService>();
             scene.BindContentWidth(display?.For(_den.Actor));
             scene.BindDiagnostics(display?.DiagnosticsFor(_den.Actor), binding.ShowComposerDiagnostics);
@@ -119,7 +120,8 @@ internal sealed partial class NativeAssistantsDesktopPage
         scene.ComposerView.IsVisible = !binding.IsFinishedTask || binding.Prompt.Length != 0;
         scene.SetConversationHeader((owner?.Identity, conversation?.Id, binding.Snapshot.Conversation?.Draft?.BranchId),
             title, Read("SelectedModelLabel"));
-        scene.SetStatus(Read("ReplyStopStatus") is { Length: > 0 } stop ? stop : Read("ComposerAvailability"));
+        scene.SetStatus(Read("ReplyStopStatus") is { Length: > 0 } stop ? stop :
+            Read("AttachmentStatus") is { Length: > 0 } attachment ? attachment : Read("ComposerAvailability"));
         scene.ComposerView.RefreshSurface();
     }
 
@@ -169,13 +171,97 @@ internal sealed partial class NativeAssistantsDesktopPage
         public bool HasSteerAction => HasQueueAction;
         public bool CanQueue => Can("assistants.task.queue");
         public bool CanSteer => Can("assistants.task.steer");
-        public IReadOnlyList<ChatComposerChip> Chips => Live && !Bindings.ProfileVisible ? Bindings.ComposerAttachments
-            .Select(row => new ChatComposerChip(row.Id, row.Name, false)).ToArray() : [];
+        public IReadOnlyList<ChatComposerChip> Chips => Live && !Bindings.ProfileVisible ? Bindings.ComposerItems
+            .Select(row => new ChatComposerChip(row.Position.Key, row.Label, false, row.Icon)).ToArray() : [];
 
         private ValueTask Dispatch(string command, object? parameter = null) =>
             Can(command) ? Bindings.DispatchAsync(command, parameter, page._window.Token) : Unavailable();
         public ValueTask Send() => Dispatch(SendCommand);
-        public ValueTask Add() => Dispatch(AttachCommand);
+        private ChatMentionQuery? _mention;
+        private object? _menuOwner;
+        private ChatHavenScene? _scene;
+        internal void BindInline(ChatHavenScene scene)
+        {
+            _scene = scene;
+            surface.AttachmentInsertion = () => scene.Input.Insertion;
+            scene.ComposerSource.ActionContextIdentity = () => ActionIdentity;
+            scene.ConfigureAttachQueryOwner(() => Live && HasAdd && Equals(ActionIdentity, _menuOwner));
+            scene.AttachQueryStarted += (_, _) => _mention = null;
+            scene.AddActionSelected += (_, _) =>
+            {
+                if (!Can(AttachCommand) || !Equals(_menuOwner, ActionIdentity)) return;
+                ConsumeMention();
+                _ = Dispatch(AttachCommand);
+            };
+            scene.CatalogItemSelected += (_, selection) =>
+            {
+                if (selection.Item is not CapabilityDefinition tool || !Live || !Equals(_menuOwner, ActionIdentity) ||
+                    !Bindings.PromptChoices.Any(item => ReferenceEquals(item, tool))) return;
+                ConsumeMention();
+                if (!Bindings.ChangePromptTool(tool.Id, true, scene.Input.Insertion)) return;
+                scene.AcknowledgeAttachQuerySelection(selection);
+                var current = ActionIdentity;
+                // The shared Attach query unwinds synchronously and removes its
+                // search text before this ordinary draft checkpoint.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Equals(current, ActionIdentity) && Can("assistants.draft.save"))
+                        _ = Dispatch("assistants.draft.save");
+                });
+                scene.Input.Focus();
+            };
+        }
+
+        private void ConsumeMention()
+        {
+            if (_mention is not { } query || _scene is not { } scene) return;
+            _mention = null;
+            var text = scene.Input.Text;
+            if (query.Start + query.Length > text.Length ||
+                text.Substring(query.Start, query.Length) != "@" + query.Query) return;
+            scene.Input.Text = text.Remove(query.Start, query.Length);
+            scene.Input.SetSelection(query.Start, query.Start);
+        }
+
+        private CapabilityDefinition[] UnselectedChoices() => Bindings.PromptChoices.Where(tool =>
+            !Bindings.PromptPositions.Any(item => item.Kind == "capability" && item.Id == tool.Id)).ToArray();
+
+        public bool IsAttachOpen => _scene?.ComposerSource.IsAttachOpen == true;
+        public ValueTask CloseAttach() { _scene?.HideAddMenu(); return ValueTask.CompletedTask; }
+        public ValueTask Add()
+        {
+            var choices = UnselectedChoices();
+            if (_scene is not { } scene || choices.Length == 0) return Dispatch(AttachCommand);
+            _menuOwner = ActionIdentity;
+            scene.SetCatalogue([], choices, [], []);
+            scene.ShowAddMenu();
+            return ValueTask.CompletedTask;
+        }
+
+        public IReadOnlyList<ChatInlinePosition>? InlinePositions => Live && !Bindings.ProfileVisible
+            ? Bindings.PromptPositions : null;
+        public void SetEditorDraft(string text, IReadOnlyList<ChatInlineChip> items)
+        {
+            if (IsSafetyLocked) return;
+            if (Bindings.ProfileVisible) { Draft = text; return; }
+            var length = Bindings.Prompt.Length;
+            if (!Bindings.TrySetPrompt(text, items) || _scene is not { } scene ||
+                scene.HandleAttachQueryInput() || !HasAdd || IsTask) return;
+            var caret = scene.Input.CaretIndex + Math.Max(0, text.Length - length);
+            if (ChatMentionQueryParser.TryParse(text, caret, out var mention))
+            {
+                _mention = mention;
+                _menuOwner = ActionIdentity;
+                scene.SetCatalogue([], UnselectedChoices(), [], []);
+                scene.ShowMentionSearch(mention.Query);
+            }
+            else if (_mention is not null)
+            {
+                _mention = null;
+                scene.HideAddMenu();
+            }
+        }
+
         public ValueTask Steer() => Dispatch("assistants.task.steer");
         public ValueTask Queue() => Dispatch("assistants.task.queue");
         public ValueTask Pause() => Dispatch("assistants.pause");
@@ -188,8 +274,11 @@ internal sealed partial class NativeAssistantsDesktopPage
         }
         public ValueTask RemoveChip(string id)
         {
-            var row = Bindings.ComposerAttachments.SingleOrDefault(item => item.Id == id);
-            return row is null ? Unavailable() : Dispatch("assistants.attachment.detach", row);
+            if (!Live || ChatInlinePosition.FromChip(id, 0) is not { } item) return Unavailable();
+            if (item.Kind == "capability" && Bindings.ChangePromptTool(item.Id, false, default))
+                return Dispatch("assistants.draft.save");
+            var row = Bindings.ComposerAttachments.SingleOrDefault(file => file.Id == item.Id.ToString("D"));
+            return item.Kind != "attachment" || row is null ? Unavailable() : Dispatch("assistants.attachment.detach", row);
         }
         public ValueTask FormatSelection(string command)
         {

@@ -75,6 +75,13 @@ public sealed record ChatInlinePosition(string Kind, Guid Id, int Offset)
 /// <summary>Passive, display-only snapshot of a reference on one user message.</summary>
 public sealed record ChatInlineChip(ChatInlinePosition Position, string Label, string Icon)
 {
+    public static string DisplayLabel(string value)
+    {
+        var label = string.Concat(value.Where(c => !char.IsControl(c))).Trim();
+        if (label.Length == 0) return "Attachment";
+        return label.Length <= 512 ? label : label[..ChatInlinePosition.Boundary(label, 510)] + "…";
+    }
+
     internal bool IsValidFor(string text) => Position is not null && Position.IsValidFor(text) &&
         Label is { Length: > 0 and <= 512 } && !string.IsNullOrWhiteSpace(Label) && !Label.Any(char.IsControl) &&
         Icon is { Length: > 0 and <= 64 } && Icon.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
@@ -119,6 +126,7 @@ public sealed class ChatInlineInput
         var trim = draft == prompt ? 0 : draft.Length - draft.TrimStart().Length;
         var frozen = chips.Select(chip => chip with
         {
+            Label = ChatInlineChip.DisplayLabel(chip.Label),
             Position = chip.Position with { Offset = ChatInlinePosition.Boundary(prompt, chip.Position.Offset - trim) }
         }).ToArray();
         if (!Valid(frozen, prompt))

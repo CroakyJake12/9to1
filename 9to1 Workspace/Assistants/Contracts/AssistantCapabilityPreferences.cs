@@ -9,6 +9,10 @@ public sealed record AssistantCapabilityPreferences(
 {
     internal const int MaximumCatalogueEntries = 1024;
 
+    public static bool PublicChatRead(CapabilityDefinition row) =>
+        row.IsBuiltIn && row.IsEnabled && row.IsAgentUsable && row.RiskClass == CapabilityRiskClass.ReadOnly &&
+        row.Key is "web-search" or "current-time";
+
     public static AssistantCapabilityPreferences Resolve(AssistantConfiguration configuration,
         IReadOnlyList<CapabilityDefinition> catalogue)
     {

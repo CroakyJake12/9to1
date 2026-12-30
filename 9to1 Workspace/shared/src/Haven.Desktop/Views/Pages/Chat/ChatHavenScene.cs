@@ -215,7 +215,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         TaskHistory.Invoked += (_, _) => TaskHistoryRequested?.Invoke(this, EventArgs.Empty);
         _addMenu.AddActionSelected += OnSharedAddActionSelected;
         _addMenu.CatalogItemSelected += OnSharedCatalogItemSelected;
-        _addMenu.AssistantCatalogueRequested += OnSharedAssistantCatalogueRequested;
+        if (content is null) _addMenu.AssistantCatalogueRequested += OnSharedAssistantCatalogueRequested;
         SetHasMessages(false);
         if (content is not null)
         {

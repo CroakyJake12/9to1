@@ -152,6 +152,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         {
             _promptConversation = data.Conversation.Id;
             _prompt = data.Draft?.Content ?? "";
+            RestorePromptItems(data);
         }
         Refresh();
     }
@@ -379,7 +380,15 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     }
     public void SetConversationStatus(string status) => Set("ConversationStatus", status);
     public bool ClearSubmittedPrompt(string original)
-    { if (_prompt != original) return false; _prompt = ""; Refresh(); return true; }
+    {
+        if (_prompt != original) return false;
+        _prompt = "";
+        _directedReads = [];
+        _positions = _positions.Where(item => item.Kind == "attachment").Select(item => item with { Offset = 0 }).ToArray();
+        InlineDirty = true;
+        Refresh();
+        return true;
+    }
 
     public bool TryGetValue(string path, out object? value)
     {
@@ -412,8 +421,10 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
                 { _projectSearch = search; _projectSearchRevision = checked(_projectSearchRevision + 1); }
                 accepted = true; Refresh();
             }
-            else if (path == "Prompt" && value is string prompt)
-            { _prompt = prompt; accepted = true; RefreshPromptProjection(); PromptChanged?.Invoke(); }
+            else if (path == "Prompt" && !ProfileVisible && !_attachmentBusy && value is PromptEdit edit)
+            { EditPrompt(edit.Text, edit.Positions); accepted = true; }
+            else if (path == "Prompt" && !_attachmentBusy && value is string prompt)
+            { EditPrompt(prompt, null); accepted = true; }
             else if (_draft is not null && !_snapshot.IsSaving && value is int option)
                 accepted = SelectEditorOption(path, option);
             else if (_draft is not null && !_snapshot.IsSaving && value is string text)
@@ -998,7 +1009,7 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
                     ? "The toolbar model is unavailable to this assistant. Choose an authorised model."
                     : "No authorised model is currently available."
             : DisplayModel(_selectedModel));
-        Set("Prompt", Prompt); Set("CanEditPrompt", usable && _snapshot.ConversationBinding is not null && !_branchBusy);
+        Set("Prompt", Prompt); Set("CanEditPrompt", usable && _snapshot.ConversationBinding is not null && !_branchBusy && !_attachmentBusy);
         Set("OriginalChatStopInput", _originalChatStopObservation);
         Set("CanStopReply", usable && CanStopOriginalReply);
         Set("ShowStopReply", _streaming && _originalChatStopObservation is not null);

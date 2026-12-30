@@ -167,7 +167,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     public long PresentationGeneration => Interlocked.Read(ref _presentationGeneration);
     public bool HasUnsavedChanges => _bindings?.HasProfileDraft == true || _miniComputerBindings?.HasUnconfirmedChanges == true || _memoryBindings?.HasUnconfirmedChanges == true || HasUnresolvedProjectCreation || _migrationBindings?.HasUnconfirmedChanges == true || _bindings?.OriginalDraft?.IsDirty == true ||
         (_binding is not null && (_savedPromptConversation != _binding.Conversation.Id ||
-            _bindings?.OriginalPrompt != _savedPrompt));
+            _bindings?.OriginalPrompt != _savedPrompt || _bindings?.InlineDirty == true));
     public bool IsOriginalClosePrepared => !IsRetiring && OriginalInitialization?.IsCompletedSuccessfully == true &&
         !HasUnsavedChanges && Volatile.Read(ref _preparationBlocks) == 0 &&
         ReferenceEquals(_binding, _controller.Snapshot.ConversationBinding);
@@ -413,7 +413,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                 if (Bindings.OriginalDraft.Configuration.Name.Trim().Length == 0) return;
                 await SaveConfigurationAsync(token);
             }
-            if (_binding is not null && (_savedPromptConversation != _binding.Conversation.Id || Bindings.OriginalPrompt != _savedPrompt))
+            if (_binding is not null && (_savedPromptConversation != _binding.Conversation.Id || Bindings.OriginalPrompt != _savedPrompt || Bindings.InlineDirty))
                 await SaveDraftAsync(token);
             // Join this actual dispatcher publication after earlier queued snapshot
             // observers. The close decision still refuses live actions/newer edits.
@@ -844,7 +844,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         if (Bindings.HasProfileDraft && !await MaterialiseProfileDraftAsync(false, token)) return false;
         if (Bindings.OriginalDraft?.IsDirty == true)
         { PublishSynchronous(() => Bindings.SetConversationStatus("Save or discard your configuration changes before navigating.")); return false; }
-        if (_binding is not null && (_savedPromptConversation != _binding.Conversation.Id || Bindings.OriginalPrompt != _savedPrompt))
+        if (_binding is not null && (_savedPromptConversation != _binding.Conversation.Id || Bindings.OriginalPrompt != _savedPrompt || Bindings.InlineDirty))
             await SaveDraftAsync(token);
         if (HasUnsavedChanges)
         { PublishSynchronous(() => Bindings.SetConversationStatus("Newer draft changes remain unsaved.")); return false; }
@@ -903,9 +903,15 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
     {
         var binding = _controller.Snapshot.ConversationBinding ?? throw new InvalidOperationException("Open a conversation first.");
         var submitted = Bindings.OriginalPrompt;
-        await SourceAsync(() => _controller.SaveDraftAsync(AssistantDraftAttachmentProjection.CurrentBranch(_controller.Snapshot.Conversation), submitted,
-            AssistantDraftAttachmentProjection.DemandIds(_controller.Snapshot.Conversation), token));
-        if (ReferenceEquals(_binding, binding)) { _savedPromptConversation = binding.Conversation.Id; _savedPrompt = submitted; }
+        var edit = Bindings.InlineDraft();
+        await SourceAsync(() => _controller.SaveInlineDraftAsync(AssistantDraftAttachmentProjection.CurrentBranch(_controller.Snapshot.Conversation),
+            submitted, AssistantDraftAttachmentProjection.DemandIds(_controller.Snapshot.Conversation), edit, token));
+        if (ReferenceEquals(_binding, binding))
+        {
+            _savedPromptConversation = binding.Conversation.Id;
+            _savedPrompt = submitted;
+            Bindings.MarkInlineSaved(edit);
+        }
     }
 
     private async Task SendAsync(bool task, ModelOutcome? outcome, CancellationToken token)
@@ -916,16 +922,16 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         var prompt = Bindings.Prompt;
         var model = Bindings.SelectedModel ?? throw new InvalidOperationException("Choose a currently authorized model.");
         var attachmentIds = AssistantDraftAttachmentProjection.DemandIds(_controller.Snapshot.Conversation);
-        if (attachmentIds.Count != 0)
+        var inline = ChatInlineInput.Capture(prompt, prompt, Bindings.ComposerItems);
+        if (attachmentIds.Count != 0 || inline is not null || Bindings.InlineDirty)
         {
-            await SourceAsync(() => _controller.SaveDraftAsync(AssistantDraftAttachmentProjection.CurrentBranch(_controller.Snapshot.Conversation),
-                prompt, attachmentIds, token));
+            await SaveDraftAsync(token);
             if (IsRetiring || generation != PresentationGeneration || !ReferenceEquals(binding, _binding) || Bindings.Prompt != prompt)
                 throw new InvalidOperationException("The conversation or prompt changed while saving attachment input.");
             _savedPromptConversation = binding.Conversation.Id; _savedPrompt = prompt;
         }
         var input = new AssistantTaskInput(prompt, model.Model, binding.Definition.Configuration.Model.Effort,
-            attachmentIds, model.ProviderId) { RequestedOutcome = outcome };
+            attachmentIds, model.ProviderId) { RequestedOutcome = outcome, InlineInput = inline };
         PublishSynchronous(() => Bindings.SetStreaming(true));
         AssistantOriginalSendObservation? taskObservation = null;
         AssistantOriginalConversationObservation? conversationObservation = null;

@@ -25,15 +25,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// <summary>One authored composer chip (capability/Agent/Skill/resource or persisted attachment).</summary>
 public sealed record ChatComposerChip(string Id, string Label, bool Invokable, string? IconKey = null)
 {
-    internal string DisplayLabel
-    {
-        get
-        {
-            var label = string.Concat(Label.Where(c => !char.IsControl(c))).Trim();
-            if (label.Length == 0) return "Attachment";
-            return label.Length <= 512 ? label : label[..ChatInlinePosition.Boundary(label, 510)] + "…";
-        }
-    }
+    internal string DisplayLabel => ChatInlineChip.DisplayLabel(Label);
 
     internal string Icon => Id.Split(':', 2)[0] switch
     {

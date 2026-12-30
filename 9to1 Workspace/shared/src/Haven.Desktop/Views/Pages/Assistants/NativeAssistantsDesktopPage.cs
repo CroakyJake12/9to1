@@ -174,6 +174,15 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             });
             Acquire(original, () => { actualSurface.BindLibraryReview(ReviewLibraryAsync, PresentToolSetupAsync); return true; });
             await MountSetupBarAsync(original, actualSurface, token);
+            if (_provider.GetService<ICapabilityRepository>() is { } catalogue)
+            {
+                var entries = await original.AwaitAsync(Acquire(original, () => catalogue.GetCapabilitiesAsync(token)));
+                Acquire(original, () =>
+                {
+                    actualSurface.Bindings.SetDisplayCatalogue(entries.Where(AssistantCapabilityPreferences.PublicChatRead).ToArray());
+                    return true;
+                });
+            }
             var conversation = Acquire(original, () => AttachConversation(actualSurface));
             await original.AwaitAsync(conversation.ComposerInitialization);
             await original.AwaitAsync(conversation.HeaderInitialization);

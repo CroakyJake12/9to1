@@ -225,8 +225,7 @@ public sealed partial class AssistantOriginalCapabilityOwner : IAssistantOrigina
             var inherited = choice.Inherited;
             var chat = current.Conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat };
             var definitions = chat
-                ? choice.Requested.Where(row => row.IsBuiltIn && row.IsEnabled && row.IsAgentUsable &&
-                    row.RiskClass == CapabilityRiskClass.ReadOnly && row.Key is "web-search" or "current-time").ToArray()
+                ? choice.Requested.Where(AssistantCapabilityPreferences.PublicChatRead).ToArray()
                 : choice.Requested;
             var observations = choice.Observations.ToList();
             var activeCandidates = definitions.Where(value => value.IsEnabled && value.IsAgentUsable)
