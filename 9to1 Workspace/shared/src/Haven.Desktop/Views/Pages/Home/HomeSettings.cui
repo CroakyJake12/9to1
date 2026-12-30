@@ -25,6 +25,10 @@
     <Action name="SettingsV10AgentSelect" command="SettingsV10AgentSelect" parameter="{Binding agent.Key}" />
     <Action name="ToggleScheduledWorkForm"><Toggle Target="ScheduledWorkFormOpen" /></Action>
     <Action name="SettingsV10SandboxOpen" command="SettingsV10SandboxOpen" parameter="{Binding sandboxLink.Key}" />
+    <Action name="NativeSettingsConnectService" command="NativeSettings.ConnectService" parameter="{Binding svc.Kind}" />
+    <Action name="NativeSettingsDisconnectService" command="NativeSettings.DisconnectService" parameter="{Binding svc.Kind}" />
+    <Action name="NativeSettingsRefreshMcp" command="NativeSettings.RefreshMcp" parameter="{Binding mcp.Id}" />
+    <Action name="NativeSettingsRemoveMcp" command="NativeSettings.RemoveMcp" parameter="{Binding mcp.Id}" />
   </Actions>
   <Variable Type="bool" ID="ScheduledWorkFormOpen">False</Variable>
   <Theme Name="user_preference">
@@ -766,20 +770,267 @@
             <Container id="home-settings-model-connections-host" Type="Overlay" IsVisible="{Binding SettingsModelConnectionsVisible, fallback=false}" />
             <Text Text="Saved model connections are unavailable for this profile." TextWrapping="Wrap"
                   Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding SettingsModelConnectionsUnavailable, fallback=false}" />
-            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding SettingsConnectionsCompatibilityVisible, fallback=false}">
-              <Button id="home-settings-connections-compatibility" Action="SettingsConnectionsCompatibility"
-                      Content="{Binding SettingsConnectionsCompatibilityAction}"
-                      IsEnabled="{Binding SettingsConnectionsCompatibilityAvailable, fallback=false}" HorizontalAlignment="Left" />
-              <Text Text="The existing service connections panel owns provider editing, testing, calendars and MCP. Opening it may refresh connected provider catalogues." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            </Container>
             <Container id="home-settings-dulche-provider-host" Type="Overlay" IsVisible="{Binding SettingsDulcheProviderVisible, fallback=false}" />
+
+            <Container id="home-settings-native-services" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
+                       CornerRadius="14" Padding="18" CellGap="12" IsVisible="{Binding NativeServiceConnectionsVisible, fallback=false}">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Connected services &amp; MCP" FontSize="16" FontRole="SectionTitle" />
+                  <Text Text="Connect calendar accounts and external MCP servers 9to1 can use." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Button id="home-settings-native-services-refresh" Column="1" Action="NativeSettings.RefreshConnections" Content="Refresh" VerticalAlignment="Center" />
+              </Container>
+              <Text id="home-settings-native-services-status" Text="{Binding NativeServiceConnectionsStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+              <Container id="home-settings-native-calendar-list" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasNativeCalendarServices, fallback=false}">
+                <Text Text="Calendar services" FontSize="14" FontWeight="700" />
+                <Repeat Source="{Binding NativeCalendarServices}" As="svc" Key="{Binding svc.Kind}">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Padding="12" CornerRadius="12" Background="{Resource CuiWorkspaceBrush}" Margin="0 0 0 6">
+                    <Container Type="Vertical Stack" CellGap="2">
+                      <Text id="home-settings-svc-name" Text="{Binding svc.Name}" FontSize="14" FontWeight="650" />
+                      <Text id="home-settings-svc-summary" Text="{Binding svc.Summary}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text id="home-settings-svc-status" Text="{Binding svc.Status}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </Container>
+                    <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+                      <Button Action="NativeSettingsConnectService" Content="Connect" IsVisible="{Binding svc.NotConnected, fallback=true}" AccentRole="Primary" />
+                      <Button Action="NativeSettingsDisconnectService" Content="Disconnect" IsVisible="{Binding svc.Connected, fallback=false}" />
+                    </Container>
+                  </Container>
+                </Repeat>
+              </Container>
+              <Container id="home-settings-native-mcp-list" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasNativeMcpConnections, fallback=false}">
+                <Text Text="MCP servers" FontSize="14" FontWeight="700" />
+                <Repeat Source="{Binding NativeMcpConnections}" As="mcp" Key="{Binding mcp.Id}">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Padding="12" CornerRadius="12" Background="{Resource CuiWorkspaceBrush}" Margin="0 0 0 6">
+                    <Container Type="Vertical Stack" CellGap="2">
+                      <Text id="home-settings-mcp-name" Text="{Binding mcp.Name}" FontSize="14" FontWeight="650" />
+                      <Text id="home-settings-mcp-summary" Text="{Binding mcp.Summary}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text id="home-settings-mcp-status" Text="{Binding mcp.Status}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </Container>
+                    <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+                      <Button Action="NativeSettingsRefreshMcp" Content="Refresh" />
+                      <Button Action="NativeSettingsRemoveMcp" Content="Remove" AccentRole="Negative" />
+                    </Container>
+                  </Container>
+                </Repeat>
+              </Container>
+            </Container>
+
             <Container id="home-settings-voice-profiles" Type="Vertical Stack" CellGap="8"
                        IsVisible="{Binding SettingsVoiceProfilesVisible, fallback=false}">
               <Text Text="Voice profiles" FontSize="17" FontRole="SectionTitle" />
               <Text Text="{Binding SettingsVoiceProfilesStatus}" FontSize="13" TextWrapping="Wrap" />
               <Text Text="Custom profiles are stored on this device." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container id="home-settings-legacy-owner-host" Type="Overlay" IsVisible="{Binding SettingsLegacyOwnerVisible, fallback=false}" />
+
+            <Container id="home-settings-native-apps" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
+                       CornerRadius="14" Padding="18" CellGap="12" IsVisible="{Binding NativeAppsVisible, fallback=false}">
+              <Text Text="Chat &amp; shared app defaults" FontSize="16" FontRole="SectionTitle" />
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Compatible-model switching" FontWeight="650" />
+                  <Text Text="Allow 9to1 to switch to a compatible model when a selected model cannot perform a requested capability." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Input Column="1" Type="Switch" AccessibleName="Compatible-model switching" Checked="{Binding NativeAppsAutoSwitch, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Agentic capabilities in Chat" FontWeight="650" />
+                  <Text Text="Expose action-capable features in normal 9to1 Chat." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Input Column="1" Type="Switch" AccessibleName="Agentic capabilities in Chat" Checked="{Binding NativeAppsAgenticInChat, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Confidence indicators" FontWeight="650" />
+                  <Text Text="Show confidence indicators where the product supports them." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Input Column="1" Type="Switch" AccessibleName="Confidence indicators" Checked="{Binding NativeAppsConfidence, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Automatic context compaction" FontWeight="650" />
+                  <Text Text="Compact conversation context automatically near the configured threshold." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Input Column="1" Type="Switch" AccessibleName="Automatic context compaction" Checked="{Binding NativeAppsAutoCompact, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="4">
+                <Text id="home-settings-native-compact-label" Text="{Binding NativeAppsCompactLabel}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" />
+                <Input id="home-settings-native-compact-slider" Type="Slider" AccessibleName="Context compaction threshold" Minimum="50" Maximum="95" Step="1" Value="{Binding NativeAppsCompactPercent, Mode=TwoWay}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Adaptive project help" FontWeight="650" />
+                  <Text Text="Allow 9to1 to adapt assistance to the active project context." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Input Column="1" Type="Switch" AccessibleName="Adaptive project help" Checked="{Binding NativeAppsAdaptiveHelp, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Browser side assistant" FontWeight="650" />
+                  <Text Text="Enable 9to1's browser-side assistance preference." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Input Column="1" Type="Switch" AccessibleName="Browser side assistant" Checked="{Binding NativeAppsBrowserSide, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Vertical Stack" CellGap="2">
+                  <Text Text="Wake Ollama automatically" FontWeight="650" />
+                  <Text Text="Start the local runtime when a local-model request finds it offline." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Input Column="1" Type="Switch" AccessibleName="Wake Ollama automatically" Checked="{Binding NativeAppsAutoWake, Mode=TwoWay}" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Horizontal Stack" CellGap="10">
+                <Button id="home-settings-native-apps-save" Action="NativeSettings.SaveApps" Content="Save Chat &amp; Apps settings" AccentRole="Primary" />
+                <Text id="home-settings-native-apps-status" Text="{Binding NativeAppsStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" Role="status" />
+              </Container>
+            </Container>
+
+            <Container id="home-settings-native-permissions" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
+                       CornerRadius="14" Padding="18" CellGap="12" IsVisible="{Binding NativePermissionsVisible, fallback=false}">
+              <Text Text="Tool permission defaults" FontSize="16" FontRole="SectionTitle" />
+              <Text Text="Ask requires approval, AutoSafe approves low-risk actions automatically, and FullAccess permits actions without prompting within scope." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                <Text Text="Files" FontWeight="650" VerticalAlignment="Center" />
+                <Input id="home-settings-perm-files" Column="1" Type="Select" AccessibleName="Files permission" ItemsSource="{Binding NativePermissionModeLabels}" SelectedIndex="{Binding NativePermFilesIndex, Mode=TwoWay, type=int}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                <Text Text="Commands" FontWeight="650" VerticalAlignment="Center" />
+                <Input id="home-settings-perm-commands" Column="1" Type="Select" AccessibleName="Commands permission" ItemsSource="{Binding NativePermissionModeLabels}" SelectedIndex="{Binding NativePermCommandsIndex, Mode=TwoWay, type=int}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                <Text Text="Browser" FontWeight="650" VerticalAlignment="Center" />
+                <Input id="home-settings-perm-browser" Column="1" Type="Select" AccessibleName="Browser permission" ItemsSource="{Binding NativePermissionModeLabels}" SelectedIndex="{Binding NativePermBrowserIndex, Mode=TwoWay, type=int}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                <Text Text="Device use" FontWeight="650" VerticalAlignment="Center" />
+                <Input id="home-settings-perm-device" Column="1" Type="Select" AccessibleName="Device use permission" ItemsSource="{Binding NativePermissionModeLabels}" SelectedIndex="{Binding NativePermDeviceIndex, Mode=TwoWay, type=int}" />
+              </Container>
+              <Container Type="Horizontal Stack" CellGap="10">
+                <Button id="home-settings-native-perms-save" Action="NativeSettings.SavePermissions" Content="Save permission defaults" AccentRole="Primary" />
+                <Text id="home-settings-native-perms-status" Text="{Binding NativePermissionsStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" Role="status" />
+              </Container>
+            </Container>
+
+            <Container id="home-settings-native-privacy" Type="Vertical Stack" CellGap="14" IsVisible="{Binding NativePrivacyVisible, fallback=false}">
+              <Container id="home-settings-native-privacy-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="12">
+                <Text Text="Privacy &amp; Background Learning" FontSize="16" FontRole="SectionTitle" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                  <Container Type="Vertical Stack" CellGap="2">
+                    <Text Text="Local-only mode" FontWeight="650" />
+                    <Text Text="Restrict model discovery and generation to local providers." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Input Column="1" Type="Switch" AccessibleName="Local-only mode" Checked="{Binding NativePrivacyLocalOnly, Mode=TwoWay}" VerticalAlignment="Center" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                  <Container Type="Vertical Stack" CellGap="2">
+                    <Text Text="Background Learning" FontWeight="650" />
+                    <Text Text="Turn all background learning on or off." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Input Column="1" Type="Switch" AccessibleName="Background Learning" Checked="{Binding NativePrivacyBackgroundLearning, Mode=TwoWay}" VerticalAlignment="Center" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                  <Text Text="Learning mode" FontWeight="650" VerticalAlignment="Center" />
+                  <Input id="home-settings-learning-mode" Column="1" Type="Select" AccessibleName="Learning mode" ItemsSource="{Binding NativeLearningModeLabels}" SelectedIndex="{Binding NativeLearningModeIndex, Mode=TwoWay, type=int}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                  <Container Type="Vertical Stack" CellGap="2">
+                    <Text Text="Share for model improvement" FontWeight="650" />
+                    <Text Text="Allow explicitly eligible data to be considered for model-improvement sharing. Stays off by default." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Input Column="1" Type="Switch" AccessibleName="Share for model improvement" Checked="{Binding NativePrivacyModelSharing, Mode=TwoWay}" VerticalAlignment="Center" />
+                </Container>
+                <Text id="home-settings-learning-status" Text="{Binding NativeLearningStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Horizontal Stack" CellGap="8">
+                  <Button id="home-settings-privacy-save" Action="NativeSettings.SavePrivacy" Content="Save privacy choices" AccentRole="Primary" />
+                  <Button id="home-settings-learning-refresh" Action="NativeSettings.RefreshLearning" Content="Refresh status" />
+                </Container>
+                <Text id="home-settings-privacy-status" Text="{Binding NativePrivacyStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+              </Container>
+
+              <Container id="home-settings-native-storage-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+                <Text Text="Storage &amp; cleanup" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="Background knowledge is capped at 512 MB. API Bank has a separate 1 GB budget. Pinned records are protected." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="home-settings-learning-storage" Text="{Binding NativeLearningStorage}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Button id="home-settings-cleanup-btn" Action="NativeSettings.CleanupKnowledge" Content="Clean up stale knowledge" HorizontalAlignment="Left" />
+              </Container>
+
+              <Container id="home-settings-native-tasks-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+                <Text Text="Background activity" FontSize="16" FontRole="SectionTitle" />
+                <Input id="home-settings-learning-task-select" Type="Select" AccessibleName="Background learning task" ItemsSource="{Binding NativeLearningTaskLabels}" SelectedIndex="{Binding NativeLearningTaskIndex, Mode=TwoWay, type=int}" />
+                <Text id="home-settings-learning-task-details" Text="{Binding NativeLearningTaskDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Horizontal Stack" CellGap="8">
+                  <Button Action="NativeSettings.PauseTask" Content="Pause" />
+                  <Button Action="NativeSettings.ResumeTask" Content="Resume" />
+                  <Button Action="NativeSettings.CancelTask" Content="Cancel task" AccentRole="Negative" />
+                </Container>
+              </Container>
+
+              <Container id="home-settings-native-learnme-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+                <Text Text="Learn Me" FontSize="16" FontRole="SectionTitle" />
+                <Input id="home-settings-learnme-select" Type="Select" AccessibleName="Learn Me record" ItemsSource="{Binding NativeLearnMeLabels}" SelectedIndex="{Binding NativeLearnMeIndex, Mode=TwoWay, type=int}" />
+                <Text id="home-settings-learnme-details" Text="{Binding NativeLearnMeDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Input id="home-settings-learnme-correction" Type="Text" AccessibleName="Correction" PlaceholderText="Enter corrected information" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button Action="NativeSettings.SaveCorrection" Content="Save correction" AccentRole="Primary" />
+                  <Button Action="NativeSettings.PinLearnMe" Content="Pin / unpin" />
+                  <Button Action="NativeSettings.RejectLearnMe" Content="Reject inference" />
+                  <Button Action="NativeSettings.ForgetLearnMe" Content="Forget item" AccentRole="Negative" />
+                </Container>
+              </Container>
+
+              <Container id="home-settings-native-apibank-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+                <Text Text="API Bank" FontSize="16" FontRole="SectionTitle" />
+                <Input id="home-settings-apibank-select" Type="Select" AccessibleName="API Bank record" ItemsSource="{Binding NativeApiBankLabels}" SelectedIndex="{Binding NativeApiBankIndex, Mode=TwoWay, type=int}" />
+                <Text id="home-settings-apibank-details" Text="{Binding NativeApiBankDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Horizontal Stack" CellGap="8">
+                  <Button Action="NativeSettings.PinApi" Content="Pin / unpin" />
+                  <Button Action="NativeSettings.RemoveApi" Content="Remove API record" AccentRole="Negative" />
+                </Container>
+              </Container>
+            </Container>
+
+            <Container id="home-settings-native-extensions" Type="Vertical Stack" CellGap="14" IsVisible="{Binding NativeExtensionsVisible, fallback=false}">
+              <Container id="home-settings-native-ext-sources" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+                <Text id="home-settings-ext-sources-heading" Text="{Binding NativeExtSourcesHeading}" FontSize="16" FontRole="SectionTitle" />
+                <Text id="home-settings-ext-sources-desc" Text="{Binding NativeExtSourcesDescription}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Input id="home-settings-ext-source-name" Type="Text" AccessibleName="Source name" PlaceholderText="Source name" />
+                <Input id="home-settings-ext-source-uri" Type="Text" AccessibleName="GitHub repository URL" PlaceholderText="https://github.com/owner/repository" />
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                  <Text Text="Private repository" FontWeight="650" VerticalAlignment="Center" />
+                  <Input Column="1" Type="Switch" AccessibleName="Private repository" Checked="{Binding NativeExtPrivate, Mode=TwoWay}" VerticalAlignment="Center" />
+                </Container>
+                <Input id="home-settings-ext-connected-account" Type="Text" AccessibleName="Connected GitHub account reference" PlaceholderText="Connected GitHub account reference (optional)" />
+                <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                  <Text Text="Update mode" FontWeight="650" VerticalAlignment="Center" />
+                  <Input id="home-settings-ext-update-mode" Column="1" Type="Select" AccessibleName="Update mode" ItemsSource="{Binding NativeExtUpdateModeLabels}" SelectedIndex="{Binding NativeExtUpdateModeIndex, Mode=TwoWay, type=int}" />
+                </Container>
+                <Button id="home-settings-ext-add-btn" Action="NativeSettings.ExtAddSource" Content="Add GitHub repository" AccentRole="Primary" HorizontalAlignment="Left" />
+                <Input id="home-settings-ext-source-select" Type="Select" AccessibleName="Configured source" ItemsSource="{Binding NativeExtSourceLabels}" SelectedIndex="{Binding NativeExtSourceIndex, Mode=TwoWay, type=int}" />
+                <Container Type="Horizontal Stack" CellGap="8">
+                  <Button Action="NativeSettings.ExtRefreshSource" Content="Refresh selected source" />
+                  <Button Action="NativeSettings.ExtRemoveSource" Content="Remove selected source" AccentRole="Negative" />
+                </Container>
+              </Container>
+
+              <Container id="home-settings-native-ext-available" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+                <Text id="home-settings-ext-available-heading" Text="{Binding NativeExtAvailableHeading}" FontSize="16" FontRole="SectionTitle" />
+                <Input id="home-settings-ext-available-select" Type="Select" AccessibleName="Available package" ItemsSource="{Binding NativeExtAvailableLabels}" SelectedIndex="{Binding NativeExtAvailableIndex, Mode=TwoWay, type=int}" />
+                <Text id="home-settings-ext-available-details" Text="{Binding NativeExtAvailableDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Button id="home-settings-ext-install-btn" Action="NativeSettings.ExtInstall" Content="{Binding NativeExtInstallLabel}" AccentRole="Primary" HorizontalAlignment="Left" />
+              </Container>
+
+              <Container id="home-settings-native-ext-installed" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+                <Text id="home-settings-ext-installed-heading" Text="{Binding NativeExtInstalledHeading}" FontSize="16" FontRole="SectionTitle" />
+                <Input id="home-settings-ext-installed-select" Type="Select" AccessibleName="Installed package" ItemsSource="{Binding NativeExtInstalledLabels}" SelectedIndex="{Binding NativeExtInstalledIndex, Mode=TwoWay, type=int}" />
+                <Text id="home-settings-ext-installed-details" Text="{Binding NativeExtInstalledDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Horizontal Stack" CellGap="8">
+                  <Button Action="NativeSettings.ExtToggle" Content="{Binding NativeExtToggleLabel}" />
+                  <Button Action="NativeSettings.ExtUninstall" Content="{Binding NativeExtUninstallLabel}" AccentRole="Negative" />
+                </Container>
+              </Container>
+
+              <Text id="home-settings-ext-status" Text="{Binding NativeExtStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+            </Container>
             <Container id="home-settings-dulche-lifecycle" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
                        CornerRadius="14" Padding="18" CellGap="8" IsVisible="{Binding SettingsDulcheLifecycleVisible, fallback=false}">
               <Text Text="Keep models loaded" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />

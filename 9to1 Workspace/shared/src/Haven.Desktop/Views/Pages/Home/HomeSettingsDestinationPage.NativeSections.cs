@@ -1,0 +1,770 @@
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Haven.Application;
+using Haven.Core;
+using Haven.Desktop.Events;
+using Haven.Desktop.Services;
+using Haven.Desktop.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Haven.Desktop.Views.Pages.Home;
+
+internal sealed partial class HomeSettingsDestinationPage
+{
+    private static readonly string[] PermissionModeNames = Enum.GetNames<PermissionMode>();
+    private static readonly string[] LearningModeNames = Enum.GetNames<BackgroundLearningMode>();
+    private static readonly string[] ExtensionUpdateModeNames = Enum.GetNames<ExtensionUpdateMode>();
+
+    private readonly TextBox _extSourceName = new();
+    private readonly TextBox _extSourceUri = new();
+    private readonly TextBox _extConnectedAccount = new();
+    private readonly TextBox _learnMeCorrection = new();
+
+    private IPrivacyPreferenceStore? _privacyStore;
+    private IBackgroundLearningScheduler? _learningScheduler;
+    private IKnowledgeLibrary? _knowledgeLibrary;
+    private IApiBank? _apiBank;
+    private IKnowledgeMaintenanceService? _knowledgeMaintenance;
+    private ExtensionManager? _extensionManager;
+    private ProviderConnectionsViewModel? _serviceConnections;
+    private HavenEventBus? _eventBus;
+
+    private IReadOnlyList<ExtensionSource> _extSources = [];
+    private IReadOnlyList<DiscoveredExtensionPackage> _extAvailable = [];
+    private IReadOnlyList<InstalledExtensionPackage> _extInstalled = [];
+    private IReadOnlyList<DiscoveredExtensionPackage> _extVisibleAvailable = [];
+    private IReadOnlyList<InstalledExtensionPackage> _extVisibleInstalled = [];
+    private string? _extPermissionReviewId;
+    private Guid? _extUninstallConfirmId;
+
+    private IReadOnlyList<KnowledgeRecord> _learnMeRecords = [];
+    private IReadOnlyList<ApiBankRecord> _apiBankRecords = [];
+    private IReadOnlyList<BackgroundLearningTask> _learningTasks = [];
+    private bool _nativeSectionsBusy;
+    private bool _nativeSectionsBound;
+
+    private void BindNativeSectionControls()
+    {
+        if (_nativeSectionsBound) return;
+        _nativeSectionsBound = true;
+        _loader.BindAuthoredControl("home-settings-ext-source-name", _ => _extSourceName);
+        _loader.BindAuthoredControl("home-settings-ext-source-uri", _ => _extSourceUri);
+        _loader.BindAuthoredControl("home-settings-ext-connected-account", _ => _extConnectedAccount);
+        _loader.BindAuthoredControl("home-settings-learnme-correction", _ => _learnMeCorrection);
+
+        _bindings.Set("NativePermissionModeLabels", PermissionModeNames);
+        _bindings.Set("NativeLearningModeLabels", LearningModeNames);
+        _bindings.Set("NativeExtUpdateModeLabels", ExtensionUpdateModeNames);
+        _bindings.Set("NativeExtUpdateModeIndex", 1);
+        _bindings.Set("NativeExtPrivate", false);
+        _bindings.Set("NativeExtInstallLabel", "Review permissions");
+        _bindings.Set("NativeExtToggleLabel", "Enable / disable");
+        _bindings.Set("NativeExtUninstallLabel", "Uninstall");
+
+        _bindings.PropertyChanged += (_, args) =>
+        {
+            if (!IsAlive || !_active) return;
+            switch (args.PropertyName)
+            {
+                case "NativeAppsCompactPercent":
+                    var pct = ReadInt("NativeAppsCompactPercent", 80);
+                    _bindings.Set("NativeAppsCompactLabel", $"Compaction threshold: {pct}% of context window");
+                    break;
+                case "NativeExtAvailableIndex":
+                    UpdateSelectedAvailableExtension();
+                    break;
+                case "NativeExtInstalledIndex":
+                    UpdateSelectedInstalledExtension();
+                    break;
+                case "NativeLearnMeIndex":
+                    UpdateSelectedLearnMe();
+                    break;
+                case "NativeApiBankIndex":
+                    UpdateSelectedApiBank();
+                    break;
+                case "NativeLearningTaskIndex":
+                    UpdateSelectedLearningTask();
+                    break;
+            }
+        };
+    }
+
+    private void EnsureNativeSectionServices()
+    {
+        var services = App.Services;
+        if (services is null) return;
+        _privacyStore ??= services.GetService<IPrivacyPreferenceStore>();
+        _learningScheduler ??= services.GetService<IBackgroundLearningScheduler>();
+        _knowledgeLibrary ??= services.GetService<IKnowledgeLibrary>();
+        _apiBank ??= services.GetService<IApiBank>();
+        _knowledgeMaintenance ??= services.GetService<IKnowledgeMaintenanceService>();
+        _extensionManager ??= services.GetService<ExtensionManager>();
+        _serviceConnections ??= services.GetService<ProviderConnectionsViewModel>();
+        _eventBus ??= services.GetService<HavenEventBus>();
+    }
+
+    private static bool IsNativeSectionCommand(string command) =>
+        command.StartsWith("NativeSettings.", StringComparison.Ordinal);
+
+    private bool NativeSectionActionAvailable(string command)
+    {
+        if (!_active || !IsAlive || _unavailable || _nativeSectionsBusy) return false;
+        return command switch
+        {
+            "NativeSettings.SaveApps" => _category == "apps-shared" && LocalPreferences is not null,
+            "NativeSettings.SavePermissions" => (_category == "security-general" || (_category == "security-permissions" && V10Guardian is null)) && LocalPreferences is not null,
+            "NativeSettings.SavePrivacy" or "NativeSettings.RefreshLearning" or "NativeSettings.CleanupKnowledge"
+                or "NativeSettings.PauseTask" or "NativeSettings.ResumeTask" or "NativeSettings.CancelTask"
+                or "NativeSettings.SaveCorrection" or "NativeSettings.PinLearnMe" or "NativeSettings.RejectLearnMe" or "NativeSettings.ForgetLearnMe"
+                or "NativeSettings.PinApi" or "NativeSettings.RemoveApi"
+                => _category == "security-privacy",
+            "NativeSettings.ExtAddSource" or "NativeSettings.ExtRefreshSource" or "NativeSettings.ExtRemoveSource"
+                or "NativeSettings.ExtInstall" or "NativeSettings.ExtToggle" or "NativeSettings.ExtUninstall"
+                => _category is "ai-plugins" or "ai-skills",
+            "NativeSettings.RefreshConnections" or "NativeSettings.ConnectService" or "NativeSettings.DisconnectService"
+                or "NativeSettings.RefreshMcp" or "NativeSettings.RemoveMcp"
+                => _category == "ai-providers",
+            _ => false
+        };
+    }
+
+    private void RefreshNativeSections()
+    {
+        EnsureNativeSectionServices();
+        var showApps = _category == "apps-shared" && LocalPreferences is not null;
+        var showPerms = (_category == "security-general" || (_category == "security-permissions" && V10Guardian is null)) && LocalPreferences is not null;
+        var showPrivacy = _category == "security-privacy";
+        var showExtensions = _category is "ai-plugins" or "ai-skills";
+        var showServiceConnections = _category == "ai-providers";
+
+        _bindings.Set("NativeAppsVisible", showApps);
+        _bindings.Set("NativePermissionsVisible", showPerms);
+        _bindings.Set("NativePrivacyVisible", showPrivacy);
+        _bindings.Set("NativeExtensionsVisible", showExtensions);
+        _bindings.Set("NativeServiceConnectionsVisible", showServiceConnections);
+
+        if (showApps && LocalPreferences is { } prefs)
+        {
+            _bindings.Set("NativeAppsAutoSwitch", prefs.AutoSwitchCompatibleModels);
+            _bindings.Set("NativeAppsAgenticInChat", prefs.ShowAgenticInChat);
+            _bindings.Set("NativeAppsConfidence", prefs.ConfidenceMeter);
+            _bindings.Set("NativeAppsAutoCompact", prefs.AutoCompactContext);
+            _bindings.Set("NativeAppsCompactPercent", (double)prefs.CompactAtPercent);
+            _bindings.Set("NativeAppsCompactLabel", $"Compaction threshold: {prefs.CompactAtPercent}% of context window");
+            _bindings.Set("NativeAppsAdaptiveHelp", prefs.AdaptiveHelp);
+            _bindings.Set("NativeAppsBrowserSide", prefs.BrowserSideAssistant);
+            _bindings.Set("NativeAppsAutoWake", prefs.AutoWakeOllama);
+        }
+
+        if (showPerms && LocalPreferences is { } permPrefs)
+        {
+            _bindings.Set("NativePermFilesIndex", Array.IndexOf(PermissionModeNames, permPrefs.FilePermission.ToString()));
+            _bindings.Set("NativePermCommandsIndex", Array.IndexOf(PermissionModeNames, permPrefs.CommandPermission.ToString()));
+            _bindings.Set("NativePermBrowserIndex", Array.IndexOf(PermissionModeNames, permPrefs.BrowserPermission.ToString()));
+            _bindings.Set("NativePermDeviceIndex", Array.IndexOf(PermissionModeNames, permPrefs.ComputerPermission.ToString()));
+        }
+
+        if (showPrivacy)
+        {
+            if (_privacyStore is not null)
+            {
+                _bindings.Set("NativePrivacyLocalOnly", _privacyStore.Current.LocalOnlyMode);
+                _bindings.Set("NativePrivacyBackgroundLearning", _privacyStore.Current.BackgroundLearningEnabled);
+                _bindings.Set("NativePrivacyModelSharing", _privacyStore.Current.ModelImprovementSharingEnabled);
+            }
+            _ = _work.RunAsync(async original =>
+            {
+                original.BindPublicationGuard(() => IsAlive && _active && _category == "security-privacy");
+                await RefreshPrivacyLearningAsync(original.Token);
+            });
+        }
+
+        if (showExtensions)
+        {
+            var isActions = _category == "ai-plugins";
+            _bindings.Set("NativeExtSourcesHeading", isActions ? "Sources for Actions & Connectors" : "Sources for Skills");
+            _bindings.Set("NativeExtSourcesDescription", isActions
+                ? "Repositories that publish Actions & Connectors (MIP). Private sources use an existing connected-account reference; 9to1 never requests a GitHub password."
+                : "Repositories that publish reusable Skills. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password.");
+            _bindings.Set("NativeExtAvailableHeading", isActions ? "Available Actions & Connectors" : "Available Skills");
+            _bindings.Set("NativeExtInstalledHeading", isActions ? "Installed Actions & Connectors" : "Installed Skills");
+            _ = _work.RunAsync(async original =>
+            {
+                original.BindPublicationGuard(() => IsAlive && _active && _category is "ai-plugins" or "ai-skills");
+                await RefreshNativeExtensionsAsync(original.Token);
+            });
+        }
+
+        if (showServiceConnections)
+        {
+            PublishServiceConnections("Loading connected services…");
+            _ = _work.RunAsync(async original =>
+            {
+                original.BindPublicationGuard(() => IsAlive && _active && _category == "ai-providers");
+                await RefreshNativeServiceConnectionsAsync(original.Token);
+            });
+        }
+    }
+
+    private Task RunNativeSectionCommandAsync(string command, object? parameter, CancellationToken caller)
+    {
+        return _work.RunAsync(async original =>
+        {
+            original.BindPublicationGuard(() => IsAlive && _active);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, original.Token);
+            _nativeSectionsBusy = true;
+            try
+            {
+                await _admit(linked.Token);
+                EnsureNativeSectionServices();
+                switch (command)
+                {
+                    case "NativeSettings.SaveApps":
+                        SaveNativeApps();
+                        break;
+                    case "NativeSettings.SavePermissions":
+                        SaveNativePermissions();
+                        break;
+                    case "NativeSettings.SavePrivacy":
+                        await SaveNativePrivacyAsync(linked.Token);
+                        break;
+                    case "NativeSettings.RefreshLearning":
+                        await RefreshPrivacyLearningAsync(linked.Token);
+                        break;
+                    case "NativeSettings.CleanupKnowledge":
+                        await CleanupNativeKnowledgeAsync(linked.Token);
+                        break;
+                    case "NativeSettings.PauseTask":
+                        await ControlNativeLearningTaskAsync("pause", linked.Token);
+                        break;
+                    case "NativeSettings.ResumeTask":
+                        await ControlNativeLearningTaskAsync("resume", linked.Token);
+                        break;
+                    case "NativeSettings.CancelTask":
+                        await ControlNativeLearningTaskAsync("cancel", linked.Token);
+                        break;
+                    case "NativeSettings.SaveCorrection":
+                        await CorrectNativeLearnMeAsync(linked.Token);
+                        break;
+                    case "NativeSettings.PinLearnMe":
+                        await TogglePinNativeLearnMeAsync(linked.Token);
+                        break;
+                    case "NativeSettings.RejectLearnMe":
+                        await RejectNativeLearnMeAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ForgetLearnMe":
+                        await ForgetNativeLearnMeAsync(linked.Token);
+                        break;
+                    case "NativeSettings.PinApi":
+                        await TogglePinNativeApiAsync(linked.Token);
+                        break;
+                    case "NativeSettings.RemoveApi":
+                        await RemoveNativeApiAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ExtAddSource":
+                        await AddNativeExtensionSourceAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ExtRefreshSource":
+                        await RefreshSelectedNativeExtensionSourceAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ExtRemoveSource":
+                        await RemoveSelectedNativeExtensionSourceAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ExtInstall":
+                        await InstallSelectedNativeExtensionAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ExtToggle":
+                        await ToggleSelectedNativeExtensionAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ExtUninstall":
+                        await UninstallSelectedNativeExtensionAsync(linked.Token);
+                        break;
+                    case "NativeSettings.RefreshConnections":
+                        await RefreshNativeServiceConnectionsAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ConnectService":
+                        if (parameter is string connectKind && Enum.TryParse<CalendarProviderKind>(connectKind, true, out var ck))
+                            await ToggleCalendarServiceAsync(ck, connect: true);
+                        break;
+                    case "NativeSettings.DisconnectService":
+                        if (parameter is string disconnectKind && Enum.TryParse<CalendarProviderKind>(disconnectKind, true, out var dk))
+                            await ToggleCalendarServiceAsync(dk, connect: false);
+                        break;
+                    case "NativeSettings.RefreshMcp":
+                        if (parameter is string refreshMcp && Guid.TryParse(refreshMcp, out var rId))
+                            await ManageMcpConnectionAsync(rId, remove: false);
+                        break;
+                    case "NativeSettings.RemoveMcp":
+                        if (parameter is string removeMcp && Guid.TryParse(removeMcp, out var dId))
+                            await ManageMcpConnectionAsync(dId, remove: true);
+                        break;
+                }
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (IsAlive) SetNativeSectionFeedback(ex.Message);
+            }
+            finally
+            {
+                _nativeSectionsBusy = false;
+            }
+        });
+    }
+
+    private void SetNativeSectionFeedback(string message)
+    {
+        if (_category == "apps-shared") _bindings.Set("NativeAppsStatus", message);
+        else if (_category is "security-general" or "security-permissions") _bindings.Set("NativePermissionsStatus", message);
+        else if (_category == "security-privacy") _bindings.Set("NativePrivacyStatus", message);
+        else if (_category is "ai-plugins" or "ai-skills") _bindings.Set("NativeExtStatus", message);
+        else if (_category == "ai-providers") _bindings.Set("NativeServiceConnectionsStatus", message);
+    }
+
+    private bool ReadBool(string key, bool fallback = false) => _bindings.Get(key) is true || (fallback && _bindings.Get(key) is null);
+    private int ReadInt(string key, int fallback = 0) => _bindings.Get(key) switch
+    {
+        int i => i,
+        double d => (int)Math.Round(d),
+        long l => (int)l,
+        _ => fallback
+    };
+
+    private void SaveNativeApps()
+    {
+        if (LocalPreferences is null) return;
+        LocalPreferences.SetFeatureOptions(
+            ReadBool("NativeAppsAutoSwitch", LocalPreferences.AutoSwitchCompatibleModels),
+            ReadBool("NativeAppsAgenticInChat", LocalPreferences.ShowAgenticInChat),
+            LocalPreferences.VerticalTabs,
+            ReadBool("NativeAppsConfidence", LocalPreferences.ConfidenceMeter),
+            ReadBool("NativeAppsAutoCompact", LocalPreferences.AutoCompactContext),
+            Math.Clamp(ReadInt("NativeAppsCompactPercent", LocalPreferences.CompactAtPercent), 50, 95),
+            ReadBool("NativeAppsAdaptiveHelp", LocalPreferences.AdaptiveHelp),
+            ReadBool("NativeAppsBrowserSide", LocalPreferences.BrowserSideAssistant),
+            ReadBool("NativeAppsAutoWake", LocalPreferences.AutoWakeOllama));
+        _bindings.Set("NativeAppsStatus", "Chat and app preferences saved.");
+        _eventBus?.Fire("Settings.Apps.Saved");
+    }
+
+    private void SaveNativePermissions()
+    {
+        if (LocalPreferences is null) return;
+        static PermissionMode ParseMode(int idx) => idx >= 0 && idx < PermissionModeNames.Length &&
+            Enum.TryParse<PermissionMode>(PermissionModeNames[idx], true, out var mode) ? mode : PermissionMode.Ask;
+        LocalPreferences.SetToolPermissions(
+            ParseMode(ReadInt("NativePermFilesIndex")),
+            ParseMode(ReadInt("NativePermCommandsIndex")),
+            ParseMode(ReadInt("NativePermBrowserIndex")),
+            ParseMode(ReadInt("NativePermDeviceIndex")));
+        _bindings.Set("NativePermissionsStatus", "Permission defaults saved.");
+        _eventBus?.Fire("Settings.Permissions.Saved");
+    }
+
+    private async Task SaveNativePrivacyAsync(CancellationToken token)
+    {
+        if (_privacyStore is null)
+        {
+            _bindings.Set("NativePrivacyStatus", "Privacy preferences store is unavailable.");
+            return;
+        }
+        var updated = _privacyStore.Current with
+        {
+            LocalOnlyMode = ReadBool("NativePrivacyLocalOnly"),
+            BackgroundLearningEnabled = ReadBool("NativePrivacyBackgroundLearning"),
+            ModelImprovementSharingEnabled = ReadBool("NativePrivacyModelSharing")
+        };
+        await _privacyStore.UpdateAsync(updated, token);
+        if (_learningScheduler is not null)
+        {
+            var modeIdx = ReadInt("NativeLearningModeIndex", 1);
+            var mode = modeIdx >= 0 && modeIdx < LearningModeNames.Length &&
+                Enum.TryParse<BackgroundLearningMode>(LearningModeNames[modeIdx], true, out var parsed)
+                ? parsed : BackgroundLearningMode.Balanced;
+            await _learningScheduler.SetGlobalEnabledAsync(updated.BackgroundLearningEnabled, token);
+            await _learningScheduler.SetModeAsync(mode, token);
+        }
+        _bindings.Set("NativePrivacyStatus", "Privacy choices saved locally.");
+        _eventBus?.Fire("Settings.Privacy.Saved");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task RefreshPrivacyLearningAsync(CancellationToken token)
+    {
+        if (_learningScheduler is null || _knowledgeLibrary is null || _apiBank is null || _knowledgeMaintenance is null)
+        {
+            _bindings.Set("NativeLearningStatus", "Background Learning services are unavailable in this session.");
+            _bindings.Set("NativeLearningStorage", "Storage metrics are unavailable.");
+            return;
+        }
+        await _learningScheduler.InitializeAsync(token);
+        var snapshot = await _learningScheduler.GetSnapshotAsync(token);
+        var storage = await _knowledgeMaintenance.GetStorageAsync(token);
+        _learnMeRecords = await _knowledgeLibrary.SearchMetadataAsync(null, KnowledgeCategory.LearnMe, token);
+        _apiBankRecords = await _apiBank.SearchAsync(null, token);
+        _learningTasks = snapshot.Tasks;
+
+        _bindings.Set("NativePrivacyBackgroundLearning", snapshot.IsGloballyEnabled);
+        _bindings.Set("NativeLearningModeIndex", Array.IndexOf(LearningModeNames, snapshot.Mode.ToString()));
+        _bindings.Set("NativeLearningStatus", $"{(snapshot.IsGloballyEnabled ? "Enabled" : "Disabled")} · {snapshot.Mode} · {snapshot.Tasks.Count} tracked task(s)" +
+            (snapshot.LastChangedAt is { } changed ? $" · updated {changed.LocalDateTime:g}" : string.Empty));
+        _bindings.Set("NativeLearningStorage",
+            $"Knowledge: {FormatSizeBytes(storage.KnowledgeBytes)} of {FormatSizeBytes(storage.KnowledgeLimitBytes)} · {storage.KnowledgeCount} records ({storage.KnowledgePinnedCount} pinned). " +
+            $"API Bank: {FormatSizeBytes(storage.ApiBankBytes)} of {FormatSizeBytes(storage.ApiBankLimitBytes)} · {storage.ApiBankCount} records ({storage.ApiBankPinnedCount} pinned).");
+
+        _bindings.Set("NativeLearningTaskLabels", _learningTasks.Select(t => $"{t.Title} · {t.Status}").ToArray());
+        _bindings.Set("NativeLearningTaskIndex", _learningTasks.Count > 0 ? Math.Clamp(ReadInt("NativeLearningTaskIndex"), 0, _learningTasks.Count - 1) : -1);
+        _bindings.Set("NativeLearnMeLabels", _learnMeRecords.Select(r => $"{r.Title} · {r.Status}").ToArray());
+        _bindings.Set("NativeLearnMeIndex", _learnMeRecords.Count > 0 ? Math.Clamp(ReadInt("NativeLearnMeIndex"), 0, _learnMeRecords.Count - 1) : -1);
+        _bindings.Set("NativeApiBankLabels", _apiBankRecords.Select(r => $"{r.Application} · {r.ApiName} {r.Version}").ToArray());
+        _bindings.Set("NativeApiBankIndex", _apiBankRecords.Count > 0 ? Math.Clamp(ReadInt("NativeApiBankIndex"), 0, _apiBankRecords.Count - 1) : -1);
+
+        UpdateSelectedLearningTask();
+        UpdateSelectedLearnMe();
+        UpdateSelectedApiBank();
+    }
+
+    private void UpdateSelectedLearningTask()
+    {
+        var idx = ReadInt("NativeLearningTaskIndex", -1);
+        if (idx < 0 || idx >= _learningTasks.Count)
+        {
+            _bindings.Set("NativeLearningTaskDetails", "No background-learning tasks yet.");
+            return;
+        }
+        var task = _learningTasks[idx];
+        _bindings.Set("NativeLearningTaskDetails",
+            $"Source: {task.Source} · Category: {task.Category} · Priority: {task.Priority} · Status: {task.Status}\n" +
+            $"Created: {task.CreatedAt.LocalDateTime:g} · Result: {task.Result ?? "none"}{(string.IsNullOrWhiteSpace(task.Error) ? string.Empty : " · Error: " + task.Error)}");
+    }
+
+    private void UpdateSelectedLearnMe()
+    {
+        var idx = ReadInt("NativeLearnMeIndex", -1);
+        if (idx < 0 || idx >= _learnMeRecords.Count)
+        {
+            _bindings.Set("NativeLearnMeDetails", "No Learn Me records stored.");
+            return;
+        }
+        var record = _learnMeRecords[idx];
+        _bindings.Set("NativeLearnMeDetails",
+            $"{record.Summary}\nOrigin: {record.Origin} · Confidence: {record.Confidence:P0} · Freshness: {record.Freshness} · Status: {record.Status} · Pinned: {record.IsPinned}\n" +
+            $"Why 9to1 learned this: {record.LearnedBecause}");
+    }
+
+    private void UpdateSelectedApiBank()
+    {
+        var idx = ReadInt("NativeApiBankIndex", -1);
+        if (idx < 0 || idx >= _apiBankRecords.Count)
+        {
+            _bindings.Set("NativeApiBankDetails", "No API Bank records stored.");
+            return;
+        }
+        var record = _apiBankRecords[idx];
+        _bindings.Set("NativeApiBankDetails",
+            $"{record.Application} — {record.ApiName} {record.Version}\n" +
+            $"Auth: {record.Authentication} · Internet: {record.RequiresInternet} · Pricing: {record.Pricing} · Pinned: {record.IsPinned}\n" +
+            $"Notes: {record.CapabilityNotes}");
+    }
+
+    private async Task CleanupNativeKnowledgeAsync(CancellationToken token)
+    {
+        if (_knowledgeMaintenance is null) return;
+        var result = await _knowledgeMaintenance.CleanupAsync(token);
+        _bindings.Set("NativePrivacyStatus", result.Summary);
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task ControlNativeLearningTaskAsync(string action, CancellationToken token)
+    {
+        var idx = ReadInt("NativeLearningTaskIndex", -1);
+        if (_learningScheduler is null || idx < 0 || idx >= _learningTasks.Count) return;
+        var task = _learningTasks[idx];
+        if (action == "pause") await _learningScheduler.PauseAsync(task.Id, token);
+        else if (action == "resume") await _learningScheduler.ResumeAsync(task.Id, token);
+        else if (action == "cancel") await _learningScheduler.CancelAsync(task.Id, token);
+        _bindings.Set("NativePrivacyStatus", $"Updated task {task.Title} ({action}).");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task CorrectNativeLearnMeAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeLearnMeIndex", -1);
+        var text = _learnMeCorrection.Text?.Trim();
+        if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count || string.IsNullOrWhiteSpace(text)) return;
+        await _knowledgeLibrary.CorrectAsync(_learnMeRecords[idx].Id, text, "Corrected from Privacy & Memory", token);
+        _learnMeCorrection.Text = string.Empty;
+        _bindings.Set("NativePrivacyStatus", "Saved explicit correction.");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task TogglePinNativeLearnMeAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeLearnMeIndex", -1);
+        if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count) return;
+        var record = _learnMeRecords[idx];
+        await _knowledgeLibrary.SetPinnedAsync(record.Id, !record.IsPinned, token);
+        _bindings.Set("NativePrivacyStatus", record.IsPinned ? "Unpinned Learn Me record." : "Pinned Learn Me record.");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task RejectNativeLearnMeAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeLearnMeIndex", -1);
+        if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count) return;
+        await _knowledgeLibrary.RejectAsync(_learnMeRecords[idx].Id, "Rejected from Privacy & Memory", token);
+        _bindings.Set("NativePrivacyStatus", "Rejected inference.");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task ForgetNativeLearnMeAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeLearnMeIndex", -1);
+        if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count) return;
+        await _knowledgeLibrary.ForgetAsync(_learnMeRecords[idx].Id, token);
+        _bindings.Set("NativePrivacyStatus", "Forgot Learn Me record.");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task TogglePinNativeApiAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeApiBankIndex", -1);
+        if (_apiBank is null || idx < 0 || idx >= _apiBankRecords.Count) return;
+        var record = _apiBankRecords[idx];
+        await _apiBank.SetPinnedAsync(record.Id, !record.IsPinned, token);
+        _bindings.Set("NativePrivacyStatus", record.IsPinned ? "Unpinned API record." : "Pinned API record.");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private async Task RemoveNativeApiAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeApiBankIndex", -1);
+        if (_apiBank is null || idx < 0 || idx >= _apiBankRecords.Count) return;
+        await _apiBank.RemoveAsync(_apiBankRecords[idx].Id, token);
+        _bindings.Set("NativePrivacyStatus", "Removed API Bank record.");
+        await RefreshPrivacyLearningAsync(token);
+    }
+
+    private bool MatchesCurrentExtensionScope(ExtensionPackageType type) => _category switch
+    {
+        "ai-plugins" => type is ExtensionPackageType.Plugin or ExtensionPackageType.PluginAndSkills,
+        "ai-skills" => type is ExtensionPackageType.Skill or ExtensionPackageType.PluginAndSkills,
+        _ => true
+    };
+
+    private async Task RefreshNativeExtensionsAsync(CancellationToken token)
+    {
+        if (_extensionManager is null)
+        {
+            _bindings.Set("NativeExtStatus", "Plugin and Skill services are unavailable in this session.");
+            return;
+        }
+        _extSources = await _extensionManager.GetSourcesAsync(token);
+        _extInstalled = await _extensionManager.GetInstalledAsync(token);
+        _extVisibleAvailable = _extAvailable.Where(p => MatchesCurrentExtensionScope(p.Manifest.PackageType)).ToArray();
+        _extVisibleInstalled = _extInstalled.Where(p => MatchesCurrentExtensionScope(p.Manifest.PackageType)).ToArray();
+
+        _bindings.Set("NativeExtSourceLabels", _extSources.Select(s => $"{s.DisplayName} · {s.UpdateMode}").ToArray());
+        _bindings.Set("NativeExtSourceIndex", _extSources.Count > 0 ? Math.Clamp(ReadInt("NativeExtSourceIndex"), 0, _extSources.Count - 1) : -1);
+        _bindings.Set("NativeExtAvailableLabels", _extVisibleAvailable.Select(p => $"{p.Manifest.DisplayName} · {p.Manifest.Version} · {p.State}").ToArray());
+        _bindings.Set("NativeExtAvailableIndex", _extVisibleAvailable.Count > 0 ? Math.Clamp(ReadInt("NativeExtAvailableIndex"), 0, _extVisibleAvailable.Count - 1) : -1);
+        _bindings.Set("NativeExtInstalledLabels", _extVisibleInstalled.Select(p => $"{p.Manifest.DisplayName} · {p.Manifest.Version}").ToArray());
+        _bindings.Set("NativeExtInstalledIndex", _extVisibleInstalled.Count > 0 ? Math.Clamp(ReadInt("NativeExtInstalledIndex"), 0, _extVisibleInstalled.Count - 1) : -1);
+        _bindings.Set("NativeExtStatus", $"{_extSources.Count} source(s), {_extVisibleAvailable.Count} available, {_extVisibleInstalled.Count} installed package(s).");
+        UpdateSelectedAvailableExtension();
+        UpdateSelectedInstalledExtension();
+    }
+
+    private void UpdateSelectedAvailableExtension()
+    {
+        var idx = ReadInt("NativeExtAvailableIndex", -1);
+        if (idx < 0 || idx >= _extVisibleAvailable.Count)
+        {
+            _bindings.Set("NativeExtAvailableDetails", "Refresh a source to discover validated packages.");
+            _bindings.Set("NativeExtInstallLabel", "Review permissions");
+            return;
+        }
+        var package = _extVisibleAvailable[idx];
+        var m = package.Manifest;
+        _bindings.Set("NativeExtAvailableDetails",
+            $"{m.DisplayName} {m.Version}\n{m.Description}\nAuthor: {m.Author} · Publisher: {m.Publisher}\nRequested permissions: {m.RequestedPermissions} · State: {package.State}");
+        if (_extPermissionReviewId != m.PackageId)
+            _bindings.Set("NativeExtInstallLabel", "Review permissions");
+    }
+
+    private void UpdateSelectedInstalledExtension()
+    {
+        var idx = ReadInt("NativeExtInstalledIndex", -1);
+        if (idx < 0 || idx >= _extVisibleInstalled.Count)
+        {
+            _bindings.Set("NativeExtInstalledDetails", "No installed packages.");
+            _bindings.Set("NativeExtToggleLabel", "Enable / disable");
+            _bindings.Set("NativeExtUninstallLabel", "Uninstall");
+            return;
+        }
+        var package = _extVisibleInstalled[idx];
+        var m = package.Manifest;
+        _bindings.Set("NativeExtInstalledDetails",
+            $"{m.DisplayName} {m.Version}\n{m.Description}\nGranted permissions: {package.GrantedPermissions} · Enabled: {package.IsEnabled} · State: {package.State}");
+        _bindings.Set("NativeExtToggleLabel", package.IsEnabled ? "Disable" : "Enable");
+        if (_extUninstallConfirmId != package.Id)
+            _bindings.Set("NativeExtUninstallLabel", "Uninstall");
+    }
+
+    private async Task AddNativeExtensionSourceAsync(CancellationToken token)
+    {
+        if (_extensionManager is null) return;
+        var name = _extSourceName.Text?.Trim() ?? string.Empty;
+        var uri = _extSourceUri.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(uri))
+        {
+            _bindings.Set("NativeExtStatus", "A source name and GitHub repository URL are required.");
+            return;
+        }
+        var isPrivate = ReadBool("NativeExtPrivate");
+        var account = _extConnectedAccount.Text?.Trim();
+        var modeIdx = ReadInt("NativeExtUpdateModeIndex", 1);
+        var mode = modeIdx >= 0 && modeIdx < ExtensionUpdateModeNames.Length &&
+            Enum.TryParse<ExtensionUpdateMode>(ExtensionUpdateModeNames[modeIdx], true, out var parsed)
+            ? parsed : ExtensionUpdateMode.Notify;
+        await _extensionManager.AddSourceAsync(new ExtensionSource(Guid.NewGuid(), ExtensionSourceType.GitHubRepository, name, uri, null,
+            isPrivate, string.IsNullOrWhiteSpace(account) ? null : account, mode, true, null, null), token);
+        _extSourceName.Text = string.Empty;
+        _extSourceUri.Text = string.Empty;
+        _extConnectedAccount.Text = string.Empty;
+        await RefreshNativeExtensionsAsync(token);
+        _bindings.Set("NativeExtStatus", "GitHub repository source added. Refresh it to discover packages.");
+    }
+
+    private async Task RefreshSelectedNativeExtensionSourceAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeExtSourceIndex", -1);
+        if (_extensionManager is null || idx < 0 || idx >= _extSources.Count) return;
+        var source = _extSources[idx];
+        _bindings.Set("NativeExtStatus", "Refreshing repository manifest…");
+        _extAvailable = await _extensionManager.RefreshAsync(source.Id, token);
+        _extPermissionReviewId = null;
+        await RefreshNativeExtensionsAsync(token);
+        _bindings.Set("NativeExtStatus", $"Discovered {_extVisibleAvailable.Count} validated package(s) from {source.DisplayName}.");
+    }
+
+    private async Task RemoveSelectedNativeExtensionSourceAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeExtSourceIndex", -1);
+        if (_extensionManager is null || idx < 0 || idx >= _extSources.Count) return;
+        var source = _extSources[idx];
+        await _extensionManager.RemoveSourceAsync(source.Id, token);
+        _extAvailable = _extAvailable.Where(p => p.SourceId != source.Id).ToArray();
+        await RefreshNativeExtensionsAsync(token);
+    }
+
+    private async Task InstallSelectedNativeExtensionAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeExtAvailableIndex", -1);
+        if (_extensionManager is null || idx < 0 || idx >= _extVisibleAvailable.Count) return;
+        var package = _extVisibleAvailable[idx];
+        if (_extPermissionReviewId != package.Manifest.PackageId)
+        {
+            _extPermissionReviewId = package.Manifest.PackageId;
+            _bindings.Set("NativeExtAvailableDetails",
+                (_bindings.Get("NativeExtAvailableDetails") as string ?? string.Empty) +
+                $"\n\nPermission review: This package requests {package.Manifest.RequestedPermissions}. Select the button again to grant and install.");
+            _bindings.Set("NativeExtInstallLabel", "Grant permissions & install");
+            return;
+        }
+        _bindings.Set("NativeExtStatus", "Installing package…");
+        await _extensionManager.InstallAsync(package, package.Manifest.RequestedPermissions, token);
+        _extPermissionReviewId = null;
+        await RefreshNativeExtensionsAsync(token);
+        _bindings.Set("NativeExtStatus", $"{package.Manifest.DisplayName} installed and registered.");
+    }
+
+    private async Task ToggleSelectedNativeExtensionAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeExtInstalledIndex", -1);
+        if (_extensionManager is null || idx < 0 || idx >= _extVisibleInstalled.Count) return;
+        var package = _extVisibleInstalled[idx];
+        await _extensionManager.SetEnabledAsync(package.Id, !package.IsEnabled, token);
+        await RefreshNativeExtensionsAsync(token);
+    }
+
+    private async Task UninstallSelectedNativeExtensionAsync(CancellationToken token)
+    {
+        var idx = ReadInt("NativeExtInstalledIndex", -1);
+        if (_extensionManager is null || idx < 0 || idx >= _extVisibleInstalled.Count) return;
+        var package = _extVisibleInstalled[idx];
+        if (_extUninstallConfirmId != package.Id)
+        {
+            _extUninstallConfirmId = package.Id;
+            _bindings.Set("NativeExtUninstallLabel", "Confirm uninstall");
+            _bindings.Set("NativeExtStatus", $"Confirm uninstalling {package.Manifest.DisplayName}.");
+            return;
+        }
+        await _extensionManager.UninstallAsync(package.Id, token);
+        _extUninstallConfirmId = null;
+        await RefreshNativeExtensionsAsync(token);
+    }
+
+    private async Task RefreshNativeServiceConnectionsAsync(CancellationToken token)
+    {
+        if (_serviceConnections is null)
+        {
+            PublishServiceConnections("Connected service accounts are unavailable in this session.");
+            return;
+        }
+        await _serviceConnections.RefreshCommand.ExecuteAsync();
+        if (!token.IsCancellationRequested && IsAlive)
+            PublishServiceConnections("Connection status is up to date.");
+    }
+
+    private async Task ToggleCalendarServiceAsync(CalendarProviderKind kind, bool connect)
+    {
+        if (_serviceConnections is null) return;
+        var service = _serviceConnections.Services.FirstOrDefault(s => s.Kind == kind);
+        if (service is null) return;
+        if (connect) await _serviceConnections.ConnectServiceCommand.ExecuteAsync(service);
+        else await _serviceConnections.DisconnectServiceCommand.ExecuteAsync(service);
+        PublishServiceConnections(service.Status);
+    }
+
+    private async Task ManageMcpConnectionAsync(Guid id, bool remove)
+    {
+        if (_serviceConnections is null) return;
+        var conn = _serviceConnections.ExternalConnections.FirstOrDefault(c => c.Id == id);
+        if (conn is null) return;
+        if (remove) await _serviceConnections.RemoveExternalConnectionCommand.ExecuteAsync(conn);
+        else await _serviceConnections.RefreshExternalConnectionCommand.ExecuteAsync(conn);
+        PublishServiceConnections(remove ? $"{conn.DisplayName} removed." : conn.Detail);
+    }
+
+    private void PublishServiceConnections(string status)
+    {
+        _bindings.Set("NativeServiceConnectionsStatus", status);
+        var services = _serviceConnections?.Services.Select(s => new Dictionary<string, object?>
+        {
+            ["Kind"] = s.Kind.ToString(),
+            ["Name"] = s.DisplayName,
+            ["Summary"] = $"{s.ConnectionLabel} · {s.AccountLabel}",
+            ["Status"] = s.Status,
+            ["Connected"] = s.IsConnected,
+            ["NotConnected"] = !s.IsConnected
+        }).ToArray() ?? [];
+        _bindings.Set("NativeCalendarServices", services);
+        _bindings.Set("HasNativeCalendarServices", services.Length > 0);
+
+        var mcps = _serviceConnections?.ExternalConnections.Select(c => new Dictionary<string, object?>
+        {
+            ["Id"] = c.Id.ToString("D"),
+            ["Name"] = c.DisplayName,
+            ["Summary"] = $"{c.ProviderLabel} · {c.ConnectionLabel} · {c.TransportLabel}",
+            ["Status"] = c.Detail
+        }).ToArray() ?? [];
+        _bindings.Set("NativeMcpConnections", mcps);
+        _bindings.Set("HasNativeMcpConnections", mcps.Length > 0);
+    }
+
+    private static string FormatSizeBytes(long bytes)
+        => bytes >= 1024L * 1024 * 1024 ? $"{bytes / (1024d * 1024 * 1024):0.##} GB"
+            : bytes >= 1024L * 1024 ? $"{bytes / (1024d * 1024):0.##} MB"
+            : $"{bytes / 1024d:0.##} KB";
+}
