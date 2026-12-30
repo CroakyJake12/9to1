@@ -184,13 +184,42 @@ public sealed partial class ConversationRepository
         if (written.BranchId != intent.BranchId || written.TurnId is not { } turnId || turnId == Guid.Empty)
             throw new InvalidOperationException("The original persisted input has no exact turn acknowledgement.");
 
+        // A new regular draft still has the default title. Compare the exact
+        // observed record and prove this is the only input on its only branch
+        // under the same immediate writer. Never rename existing history.
+        string? firstTitle = null;
+        if (intent.TitleFirstMessage && !intent.CreatesChat && intent.Coordination is { IsSingleModel: true } &&
+            actual == intent.Conversation && actual.CreatedAt == actual.UpdatedAt &&
+            actual is { Title: "New chat", ParentConversationId: null, CompactedAt: null, IsPinned: false,
+                ContainerId: null, LessonId: null } && actual.SpaceId == SpaceRegistry.ChatSpaceId)
+        {
+            await using var first = connection.CreateCommand();
+            first.Transaction = transaction;
+            first.CommandText = """
+                SELECT 1 FROM conversation_branches b
+                 WHERE id=$branch AND conversation_id=$chat AND is_current=1
+                   AND parent_branch_id IS NULL AND forked_from_message_id IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM conversation_branches WHERE conversation_id=$chat AND id<>$branch)
+                   AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id=$chat AND id<>$input)
+                   AND NOT EXISTS (SELECT 1 FROM conversation_turns WHERE conversation_id=$chat AND id<>$turn);
+                """;
+            first.Parameters.AddWithValue("$branch", intent.BranchId.ToString());
+            first.Parameters.AddWithValue("$chat", actual.Id.ToString());
+            first.Parameters.AddWithValue("$input", message.Id.ToString());
+            first.Parameters.AddWithValue("$turn", turnId.ToString());
+            if (await first.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is 1L)
+                firstTitle = PersistedChatInputIntent.InitialTitle(message.Content);
+        }
         // Never replay stale title/pin/archive/scope/compaction metadata from a page.
         var now = DateTimeOffset.UtcNow;
         var updated = now > actual.UpdatedAt ? now : actual.UpdatedAt;
         await using (var touch = connection.CreateCommand())
         {
             touch.Transaction = transaction;
-            touch.CommandText = "UPDATE conversations SET updated_at=$updated WHERE id=$id;";
+            touch.CommandText = firstTitle is null
+                ? "UPDATE conversations SET updated_at=$updated WHERE id=$id;"
+                : "UPDATE conversations SET title=$title,updated_at=$updated WHERE id=$id;";
+            if (firstTitle is not null) touch.Parameters.AddWithValue("$title", firstTitle);
             touch.Parameters.AddWithValue("$updated", updated.ToString("O"));
             touch.Parameters.AddWithValue("$id", actual.Id.ToString());
             if (await touch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
@@ -207,7 +236,7 @@ public sealed partial class ConversationRepository
         }
         cancellationToken.ThrowIfCancellationRequested();
         await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-        return new(new(actual with { UpdatedAt = updated }, written.BranchId, turnId, message,
+        return new(new(actual with { Title = firstTitle ?? actual.Title, UpdatedAt = updated }, written.BranchId, turnId, message,
             intent.AttachmentIds), null);
     }
 

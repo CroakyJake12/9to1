@@ -2149,6 +2149,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // this only after its actual conversation write and user-message write both succeeded;
         // the earlier UserMessage stream event is presentation-only and is never acceptance.
         Guid? committedUserMessageId = regeneration?.UserInput.Id;
+        var titleFirst = _messages.Count == 0 && originalConversation.Title == "New chat" &&
+            originalConversation.CreatedAt == originalConversation.UpdatedAt;
         var sendRevision = Volatile.Read(ref _originalComposerRevision);
         var draftOwner = OriginalDraftInputOwner;
         // The exact canonical draft identity this send consumes, captured BEFORE its own clear.
@@ -2190,7 +2192,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (exact is not null)
                 await AcknowledgeOriginalPersistedInputAttachmentsAsync(acceptedSend, exact);
             await RetireCommittedSendDraftAsync(acceptedSend);
-            if (becameDurable || inlineForSend is not null)
+            var titled = titleFirst && firstChatInput is null && exact is not null &&
+                exact.Conversation.Title == PersistedChatInputIntent.InitialTitle(committedInput.Content);
+            if (becameDurable || titled || inlineForSend is not null)
             {
                 var owner = RequireChatOriginal();
                 await owner.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
@@ -2198,7 +2202,17 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     {
                         if (firstChatInput is not null && exact is not null)
                             PublishCommittedFirstChat(acceptedSend, firstChatInput, exact);
-                        else if (becameDurable && _conversation.Id == committedInput.ConversationId)
+                        else if (titled && exact is not null && _conversation == acceptedSend.Target &&
+                        _originalPresentationGeneration == originalGeneration && acceptedSend.Consumed.ResolvedBranchId == exact.BranchId)
+                    {
+                        lock (_originalDraftGate)
+                        {
+                            _conversation = exact.Conversation;
+                            if (_originalDraftInputOwner?.Id == _conversation.Id) _originalDraftInputOwner = _conversation;
+                        }
+                        ConversationStateChanged?.Invoke(this, EventArgs.Empty);
+                    }
+                    else if (becameDurable && _conversation.Id == committedInput.ConversationId)
                             ConversationStateChanged?.Invoke(this, EventArgs.Empty);
                         if (inlineForSend is not null) RetireTurnSelections(acceptedSend, inlineForSend);
                     })).GetTask());
@@ -2389,6 +2403,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 ConversationPresentationReader.DemandSameScope(acceptedSend.Target, originalConversation);
                 admittedPersistedInput = new(acceptedSend.Target, branch, acceptedSend.Consumed.AttachmentIds)
                 {
+                    TitleFirstMessage = titleFirst,
                     // Newly published drafts can have a branch before their first
                     // reload. Only a genuinely absent settings row matches them.
                     ExpectedComposerOptions = originalOptions?.Saved ?? (_chatOptionsOwner is null ? null :
@@ -2410,7 +2425,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var now = DateTimeOffset.UtcNow;
         if (_messages.Count == 0 && admittedPersistedInput is null)
         {
-            var title = instruction.Length > 56 ? instruction[..53] + "…" : instruction;
+            var title = PersistedChatInputIntent.InitialTitle(instruction);
             _conversation = _conversation with { Title = title, UpdatedAt = now };
             originalConversation = _conversation;
         }
@@ -2873,7 +2888,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var now = DateTimeOffset.UtcNow;
         if (_messages.Count == 0)
         {
-            var title = instruction.Length > 56 ? instruction[..53] + "…" : instruction;
+            var title = PersistedChatInputIntent.InitialTitle(instruction);
             _conversation = _conversation with { Title = title, UpdatedAt = now };
         }
         UpsertMessage(new ChatMessage(Guid.NewGuid(), _conversation.Id, MessageRole.User, instruction, null, null, null, now));

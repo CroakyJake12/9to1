@@ -76,6 +76,18 @@ public sealed class PersistedChatInputIntent
     [System.Text.Json.Serialization.JsonIgnore]
     public ConversationComposerOptions? ExpectedComposerOptions { get; init; }
 
+    // A checkpoint can create the conversation before its first message.
+    // This is a proposal only. The writer must verify an untouched root.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool TitleFirstMessage { get; init; }
+
+    public static string InitialTitle(string prompt)
+    {
+        var line = prompt.Trim().Replace('\r', ' ').Replace('\n', ' ');
+        if (line.Length == 0) return "New chat";
+        return line.Length > 56 ? line[..(char.IsHighSurrogate(line[52]) ? 52 : 53)] + "…" : line;
+    }
+
     // A proposed root is a reservation only. Neither IDs nor a deserialized
     // intent can turn an existing conversation into a create-only operation.
     private IChatCoordinationStore? FirstStore { get; init; }

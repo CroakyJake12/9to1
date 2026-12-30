@@ -168,6 +168,7 @@ internal sealed partial class SpacesBrowseAppContentSession
     private void ObserveConversationRoute(NewChatPage chat)
     {
         if (_conversationRouteHandlers.ContainsKey(chat)) return;
+        var observedTitle = chat.CurrentConversation.Title;
         chat.UseHostModelPicker();
         EventHandler handler = (_, _) =>
         {
@@ -178,7 +179,9 @@ internal sealed partial class SpacesBrowseAppContentSession
                 // CurrentConversation is a plain immutable domain record. The exact
                 // page callback can update its route without reading native controls.
                 var address = ConversationAddress(chat);
-                refreshSavedHistory = chat.HasSavedConversationRoute && current.Address != address;
+                var title = chat.CurrentConversation.Title;
+                refreshSavedHistory = chat.HasSavedConversationRoute && (current.Address != address || observedTitle != title);
+                observedTitle = title;
                 _publishedChatRoute = new(chat, address);
                 _address = address;
             }
