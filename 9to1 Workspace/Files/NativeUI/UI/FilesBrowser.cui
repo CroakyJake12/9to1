@@ -23,7 +23,7 @@
     <Action name="DisconnectGoogleDrive" command="9to1.Files.Drives.DisconnectGoogle" />
   </Actions>
   <Page OwnsBackdrop="True">
-    <Container id="files-browser-shell" Type="Grid" RowSizes="1fr" ColumnSizes="{Binding ShellColumns}" Background="{Resource CuiWorkspaceMaterial}" AccessibleName="Files browser">
+    <Container id="files-browser-shell" Type="Grid" RowSizes="1fr" ColumnSizes="{Binding ShellColumns}" Background="{Resource CuiPageCanvasBrush}" AccessibleName="Files browser">
       <Container id="files-sidebar" Type="Sidebar" RowSizes="Auto 1fr" IsVisible="{Binding SidebarVisible}" Width="{Binding SidebarWidth}" Padding="10 10" CellGap="8" AccessibleName="Files locations">
         <Container id="files-sidebar-header" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8" MinHeight="42" Padding="4 0 2 0" VerticalAlignment="Center">
           <Image id="files-sidebar-title-icon" Column="0" Source="icon:folder" Width="20" Height="20" VerticalAlignment="Center" IsVisible="{Binding WideSidebar}" />

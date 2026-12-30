@@ -13,7 +13,7 @@
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="9to1 Home" OwnsBackdrop="True">
-      <Container id="unified-home-root" Type="Grid" ColumnSizes="{Binding rail.columns, fallback=246 1fr}" RowSizes="1fr" Background="{Resource CuiWorkspaceMaterial}">
+      <Container id="unified-home-root" Type="Grid" ColumnSizes="{Binding rail.columns, fallback=246 1fr}" RowSizes="1fr" Background="{Resource CuiPageCanvasBrush}">
         <Button id="home-dismiss-drawer" ColumnSpan="2" Action="home.dismiss-navigation" IsVisible="{Binding rail.drawer}" AccessibleName="Close navigation"
                 Background="#55000000" BorderWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="0" Layer="4" />
         <Container id="home-sidebar" Type="Sidebar" RowSizes="Auto 1fr Auto" ColumnSpan="{Binding rail.span, fallback=1}"

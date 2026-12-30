@@ -36,7 +36,7 @@
   <Variable Type="bool" ID="ScheduledWorkFormOpen">False</Variable>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
-      <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiWorkspaceMaterial}">
+      <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiPageCanvasBrush}">
         <Container id="home-settings-nav" Type="Sidebar" RowSizes="Auto 1fr Auto" Role="navigation" AccessibleName="Settings categories"
                    MaxHeight="{Binding SettingsNavHeight}"
                    Padding="{Binding SettingsNavPadding, fallback=12 10}" CellGap="{Binding SettingsNavGap, fallback=10}">
@@ -103,7 +103,7 @@
             <Container id="home-settings-assistant-dock" Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Container>
         </Container>
-        <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}" Background="{Resource CuiWorkspaceMaterial}">
+        <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}" Background="{Resource CuiPageCanvasBrush}">
           <Container id="home-settings-catalog-page" Type="Vertical Stack" IsVisible="{Binding SettingsCatalogSelected}"
                      MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="20">
             <Container Type="Vertical Stack" CellGap="8">

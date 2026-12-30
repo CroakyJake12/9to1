@@ -86,7 +86,7 @@ internal sealed class CuiButtonFeedback
         {
             if (comic && _owner.Content is string)
             {
-                presenter.FontStyle = FontStyle.Italic;
+                presenter.ClearValue(Avalonia.Controls.Presenters.ContentPresenter.FontStyleProperty);
                 presenter.FontWeight = FontWeight.Bold;
             }
             else

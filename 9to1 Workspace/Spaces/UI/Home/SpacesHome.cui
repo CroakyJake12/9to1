@@ -65,9 +65,9 @@
     <Action name="ReviewSidebarTask" command="spaces.tasks.review" parameter="{Binding task.openIntent}" />
   </Actions>
   <Theme Name="user_preference">
-    <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}" id="spaces-page" role="main" accessible-name="Spaces">
-      <Container id="spaces-body" Type="Overlay Float" Interactive="{Binding spaces.canMutate}" Background="{Resource CuiWorkspaceMaterial}">
-        <Container id="spaces-layout" Type="Grid" RowSizes="1fr" ColumnSizes="Auto 1fr" CellGap="0" Background="{Resource CuiWorkspaceMaterial}">
+    <Page OwnsBackdrop="True" Background="{Resource CuiPageCanvasBrush}" id="spaces-page" role="main" accessible-name="Spaces">
+      <Container id="spaces-body" Type="Overlay Float" Interactive="{Binding spaces.canMutate}" Background="{Resource CuiPageCanvasBrush}">
+        <Container id="spaces-layout" Type="Grid" RowSizes="1fr" ColumnSizes="Auto 1fr" CellGap="0" Background="{Resource CuiPageCanvasBrush}">
           <Container id="spaces-floating-sidebar" Type="SpacesSidebar" Column="0" RowSizes="56 1fr" ColumnSizes="{Binding spaces.sidebarInnerColumns, fallback=60 236}" IsVisible="{Binding spaces.sidebarPanelVisible, fallback=true}" CellGap="0">
           <Container id="space-app-header" ClipToBounds="True" Opacity="{Binding spaces.sidebarOpacity, fallback=1}" IsEnabled="{Binding spaces.sidebarInteractive, fallback=true}" Type="Grid" Column="1" IsVisible="{Binding spaces.sidebarExpanded}" Padding="14 0" Background="{Resource CuiTransparentBrush}" AccessibleName="Current Space">
             <!-- V7 exclusive Space selector: Sidebar mode shows only the Space identity header;
@@ -314,8 +314,8 @@
             and the workspace, including its chat/history sidebar, stay on screen together. The
             summary returns when the workspace retires; nothing here invents a second navigation.
           -->
-          <Container id="space-app-content" Row="0" accessible-name="Space workspace" Type="Overlay" Column="1" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiWorkspaceMaterial}" CornerRadius="0" />
-          <Container id="space-details" Row="0" accessible-name="Selected Space" Column="1" Type="Vertical Stack" Padding="28 20 28 24" Background="{Resource CuiWorkspaceMaterial}" CornerRadius="0" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
+          <Container id="space-app-content" Row="0" accessible-name="Space workspace" Type="Overlay" Column="1" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiPageCanvasBrush}" CornerRadius="0" />
+          <Container id="space-details" Row="0" accessible-name="Selected Space" Column="1" Type="Vertical Stack" Padding="28 20 28 24" Background="{Resource CuiPageCanvasBrush}" CornerRadius="0" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
             <Container Type="Vertical Stack" MaxWidth="980" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="14">
               <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding spaces.isManaging}">
                 <Button id="manage-return" action="spaces.manage" AccessibleName="Return to Space" Tooltip="Return to Space" Width="36" Height="36" Padding="8" Background="Transparent" BorderWidth="0" CornerRadius="18">

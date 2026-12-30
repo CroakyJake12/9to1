@@ -27,41 +27,49 @@ internal static class CuiPresetSurfaceResources
             resources["CuiChromeMaterial"] = resources["CuiPanelBrush"];
             resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
             resources["CuiFloatingSurfaceMaterial"] = resources["CuiPanel2Brush"];
-            resources["CuiSurfaceRimThickness"] = new Thickness(bubbleDark ? 1 * scale : 1.5 * scale);
+            resources["CuiSurfaceRimThickness"] = new Thickness(1 * scale);
             resources["CuiSurfaceRimBrush"] = new SolidColorBrush(bubbleDark
-                ? Color.FromArgb(0x46, 0xB8, 0xD8, 0xFF)
-                : Color.FromArgb(0xE8, 0xFF, 0xFF, 0xFF));
+                ? Color.FromArgb(0x36, 0xB8, 0xD8, 0xFF)
+                : Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF));
             resources["CuiSurfaceShadow"] = new BoxShadows(new BoxShadow
             {
                 OffsetY = (bubbleDark ? 5 : 4) * scale,
                 Blur = (bubbleDark ? 20 : 18) * scale,
                 Spread = 0,
-                Color = bubbleDark ? Color.FromArgb(0x5A, 0x06, 0x0C, 0x18) : Color.FromArgb(0x1C, 0x1B, 0x3B, 0x6B)
+                Color = bubbleDark ? Color.FromArgb(0x5A, 0x06, 0x0C, 0x18) : Color.FromArgb(0x18, 0x1B, 0x3B, 0x6B)
             });
+            resources["CuiChromeOverlayMaterial"] = new SolidColorBrush(bubbleDark
+                ? Color.FromArgb(0x28, 0x0F, 0x17, 0x26)
+                : Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
+            resources["CuiPageCanvasBrush"] = Brushes.Transparent;
             return;
         }
         if (palette.Theme == CuiTheme.Cinematic)
         {
             var comicDark = palette.TideBase.ToHsl().L < .5;
             var scale = settings.DisplayScale;
-            // Comic: high-energy arcade/comic backdrop with crisp graphic rims and hard offset shadows
+            // Comic: high-energy arcade/comic backdrop with slim crisp graphic rims and tight offset shadows
             // (Fortnite / Jam Track / Scott Pilgrim references).
             resources["CuiWorkspaceBrush"] = comicDark
                 ? RadialComicBackdrop(Color.Parse("#442BB5"), Color.Parse("#251664"), Color.Parse("#150B3D"))
                 : RadialComicBackdrop(Color.Parse("#FFF9E6"), Color.Parse("#FFEBB8"), Color.Parse("#FFD578"));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
-            resources["CuiSurfaceRimThickness"] = new Thickness(2 * scale);
+            resources["CuiSurfaceRimThickness"] = new Thickness(1 * scale);
             resources["CuiSurfaceRimBrush"] = new SolidColorBrush(comicDark
-                ? Color.FromArgb(0xCC, 0xC6, 0xB8, 0xFF)
-                : Color.Parse("#FF11131D"));
+                ? Color.FromArgb(0x66, 0xC6, 0xB8, 0xFF)
+                : Color.FromArgb(0xB8, 0x11, 0x13, 0x1D));
             resources["CuiSurfaceShadow"] = new BoxShadows(new BoxShadow
             {
-                OffsetX = 4 * scale,
-                OffsetY = 4 * scale,
+                OffsetX = 2 * scale,
+                OffsetY = 3 * scale,
                 Blur = 0,
                 Spread = 0,
-                Color = comicDark ? Color.FromArgb(0xEE, 0x07, 0x08, 0x14) : Color.Parse("#FF11131D")
+                Color = comicDark ? Color.FromArgb(0xC8, 0x07, 0x08, 0x14) : Color.FromArgb(0xCC, 0x11, 0x13, 0x1D)
             });
+            resources["CuiChromeOverlayMaterial"] = new SolidColorBrush(comicDark
+                ? Color.FromArgb(0x24, 0x0D, 0x07, 0x26)
+                : Color.FromArgb(0x30, 0xFF, 0xFA, 0xEB));
+            resources["CuiPageCanvasBrush"] = Brushes.Transparent;
             return;
         }
         if (palette.Theme is not (CuiTheme.FrostedGlass or CuiTheme.Metallic or CuiTheme.Western)) return;
@@ -98,8 +106,8 @@ internal static class CuiPresetSurfaceResources
             resources["CuiPopupOpaqueFallbackBrush"] = new SolidColorBrush(Composite(palette.Panel2, palette.TideBase));
             resources["CuiSurfaceRimThickness"] = new Thickness(1 * scale);
             resources["CuiSurfaceRimBrush"] = new SolidColorBrush(dark
-                ? Color.FromArgb(0x46, 0xFF, 0xFF, 0xFF)
-                : Color.FromArgb(0xDA, 0xFF, 0xFF, 0xFF));
+                ? Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)
+                : Color.FromArgb(0xA8, 0xFF, 0xFF, 0xFF));
             resources["CuiSurfaceShadow"] = new BoxShadows(new BoxShadow
             {
                 OffsetY = (dark ? 8 : 6) * scale,
@@ -107,6 +115,10 @@ internal static class CuiPresetSurfaceResources
                 Spread = 0,
                 Color = dark ? Color.FromArgb(0x64, 0x06, 0x04, 0x03) : Color.FromArgb(0x16, 0x36, 0x26, 0x52)
             });
+            resources["CuiChromeOverlayMaterial"] = new SolidColorBrush(dark
+                ? Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF)
+                : Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF));
+            resources["CuiPageCanvasBrush"] = Brushes.Transparent;
             return;
         }
         switch (palette.Theme)
