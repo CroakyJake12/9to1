@@ -71,6 +71,22 @@ public sealed partial class ChatSpacePage
             if (_observed is not null) _ = RefreshAsync().AsTask();
         }
 
+        public bool SupportsSavedApprovals => policies.DulchePolicy.CanManageSavedApprovals;
+
+        public ValueTask ForgetApprovals(ConversationApprovalSnapshot expected, bool profile)
+        {
+            if (Target is not { } target || Current is not { CanChangeApprovalPolicy: true } || expected != _policy ||
+                page._hostedNavigation is not { IsCurrent: true } navigation)
+                return ValueTask.FromException(new ConversationComposerOptionsConflictException());
+            return new(page.RunHostedNavigationAsync(navigation, async (original, ct) =>
+            {
+                await original.AwaitAsync(page.InvokeOriginalSource(() => owner.DemandCurrentAsync(target, ct)));
+                original.DemandPublication();
+                await original.AwaitAsync(page.InvokeOriginalSource(() =>
+                    policies.ForgetApprovalsAsync(target.Conversation, expected, profile, ct)));
+            }, CancellationToken.None));
+        }
+
         public ValueTask RefreshAsync() => UpdateAsync(null, default);
         public ValueTask SetApprovalPolicy(ConversationApprovalSnapshot expected, ConversationApprovalLevel level) =>
             UpdateAsync(expected, level);

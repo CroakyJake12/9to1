@@ -1175,15 +1175,20 @@ public sealed class SettingsPageViewModel : ObservableObject
         try
         {
             RefreshThemes();
+            var inventory = await _ollama.GetModelsAsync(CancellationToken.None);
+            var choice = ChatModelInventoryCache.Select(inventory, SelectedModel, _preferences.DefaultModel);
             Models.Clear();
-            foreach (var model in await _ollama.GetModelsAsync(CancellationToken.None)) Models.Add(model);
-            SelectedModel = Models.FirstOrDefault(model => model.Name.Equals(_preferences.DefaultModel, StringComparison.OrdinalIgnoreCase)) ?? Models.FirstOrDefault();
+            foreach (var model in inventory) Models.Add(model);
+            SelectedModel = choice;
             FilterModelList();
-            Status = Models.Count == 0 ? "Ollama is available but has no installed models." : $"{Models.Count} local models available.";
+            Status = ChatModelInventoryCache.Describe(inventory, choice);
         }
-        catch (Exception ex)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            Status = $"Ollama unavailable: {ex.Message}";
+            Models.Clear();
+            SelectedModel = null;
+            FilterModelList();
+            Status = "Cannot load available models. Review Connections in Settings.";
         }
     }
 

@@ -194,7 +194,7 @@ public sealed class CodeIntelligenceViewModel : ObservableObject
     /// <summary>
     /// Performs the set chat step owned by this component.
     /// </summary>
-    public void SetChat(ChatPageViewModel? chat)
+    public void SetChat(IChatWorkspaceScope? chat)
     {
         _workspaceRoot = chat?.Mode == HavenMode.Studio && chat.SelectedContainer?.Definition.RootPath is { Length: > 0 } root
             ? Path.GetFullPath(root)

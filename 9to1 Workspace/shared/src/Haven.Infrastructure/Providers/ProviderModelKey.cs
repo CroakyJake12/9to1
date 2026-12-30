@@ -1,5 +1,4 @@
 using Haven.Application;
-using Haven.Core;
 
 namespace Haven.Infrastructure;
 
@@ -21,7 +20,4 @@ internal static class ProviderModelKey
         // Compatibility with existing conversations saved with native, unqualified tags.
         return ("ollama", key.Length == 0 ? "unknown" : key);
     }
-
-    public static string ForRequest(ProviderModelDescriptor descriptor) =>
-        descriptor.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? descriptor.Name : descriptor.Key;
 }

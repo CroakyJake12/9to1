@@ -67,6 +67,14 @@ public sealed record ProviderModelDescriptor(string ProviderId, bool IsLocal, Mo
     /// Gets or updates key, the bindable or domain state represented by this property.
     /// </summary>
     public string Key => $"{ProviderId}:{Model.Name}";
+
+    /// <summary>Native tags can contain a colon. Only the registry decides
+    /// whether a name is a route. Historical Ollama names remain unqualified.</summary>
+    public static string RequestNameFor(string providerId, string modelId) =>
+        providerId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? modelId : $"{providerId}:{modelId}";
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string RequestName => RequestNameFor(ProviderId, Name);
     /// <summary>
     /// Gets or updates label, the bindable or domain state represented by this property.
     /// </summary>

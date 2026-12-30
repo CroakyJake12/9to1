@@ -10,7 +10,10 @@ public enum DulcheCommandRiskLevel { ReadOnly, BasicSandbox, NativeWrite, Device
 public enum DulchePolicyVerdictKind { Allow, RequireUserGate, Deny }
 
 public sealed record DulcheExecutionPolicyDecision(DulchePolicyVerdictKind Verdict, DulcheCommandRiskLevel Risk,
-    DulcheExecutionProviderKind Provider, string Reason, string Scope, string Operation, bool CanRemember);
+    DulcheExecutionProviderKind Provider, string Reason, string Scope, string Operation, bool CanRemember)
+{
+    internal bool FromSavedGrant { get; init; }
+}
 
 public interface IDulcheGrantStore
 {
@@ -24,6 +27,15 @@ public interface IDulcheGrantStore
 public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStore? store = null)
 {
     private readonly IDulcheGrantStore? _grants = store as IDulcheGrantStore;
+    public bool CanManageSavedApprovals => _grants is not null;
+
+    internal async Task ValidateSavedGrantAsync(DulcheExecutionPolicyDecision decision, CancellationToken token)
+    {
+        if (decision.FromSavedGrant && (_grants is null ||
+            !await _grants.ContainsAsync(decision.Scope, decision.Operation, token).ConfigureAwait(false)))
+            throw new InvalidOperationException("The saved approval was cleared. Request permission again.");
+    }
+
     private static readonly Regex Destructive = new(
         @"\b(rm|rmdir|mkfs|wipefs|shred|diskpart|format|fdisk|shutdown|reboot|poweroff|halt|sudo|chown|chmod|drop|truncate|delete|erase|del|remove-item)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
@@ -78,7 +90,7 @@ public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStor
         if (policy.Level == ConversationApprovalLevel.AllowAllActions) return Allow("Allow All Actions");
         if (risk == DulcheCommandRiskLevel.Dangerous) return Ask("This action may be destructive.");
         if (reusable && await _grants!.ContainsAsync(scope, operation, token).ConfigureAwait(false))
-            return Allow("Saved approval for this exact tool and arguments");
+            return Allow("Saved approval for this exact tool and arguments") with { FromSavedGrant = true };
         return policy.Level switch
         {
             ConversationApprovalLevel.AlwaysAsk => Ask("Always Ask"),
@@ -100,5 +112,6 @@ public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStor
             : throw new InvalidOperationException("This approval cannot be reused.");
 
     public Task RevokeAsync(Guid conversation, bool profile, CancellationToken token) =>
-        _grants?.RevokeAsync(conversation, profile, token) ?? Task.CompletedTask;
+        _grants?.RevokeAsync(conversation, profile, token)
+            ?? throw new InvalidOperationException("This profile cannot manage saved approvals.");
 }

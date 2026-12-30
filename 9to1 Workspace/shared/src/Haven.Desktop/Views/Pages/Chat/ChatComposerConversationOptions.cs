@@ -22,6 +22,9 @@ public interface IChatComposerConversationActions
     ChatComposerConversationOptions? Current { get; }
     /// <summary>Observe the existing context owner before a new popup session; never starts inference.</summary>
     ValueTask RefreshAsync() => ValueTask.CompletedTask;
+    bool SupportsSavedApprovals => false;
+    ValueTask ForgetApprovals(ConversationApprovalSnapshot expected, bool profile) =>
+        ValueTask.FromException(new NotSupportedException("This conversation cannot manage stored approvals."));
     ValueTask SetTemporary(bool temporary);
     ValueTask CompactContext();
     ValueTask SetApprovalPolicy(ConversationApprovalSnapshot expected, ConversationApprovalLevel level) =>
@@ -48,19 +51,67 @@ public sealed partial class ChatComposerBindings
         _optionsConversationOwner?.Current is { CanChangeApprovalPolicy: true, ApprovalPolicy: { } current } &&
         _openingApproval is not null && current == _openingApproval;
 
+    private bool _reviewGrants;
+    private bool? _confirmProfile;
+    private string _grantNotice = string.Empty;
+    private bool CanManageGrants => HasApprovalMenu && CanSetApproval && !_source.IsSending &&
+        _openingApproval is { SessionOnly: false } && _optionsConversationOwner?.SupportsSavedApprovals == true;
+
+    private void ResetGrantReview()
+    {
+        _reviewGrants = false;
+        _confirmProfile = null;
+        _grantNotice = string.Empty;
+    }
+
+    private async ValueTask ForgetApprovalsAsync(bool profile)
+    {
+        if (!CanManageGrants || !_reviewGrants || _optionsConversationOwner is not { } owner ||
+            _openingApproval is not { } expected) return;
+        if (_confirmProfile != profile)
+        {
+            _confirmProfile = profile;
+            _grantNotice = profile ? "This clears Always Allow choices across this profile. Press again to confirm." :
+                "This clears thread approvals on all branches of this chat. Press again to confirm.";
+            Refresh();
+            return;
+        }
+        var generation = _optionsGeneration;
+        var operation = Interlocked.Increment(ref _conversationOptionGeneration);
+        if (Interlocked.CompareExchange(ref _activeConversationOption, operation, 0) != 0) return;
+        try
+        {
+            _confirmProfile = null;
+            await owner.ForgetApprovals(expected, profile);
+            if (generation == _optionsGeneration && ReferenceEquals(owner, _optionsConversationOwner))
+                _grantNotice = profile ? "Profile-wide approvals cleared." : "Chat approvals cleared.";
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _activeConversationOption, 0, operation);
+            if (generation == _optionsGeneration) RefreshSource();
+        }
+    }
+
     private bool TryGetConversationOptionValue(string path, out object? value)
     {
         value = null;
         switch (path)
         {
+            case "Composer.CanManageGrants": value = CanManageGrants; return true;
+            case "Composer.ReviewingGrants": value = _reviewGrants; return true;
+            case "Composer.ReviewGrantsLabel": value = _reviewGrants ? "Hide saved approval controls" : "Manage saved approvals"; return true;
+            case "Composer.ForgetChatLabel": value = _confirmProfile == false ? "Confirm clear for this chat" : "Clear thread approvals in this chat"; return true;
+            case "Composer.ForgetProfileLabel": value = _confirmProfile == true ? "Confirm clear for this profile" : "Clear Always Allow choices"; return true;
+            case "Composer.GrantNotice": value = _grantNotice; return true;
             case "Composer.PermissionsExpanded": value = _permissionsExpanded; return true;
             case "Composer.ShowMainOptions": value = !_permissionsExpanded; return true;
             case "Composer.ActionChoiceLabel":
                 value = _draftActionMode switch
                 {
-                    Haven.Core.ChatActionMode.JustChat => "Just chat",
-                    Haven.Core.ChatActionMode.AllowBasicActions => "Basic actions",
-                    Haven.Core.ChatActionMode.AllowAllActions => "All actions",
+                    Haven.Core.ChatActionMode.JustChat => "No tools",
+                    Haven.Core.ChatActionMode.AllowBasicActions => "Low-risk tools",
+                    Haven.Core.ChatActionMode.AllowAllActions => "Full tool set",
                     _ => "Unavailable"
                 };
                 return true;
@@ -78,7 +129,7 @@ public sealed partial class ChatComposerBindings
             case "Composer.ShowPermissionFooter":
                 value = !HasApprovalMenu && (_permissionsExpanded || PendingOptions || _optionsSaveProblem is not null); return true;
             case "Composer.OptionsTitle":
-                value = HasApprovalMenu ? "Permissions" : _permissionsExpanded ? "Allowed actions" : "Options";
+                value = HasApprovalMenu ? "Permissions" : _permissionsExpanded ? "Tool availability" : "Options";
                 return true;
             case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 390d : 400d; return true;
             case "Composer.CanSetApproval": value = CanSetApproval; return true;
@@ -105,7 +156,7 @@ public sealed partial class ChatComposerBindings
                     : "avares://Haven/Assets/composer-permissions.svg";
                 return true;
             case "Composer.PermissionsHeading":
-                value = _permissionsExpanded ? "Back to options" : "Allowed actions";
+                value = _permissionsExpanded ? "Back to options" : "Tool availability";
                 return true;
             case "Composer.PermissionLabel":
                 if (_source.ConversationActions?.Current is { SupportsApprovalPolicy: true } current)
@@ -115,9 +166,9 @@ public sealed partial class ChatComposerBindings
                 }
                 value = _source.ActionMode switch
                 {
-                    Haven.Core.ChatActionMode.JustChat => "Just chat",
-                    Haven.Core.ChatActionMode.AllowAllActions => "All supported actions",
-                    _ => "Basic actions"
+                    Haven.Core.ChatActionMode.JustChat => "No tools",
+                    Haven.Core.ChatActionMode.AllowAllActions => "Full tool set",
+                    _ => "Low-risk tools"
                 };
                 return true;
             case "Composer.HasConversationOptions": value = _source is not ChatSpaceComposerSource && _source.ConversationActions?.Current is not null; return true;

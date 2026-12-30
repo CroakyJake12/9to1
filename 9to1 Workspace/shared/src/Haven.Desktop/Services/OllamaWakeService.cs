@@ -1,15 +1,7 @@
-/*
- * FILE DOCUMENTATION
- * Where: src/Haven.Desktop/Services/OllamaWakeService.cs in the Windows desktop-services layer.
- * What: Starts a locally installed Ollama server on demand and waits until its HTTP endpoint responds.
- * How: ChatPageViewModel calls this service only for unqualified local-model names after an availability check fails.
- * Why: Process launching is a platform concern and should not be embedded in the chat presentation model.
- * Maintenance: Keep launch attempts bounded, hidden, cancellable, and harmless when Ollama is already running.
- */
-
 using System.ComponentModel;
 using System.Diagnostics;
 using Haven.Application;
+using Haven.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -17,23 +9,32 @@ namespace Haven.Desktop.Services;
 /// Wakes a local Ollama installation without blocking the UI and verifies that it
 /// is genuinely reachable before chat continues.
 /// </summary>
-public sealed class OllamaWakeService(IOllamaClient models)
+public sealed class OllamaWakeService(IModelProviderRegistry registry, IProviderConfigurationStore configurations)
 {
-    /// <summary>
-    /// Probes only the local Ollama endpoint.  This deliberately lives on the
-    /// wake service instead of the provider-routing client, because a reachable
-    /// cloud provider must not make Haven think that local Ollama is running.
-    /// </summary>
-    public Task<bool> IsAvailableAsync(CancellationToken cancellationToken) =>
-        models.IsAvailableAsync(cancellationToken);
+    // The historical auto-wake preference only covers the Windows installation
+    // on this computer. Never infer the backend from a colon or another
+    // provider's health, or start a server for a managed or remote route.
+    public async Task<bool> PrepareSelectionAsync(ModelDescriptor selected, bool autoWake, CancellationToken token)
+    {
+        var identity = selected.ProviderIdentity;
+        if (identity is null || !identity.IsLocal || !OperatingSystem.IsWindows() ||
+            registry.Find(identity.ProviderId) is not { IsLocal: true, Kind: ModelProviderKind.Ollama } provider)
+            return true;
+        var configured = await configurations.GetAsync(provider.Id, token).ConfigureAwait(false);
+        if (configured?.IsEnabled == false) return false;
+        var endpoint = configured?.Endpoint ?? Environment.GetEnvironmentVariable("OLLAMA_HOST") ?? "http://127.0.0.1:11434";
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var address) || !address.IsLoopback) return true;
+        if (autoWake) return await EnsureAvailableAsync(provider, token).ConfigureAwait(false);
+        return (await provider.CheckHealthAsync(token).ConfigureAwait(false)).IsHealthy;
+    }
 
     /// <summary>
     /// Returns immediately when Ollama is available; otherwise starts `ollama serve`
     /// and polls for up to fifteen seconds so send can produce a useful outcome.
     /// </summary>
-    public async Task<bool> EnsureAvailableAsync(CancellationToken cancellationToken)
+    private static async Task<bool> EnsureAvailableAsync(IModelProvider provider, CancellationToken cancellationToken)
     {
-        if (await models.IsAvailableAsync(cancellationToken).ConfigureAwait(false)) return true;
+        if ((await provider.CheckHealthAsync(cancellationToken).ConfigureAwait(false)).IsHealthy) return true;
 
         try
         {
@@ -55,7 +56,7 @@ public sealed class OllamaWakeService(IOllamaClient models)
         for (var attempt = 0; attempt < 30; attempt++)
         {
             await Task.Delay(500, cancellationToken).ConfigureAwait(false);
-            if (await models.IsAvailableAsync(cancellationToken).ConfigureAwait(false)) return true;
+            if ((await provider.CheckHealthAsync(cancellationToken).ConfigureAwait(false)).IsHealthy) return true;
         }
         return false;
     }

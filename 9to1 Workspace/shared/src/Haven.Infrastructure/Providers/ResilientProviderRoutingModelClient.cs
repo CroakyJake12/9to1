@@ -644,7 +644,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
             candidate.Key == RequestKey(actual) && providers.Find(actual.ProviderId)?.IsLocal == actual.IsLocal;
     }
 
-    private static string RequestKey(ProviderModelDescriptor descriptor) => ProviderModelKey.ForRequest(descriptor);
+    private static string RequestKey(ProviderModelDescriptor descriptor) => descriptor.RequestName;
 
     private async Task CaptureOriginalAttemptAsync(RoutingState state, CancellationToken token)
     {

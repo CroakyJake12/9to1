@@ -203,8 +203,7 @@ public sealed partial class ChatSessionService
         var lastCall = boundary.LastCall;
         var lastResult = boundary.LastResult;
         var descriptor = binding.Model;
-        var requestModel = descriptor.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase)
-            ? descriptor.Name : descriptor.Key;
+        var requestModel = descriptor.RequestName;
         var tools = boundary.OriginalRequest.Tools;
         if (continuedSpacePolicy is not null && tools.Any(tool => continuedSpaceOptions?.RequestedToolSelectionConstraints?.Allows(tool.Name) != true))
             throw new SpaceRequestPolicyBlockedException("SPACE_CHECKPOINT_TOOL_SELECTION_MISMATCH", "The retained checkpoint tools do not match the original Space request selection.");

@@ -215,6 +215,15 @@ public sealed class ConversationApprovalPolicyService(
         }
     }
 
+    public async Task ForgetApprovalsAsync(Conversation conversation, ConversationApprovalSnapshot expected,
+        bool profile, CancellationToken token)
+    {
+        if (conversation.IsTemporary || expected.SessionOnly || expected.ConversationId != conversation.Id ||
+            expected != await ReadAsync(conversation, token).ConfigureAwait(false))
+            throw new InvalidOperationException("The original permission selection changed. Reopen this chat.");
+        await DulchePolicy.RevokeAsync(conversation.Id, profile, token).ConfigureAwait(false);
+    }
+
     // Conservative, maintained runtime/name pairs only. A model's description or an MCP
     // tool's claim of being read-only is not authority to lower the approval threshold.
     public static CapabilityRiskClass Risk(ToolRuntimeKind runtime, string tool) => (runtime, tool) switch
@@ -276,6 +285,7 @@ public sealed class ConversationApprovalPolicyService(
             var decision = await DulchePolicy.EvaluateAsync(permit.Snapshot, liveChat?.BranchId ?? Guid.Empty,
                 runtime, call, requireOnce, permit.Token).ConfigureAwait(false);
             permit.Basis = decision.Reason;
+            if (decision.FromSavedGrant) permit.SavedGrant = decision;
             if (decision.Verdict == DulchePolicyVerdictKind.Deny)
             {
                 permit.Refuse(decision.Reason);
@@ -373,6 +383,8 @@ public sealed class ConversationApprovalPolicyService(
     {
         permit.Token.ThrowIfCancellationRequested();
         var current = await ReadAsync(conversation, cancellationToken).ConfigureAwait(false);
+        if (permit.SavedGrant is { } grant)
+            await DulchePolicy.ValidateSavedGrantAsync(grant, cancellationToken).ConfigureAwait(false);
         if (current != permit.Snapshot || CallDigest(call) != permit.CallDigest)
             throw new InvalidOperationException("The original conversation approval or tool arguments changed before dispatch.");
         permit.Token.ThrowIfCancellationRequested();
@@ -399,6 +411,7 @@ public sealed class ConversationToolApproval : IDisposable
     public ConversationApprovalSnapshot Snapshot { get; }
     internal string CallDigest { get; }
     internal Guid? RequestId { get; set; }
+    internal DulcheExecutionPolicyDecision? SavedGrant { get; set; }
     internal Task Approved => _approved.Task;
     internal bool ExplicitlyApproved => _approved.Task.IsCompletedSuccessfully && _approved.Task.Result && Allowed;
     internal Task<RemediationContinuationResult> Completion => _completion.Task;

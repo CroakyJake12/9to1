@@ -34,7 +34,7 @@ public sealed class CrossModeRetrievalViewModel : ObservableObject
     /// <summary>
     /// Stores chat locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
-    private ChatPageViewModel? _chat;
+    private IChatWorkspaceScope? _chat;
     /// <summary>
     /// Stores scope locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
@@ -138,7 +138,7 @@ public sealed class CrossModeRetrievalViewModel : ObservableObject
     /// <summary>
     /// Performs the set chat step owned by this component.
     /// </summary>
-    public void SetChat(ChatPageViewModel? chat)
+    public void SetChat(IChatWorkspaceScope? chat)
     {
         _chat = chat;
         _scope = chat?.Mode switch

@@ -2436,7 +2436,7 @@ public sealed partial class ChatSessionService(
                         effectivePermissionModel = actualModel;
                         turnModel = actualModel.Model with
                         {
-                            Name = actualModel.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? actualModel.Name : actualModel.Key,
+                            Name = actualModel.RequestName,
                             ProviderIdentity = new(actualModel.ProviderId, actualModel.Name, actualModel.IsLocal)
                         };
                         if (originalSpacePolicy is not null)
@@ -2498,7 +2498,7 @@ public sealed partial class ChatSessionService(
                     Checkpoint = async item =>
                     {
                         if (HasOriginalWriteWithdrawal(item.Call, item.Result)) return false;
-                        if (ordinaryOriginal is not null && !conversation.IsTemporary && admittedInput is not null)
+                        if (ordinaryOriginal is not null && !conversation.IsTemporary && originalBranch is IChatToolJournal)
                             await ordinaryOriginal.Write(() => ChatToolRound.CheckpointAsync(originalBranch, userMessage,
                                 execution.OperationId, assistantId, item.Call, item.Result)).ConfigureAwait(false);
                         return true;
@@ -3491,7 +3491,7 @@ public sealed partial class ChatSessionService(
         }
         if (!string.IsNullOrWhiteSpace(providerDefaultsDirective))
             builder.Append('\n').Append(providerDefaultsDirective.Trim());
-        builder.Append("\nWhen a short multiple-choice clarification is genuinely required, end with exactly one tag in this form: <haven-question>{\"question\":\"...\",\"options\":[\"First\",\"Second\"]}</haven-question>. Use two or three plain strings, each a short editable reply. Omit Other, option numbers, IDs, descriptions and markup. Ask the question once, inside the tag. For an open-ended question, ask it directly in prose.");
+        builder.Append("\nAsk for any necessary clarification in plain language unless the native question tool is offered. Never write a tool call as prose or JSON.");
         builder.Append("\nNever claim a tool or browser action happened unless a tool result confirms it.");
         return builder.ToString();
     }

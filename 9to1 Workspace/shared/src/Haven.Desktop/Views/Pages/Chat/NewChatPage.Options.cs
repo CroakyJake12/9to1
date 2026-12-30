@@ -59,6 +59,19 @@ public sealed partial class NewChatPage
                 page.RefreshResponseControls();
             }));
 
+        public bool SupportsSavedApprovals =>
+            page._sessions.ConversationApprovalPolicies?.DulchePolicy.CanManageSavedApprovals == true;
+
+        public ValueTask ForgetApprovals(ConversationApprovalSnapshot expected, bool profile) =>
+            new(page.RunChatOriginalAsync(async () =>
+            {
+                if (IsBusy || Current is not { CanChangeApprovalPolicy: true } || ObservedApproval != expected ||
+                    page._sessions.ConversationApprovalPolicies is not { } policies)
+                    throw new InvalidOperationException("The original chat is no longer available.");
+                await page.AwaitChatOriginalAsync(policies.ForgetApprovalsAsync(
+                    page._conversation, expected, profile, page.RequireChatOriginal().Token));
+            }));
+
         private bool IsBusy => page.IsSending || page.HasAdmittedOriginalSend() ||
             Volatile.Read(ref page._temporarySaveInProgress) != 0 ||
             Volatile.Read(ref page._contextCompactionInProgress) != 0;

@@ -29,7 +29,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// model selection, container/lesson sidebar, attachments, streaming, and draft persistence.
 /// All ViewModel logic is inline. All pointer events are wired through the HavenEventBus.
 /// </summary>
-public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
+public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, IChatWorkspaceScope
 {
     // ─── Dependency fields ──────────────────────────────────────────
     private readonly HavenEventBus _bus;
@@ -55,8 +55,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
     private CancellationTokenSource? _lessonLoadCancellation;
     private Conversation _conversation;
     private string _composer = string.Empty;
-    private string _status = "Connecting to Ollama…";
-    private bool _isOllamaOfflineWarningVisible;
+    private string _status = "Finding models…";
     private ModelDescriptor? _selectedModel;
     private AgentItemViewModel? _selectedAgent;
     private EffortLevel _selectedEffort = EffortLevel.Medium;
@@ -74,13 +73,8 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
     private string _modelSearch = string.Empty;
     private string _missingPluginName = string.Empty;
     private string _missingPluginReason = string.Empty;
-    private bool _isToolPermissionPending;
-    private string _toolPermissionRequest = string.Empty;
-    private string? _permissionRetryPrompt;
-    private bool _approvedToolPermissionOnce;
     private string? _retryPrompt;
     private bool _retryAfterComputerPermission;
-    private InlineQuestionViewModel? _inlineQuestion;
     private int _contextTokens;
     private string _contextSummary = string.Empty;
     private int _editStep;
@@ -152,11 +146,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
         SelectModelCommand = new RelayCommand<ModelDescriptor>(model => { if (model is not null) SelectedModel = model; IsModelPickerOpen = false; });
         RetryWithPluginCommand = new RelayCommand(RetryWithPlugin);
         DismissMissingPluginCommand = new RelayCommand(ClearMissingPlugin);
-        ApproveToolPermissionCommand = new RelayCommand(ApproveToolPermission);
-        DismissToolPermissionCommand = new RelayCommand(DismissToolPermission);
         CompactContextCommand = new AsyncRelayCommand(() => CompactContextAsync(false));
-        AnswerInlineQuestionCommand = new RelayCommand<string>(AnswerInlineQuestion);
-        DismissInlineQuestionCommand = new RelayCommand(() => InlineQuestion = null);
         EnableComputerUseCommand = new RelayCommand(EnableComputerUse);
         DismissComputerUseCommand = new RelayCommand(DismissComputerUse);
         RemoveAttachmentCommand = new RelayCommand<AttachmentItemViewModel>(RemoveAttachment);
@@ -329,11 +319,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
     public string MissingPluginName { get => _missingPluginName; private set => SetProperty(ref _missingPluginName, value); }
     public string MissingPluginReason { get => _missingPluginReason; private set => SetProperty(ref _missingPluginReason, value); }
     public bool HasMissingPluginNotice => !string.IsNullOrWhiteSpace(MissingPluginName);
-    public bool IsOllamaOfflineWarningVisible { get => _isOllamaOfflineWarningVisible; private set => SetProperty(ref _isOllamaOfflineWarningVisible, value); }
-    public bool IsToolPermissionPending { get => _isToolPermissionPending; private set => SetProperty(ref _isToolPermissionPending, value); }
-    public string ToolPermissionRequest { get => _toolPermissionRequest; private set => SetProperty(ref _toolPermissionRequest, value); }
-    public InlineQuestionViewModel? InlineQuestion { get => _inlineQuestion; private set { if (SetProperty(ref _inlineQuestion, value)) RaisePropertyChanged(nameof(HasInlineQuestion)); } }
-    public bool HasInlineQuestion => InlineQuestion is not null;
     public int ContextTokens { get => _contextTokens; private set => SetProperty(ref _contextTokens, value); }
     public int ContextLimit => _preferences.GenerationOptions.ContextLimit;
     public int ContextPercent => Math.Clamp((int)Math.Round(ContextTokens * 100d / Math.Max(1, ContextLimit)), 0, 100);
@@ -468,11 +453,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
     public RelayCommand<ModelDescriptor> SelectModelCommand { get; }
     public RelayCommand RetryWithPluginCommand { get; }
     public RelayCommand DismissMissingPluginCommand { get; }
-    public RelayCommand ApproveToolPermissionCommand { get; }
-    public RelayCommand DismissToolPermissionCommand { get; }
     public AsyncRelayCommand CompactContextCommand { get; }
-    public RelayCommand<string> AnswerInlineQuestionCommand { get; }
-    public RelayCommand DismissInlineQuestionCommand { get; }
     public RelayCommand EnableComputerUseCommand { get; }
     public RelayCommand DismissComputerUseCommand { get; }
     public RelayCommand<AttachmentItemViewModel> RemoveAttachmentCommand { get; }
@@ -966,21 +947,22 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
 
     private async Task RefreshModelsAsync(CancellationToken cancellationToken)
     {
-        var selectedName = SelectedModel?.Name ?? _preferences.DefaultModel;
-        Models.Clear();
+        var prior = SelectedModel;
         try
         {
-            foreach (var model in await _ollama.GetModelsAsync(cancellationToken)) Models.Add(model);
-            SelectedModel = Models.FirstOrDefault(model => model.Name == selectedName) ?? Models.FirstOrDefault();
-            Status = Models.Count == 0 ? "Ollama is running, but no models are installed." : $"{Models.Count} local model{(Models.Count == 1 ? "" : "s")} available";
+            var inventory = await _ollama.GetModelsAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var choice = ChatModelInventoryCache.Select(inventory, prior, _preferences.DefaultModel);
+            Models.Clear();
+            foreach (var model in inventory) Models.Add(model);
+            SelectedModel = choice;
+            Status = ChatModelInventoryCache.Describe(inventory, choice);
         }
-        catch (Exception ex)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            SelectedModel = string.IsNullOrWhiteSpace(selectedName) || selectedName.Contains(':', StringComparison.Ordinal)
-                ? null
-                : new ModelDescriptor(selectedName, 0, "Ollama", string.Empty, string.Empty,
-                    new HashSet<ToolCapability>(), DateTimeOffset.MinValue);
-            Status = $"Ollama unavailable: {ex.Message}";
+            Models.Clear();
+            SelectedModel = null;
+            Status = "Cannot load available models. Check Connections in Settings.";
         }
     }
 
@@ -990,8 +972,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
     {
         if (SelectedModel is null || string.IsNullOrWhiteSpace(Composer)) return;
         if (!await EnsureSelectedModelAvailableAsync()) return;
-        var permissionApproved = _approvedToolPermissionOnce;
-        _approvedToolPermissionOnce = false;
         var originalPrompt = Composer.Trim();
         var prompt = await ExecuteSlashCommandsAsync(originalPrompt);
         prompt = ActivateInvocations(prompt, out var needsComputerApproval);
@@ -1008,7 +988,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
             return;
         }
         DetectMissingPlugin(prompt);
-        if (!permissionApproved && TryRequestToolPermission(prompt, originalPrompt)) return;
         if (Prompts.Any(item => item.IsActive && item.Name.Equals("Context", StringComparison.OrdinalIgnoreCase)))
         {
             Composer = string.Empty;
@@ -1025,7 +1004,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
         LinesRemoved = 0;
         Status = $"{(IsAgentPluginActive ? SelectedAgent?.Name : "Default") ?? "Default"} is working…";
         MessageBubbleViewModel? streaming = null;
-        ChatMessage? completedMessage = null;
 
         try
         {
@@ -1043,7 +1021,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
                 Messages.Add(MessageBubbleViewModel.SystemNotice($"Switched from {previous} to {SelectedModel.Name} because the active tools require {string.Join(", ", check.Missing.Select(item => item.Capability))}."));
                 RaiseMessageStateChanged();
             }
-            var model = SelectedModel ?? throw new InvalidOperationException("No compatible local model is selected.");
+            var model = SelectedModel ?? throw new InvalidOperationException("No compatible model is selected.");
             var selectedAgent = ResolveAgent(prompt);
             var agent = selectedAgent?.Name ?? "Default";
             var agentInstructions = selectedAgent?.Instructions ?? string.Empty;
@@ -1057,9 +1035,9 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
                                _conversation, prepared.Prompt, model, SelectedEffort, active, agent, agentInstructions,
                                SelectedDuo, SelectedContainer?.RootPath, containerContext, containerInstructions,
                                prepared.Images, _sendCancellation.Token, activePrompts, registeredContext, _preferences.GenerationOptions,
-                               permissionApproved ? PermissionMode.FullAccess : _preferences.FilePermission,
-                               permissionApproved ? PermissionMode.FullAccess : _preferences.CommandPermission,
-                               permissionApproved ? PermissionMode.FullAccess : _preferences.BrowserPermission,
+                               _preferences.FilePermission,
+                               _preferences.CommandPermission,
+                               _preferences.BrowserPermission,
                                availableCapabilities: _registeredCapabilities))
             {
                 switch (item.Kind)
@@ -1096,10 +1074,9 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
                                     RaiseMessageStateChanged();
                                     break;
                                 case ChatStreamEventKind.AssistantCompleted when streaming is not null:
-                                    completedMessage = item.Message;
                                     FinaliseAssistant(streaming, item.Message);
                                     break;
-                                case ChatStreamEventKind.ToolActivity when item.ToolActivity is not null:
+                                case ChatStreamEventKind.ToolActivity when item.ToolActivity is { IsRunning: false }:
                                     var activity = new ToolActivityViewModel(
                                         item.ToolActivity.Title,
                                         item.ToolActivity.Detail,
@@ -1131,13 +1108,8 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
                 deltaBuffer.Clear();
                 await Dispatcher.UIThread.InvokeAsync(() => streaming!.Append(text));
             }
-            if (completedMessage is not null && streaming is not null && !IsTemporary)
-            {
-                var metadata = streaming.ConfidenceScore is null
-                    ? null
-                    : JsonSerializer.Serialize(new { confidence = streaming.ConfidenceScore });
-                await _conversations.AddMessageAsync(completedMessage with { Content = streaming.Content, MetadataJson = metadata }, _sendCancellation.Token);
-            }
+            // The original Chat session already committed this reply and its
+            // typed metadata. Never overwrite it with a display-only score.
             if (!Status.StartsWith("Model preflight", StringComparison.Ordinal)) Status = "Ready";
             HasErrorsToResolve = false;
             foreach (var plugin in Plugins.Where(x => x.IsActive && !x.Persists)) plugin.IsActive = false;
@@ -1165,61 +1137,17 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
 
     private async Task<bool> EnsureSelectedModelAvailableAsync()
     {
-        var selectedName = SelectedModel?.Name;
-        if (string.IsNullOrWhiteSpace(selectedName) || selectedName.Contains(':', StringComparison.Ordinal))
-        {
-            IsOllamaOfflineWarningVisible = false;
-            return true;
-        }
-
-        var wake = App.Services?.GetService<OllamaWakeService>();
-        if (wake is null) return true;
-
+        if (SelectedModel is not { } selected) return false;
+        if (App.Services?.GetService<OllamaWakeService>() is not { } readiness) return true;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(18));
         try
         {
-            using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            if (await wake.IsAvailableAsync(probe.Token))
-            {
-                IsOllamaOfflineWarningVisible = false;
-                return true;
-            }
+            if (await readiness.PrepareSelectionAsync(selected, _preferences.AutoWakeOllama, timeout.Token))
+                return ReferenceEquals(SelectedModel, selected);
         }
-        catch (OperationCanceledException) { }
-
-        if (!_preferences.AutoWakeOllama)
-        {
-            IsOllamaOfflineWarningVisible = true;
-            Status = "Ollama is offline. Start Ollama or enable automatic wake in Settings.";
-            return false;
-        }
-
-        Messages.Add(MessageBubbleViewModel.SystemNotice("Waking Up Model"));
-        RaiseMessageStateChanged();
-        Status = "Waking up Ollama...";
-
-        try
-        {
-            using var wakeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(18));
-            if (!await wake.EnsureAvailableAsync(wakeTimeout.Token))
-            {
-                IsOllamaOfflineWarningVisible = true;
-                Status = "Ollama could not be started. Open Ollama, then try again.";
-                return false;
-            }
-
-            await RefreshModelsAsync();
-            SelectedModel = Models.FirstOrDefault(model =>
-                model.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase)) ?? SelectedModel;
-            IsOllamaOfflineWarningVisible = false;
-            Status = "Ollama is ready.";
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            IsOllamaOfflineWarningVisible = true;
-            Status = "Ollama did not become ready in time. Open Ollama, then try again.";
-            return false;
-        }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException or IOException) { }
+        Status = "The selected model is unavailable. Review Connections in Settings or choose another model.";
+        return false;
     }
 
     // ─── ViewModel: Prepare attachment ──────────────────────────────
@@ -1282,7 +1210,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
         Stop();
         Messages.Clear();
         IsComputerPermissionPending = false;
-        InlineQuestion = null;
         ClearMissingPlugin();
         ClearAttachment();
         _conversation = NewConversation(DateTimeOffset.UtcNow);
@@ -2122,70 +2049,11 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
         RaisePropertyChanged(nameof(HasMissingPluginNotice));
     }
 
-    // ─── ViewModel: Tool permission ─────────────────────────────────
-
-    private bool TryRequestToolPermission(string prompt, string originalPrompt)
-    {
-        var requested = new List<string>();
-        if (IsWorkspaceToolsReady && _preferences.FilePermission == PermissionMode.Ask &&
-            Regex.IsMatch(prompt, @"\b(edit|change|fix|implement|create|write|replace|delete|rename|move|refactor|format)\b", RegexOptions.IgnoreCase))
-            requested.Add("edit files inside the selected workspace");
-        if (IsWorkspaceToolsReady && _preferences.CommandPermission == PermissionMode.Ask &&
-            Regex.IsMatch(prompt, @"\b(run|build|test|execute|install|restore|publish|compile|launch)\b", RegexOptions.IgnoreCase))
-            requested.Add("run local commands or tests in the selected workspace");
-        var browserActive = Plugins.Any(item => item.IsActive && item.Name is "BrowserUse" or "WebSearch");
-        if (browserActive && _preferences.BrowserPermission == PermissionMode.Ask &&
-            Regex.IsMatch(prompt, @"\b(search|browse|navigate|open|click|fill|submit|website|webpage|sources?)\b|https?://", RegexOptions.IgnoreCase))
-            requested.Add("use 9to1's isolated browser for this message");
-        if (requested.Count == 0) return false;
-        _permissionRetryPrompt = originalPrompt;
-        ToolPermissionRequest = "Allow 9to1 to " + string.Join(", and ", requested) + "? This approval applies only to the retried message.";
-        IsToolPermissionPending = true;
-        Composer = originalPrompt;
-        Status = "Waiting for tool permission.";
-        return true;
-    }
-
-    private void ApproveToolPermission()
-    {
-        if (string.IsNullOrWhiteSpace(_permissionRetryPrompt)) return;
-        var prompt = _permissionRetryPrompt;
-        _permissionRetryPrompt = null;
-        IsToolPermissionPending = false;
-        ToolPermissionRequest = string.Empty;
-        _approvedToolPermissionOnce = true;
-        Composer = prompt;
-        if (SendCommand.CanExecute(null)) SendCommand.Execute(null);
-    }
-
-    private void DismissToolPermission()
-    {
-        _permissionRetryPrompt = null;
-        IsToolPermissionPending = false;
-        ToolPermissionRequest = string.Empty;
-        Status = "Tool action was not approved.";
-    }
-
     // ─── ViewModel: Finalise / confidence ───────────────────────────
 
     private void FinaliseAssistant(MessageBubbleViewModel streaming, ChatMessage? message)
     {
         var content = streaming.Content;
-        var match = Regex.Match(content, @"<haven-question>(?<json>[\s\S]*?)</haven-question>", RegexOptions.IgnoreCase);
-        if (match.Success)
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(match.Groups["json"].Value);
-                var question = document.RootElement.GetProperty("question").GetString();
-                var options = document.RootElement.GetProperty("options").EnumerateArray().Select(item => item.GetString()).OfType<string>().Take(3).ToArray();
-                if (!string.IsNullOrWhiteSpace(question) && options.Length is >= 2 and <= 3)
-                    InlineQuestion = new InlineQuestionViewModel(question, options);
-                content = content.Remove(match.Index, match.Length).TrimEnd();
-                streaming.ReplaceContent(content);
-            }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
-        }
         var prompt = Messages.LastOrDefault(item => item.Role == MessageRole.User)?.Content ?? string.Empty;
         var score = ComputeConfidence(prompt, content, streaming.Activities, _preferences.GenerationOptions.Temperature);
         streaming.MarkComplete(_preferences.ConfidenceMeter ? score : null);
@@ -2220,15 +2088,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged
         return Regex.IsMatch(combined,
             @"\b(why|how|what|when|where|who|which|fact|source|research|code|bug|error|build|test|file|project|work|calculate|medical|medicine|health|legal|law|finance|money|safety|risk|verify|latest|current)\b|https?://|```",
             RegexOptions.IgnoreCase);
-    }
-
-    // ─── ViewModel: Inline question / answer ────────────────────────
-
-    private void AnswerInlineQuestion(string? answer)
-    {
-        if (string.IsNullOrWhiteSpace(answer)) return;
-        Composer = answer;
-        InlineQuestion = null;
     }
 
     // ─── ViewModel: Helpers ─────────────────────────────────────────

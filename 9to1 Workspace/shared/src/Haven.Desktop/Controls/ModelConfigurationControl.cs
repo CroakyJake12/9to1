@@ -26,7 +26,7 @@ namespace Haven.Desktop.Controls;
 
 /// <summary>
 /// One compact instruction-bar control for model selection, effort, generation options and
-/// corrective recovery actions. It reuses the live ChatPageViewModel so Generative UI
+/// corrective recovery actions. It reuses the current Chat page so Generative UI
 /// can move the control without copying or bypassing chat behaviour.
 /// </summary>
 public sealed class ModelConfigurationControl : UserControl, IDisposable

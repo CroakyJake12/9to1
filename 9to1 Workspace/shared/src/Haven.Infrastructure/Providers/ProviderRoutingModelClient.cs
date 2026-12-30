@@ -81,7 +81,7 @@ public sealed class ProviderRoutingModelClient(
             .Select(ToCompatibilityDescriptor)
             .GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.First())
-            .OrderByDescending(item => !item.Name.Contains(':', StringComparison.Ordinal))
+            .OrderByDescending(item => item.ProviderIdentity is { IsLocal: true })
             .ThenBy(item => item.Family, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -151,7 +151,7 @@ public sealed class ProviderRoutingModelClient(
     /// </summary>
     public ModelDescriptor ToCompatibilityDescriptor(ProviderModelDescriptor descriptor)
     {
-        var requestName = ProviderModelKey.ForRequest(descriptor);
+        var requestName = descriptor.RequestName;
         var family = descriptor.IsLocal
             ? descriptor.Model.Family
             : string.IsNullOrWhiteSpace(descriptor.DisplayName)

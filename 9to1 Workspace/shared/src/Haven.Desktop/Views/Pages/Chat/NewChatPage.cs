@@ -3941,7 +3941,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         RememberDraftCatalogue();
         SetProjectionStatus(ActiveCapabilitiesForCurrentChat().Contains(ActiveCapability.FromDefinition(capability))
             ? $"{capability.Name} added for this message."
-            : $"{capability.Name} attached. {ActionModeLabel(EffectiveChatActionMode)} limits what it can do.");
+            : EffectiveChatActionMode == ChatActionMode.AllowBasicActions
+                ? $"{capability.Name} needs the full tool set. Open Permissions, then Low-risk tools."
+                : $"{capability.Name} is unavailable in the current tool selection.");
         RefreshAttachmentStatus();
     }
 
@@ -4224,9 +4226,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private static string ActionModeLabel(ChatActionMode mode) => mode switch
     {
-        ChatActionMode.AllowAllActions => "Allow All Actions",
-        ChatActionMode.JustChat => "Just Chat",
-        _ => "Allow Basic Actions"
+        ChatActionMode.AllowAllActions => "Full tool set",
+        ChatActionMode.JustChat => "No tools",
+        _ => "Low-risk tools"
     };
 
     private static string VisualResponseModeLabel(GenerativeUiResponseMode mode) => mode switch

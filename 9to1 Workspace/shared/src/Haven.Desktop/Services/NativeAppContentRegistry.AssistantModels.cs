@@ -58,9 +58,8 @@ internal sealed partial class NativeAppContentRegistry
             }
 
             private static string Key(AssistantModelChoice choice) =>
-                choice.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ||
                 choice.Model.Name.StartsWith(choice.ProviderId + ":", StringComparison.Ordinal)
-                    ? choice.Model.Name : choice.ProviderId + ":" + choice.Model.Name;
+                    ? choice.Model.Name : ProviderModelDescriptor.RequestNameFor(choice.ProviderId, choice.Model.Name);
 
             public HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor,
                 HavenModelProjectionSnapshot? homeSnapshot = null)

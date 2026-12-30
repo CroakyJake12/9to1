@@ -34,5 +34,23 @@ public sealed class ChatModelInventoryCache(IOllamaClient ollama, TimeSpan? life
         }
     }
 
+    /// <summary>Use exact provider identity whenever recorded. An unavailable
+    /// selection never silently becomes another provider after a refresh.</summary>
+    public static ModelDescriptor? Select(IReadOnlyList<ModelDescriptor> inventory, ModelDescriptor? current,
+        string? preferred)
+    {
+        var name = current?.Name ?? preferred;
+        if (string.IsNullOrWhiteSpace(name)) return inventory.FirstOrDefault();
+        var matches = inventory.Where(candidate => current?.ProviderIdentity is { } provider
+            ? candidate.ProviderIdentity == provider
+            : string.Equals(candidate.Name, name, StringComparison.Ordinal)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    public static string Describe(IReadOnlyList<ModelDescriptor> inventory, ModelDescriptor? selected) =>
+        inventory.Count == 0 ? "Connect a provider or add a model in Settings." :
+        selected is null ? "Choose an available model to continue." :
+        inventory.Count == 1 ? "1 model available" : $"{inventory.Count} models available";
+
     public void Invalidate() => _expiresAt = DateTimeOffset.MinValue;
 }

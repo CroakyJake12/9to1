@@ -22,6 +22,10 @@
     <Action name="composer.format.Quote" command="composer.format" parameter="Quote" />
     <Action name="composer.format.Bullet" command="composer.format" parameter="Bullet" />
     <Action name="composer.emoji-insert.Text" command="composer.emoji-insert" parameter="{Binding emoji.Text}" />
+    <Action name="composer.tool-scope" command="composer.tool-scope" />
+    <Action name="composer.review-grants" command="composer.review-grants" />
+    <Action name="composer.forget-chat-grants" command="composer.forget-chat-grants" />
+    <Action name="composer.forget-profile-grants" command="composer.forget-profile-grants" />
     <Action name="composer.set-approval-policy.BlockAllActions" command="composer.set-approval-policy" parameter="BlockAllActions" />
     <Action name="composer.set-approval-policy.AlwaysAsk" command="composer.set-approval-policy" parameter="AlwaysAsk" />
     <Action name="composer.set-approval-policy.AllowBasicCommands" command="composer.set-approval-policy" parameter="AllowBasicCommands" />
@@ -328,9 +332,9 @@
             <Text Text="{Binding Composer.OptionsTitle}" FontSize="18" FontWeight="750" />
             <Text Text="{Binding Composer.OptionsScope}" IsVisible="{Binding Composer.ShowConversationOptions}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Text Column="1" Text="Sandbox · inherited" IsVisible="{Binding Composer.ShowApprovalMenu}" FontSize="12"
-                Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center"
-                tooltip="Approval choices retain the existing sandbox and permitted source scope." />
+          <Button Column="1" id="approval-tool-scope" Content="{Binding Composer.ActionChoiceLabel}" action="composer.tool-scope"
+                  IsVisible="{Binding Composer.ShowApprovalMenu}" MinHeight="34" Padding="8 4" CornerRadius="10"
+                  accessible-name="Change available tools" tooltip="Choose which tools the model can see" />
           <Button id="options-close" Column="2" action="composer.cancel-options" Padding="8" CornerRadius="16" MinWidth="32" MinHeight="32" Width="32" Height="32"
                   accessible-name="Close options" Chromeless="True" ><Image id="options-close-mark" Source="icon:close" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
         </Container>
@@ -351,11 +355,11 @@
           <Container id="options-permission-fields" Row="1" Type="Vertical Stack" CellGap="10" MinHeight="0"
                      IsVisible="{Binding Composer.PermissionsExpanded}" VerticalScrolling="True" HorizontalScrolling="False">
             <Container Type="Wrap" CellGap="6">
-              <Button action="composer.set-action-mode.JustChat" Content="Just chat" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.JustChat}" />
-              <Button action="composer.set-action-mode.AllowBasicActions" Content="Basic actions" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.AllowBasicActions}" />
-              <Button action="composer.set-action-mode.AllowAllActions" Content="All actions" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.AllowAllActions}" />
+              <Button action="composer.set-action-mode.JustChat" Content="No tools" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.JustChat}" />
+              <Button action="composer.set-action-mode.AllowBasicActions" Content="Low risk" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.AllowBasicActions}" />
+              <Button action="composer.set-action-mode.AllowAllActions" Content="Full set" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.AllowAllActions}" />
             </Container>
-            <Text Text="Account, Space, source and device restrictions still apply. Individual actions may require their own approval."
+            <Text Text="Choose which tools the model can see. Low risk includes reads and Code Mode. Choose Full set for Blitz or Ritz. The permission picker controls when those tools must ask."
                   FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
           <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"
@@ -476,6 +480,16 @@
             </Container>
           </Button>
           <Text Text="{Binding Composer.ApprovalStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="8 6" />
+          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Composer.CanManageGrants}">
+            <Button action="composer.review-grants" Content="{Binding Composer.ReviewGrantsLabel}" MinHeight="36" Padding="8 4"
+                    accessible-name="Manage saved approvals" />
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Composer.ReviewingGrants}">
+              <Text Text="Clear past choices for future calls. The permission mode stays the same." FontSize="12" TextWrapping="Wrap" />
+              <Button action="composer.forget-chat-grants" Content="{Binding Composer.ForgetChatLabel}" MinHeight="38" Padding="8 4" />
+              <Button action="composer.forget-profile-grants" Content="{Binding Composer.ForgetProfileLabel}" MinHeight="38" Padding="8 4" />
+              <Text Text="{Binding Composer.GrantNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+          </Container>
         </Container>
         <Container id="options-footer" Row="2" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Composer.ShowPermissionFooter}">
           <Text Text="{Binding Composer.OptionsSaveNote}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

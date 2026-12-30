@@ -380,7 +380,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.ShowPermissionSummaryText": value = !_compactPermissionSummary; return true;
             case "Composer.PermissionSummaryAccessibleName":
                 TryGetConversationOptionValue("Composer.PermissionLabel", out var permissionLabel);
-                value = (_source.ConversationActions?.Current?.SupportsApprovalPolicy == true ? "Permissions: " : "Allowed actions: ") + permissionLabel;
+                value = (_source.ConversationActions?.Current?.SupportsApprovalPolicy == true ? "Permissions: " : "Tool availability: ") + permissionLabel;
                 return true;
             case "Composer.HasSendModePreference": value = _source.HasSendModePreference; return true;
             case "Composer.PreferredSendModeLabel":
@@ -519,6 +519,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-group" or "composer.emoji-insert" => _source.HasFormatting,
             "composer.settings" or "composer.permissions" => _source.HasSettings,
             "composer.toggle-permissions" => HasCurrentOptions,
+            "composer.tool-scope" => HasCurrentOptions && HasApprovalMenu,
+            "composer.review-grants" => CanManageGrants,
+            "composer.forget-chat-grants" or "composer.forget-profile-grants" => CanManageGrants && _reviewGrants,
             "composer.set-approval-policy" => CanSetApproval,
             "composer.temporary" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true,
             "composer.compact-context" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanCompactContext == true,
@@ -591,6 +594,21 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return _settingsOpen ? CancelOptions() : OpenOptionsAsync();
             case "composer.permissions" when _source.HasSettings:
                 return OpenPermissionsAsync();
+            case "composer.tool-scope" when HasCurrentOptions && HasApprovalMenu:
+                ResetGrantReview();
+                OptionsOpenedFromPermissions = false;
+                _permissionsExpanded = true;
+                Refresh();
+                return ValueTask.CompletedTask;
+            case "composer.review-grants" when CanManageGrants:
+                if (_reviewGrants) ResetGrantReview();
+                else _reviewGrants = true;
+                Refresh();
+                return ValueTask.CompletedTask;
+            case "composer.forget-chat-grants":
+                return ForgetApprovalsAsync(false);
+            case "composer.forget-profile-grants":
+                return ForgetApprovalsAsync(true);
             case "composer.toggle-permissions" when HasCurrentOptions:
                 _permissionsExpanded = !_permissionsExpanded;
                 Refresh();
@@ -686,6 +704,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         var generation = ++_optionsGeneration;
         _returnToDraft = false;
+        ResetGrantReview();
         OptionsOpenedFromPermissions = permissions;
         _optionsDismissRestoresFocus = false;
         _openingActionMode = _draftActionMode = _source.ActionMode;
@@ -759,7 +778,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private string OptionsSaveNote => _optionsSaveProblem ??
         (_source.IsSafetyLocked ? "This chat is locked." :
         _openingBranchOptions is not null && _source.IsSending ? "Wait for the response to finish." :
-        _draftActionMode == ChatActionMode.AllowAllActions ? "“All actions” lasts until you leave this chat." :
+        _draftActionMode == ChatActionMode.AllowAllActions ? "The full tool set is available until you leave this chat." :
         _openingBranchOptions is null ? "Applies to this session only." :
         "Changes apply to this branch after you save.");
 

@@ -147,8 +147,7 @@ public sealed partial class NewChatPage
         if (snapshot is not { ScopeName: "User", Actor: { } actor, ProviderId: { } providerId, ModelId: { } modelId } ||
             string.IsNullOrWhiteSpace(providerId) || string.IsNullOrWhiteSpace(modelId) ||
             !string.Equals(snapshot.ScopeId, actor.ProfileId, StringComparison.Ordinal)) return false;
-        name = string.Equals(providerId, "ollama", StringComparison.OrdinalIgnoreCase)
-            ? modelId : $"{providerId}:{modelId}";
+        name = ProviderModelDescriptor.RequestNameFor(providerId, modelId);
         return true;
     }
 
