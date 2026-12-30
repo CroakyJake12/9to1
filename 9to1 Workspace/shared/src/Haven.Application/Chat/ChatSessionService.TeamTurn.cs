@@ -177,7 +177,6 @@ public sealed partial class ChatSessionService
         ChatCommandGroup commands, ChatCompactionPolicy? compaction) : IDisposable
     {
         internal ChatCompactionPolicy? Compaction => compaction;
-        internal IReadOnlyList<ChatMessage> Omitted { get; private set; } = [];
         internal ChatCommandGroup Commands => commands;
         internal ChatTeamTurn Turn => turn;
         internal CloudflareOriginalTaskLedger Sources => sources;
@@ -187,7 +186,9 @@ public sealed partial class ChatSessionService
         internal OriginalSpacePolicyBinding? Policy => policy;
         internal IConversationAdmittedChatInputInvocation Branch => branch;
         internal ChatMessage Input => _input ?? throw new InvalidOperationException("The team input has not been committed.");
-        internal IReadOnlyList<ChatMessage> History { get; private set; } = [];
+        private ChatParticipantHistory? _history;
+        internal ChatParticipantHistory History => _history ??
+            throw new InvalidOperationException("The conversation history has not been admitted.");
         internal SemaphoreSlim ApprovalGate { get; } = new(1, 1);
 
         internal OriginalChatApprovalSource ApprovalSource(Guid replyId, ChatExecutionTracker execution,
@@ -397,14 +398,8 @@ public sealed partial class ChatSessionService
                 // prompt too. This only inspects the supplied inventory.
                 foreach (var member in turn.Coordination.Roster!.ModelInstances)
                     _ = Route(member.ParticipantId);
-                var historyLimit = options.ContextLimit;
                 foreach (var participantId in recipients)
-                {
-                    var member = await ResolveMemberAsync(participantId).ConfigureAwait(false);
-                    // Keep enough source history for the largest active recipient.
-                    // Each role compacts against its own limit before dispatch.
-                    historyLimit = Math.Max(historyLimit, member.Options.ContextLimit);
-                }
+                    await ResolveMemberAsync(participantId).ConfigureAwait(false);
                 if (options.InlineInput is { } inline)
                     message = message with { MetadataJson = inline.MetadataFor(message.Content, message.MetadataJson) };
                 var admission = await branch.CommitInputAsync(message, token).ConfigureAwait(false);
@@ -418,14 +413,9 @@ public sealed partial class ChatSessionService
                 Files?.Accept(message);
                 if (turn.InputAccepted is not null) await turn.InputAccepted(message, token).ConfigureAwait(false);
                 turn.Progress?.Report(ChatStreamEvent.User(message));
-                // Prior visible transcript only. Private notes and worker-to-worker
-                // content are never promoted to general history.
                 var prior = await branch.GetContextMessagesAsync(token).ConfigureAwait(false);
-                var visible = prior.TakeWhile(item => item.Id != message.Id)
-                    .Where(item => !item.IsCompacted && item.Role is MessageRole.User or MessageRole.Assistant).ToArray();
-                History = ChatContextWindow.Build(visible, (int)Math.Clamp(4L * historyLimit, 1L, 4_194_304L));
-                var retained = History.Select(item => item.Id).ToHashSet();
-                Omitted = visible.Where(item => !retained.Contains(item.Id)).ToArray();
+                _history = new ChatParticipantHistory(turn.Coordination.Roster!,
+                    prior.TakeWhile(item => item.Id != message.Id));
                 return;
             }
             await branch.AddMessageAsync(message, token).ConfigureAwait(false);

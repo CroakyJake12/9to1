@@ -172,6 +172,8 @@ public sealed partial class ChatSessionService
             metadataObject["teamId"] = team.Turn.Coordination.Roster!.TeamId.ToString("D");
             metadataObject["teamRevision"] = team.Turn.Coordination.Roster!.Revision;
             metadataObject["branchId"] = team.Turn.Coordination.BranchId.ToString("D");
+            if (isUser && team.Turn.Coordination.Roster.ModelInstances.Count > 0)
+                metadataObject["chatRecipients"] = JsonSerializer.SerializeToNode(collaboration.EligibleRecipients(message));
             if (!isUser) metadataObject["userMessageId"] = team.Input.Id.ToString("D");
             if (!isUser && message.Kind != CollaborativeMessageKind.Assignment) team.AppendProgress(message, metadataObject);
             metadataObject["messageIdentity"] = message.MessageId;
@@ -270,9 +272,11 @@ public sealed partial class ChatSessionService
         if (request.PrivateNotes.Count > 0)
             system.Append("\nYour private notes (only you can see these):\n")
                   .AppendJoin("\n", request.PrivateNotes);
-        var history = team?.History.Select(row => new OllamaMessage(row.Role == MessageRole.User ? "user" : "assistant",
+        var window = route is null ? null : team!.History.For(route.Profile, route.Options.ContextLimit);
+        var history = window?.Included.Select(row => new OllamaMessage(row.Role == MessageRole.User ? "user" : "assistant",
             row.Content)) ?? [];
-        var messages = history.Concat(request.EligibleContext.Select(message =>
+        var messages = history.Concat(request.EligibleContext
+            .Where(message => ChatParticipantHistory.DeliveredTo(message, route?.Profile)).Select(message =>
         {
             var authorName = message.AuthorParticipantId == CollaborativeConversation.UserAuthorId
                 ? "User"
@@ -328,7 +332,7 @@ public sealed partial class ChatSessionService
         }
         var budget = new ChatPromptBudget(model, generationOptions, trigger?.Content ?? "", rate,
             team?.Compaction, ReviewContextAsync);
-        await budget.FitHistoryAsync(bounded, system.ToString(), offered, team?.Omitted,
+        await budget.FitHistoryAsync(bounded, system.ToString(), offered, window?.Omitted,
             allowCompaction: team is not null && generationOptions?.OriginalPrivateContext is null).ConfigureAwait(false);
         if (offered.Length == 0)
         {
