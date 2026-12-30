@@ -220,7 +220,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         request.GenerationRate?.Start();
         var result = await CompleteWireAsync(ChatPayload(request, false), ct).ConfigureAwait(false);
         CaptureGeneration(result, request.GenerationRate);
-        return ReadText(result);
+        return PublicAssistantChannel.ReadMessage(result, generation: request.GenerationRate);
     }, token);
     public Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken token) => StartOriginal(async ct =>
     {
@@ -371,7 +371,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             using var json = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
             _resolver.DemandModelFrame(json.RootElement, Id, _options.SocketPath!, _options.ModelAlias!);
             CaptureGeneration(json.RootElement, generation);
-            var text = channel.ReadDelta(json.RootElement);
+            var text = channel.ReadDelta(json.RootElement, generation);
             if (text.Length > 0)
                 await ObserveOriginalAsync(() => writer.WriteAsync(text, token).AsTask()).ConfigureAwait(false);
         }
@@ -1073,7 +1073,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
                 calls.Add(new(name, new ReadOnlyDictionary<string, JsonElement>(values), id));
             }
         }
-        var text = PublicAssistantChannel.ReadMessage(root, calls.Count > 0);
+        var text = PublicAssistantChannel.ReadMessage(root, calls.Count > 0, request?.GenerationRate);
         return new(text, calls) { HasPublicAssistantText = text.Length > 0 && request is not null &&
             ProviderHttp.HasPublicText(request, message, calls.Count) };
     }

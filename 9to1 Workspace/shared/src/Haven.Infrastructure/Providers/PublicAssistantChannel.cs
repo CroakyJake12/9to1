@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Haven.Application;
 
 namespace Haven.Infrastructure;
 
@@ -40,11 +41,20 @@ public sealed class PublicAssistantChannel
 
     public static string Filter(string? content) => Filter(content, false);
 
-    public static string Filter(string? content, bool requirePublicBoundary)
+    public static string Filter(string? content, bool requirePublicBoundary) =>
+        Filter(content, requirePublicBoundary, null, false);
+
+    // A provider can close a response without completing a public answer.
+    // Only an explicit normal text finish can advance a live follow-up.
+    public void ObserveFinish(ChatGenerationRate? generation, bool normal) =>
+        generation?.ObserveTextFinish(normal && PublicBoundary);
+
+    internal static string Filter(string? content, bool requirePublicBoundary, ChatGenerationRate? generation, bool normal)
     {
         var channel = new PublicAssistantChannel();
         var answer = channel.Append(content);
         if (requirePublicBoundary) channel.DemandToolBoundary();
+        else channel.ObserveFinish(generation, normal && !string.IsNullOrWhiteSpace(answer));
         return answer;
     }
 
@@ -138,6 +148,18 @@ public sealed class PublicAssistantChannel
             ProviderHttp.IsPublicTextChannel(delta, "assistant");
     }
 
+    internal string ReadDelta(JsonElement root, ChatGenerationRate? generation)
+    {
+        var text = ReadDelta(root);
+        if (generation is null || root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array) return text;
+        if (choices.GetArrayLength() > 1) ObserveFinish(generation, false);
+        if (choices.GetArrayLength() == 1 && choices[0].ValueKind == JsonValueKind.Object &&
+            choices[0].TryGetProperty("finish_reason", out var reason) && reason.ValueKind != JsonValueKind.Null)
+            ObserveFinish(generation, reason.ValueKind == JsonValueKind.String && reason.ValueEquals("stop"));
+        return text;
+    }
+
     public string ReadDelta(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
@@ -167,7 +189,8 @@ public sealed class PublicAssistantChannel
         _ => string.Empty
     };
 
-    internal static string ReadMessage(JsonElement root, bool requirePublicBoundary = false)
+    internal static string ReadMessage(JsonElement root, bool requirePublicBoundary = false,
+        ChatGenerationRate? generation = null)
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
             choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1)
@@ -176,6 +199,10 @@ public sealed class PublicAssistantChannel
         var message = choice.GetProperty("message");
         return ProviderHttp.IsPublicTextChannel(root, "assistant") && ProviderHttp.IsPublicTextChannel(choice, "assistant") &&
             ProviderHttp.IsPublicTextChannel(message, "assistant") && message.TryGetProperty("content", out var text) &&
-            text.ValueKind is JsonValueKind.String or JsonValueKind.Array ? Filter(PublicParts(text), requirePublicBoundary) : string.Empty;
+            text.ValueKind is JsonValueKind.String or JsonValueKind.Array
+                ? Filter(PublicParts(text), requirePublicBoundary, generation,
+                    choice.TryGetProperty("finish_reason", out var reason) &&
+                    reason.ValueKind == JsonValueKind.String && reason.ValueEquals("stop"))
+                : string.Empty;
     }
 }

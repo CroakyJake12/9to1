@@ -136,6 +136,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
                 PublishFallback(request.Model, selected.Key, state.Context);
             }
             GuardReasoningTarget(selected, request);
+            request.GenerationRate?.ObserveProviderAttempt(selected.Descriptor);
             using var frameCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(1)
             {
@@ -395,6 +396,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     PublishFallback(request.Model, selected.Key, state.Context);
                 }
                 GuardReasoningTarget(selected, request);
+                request.GenerationRate?.ObserveProviderAttempt(selected.Descriptor);
                 Exception? synchronousProviderFailure = null;
                 Task<string>? originalProviderTask = null;
                 Task<string>? originalFrame = null;
@@ -479,6 +481,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     PublishFallback(request.Model, selected.Key, state.Context);
                 }
                 GuardReasoningTarget(selected, request);
+                request.GenerationRate?.ObserveProviderAttempt(selected.Descriptor);
                 Exception? synchronousProviderFailure = null;
                 Task<OllamaToolResponse>? originalProviderTask = null;
                 Task<OllamaToolResponse>? originalFrame = null;

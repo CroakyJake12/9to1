@@ -2411,7 +2411,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                         ApplyStreamEvent(actual);
                         if (actual.Kind == ChatStreamEventKind.AssistantCompleted &&
                             actual.Message is { Role: MessageRole.Assistant } reply && reply.ConversationId == originalConversation.Id)
-                            completedReply = true;
+                            completedReply = actual.QueueContinuationModel is { } finished && finished == _queueFlight?.Model;
                         if (firstChatInput is not null && actual.Kind == ChatStreamEventKind.UserMessage &&
                             actual.Message is { Role: MessageRole.User } user && user.Id == committedUserMessageId &&
                             user.ConversationId == firstChatInput.Intent.Conversation.Id)

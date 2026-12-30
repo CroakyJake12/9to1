@@ -154,12 +154,13 @@ public sealed class GeminiModelProvider(
             if (json == "[DONE]") { finished = true; break; }
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             _capabilities.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
-            if (document.RootElement.TryGetProperty("candidates", out var candidates) &&
-                candidates.ValueKind == JsonValueKind.Array && candidates.GetArrayLength() == 1 &&
-                candidates[0].TryGetProperty("finishReason", out var reason) && reason.ValueKind == JsonValueKind.String)
-                finished = true;
             lastUsage = ReadUsage(document.RootElement, request.Model) ?? lastUsage;
             var text = channel.Append(ReadText(document.RootElement));
+            if (FinishReason(document.RootElement) is { } reason)
+            {
+                finished = true;
+                channel.ObserveFinish(request.GenerationRate, reason == "STOP");
+            }
             if (text.Length > 0) yield return text;
         }
         if (!finished) throw new EndOfStreamException("Gemini disconnected before the response finished.");
@@ -191,8 +192,15 @@ public sealed class GeminiModelProvider(
             request.GenerationRate?.ObserveUsage(usage.InputTokens, usage.OutputTokens);
             usageCapture.Set(usage);
         }
-        return PublicAssistantChannel.Filter(ReadText(document.RootElement));
+        return PublicAssistantChannel.Filter(ReadText(document.RootElement), false, request.GenerationRate,
+            FinishReason(document.RootElement) == "STOP");
     }
+
+    private static string? FinishReason(JsonElement root) =>
+        root.TryGetProperty("candidates", out var candidates) && candidates.ValueKind == JsonValueKind.Array &&
+        candidates.GetArrayLength() == 1 && candidates[0].ValueKind == JsonValueKind.Object &&
+        candidates[0].TryGetProperty("finishReason", out var reason) && reason.ValueKind == JsonValueKind.String
+            ? reason.GetString() : null;
 
     /// <summary>
     /// Performs chat with tools asynchronously so I/O does not block the caller's thread.
@@ -270,7 +278,8 @@ public sealed class GeminiModelProvider(
             }
             calls.Add(new OllamaToolCall(name, arguments, callId));
         }
-        var answer = PublicAssistantChannel.Filter(ReadText(document.RootElement), calls.Count > 0);
+        var answer = PublicAssistantChannel.Filter(ReadText(root), calls.Count > 0, request.GenerationRate,
+            FinishReason(root) == "STOP");
         return new OllamaToolResponse(answer, calls)
         {
             ProviderTurnKey = calls.Count != 0 && signatures.Any(value => value is not null)

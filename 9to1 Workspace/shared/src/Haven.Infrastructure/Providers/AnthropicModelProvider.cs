@@ -121,6 +121,7 @@ public sealed class AnthropicModelProvider(
         long? cachedTokens = null;
         var seenMessage = false;
         var publicMessage = false;
+        bool? ended = null;
         var channel = new PublicAssistantChannel();
         var lastBlock = -1;
         var publicBlock = -1;
@@ -132,6 +133,10 @@ public sealed class AnthropicModelProvider(
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
             var type = root.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+            if (type == "message_delta" && root.TryGetProperty("delta", out var terminal) &&
+                terminal.ValueKind == JsonValueKind.Object && terminal.TryGetProperty("stop_reason", out var stop) &&
+                stop.ValueKind != JsonValueKind.Null)
+                ended = ended is null && EndedTurn(terminal);
             if (type == "message_start" && root.TryGetProperty("message", out var startMessage) && startMessage.TryGetProperty("usage", out var startUsage))
                 ReadUsage(startUsage, ref inputTokens, ref outputTokens, ref cachedTokens);
             else if (type == "message_delta" && root.TryGetProperty("usage", out var deltaUsage))
@@ -139,6 +144,7 @@ public sealed class AnthropicModelProvider(
             else if (type == "message_stop")
             {
                 CaptureUsage(request.Model, inputTokens, outputTokens, cachedTokens);
+                channel.ObserveFinish(request.GenerationRate, publicMessage && ended == true);
                 yield break;
             }
 
@@ -188,8 +194,12 @@ public sealed class AnthropicModelProvider(
             else if (type != "ping" || root.EnumerateObject().Count() != 1)
                 publicBlock = -1; // block stop, terminal metadata or unknown framing
         }
-        CaptureUsage(request.Model, inputTokens, outputTokens, cachedTokens);
+        throw new EndOfStreamException("The provider disconnected before the response finished.");
     }
+
+    private static bool EndedTurn(JsonElement root) =>
+        root.TryGetProperty("stop_reason", out var reason) && reason.ValueKind == JsonValueKind.String &&
+        reason.ValueEquals("end_turn");
 
     /// <summary>
     /// Performs complete asynchronously so I/O does not block the caller's thread.
@@ -201,7 +211,8 @@ public sealed class AnthropicModelProvider(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model);
-        return PublicAssistantChannel.Filter(ReadText(document.RootElement));
+        return PublicAssistantChannel.Filter(ReadText(document.RootElement), false, request.GenerationRate,
+            EndedTurn(document.RootElement));
     }
 
     /// <summary>
@@ -251,7 +262,7 @@ public sealed class AnthropicModelProvider(
         // Anthropic separates text blocks from private thinking and tool_use.
         // Only the single explicitly public block can supply an update.
         var root = document.RootElement;
-        var answer = PublicAssistantChannel.Filter(ReadText(root), calls.Count > 0);
+        var answer = PublicAssistantChannel.Filter(ReadText(root), calls.Count > 0, request.GenerationRate, EndedTurn(root));
         return new(answer, calls)
         {
             HasPublicAssistantText = answer.Length > 0 && ProviderHttp.CanReportUpdates(request) && calls.Count > 0 &&

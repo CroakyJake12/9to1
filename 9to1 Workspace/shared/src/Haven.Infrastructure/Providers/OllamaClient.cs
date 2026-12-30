@@ -122,6 +122,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             if (root.TryGetProperty("done", out var done) && done.GetBoolean())
             {
                 CaptureUsage(root, request.Model, request.GenerationRate);
+                channel.ObserveFinish(request.GenerationRate, publicChannel && StoppedNormally(root));
                 yield break;
             }
         }
@@ -146,8 +147,13 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
         var root = document.RootElement;
         var message = root.GetProperty("message");
         return PublicAssistantChannel.Filter(PublicContent(message.GetProperty("content"), ProviderHttp.IsPublicTextChannel(root, "assistant") &&
-            ProviderHttp.IsPublicTextChannel(message, "assistant")));
+            ProviderHttp.IsPublicTextChannel(message, "assistant")), false, request.GenerationRate, StoppedNormally(root));
     }
+
+    private static bool StoppedNormally(JsonElement root) =>
+        root.TryGetProperty("done", out var done) && done.ValueKind == JsonValueKind.True &&
+        root.TryGetProperty("done_reason", out var reason) && reason.ValueKind == JsonValueKind.String &&
+        reason.ValueEquals("stop");
 
     private static string PublicContent(JsonElement content, bool visible)
     {
@@ -182,7 +188,8 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             ? PublicContent(contentElement, ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
                 ProviderHttp.IsPublicTextChannel(message, "assistant")) : string.Empty;
         if (!message.TryGetProperty("tool_calls", out var toolCalls) || toolCalls.ValueKind == JsonValueKind.Null)
-            return new(PublicAssistantChannel.Filter(content), []);
+            return new(PublicAssistantChannel.Filter(content, false, request.GenerationRate,
+                StoppedNormally(document.RootElement)), []);
         if (toolCalls.ValueKind != JsonValueKind.Array || !ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") ||
             !ProviderHttp.IsPublicTextChannel(message, "assistant") ||
             document.RootElement.TryGetProperty("done", out var done) && done.ValueKind != JsonValueKind.True ||
@@ -219,7 +226,8 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
                 throw new InvalidDataException("Ollama omitted the function arguments.");
             calls.Add(new OllamaToolCall(name, arguments, callId));
         }
-        content = PublicAssistantChannel.Filter(content, calls.Count > 0);
+        content = PublicAssistantChannel.Filter(content, calls.Count > 0, request.GenerationRate,
+            StoppedNormally(document.RootElement));
         return new OllamaToolResponse(content, calls)
             { HasPublicAssistantText = content.Length > 0 && ProviderHttp.HasPublicText(request, message, calls.Count) };
     }

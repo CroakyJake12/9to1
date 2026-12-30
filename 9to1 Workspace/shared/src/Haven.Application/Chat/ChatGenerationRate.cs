@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Haven.Core;
 
 namespace Haven.Application;
 
@@ -6,6 +7,38 @@ namespace Haven.Application;
 /// starts a new measurement. No request, text, or account information is kept.</summary>
 public sealed class ChatGenerationRate
 {
+    // One in-memory observation for this reply. A stored assistant row can
+    // also be a limit notice, partial response or cancelled review. It cannot
+    // authorise the next turn. An unknown or changed route always parks it.
+    private readonly object _finishGate = new();
+    private ModelProviderIdentity? _route;
+    private bool _stoppedNormally, _needsReview;
+    internal ModelProviderIdentity? ConfirmedFinish
+    {
+        get { lock (_finishGate) return _stoppedNormally && !_needsReview ? _route : null; }
+    }
+
+    public void ObserveProviderAttempt(ProviderModelDescriptor? selected)
+    {
+        lock (_finishGate)
+        {
+            _stoppedNormally = false;
+            if (selected is null) { _needsReview = true; return; }
+            var identity = new ModelProviderIdentity(selected.ProviderId, selected.Name, selected.IsLocal);
+            if (_route is not null && _route != identity) _needsReview = true;
+            _route = identity;
+        }
+    }
+
+    public void ObserveTextFinish(bool stoppedNormally)
+    {
+        lock (_finishGate)
+        {
+            if (!stoppedNormally || _stoppedNormally) _needsReview = true;
+            _stoppedNormally = stoppedNormally;
+        }
+    }
+
     private ChatContextUsage? _context;
     public ChatContextUsage? Context => Volatile.Read(ref _context);
     private long _publicBytes;

@@ -336,6 +336,7 @@ public sealed partial class DulcheLocalClient
                             : finishReason is not ("stop" or "length")))
                             throw new InvalidDataException("Dulche finished without confirming a text response.");
                         if (allowToolCalls && finishReason == "tool_calls") channel.DemandToolBoundary();
+                        else channel.ObserveFinish(generation, finishReason == "stop");
                         // daemon.py emits [DONE] after the job reaches a terminal state.
                         // A finish_reason chunk alone can precede that state transition.
                         completed = true;
@@ -361,8 +362,15 @@ public sealed partial class DulcheLocalClient
                         stats["prompt_tokens"] is JsonValue supplied && supplied.TryGetValue<long>(out var inputCount))
                         generation.ObserveUsage(inputCount, stats["completion_tokens"] is JsonValue generated &&
                             generated.TryGetValue<long>(out var outputCount) ? outputCount : null);
-                    var choice = chunk?["choices"]?.AsArray().FirstOrDefault();
-                    finishReason = choice?["finish_reason"]?.GetValue<string>() ?? finishReason;
+                    var choices = chunk?["choices"]?.AsArray();
+                    if (choices is { Count: > 1 }) throw new InvalidDataException("Dulche returned competing responses.");
+                    var choice = choices?.FirstOrDefault();
+                    if (choice?["finish_reason"]?.GetValue<string>() is { } reason)
+                    {
+                        if (finishReason is not null && finishReason != reason)
+                            throw new InvalidDataException("Dulche returned conflicting completion reasons.");
+                        finishReason = reason;
+                    }
                     using var document = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
                     content = channel.ReadDelta(document.RootElement);
                     if (allowToolCalls && choice?["delta"]?["tool_calls"] is not null &&

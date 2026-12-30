@@ -1768,6 +1768,8 @@ public sealed partial class ChatSessionService(
             ? ChatAssistantUpdates.Start(userMessage, admittedInput.BranchId, assistantId, execution.OperationId)
             : null;
         var generationRate = new ChatGenerationRate();
+        var mayContinueQueue = ordinaryOriginal is not null && !translating && !canonicalIntent &&
+            !goalExecution && !conversation.IsTemporary && resumedInput is null && duoMode == DuoMode.Solo;
         progressClock.Generation = generationRate;
         var budget = new ChatPromptBudget(turnModel, generationOptions, prompt, generationRate);
         var compact = !canonicalIntent && !translating && originalAttachmentContext is null && appReferences is null &&
@@ -2565,6 +2567,7 @@ public sealed partial class ChatSessionService(
                 }
                 if (loop.Interrupted) yield break;
                 updates = loop.Updates;
+                mayContinueQueue &= !string.IsNullOrWhiteSpace(loop.Answer) && generationRate.ConfirmedFinish is not null;
                 if (loop.Answer is { } final)
                 {
                     var content = string.IsNullOrWhiteSpace(final)
@@ -2850,6 +2853,7 @@ public sealed partial class ChatSessionService(
                 if (!receivedSteering)
                 {
                     if (!goalExecution && reviewPasses == 0) break;
+                    mayContinueQueue &= generationRate.ConfirmedFinish is not null;
                     reviewing = true;
                     continue;
                 }
@@ -2971,7 +2975,12 @@ public sealed partial class ChatSessionService(
         }
         execution.Complete();
         execution.Changed -= PublishExecution;
-        yield return ChatStreamEvent.AssistantCompleted(assistant);
+        yield return ChatStreamEvent.AssistantCompleted(assistant) with
+        {
+            QueueContinuationModel = mayContinueQueue && !string.IsNullOrWhiteSpace(assistant.Content) &&
+                toolActivities.All(activity => activity.Succeeded && !activity.IsRunning && !activity.HasDeferredInvocations)
+                ? generationRate.ConfirmedFinish : null
+        };
     }
 
     private async IAsyncEnumerable<ChatStreamEvent> ObserveOriginalSendAsync(
@@ -3583,6 +3592,8 @@ public sealed record ChatStreamEvent(
             { Updates = updates, ProgressOperation = updates.OperationId };
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatProgressClock? DisplayProgress { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ModelProviderIdentity? QueueContinuationModel { get; internal init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatTurnSteering? Steering { get; internal init; }
     [System.Text.Json.Serialization.JsonIgnore]
