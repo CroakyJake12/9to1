@@ -303,6 +303,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     }
 
     internal double ControlSize => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 44d : 36d;
+    private bool HasCarousel => EligibleShelfActions().Count > 1;
+    private double ShelfHeight => ControlSize + (HasCarousel ? 10 : 0);
+    private double ActionDiameter => ControlSize == 36 && HasCarousel ? 32 : ControlSize;
+
     internal bool IsLayoutExpanded => _settingsOpen ? _optionsExpanded :
         _focused || _source.IsAttachOpen || _source.HasPendingMessage || _source.IsSending ||
         _source.Chips.Count > 0 || _emojiOpen || _source.HavenContext is { HasContext: true } ||
@@ -314,7 +318,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         var shift = Math.Clamp((expansion - .43) / .57, 0d, 1d);
         var side = 1d - shift * shift * (3 - 2 * shift);
-        return new Thickness(4 + left * side, 0, 4 + right * side, (ControlSize + (EligibleShelfActions().Count > 1 ? 9 : 1)) * expansion);
+        return new Thickness(4 + left * side, 0, 4 + right * side, (ShelfHeight + 1) * expansion);
     }
 
     private bool ShowFormatting => !_source.IsSafetyLocked && _source.HasFormatting && _expanded && (_focused || _emojiOpen);
@@ -376,14 +380,15 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.HasActionShelf": value = EligibleShelfActions().Count > 0; return true;
             case "Composer.IsExpanded": value = IsLayoutExpanded; return true;
             case "Composer.ControlSize": value = ControlSize; return true;
-            case "Composer.ActionRadius": value = new CornerRadius(ControlSize / 2); return true;
-            case "Composer.ActionWidth": value = EligibleShelfActions().Count > 1 ? ControlSize + 78 : ControlSize; return true;
-            case "Composer.ActionInset": value = EligibleShelfActions().Count > 1 ? 28d : 0d; return true;
-            case "Composer.PreviewInset": value = ControlSize + 22; return true;
-            case "Composer.PreviewTop": value = (ControlSize - 26) / 2; return true;
-            case "Composer.DotsTop": value = ControlSize - 2; return true;
-            case "Composer.ShelfHeight": value = ControlSize + (EligibleShelfActions().Count > 1 ? 8 : 0); return true;
-            case "Composer.NextInset": value = ControlSize + 52; return true;
+            case "Composer.ActionSize": value = ActionDiameter; return true;
+            case "Composer.ActionRadius": value = new CornerRadius(ActionDiameter / 2); return true;
+            case "Composer.ActionWidth": value = HasCarousel ? ActionDiameter + 76 : ActionDiameter; return true;
+            case "Composer.ActionInset": value = HasCarousel ? 28d : 0d; return true;
+            case "Composer.LeadingMargin": value = new Thickness(0, 0, 0, (ShelfHeight - ControlSize) / 2); return true;
+            case "Composer.PreviewInset": value = ActionDiameter + 22; return true;
+            case "Composer.DotsTop": value = ShelfHeight - 9; return true;
+            case "Composer.ShelfHeight": value = ShelfHeight; return true;
+            case "Composer.NextInset": value = ActionDiameter + 50; return true;
             case "Composer.InitialInsets": value = EditorInsets(IsLayoutExpanded ? 1 : 0,
                 _source.HasAdd ? ControlSize : 0, _compactPermissionSummary ? 88 : 210); return true;
             case "Composer.SurfacePadding": value = new Thickness(6, 4, 6, 4); return true;

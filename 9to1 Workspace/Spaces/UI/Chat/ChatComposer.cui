@@ -222,7 +222,7 @@
 
 
 
-      <Container id="left-controls" Row="0" Column="0" VerticalAlignment="Bottom" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
+      <Container id="left-controls" Margin="{Binding Composer.LeadingMargin}" Row="0" Column="0" VerticalAlignment="Bottom" Type="Horizontal Stack" CellGap="{Binding Composer.ControlGap}">
         <Button id="add-button" action="composer.add" IsVisible="{Binding Composer.HasAdd}" IsEnabled="{Binding Composer.CanAdd}" Selected="{Binding Composer.IsAttachOpen}" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="6" CornerRadius="{Binding Composer.ActionRadius}"
                 Background="Transparent" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Chromeless="true"
                 accessible-name="{Binding Composer.AddAccessibleName}" tooltip="{Binding Composer.AddTooltip}">
@@ -271,8 +271,8 @@
                    Width="{Binding Composer.ActionWidth}" Height="{Binding Composer.ShelfHeight}" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
           <Layer ZIndex="0" Interactive="false">
             <Container id="action-shelf-preview" Type="Overlay" IsVisible="{Binding Shelf.HasNext}" IsHitTestVisible="False"
-                       Width="28" Height="26" TranslateX="{Binding Composer.PreviewInset}" TranslateY="{Binding Composer.PreviewTop}"
-                       CornerRadius="13" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{Resource CuiPanelBrush}"
+                       Width="26" Height="26" TranslateX="{Binding Composer.PreviewInset}"
+                       CornerRadius="13" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{Resource CuiPanelBrush}"
                        BorderColor="{Resource CuiLineBrush}" BorderWidth="1" AccessibleName="{Binding Shelf.RearAnnouncement}">
               <Image Source="{Binding Shelf.RearIcon}" Width="14" Height="14" Margin="4 0 0 0" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Container>
@@ -280,28 +280,28 @@
           <Layer ZIndex="1">
             <Button id="action-shelf-previous" action="shelf.previous" IsVisible="{Binding Shelf.HasNext}"
                     Width="26" Height="{Binding Composer.ControlSize}" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="12"
-                    HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
+                    HorizontalAlignment="Left" VerticalAlignment="Center" background="Transparent" Chromeless="true"
                     accessible-name="Previous action" tooltip="Previous action · Browse without activating">
               <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Rotate="180" Width="13" Height="13" />
             </Button>
             <Button id="send-button" action="shelf.activate" IsVisible="{Binding Shelf.HasFront}"
                     IsEnabled="{Binding Shelf.CanActivate}" Opacity="{Binding Shelf.FrontOpacity}"
-                    Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" TranslateX="{Binding Composer.ActionInset}" Padding="0" CornerRadius="{Binding Composer.ActionRadius}" BorderWidth="0"
-                    HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Width="{Binding Composer.ActionSize}" Height="{Binding Composer.ActionSize}" MinWidth="{Binding Composer.ActionSize}" MinHeight="{Binding Composer.ActionSize}" TranslateX="{Binding Composer.ActionInset}" Padding="0" CornerRadius="{Binding Composer.ActionRadius}" BorderWidth="0"
+                    HorizontalAlignment="Left" VerticalAlignment="Center"
                     Background="{Resource CuiAccentPrimaryBrush}" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" accessible-name="{Binding Shelf.FrontAnnouncement}"
                     tooltip="{Binding Shelf.FrontTooltip}">
               <Image Source="{Binding Shelf.FrontIcon}" Width="18" Height="18" />
             </Button>
             <Button id="action-shelf-next" action="shelf.next" IsVisible="{Binding Shelf.HasNext}"
                     Width="26" Height="{Binding Composer.ControlSize}" MinWidth="0" MinHeight="0" TranslateX="{Binding Composer.NextInset}" Padding="0" CornerRadius="12"
-                    HorizontalAlignment="Left" VerticalAlignment="Top" background="Transparent" Chromeless="true"
+                    HorizontalAlignment="Left" VerticalAlignment="Center" background="Transparent" Chromeless="true"
                     accessible-name="Next action" tooltip="Next action · Browse without activating">
               <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="13" Height="13" />
             </Button>
           </Layer>
           <Layer ZIndex="2" Interactive="false">
             <Text id="action-shelf-position" Text="{Binding Shelf.Dots}" IsVisible="{Binding Shelf.HasNext}"
-                  TranslateY="{Binding Composer.DotsTop}" FontSize="8" FontWeight="600" TextAlignment="Center"
+                  TranslateY="{Binding Composer.DotsTop}" FontSize="7" FontWeight="600" TextAlignment="Center"
                   HorizontalAlignment="Center" VerticalAlignment="Top" Foreground="{Resource CuiTextSoftBrush}" IsHitTestVisible="False" />
           </Layer>
         </Container>
