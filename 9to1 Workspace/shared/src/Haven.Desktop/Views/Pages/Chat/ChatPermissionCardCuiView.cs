@@ -46,6 +46,15 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         IsVisible = false;
     }
 
+    // A CUI layout removes a hidden authored cell from the visual tree.
+    // Keep the dock attached so the owner can verify a real question
+    // surface before any request is admitted. Only the card collapses.
+    internal Control DockAbove(Control composer) => new StackPanel
+    {
+        Spacing = 8,
+        Children = { this, composer }
+    };
+
     internal Task<CuiSceneAvailability> InitializeAsync(CancellationToken token = default)
     {
         lock (_gate)

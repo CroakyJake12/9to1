@@ -25,7 +25,7 @@
         </If>
       </Container>
 
-      <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="10" Padding="16 12 16 12" accessible-name="Conversation">
+      <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="10" Padding="16 12 16 12" accessible-name="Conversation">
         <!-- Unified conversation header: title left, Single Model | Team | Swarm switcher centered, compact controls right -->
         <Container id="conversation-toolbar" Row="0" Type="Grid" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="10" VerticalAlignment="Center" accessible-name="Conversation controls">
           <Text id="conversation-title" text="{Binding Conversation.Title}" FontSize="17" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" VerticalAlignment="Center" Tooltip="{Binding Conversation.Title}" />
@@ -207,15 +207,11 @@
           </If>
         </Container>
 
-        <!-- The native shared ChatPermissionCardCuiView owns the one CUI permission card
-             and its request-bound actions, just as the shared composer owns its own scene. -->
-        <Container id="permission-card-mount" Row="3" Type="Vertical Stack" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Stretch" accessible-name="Inline Chat permission" />
+        <!-- One measured dock keeps the native CUI interaction scene attached
+             above the shared composer at the same reading width. -->
+        <Container id="composer-mount" Row="3" Type="Vertical Stack" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Stretch" accessible-name="Message composer" />
 
-        <!-- The composer is the single shared CUI component (ChatComposer.cui) mounted here by
-             the shared Desktop ChatComposerCuiView through CuiControlRegistry.BindAuthoredControl. -->
-        <Container id="composer-mount" Row="4" Type="Vertical Stack" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Stretch" accessible-name="Message composer" />
-
-        <Container id="chat-status-slot" Row="5" Type="Vertical Stack" HorizontalAlignment="Stretch">
+        <Container id="chat-status-slot" Row="4" Type="Vertical Stack" HorizontalAlignment="Stretch">
           <If Condition="{Binding Status.Visible}">
             <Text id="chat-status" text="{Binding Status.Message}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" accessible-name="Chat status" />
           </If>

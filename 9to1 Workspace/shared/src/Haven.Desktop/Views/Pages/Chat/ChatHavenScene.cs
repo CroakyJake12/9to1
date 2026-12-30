@@ -165,11 +165,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         // the live question or approval and gives both the same reading width.
         _composerMount = _composerSlot ?? (Avalonia.Controls.Control)ComposerView;
         if (interaction is not null)
-            _composerMount = new Avalonia.Controls.StackPanel
-            {
-                Spacing = 8,
-                Children = { interaction, _composerMount }
-            };
+            _composerMount = interaction.DockAbove(_composerMount);
         _nativeResolver.Register(ComposerHost, _composerMount);
         InitializeConversationPresentation(interfaceTheme);
         ToolsView.LayoutObserved += OnMessageActionLayoutObserved;

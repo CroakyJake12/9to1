@@ -105,8 +105,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _transcriptView.CodeActionRequested += OnTranscriptCodeActionRequested;
         var controlRegistry = new CuiControlRegistry();
         controlRegistry.BindAuthoredControl("transcript-mount", _ => _transcriptView);
-        controlRegistry.BindAuthoredControl("composer-mount", _ => _composerView);
-        controlRegistry.BindAuthoredControl("permission-card-mount", _ => _permissionCard);
+        var composerDock = _permissionCard.DockAbove(_composerView);
+        controlRegistry.BindAuthoredControl("composer-mount", _ => composerDock);
         if (_teamEditor is not null)
             controlRegistry.BindAuthoredControl("team-editor-mount", _ =>
             {
@@ -193,6 +193,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     {
                         _bindings.ShowComposerDiagnostics(snapshot.Value.Enabled);
                         _transcriptView.ShowDiagnostics(snapshot.Value.Enabled);
+                    RefreshTranscript();
                     }
                 };
                 diagnostics.Committed += _diagnosticsChanged;
@@ -676,7 +677,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     private void RefreshTranscript()
     {
-        var displayed = _bindings.Snapshot.Conversation;
+        var snapshot = _bindings.Snapshot;
+        var displayed = snapshot.Conversation;
+        var diagnostics = _readingColumn?.Diagnostics?.Current?.Value.Enabled == true;
         var messages = displayed?.Messages ?? [];
         var canCopy = IsActionAvailable("chat.copy") == true;
         var canEdit = IsActionAvailable("chat.edit") == true;
@@ -694,6 +697,14 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             var isAssistant = message.Role == MessageRole.Assistant;
             var speaker = message.SpeakerLabel;
             var model = message.ModelName?.Trim();
+            if (isAssistant && !diagnostics && !string.IsNullOrEmpty(model))
+            {
+                // Live events carry the display label. Persisted messages keep
+                // the route key, which may also refer to a removed connection.
+                var found = snapshot.Models.FirstOrDefault(item => item.Name == model);
+                model = found?.DisplayName ?? (model.Contains(':') ? null : model);
+                if (model?.Contains(':') == true && model == found?.Name) model = null;
+            }
             var byline = isAssistant && !string.IsNullOrWhiteSpace(model) &&
                 !string.Equals(model, speaker, StringComparison.OrdinalIgnoreCase)
                 ? model : null;
