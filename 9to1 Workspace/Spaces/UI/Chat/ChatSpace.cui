@@ -189,10 +189,10 @@
           </Container>
         </Container>
 
-        <!-- Roster-scoped @ mention autocomplete bar (wrapped in Grid slot so Row=2 is always honored) -->
+        <!-- Roster and tool @ mention autocomplete bar (wrapped in Grid slot so Row=2 is always honored) -->
         <Container id="chat-mention-slot" Row="2" Type="Vertical Stack" HorizontalAlignment="Stretch">
           <If Condition="{Binding Mentions.IsOpen}">
-            <Container id="chat-mention-bar" Type="Wrap" CellGap="6" Padding="8 6" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Center" accessible-name="Mention a member from this roster">
+            <Container id="chat-mention-bar" Type="Wrap" CellGap="6" Padding="8 6" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Center" accessible-name="Mention a team member or a tool" MaxHeight="128" VerticalScrolling="True">
               <Repeat Source="{Binding Mentions.Suggestions}" As="mention" Key="{Binding mention.Id}">
                 <Button id="chat-mention-suggestion" action="InsertMention" Selected="{Binding mention.IsSelected}" SelectionRole="Navigation" MinHeight="28" Padding="10 4" CornerRadius="10" FontSize="12" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="{Binding mention.AccessibleName}">
                   <Container id="chat-mention-suggestion-row" Type="Horizontal Stack" CellGap="5" IsHitTestVisible="False">

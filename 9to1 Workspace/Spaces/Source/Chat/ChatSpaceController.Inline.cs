@@ -36,6 +36,18 @@ public sealed partial class ChatSpaceController
         return ChatInlineInput.Capture(composer.Draft, composer.Draft.Trim(), items);
     }
 
+    public async Task<ConversationDraftConflictException?> CheckpointDraftAsync(ChatSpaceComposer expected,
+        CancellationToken token)
+    {
+        var view = CurrentView();
+        lock (_gate)
+            if (!Matches(view) || !ReferenceEquals(_state.Composer, expected) || _state.IsSafetyLocked ||
+                expected.IsSending || expected.IsEditing || _state.IsLoading) return null;
+        try { await SaveCurrentDraftAsync(view, token).ConfigureAwait(false); }
+        catch (ConversationDraftConflictException conflict) { return conflict; }
+        return null;
+    }
+
     public async Task SelectToolAsync(ChatSpaceToolReference tool, ChatSpaceComposer original,
         ChatInlineAnchor anchor, string text, CancellationToken token)
     {

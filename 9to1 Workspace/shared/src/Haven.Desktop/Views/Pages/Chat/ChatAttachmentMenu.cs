@@ -180,7 +180,7 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
             yield return new("Specialists", agent.Name, agent.Description, "user-check", Kind.Agent, agent);
         foreach (var assistant in _assistants)
             yield return new("Assistants", assistant.Configuration.Name, "Open in Assistants", "assistant", Kind.Assistant, assistant);
-        if (!_mention)
+        if (!_mention && AssistantCatalogueRequested is not null)
             yield return new("Assistants", "All assistants", _assistantHint, "assistant", Kind.Assistant,
                 ChatAddMenuSurface.OpenAssistantsRequest.Instance);
         foreach (var capability in _capabilities)

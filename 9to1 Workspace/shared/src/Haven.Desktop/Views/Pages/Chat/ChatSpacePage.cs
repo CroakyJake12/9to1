@@ -256,7 +256,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     {
         lock (_gate) { _active = false; _generation++; DetachReadingWidthLocked(); }
         if (_hostedNavigation is not null) _teamEditor?.SetConversationId(null);
-        if (Dispatcher.UIThread.CheckAccess()) RefreshTeamPermission();
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            _teamDraftTimer.Stop();
+            _teamAttachments?.Hide();
+            RefreshTeamPermission();
+        }
     }
 
     private async Task RefreshOriginalAsync(DesktopOriginalWorkLifetime.Original original, long generation, CancellationToken token)
@@ -270,6 +275,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             await original.AwaitAsync(init).ConfigureAwait(false);
             lock (_gate) _initialized = !_controller.State.IsLoading && _controller.State.Status.Tone != ChatSpaceStatusTone.Error;
         }
+        await RefreshTeamChoicesAsync(original, token).ConfigureAwait(false);
         // The shared composer mounts its own scene; join its guarded initialization before the
         // host publishes/restores the conversation so no empty mount or late input race is
         // presented as a ready composer.
@@ -411,7 +417,12 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.OpenChatAsync(conversationId, token))).ConfigureAwait(false);
                 break;
             case "chat.update-draft" when parameter is ChatSpaceComposerSource.DraftEdit edit:
+                _mentionCaret = edit.Caret;
                 InvokeOriginalSource(() => _controller.UpdateDraft(edit.Text, edit.Inline));
+                // Consecutive native edits can precede the posted view refresh.
+                // Acknowledge this exact projection before the next key arrives.
+                _bindings.Refresh();
+                ScheduleTeamDraft();
                 break;
             case "chat.update-draft" when parameter is string draft:
                 InvokeOriginalSource(() => _controller.UpdateDraft(draft));
@@ -430,8 +441,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.regenerate" when parameter is Guid messageId:
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.RegenerateFromOriginalAsync(messageId, original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
                 break;
+            case "chat.attach" when parameter is ToolChoice choice:
+                await AttachToolAsync(choice, original, token);
+                break;
             case "chat.attach":
-                var anchor = _composerView.Input.Insertion;
+                var anchor = parameter is TeamFileChoice selectedFile ? selectedFile.Anchor : _composerView.Input.Insertion;
                 var paths = parameter switch
                 {
                     DroppedFiles files => files.Paths,
@@ -864,7 +878,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         catch (Exception error) { _hostClose ??= Task.FromException(error); }
         // Start all independent original closes before joining, including if a sibling
         // faults. No failed or missing close can acknowledge physical retirement.
-        return Task.WhenAll(_hostClose, _transcriptClose, _composerClose, _permissionClose);
+        return Task.WhenAll(_hostClose, _transcriptClose, _composerClose, _permissionClose,
+            Dispatcher.UIThread.InvokeAsync(RetireTeamAttachments).GetTask());
     }
 
     private async Task DetachOriginalPresentationAsync()

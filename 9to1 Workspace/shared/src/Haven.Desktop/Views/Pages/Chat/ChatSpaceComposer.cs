@@ -51,10 +51,16 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
         set => _dispatch("chat.update-draft", value ?? string.Empty, CancellationToken.None);
     }
 
-    internal sealed record DraftEdit(string Text, IReadOnlyList<ChatInlinePosition> Inline);
+    internal sealed record DraftEdit(string Text, IReadOnlyList<ChatInlinePosition> Inline, int Caret);
     public IReadOnlyList<ChatInlinePosition>? InlinePositions => Snapshot.Composer.IsEditing ? null : Snapshot.Composer.Inline;
-    public void SetEditorDraft(string text, IReadOnlyList<ChatInlineChip> items) =>
-        _ = _dispatch("chat.update-draft", new DraftEdit(text, items.Select(chip => chip.Position).ToArray()), CancellationToken.None);
+    public void SetEditorDraft(string text, IReadOnlyList<ChatInlineChip> items)
+    {
+        var before = Draft;
+        var caret = LiveInput?.CaretIndex ?? before.Length;
+        if (text.Length > before.Length) caret += text.Length - before.Length;
+        _ = _dispatch("chat.update-draft", new DraftEdit(text, items.Select(chip => chip.Position).ToArray(),
+            Math.Min(caret, text.Length)), CancellationToken.None);
+    }
 
     public object? ActionIdentity
     {
@@ -65,8 +71,12 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
     public bool CanStop => _canStop?.Invoke() == true;
     public bool HasPendingMessage => !string.IsNullOrWhiteSpace(Draft) || Snapshot.Composer.Attachments.Count > 0;
     public bool IsSafetyLocked => Snapshot.IsSafetyLocked;
-    public bool HasAdd => !Snapshot.IsSafetyLocked;
-    public string AddAccessibleName => "Add files";
+    internal ChatAttachmentMenu? Menu { get; set; }
+    internal Func<ValueTask>? OpenMenu { get; set; }
+    public bool HasAdd => !Snapshot.IsSafetyLocked && !IsEditing;
+    public bool IsAttachOpen => Menu?.IsOpen == true;
+    public ValueTask CloseAttach() { Menu?.Hide(); return ValueTask.CompletedTask; }
+    public string AddAccessibleName => Menu is null || IsSending ? "Add files" : "Add files or tools";
     public string AddTooltip => AddAccessibleName;
     public ChatActionMode ActionMode => Snapshot.ThreadSettings?.ActionMode ?? ChatActionMode.AllowBasicActions;
     public GenerativeUiResponseMode ResponseMode => Snapshot.ThreadSettings?.ResponseMode ?? GenerativeUiResponseMode.Auto;
@@ -125,7 +135,7 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
         if (_deliveryRefusal?.Invoke() is { } problem) _explain?.Invoke(problem);
     }
     public ValueTask Stop() => _dispatch("chat.stop", null, CancellationToken.None);
-    public ValueTask Add() => _dispatch("chat.attach", null, CancellationToken.None);
+    public ValueTask Add() => OpenMenu?.Invoke() ?? _dispatch("chat.attach", null, CancellationToken.None);
     public ValueTask OpenSettings() => ValueTask.CompletedTask;
     public ValueTask CloseSettings() => ValueTask.CompletedTask;
     public ValueTask SetActionMode(string mode) => _dispatch("chat.set-action-mode", mode, CancellationToken.None);

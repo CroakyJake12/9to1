@@ -71,6 +71,7 @@ internal static class TeamChatPageFactory
                 teamEditor: teamEditor, remediations: services.GetService<RemediationCoordinator>(),
                 catalogueReader: catalogueReader);
             page.SetApprovalOwner(sessions.ConversationApprovalPolicies);
+            page.UseAttachmentCatalogue(services.GetService<ICapabilityRepository>());
             return page;
         }
         catch

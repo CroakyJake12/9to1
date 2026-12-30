@@ -108,7 +108,10 @@ public sealed partial class ChatSpacePage
 {
     private sealed record RosterMemberItem(string Id, string DisplayName, string Role, string Model);
     private sealed record EligibleChoiceItem(string Id, string DisplayName, string Role, bool IsSelected, bool IsLead, bool ShowSetLead);
-    private sealed record MentionSuggestionItem(string Id, string DisplayName, string Handle, string Badge);
+    private sealed record MentionSuggestionItem(string Id, string DisplayName, string Handle, string Badge)
+    {
+        internal ToolChoice? Choice { get; init; }
+    }
 
     private ChatConversationMode _mode = ChatConversationMode.Team;
     private ChatConversationMode? _persistedMode;
@@ -731,7 +734,7 @@ public sealed partial class ChatSpacePage
             _mode == ChatConversationMode.Swarm &&
             string.Equals(p.ParticipantId, _activeRoster.LeaderParticipantId, StringComparison.Ordinal)
                 ? "Lead"
-                : p.Role)).ToArray();
+                : p.Role)).Concat(MatchingTools(draft ?? "")).ToArray();
         if (_mentionSuggestions.SequenceEqual(next))
             return;
         _mentionSuggestions = next;
@@ -766,6 +769,7 @@ public sealed partial class ChatSpacePage
         var active = ChatMentionHelper.ExtractActiveQuery(draft);
         var match = _mentionSuggestions.FirstOrDefault(item => string.Equals(item.Id, participantId, StringComparison.Ordinal));
         if (active is null || match is null) return false;
+        if (match.Choice is { } tool) return ReferenceEquals(tool.Draft, _controller.State.Composer);
         var updated = ChatMentionHelper.ReplaceActiveQuery(draft, active.Value, match.DisplayName);
         return !string.Equals(draft, updated, StringComparison.Ordinal);
     }
@@ -808,6 +812,16 @@ public sealed partial class ChatSpacePage
         var active = ChatMentionHelper.ExtractActiveQuery(draft);
         var match = _mentionSuggestions.FirstOrDefault(item => string.Equals(item.Id, participantId, StringComparison.Ordinal));
         if (active is null || match is null) return;
+        if (match.Choice is { } tool)
+        {
+            // Tool mentions consume only their exact token. They are never
+            // interpreted as addresses or sent to a roster participant.
+            if (!ReferenceEquals(tool.Draft, _controller.State.Composer)) return;
+            _dismissedMentionDraft = tool.Text;
+            ClearMentionSuggestions();
+            _ = DispatchAsync("chat.attach", tool);
+            return;
+        }
         // A completion writes text only. It cannot disambiguate two identical names.
         var (ids, refusal) = ChatMentionHelper.ReadAddresses("@" + match.DisplayName, _activeRoster?.Participants ?? []);
         if (refusal is not null || ids.Count != 1 || ids[0] != participantId)
