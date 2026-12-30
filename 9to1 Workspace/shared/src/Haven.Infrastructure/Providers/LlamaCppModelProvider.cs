@@ -409,7 +409,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         var probed = _capabilities.Contains(ToolCapability.Tools);
         var descriptor = await _resolver.ResolveAsync(Id, _options.SocketPath!,
             new(_options.ModelAlias!, model.Bytes, "llama.cpp", "", "", _capabilities, DateTimeOffset.UtcNow),
-            runtime with { Tools = reportedTools, Trained = _fileMetadata?.Context }, true,
+            runtime with { Tools = reportedTools, Trained = _fileMetadata?.Context, CanRequestRepetitionPenalty = true }, true,
             !probed && _capabilities.Contains(ToolCapability.Text) ? async ct =>
             {
                 try
@@ -1019,6 +1019,8 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             ["model"] = model, ["messages"] = messages, ["stream"] = stream,
             ["temperature"] = Math.Clamp(options?.Temperature ?? 0.7, 0, 2)
         };
+        if (options?.ProfileRepetitionPenalty is > 0 and <= 2 and var penalty)
+            payload["repeat_penalty"] = penalty;
         if (options?.OutputTokenLimit is > 0 and var limit) payload["max_tokens"] = limit;
         if (stream) payload["stream_options"] = new { include_usage = true };
         return payload;

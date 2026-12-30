@@ -214,7 +214,7 @@ public sealed partial class ChatSessionService
                 participant, trigger, collaboration.AssignmentsFor(participant.ParticipantId));
         if (!relevance.Relevant) return (null, false);
         var team = toolContext.Team;
-        var route = team?.Route(request.ParticipantId);
+        var route = team is null ? null : await team.ResolveMemberAsync(request.ParticipantId).ConfigureAwait(false);
         var visible = team is not null && request.TaskId is null;
         var replyId = visible ? team!.ReplyId(request.ParticipantId) : Guid.Empty;
         var system = new StringBuilder(participant.Instructions);
@@ -277,7 +277,8 @@ public sealed partial class ChatSessionService
             }
             return new OllamaMessage(message.AuthorParticipantId == CollaborativeConversation.UserAuthorId ? "user" : "assistant", content);
         })).ToArray();
-        var effectiveModelName = route?.Model.ProviderIdentity is { } identity ? $"{identity.ProviderId}:{identity.ModelId}" :
+        var effectiveModelName = route?.Model.ProviderIdentity is { } identity
+            ? ProviderModelDescriptor.RequestNameFor(identity.ProviderId, identity.ModelId) :
             string.IsNullOrWhiteSpace(participant.ModelId) ? model.Name : participant.ModelId;
         var parentContext = toolContext;
         var selection = team is not null && route is not null
@@ -307,6 +308,8 @@ public sealed partial class ChatSessionService
             var ollamaRequest = new OllamaChatRequest(effectiveModelName, bounded, effort,
                 system.ToString(), EnableTools: false, Options: generationOptions)
                 { GenerationRate = rate, IncludeChatModelIdentity = team is not null };
+            if (team is not null && generationOptions?.OriginalPrivateContext is null)
+                ollamaRequest = budget.FitRequest(ollamaRequest);
             var reply = new StringBuilder();
             await safety.EnsureMayActAsync(conversation.Id, "chat.collaborative-reply", token).ConfigureAwait(false);
             execution?.Update(ChatExecutionStage.LoadingModel);

@@ -51,6 +51,35 @@ internal sealed class ChatPromptBudget
         _meter.SetContext(new(tokens, 0, _limit, true, _compactions));
     }
 
+    // Recheck the final envelope. Native questions and the current clock can
+    // add a schema and text after ordinary compaction. Keep tool/result IDs,
+    // provider continuations and permission policy untouched.
+    internal OllamaToolRequest FitRequest(OllamaToolRequest request)
+    {
+        var input = Header(request.SystemPrompt, request.Tools) + request.Messages.Sum(turn => (long)Cost(turn));
+        var options = LimitOutput(request.Options, input);
+        return ReferenceEquals(options, request.Options) ? request : request with { Options = options };
+    }
+
+    internal OllamaChatRequest FitRequest(OllamaChatRequest request)
+    {
+        var input = Header(request.SystemPrompt, []) + request.Messages.Sum(message =>
+            8L + Tokens(message.Content) + (message.Images?.Count ?? 0) * 1024L);
+        var options = LimitOutput(request.Options, input);
+        return ReferenceEquals(options, request.Options) ? request : request with { Options = options };
+    }
+
+    private GenerationOptions? LimitOutput(GenerationOptions? options, long input)
+    {
+        Publish(input);
+        if (input >= _limit)
+            throw new InvalidOperationException("The current model cannot fit the active input and requirements. Review the context limit.");
+        var room = (int)(_limit - input);
+        return options?.OutputTokenLimit > room ? options with { OutputTokenLimit = room } : options;
+    }
+
+    internal IReadOnlyList<string> AnsweredQuestions => _questions;
+
     internal void Record(OllamaToolCall call, WorkspaceToolResult result)
     {
         if (result.Activity.ArtifactPath is { Length: > 0 } artifact)

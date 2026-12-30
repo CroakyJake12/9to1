@@ -270,22 +270,16 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
     private static bool UnsafeLabel(string text) => text.Any(c => char.IsControl(c) ||
         char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
 
-    // Read on each admitted turn so saving a profile takes effect without a
-    // reconnect. Display titles and the order of the returned catalogue are not identities.
+    internal string ProfileId => profile;
+
+    // Existing Task admission takes its context ceiling before storing the
+    // original request. Interactive turns read from the same owner in Chat.
     internal async Task<int> ContextLimitAsync(ModelDescriptor model, int fallback, CancellationToken ct)
     {
-        if (model.ProviderIdentity is not { } id) return fallback;
-        await CheckAsync(ct, false);
-        var contexts = new HomeModelContextPolicyRepository(services.GetRequiredService<IHomeCoreStateStore>());
-        var key = HomeModelContextPolicyRepository.ProfileKey(profile,
-            new ModelIdentity(id.ProviderId, id.ModelId).StableKey);
-        var saved = await contexts.GetAsync(key, ct);
-        await CheckAsync(ct, false);
-        var capacity = model.ReportedContextWindow;
-        if (saved is not null && HomeModelContextPolicy.AppliesTo(saved, capacity, remote: !id.IsLocal))
-            return saved.EffectiveTokens;
-        var requested = !id.IsLocal && model.InitialCloudBudget is > 0 ? model.InitialCloudBudget.Value : fallback;
-        return capacity is > 0 ? Math.Min(capacity.Value, requested) : requested;
+        if (model.ProviderIdentity is null) return fallback;
+        var preferences = await services.GetRequiredService<IChatModelPreferencesReader>()
+            .ReadForChatAsync(model, profile, ct).ConfigureAwait(false);
+        return preferences?.ContextFor(model, fallback) ?? fallback;
     }
 
     internal sealed record Choice(AppAiModelOption Option, string Name, string Endpoint, DateTimeOffset Revision)

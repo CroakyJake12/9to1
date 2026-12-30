@@ -1,3 +1,4 @@
+using Dulche.Runtime;
 using Haven.Application;
 using Haven.Core;
 using Haven.Infrastructure;
@@ -9,8 +10,40 @@ namespace Haven.Desktop.Services;
 
 /// <summary>Read only the current actor's canonical model profiles. Resolving
 /// these owners lazily keeps the provider registry out of Home startup.</summary>
-internal sealed class DesktopCapabilityPreferences(IServiceProvider services) : IDulcheCapabilityPreferences
+internal sealed class DesktopCapabilityPreferences(IServiceProvider services) : IDulcheCapabilityPreferences, IChatModelPreferencesReader
 {
+    public async Task<ChatModelPreferences?> ReadForChatAsync(ModelDescriptor model, string? expectedProfile, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (model.ProviderIdentity is not { } id) return null;
+        var home = services.GetService<IHomeCoreStateStore>();
+        var actors = services.GetService<IAuthenticatedResourceActorSource>();
+        if (home is null || actors is null)
+        {
+            if (expectedProfile is not null) throw new UnauthorizedAccessException("The active profile is unavailable.");
+            return null;
+        }
+        var actor = await actors.GetCurrentAsync(token).ConfigureAwait(false);
+        if (expectedProfile is not null && (actor?.ProfileId != expectedProfile || string.IsNullOrWhiteSpace(expectedProfile)))
+            throw new UnauthorizedAccessException("The active profile changed. Reopen the conversation.");
+        if (actor is null || string.IsNullOrWhiteSpace(actor.ProfileId)) return null;
+        var profile = actor.ProfileId;
+        var key = new ModelIdentity(id.ProviderId, id.ModelId).StableKey;
+        var contexts = new HomeModelContextPolicyRepository(home);
+        var responses = new HomeModelResponseSettingsRepository(home);
+        var context = await contexts.GetAsync(HomeModelContextPolicyRepository.ProfileKey(profile, key), token)
+            .ConfigureAwait(false);
+        var settings = await responses.GetAsync(HomeModelResponseSettingsRepository.ProfileKey(profile, key), token)
+            .ConfigureAwait(false);
+        if (actor != await actors.GetCurrentAsync(token).ConfigureAwait(false) ||
+            settings is not null && (settings.ProfileId != profile || settings.ModelStableKey != key))
+            throw new UnauthorizedAccessException("The current model profile changed during the read.");
+        var limit = context is not null && HomeModelContextPolicy.AppliesTo(context,
+            model.ReportedContextWindow, remote: !id.IsLocal) ? context.EffectiveTokens : (int?)null;
+        return new(id, limit, checked((int?)settings?.OutputLimitTokens), (double?)settings?.Temperature,
+            (double?)settings?.RepetitionPenalty, settings?.RepeatReasoning == true);
+    }
+
     public async Task<IReadOnlyDictionary<string, ModelCapabilityPreference>> ReadAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

@@ -143,6 +143,8 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
             actualChat.BindChatTeamCatalogue(new global::Haven.Desktop.Views.Pages.Chat.HavenChatTeamCatalogue());
 #endif
             actualChat.BindChatCapabilityRegistry(provider.GetRequiredService<CapabilityRegistryService>());
+            if (provider.GetService<IChatModelPreferencesReader>() is { } preferences)
+                actualChat.BindModelPreferences(preferences);
             actualChat.BindConversationApprovalPolicies(provider.GetRequiredService<ConversationApprovalPolicyService>());
             actualChat.BindBoardsToolRuntime(provider.GetRequiredService<BoardsToolRuntime>());
 #if !ANDROID

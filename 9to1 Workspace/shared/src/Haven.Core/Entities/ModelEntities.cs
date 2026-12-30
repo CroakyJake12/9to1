@@ -25,6 +25,8 @@ public sealed record ModelCapabilityEvidence(
 {
     public string? Route { get; init; }
     public ModelRuntimeAssignment? Assignment { get; init; }
+    /// <summary>True only for an adapter that can encode the numeric setting.</summary>
+    public bool CanRequestRepetitionPenalty { get; init; }
     public bool? DetectedTools { get; init; }
     public bool? DetectedVision { get; init; }
     public ModelEvidenceSource DetectedToolSource { get; init; }

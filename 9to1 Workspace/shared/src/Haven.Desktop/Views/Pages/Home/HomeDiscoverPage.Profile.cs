@@ -1540,9 +1540,7 @@ public sealed partial class HomeDiscoverPage
             _profileResponseSettings = saved;
             ApplyProfileResponseSettings();
             _profileResponseSettingsOpen = true;
-            _profileResponseSettingsStatus = "Advanced response settings saved for this local profile. " +
-                HomeModelResponseSettingsEditor.OutputBoundary + " " +
-                HomeModelResponseSettingsEditor.SystemPromptBoundary;
+            _profileResponseSettingsStatus = "Saved for this model. Existing replies keep their settings.";
         }
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException)
@@ -2275,7 +2273,9 @@ public sealed partial class HomeDiscoverPage
         }
         finally { _profileInferenceUpdatingDevices = false; }
         var responseSettingsValidation = EvaluateResponseSettings();
-        var responseCapability = new HomeModelResponseSettingsCapability();
+        var supportsPenalty = model?.Evidence?.CanRequestRepetitionPenalty == true;
+        _bindings.Set("profile.canRequestPenalty", supportsPenalty);
+        _bindings.Set("profile.penaltyUnavailable", !supportsPenalty);
         _bindings.Set("profile.responseSettingsOpen", _profileResponseSettingsOpen);
         _bindings.Set("profile.responseSettingsBodyVisible",
             _profileResponseSettingsOpen && _responseSettings is not null);
@@ -2300,8 +2300,10 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.responseSystemPromptOverrideVisible",
             _profileSystemPromptMode == HomeModelSystemPromptMode.Override);
         _bindings.Set("profile.responseCapability",
-            HomeModelResponseSettingsEditor.DescribeCapability(responseCapability,
-                _profileSystemPromptMode, _profileOutputLimit is not null, _profileRepeatReasoning));
+            "Chat uses the saved temperature and output limit on new requests. Some providers count reasoning towards the same limit." +
+            (_profileRepeatReasoning ? " Single Model includes a tool-free answer review when available." : "") +
+            (_profileSystemPromptMode == HomeModelSystemPromptMode.Override
+                ? " This profile stores the override. Chat continues to use its own system instructions." : ""));
         _bindings.Set("profile.responseValidation", responseSettingsValidation.Explanation);
         _bindings.Set("profile.showResponseValidation", !responseSettingsValidation.Succeeded);
         _bindings.Set("profile.canSaveResponseSettings",

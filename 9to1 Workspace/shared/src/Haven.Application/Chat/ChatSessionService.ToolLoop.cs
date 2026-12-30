@@ -50,8 +50,12 @@ public sealed partial class ChatSessionService
         internal string? Answer { get; private set; }
         internal bool Interrupted { get; private set; }
 
-        internal Task<OllamaToolRequest> PrepareAsync(OllamaToolRequest request) =>
-            Question is null ? Task.FromResult(request) : Question.PrepareRequestAsync(request, calls.Remaining >= 2);
+        internal async Task<OllamaToolRequest> PrepareAsync(OllamaToolRequest request)
+        {
+            var prepared = Question is null ? request :
+                await Question.PrepareRequestAsync(request, calls.Remaining >= 2).ConfigureAwait(false);
+            return Compact ? budget.FitRequest(prepared) : prepared;
+        }
 
         // Observe the actual provider-owned receipt before validating or cloning
         // individual calls. Any unbound question rejects the entire batch.

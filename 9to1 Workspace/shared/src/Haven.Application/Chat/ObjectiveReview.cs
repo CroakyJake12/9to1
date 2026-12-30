@@ -33,13 +33,13 @@ internal sealed class ObjectiveReview
     private readonly bool _actionBudgetReached;
 
     internal ObjectiveReview(string prompt, string result, IReadOnlyList<ToolActivity> actions,
-        IReadOnlyList<SteerInstruction> corrections, bool atLimit)
+        IReadOnlyList<SteerInstruction> corrections, bool atLimit, IReadOnlyList<string>? chatDecisions = null)
     {
         _attempts = actions.Count == 0 ? "Generated a response" :
             string.Join(", ", actions.Select(action => action.Title).Distinct());
         _objective = prompt;
         _corrections = corrections.Where(item => item.State == SteerInstructionState.Applied)
-            .Select(item => item.Instruction).ToArray();
+            .Select(item => item.Instruction).Concat(chatDecisions ?? []).ToArray();
         _actions = actions.Select(action => new ReviewActionSnapshot(
             action.Title, action.Succeeded, action.HasDeferredInvocations)).ToArray();
         _actionBudgetReached = atLimit;

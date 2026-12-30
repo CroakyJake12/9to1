@@ -652,8 +652,9 @@
                 <Text Text="Temperature" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
                 <Input id="profile-response-temperature" Type="Number" Width="150" HorizontalAlignment="Left" Value="{Binding profile.responseTemperature}" AccessibleName="Temperature" />
                 <Button id="profile-response-repeat-reasoning" Content="Repeat Reasoning — request one additional review of the plan or work" Action="ToggleProfileRepeatReasoning" Selected="{Binding profile.responseRepeatReasoning, fallback=false}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="34" Padding="12 7" />
-                <Text Text="Repetition Penalty" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
-                <Input id="profile-response-penalty" Type="Number" Width="150" HorizontalAlignment="Left" Value="{Binding profile.responsePenalty}" AccessibleName="Repetition penalty" />
+                <Text Text="Repetition penalty" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
+                <Input id="profile-response-penalty" IsVisible="{Binding profile.canRequestPenalty, fallback=false}" Type="Number" Width="150" HorizontalAlignment="Left" Value="{Binding profile.responsePenalty}" AccessibleName="Repetition penalty" />
+                <Text Text="Chat cannot request a repetition penalty over this connection. Existing preferences are retained." IsVisible="{Binding profile.penaltyUnavailable, fallback=true}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text Text="System Prompt" FontSize="13" FontWeight="650" Margin="0 6 0 0" />
                 <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
                   <Button id="profile-system-prompt-app-default" Content="App Default" Action="ProfileSystemPromptAppDefault" Selected="{Binding profile.responseSystemPromptAppDefault, fallback=false}" MinHeight="34" />

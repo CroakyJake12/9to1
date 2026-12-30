@@ -325,6 +325,8 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
         {
             ["num_ctx"] = runtime.ContextLimit, ["temperature"] = Math.Clamp(options?.Temperature ?? 0.7, 0, 2)
         };
+        if (options?.ProfileRepetitionPenalty is > 0 and <= 2 and var penalty)
+            settings["repeat_penalty"] = penalty;
         if (options?.OutputTokenLimit is > 0 and var limit) settings["num_predict"] = limit;
         return settings;
     }

@@ -80,7 +80,7 @@ public sealed partial class ChatSessionService
             }
             if (policy?.Snapshot.Policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Agent) == true)
                 throw new InvalidOperationException("This Space does not allow agent conversations.");
-            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources);
+            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources, token);
             return await SendCollaborativeCoreAsync(conversation, current.Conversation, prompt, selectedModel, effort,
                 grant, recipients, directedToAllAgents, options, null, capabilities, filePermission, commandPermission,
                 browserPermission, token, team).ConfigureAwait(false);
@@ -171,7 +171,8 @@ public sealed partial class ChatSessionService
     /// input share one branch handle. No role can change the selected branch or team.</summary>
     private sealed class TeamExecution(ChatSessionService owner, ChatTeamTurn turn, ChatTeamRoster roster,
         ModelDescriptor defaultModel, GenerationOptions options, OriginalSpacePolicyBinding? policy,
-        IConversationAdmittedChatInputInvocation branch, CloudflareOriginalTaskLedger sources) : IDisposable
+        IConversationAdmittedChatInputInvocation branch, CloudflareOriginalTaskLedger sources,
+        CancellationToken turnLifetime) : IDisposable
     {
         internal ChatTeamTurn Turn => turn;
         internal CloudflareOriginalTaskLedger Sources => sources;
@@ -287,6 +288,21 @@ public sealed partial class ChatSessionService
                 throw new InvalidOperationException("The lead reached the roster’s assignment limit.");
         }
 
+        private readonly ConcurrentDictionary<ModelProviderIdentity, Lazy<Task<ChatModelPreferences?>>> _profiles = new();
+
+        internal async Task<MemberRoute> ResolveMemberAsync(string participantId)
+        {
+            var route = Route(participantId);
+            if (owner._modelPreferences is not { } reader || route.Model.ProviderIdentity is not { } identity) return route;
+            // All participants sharing a model use one authenticated observation
+            // for this user input. Never capture another member's shorter timer.
+            var pending = _profiles.GetOrAdd(identity, _ => new Lazy<Task<ChatModelPreferences?>>(() =>
+                sources.Invoke(() => reader.ReadForChatAsync(route.Model, roster.Capabilities?.Actor.ProfileId,
+                    turnLifetime)))).Value;
+            var profile = await sources.AwaitAsync(pending).ConfigureAwait(false);
+            return profile is null ? route : route with { Options = profile.Apply(route.Model, route.Options) };
+        }
+
         internal MemberRoute Route(string participantId)
         {
             var profile = roster.Profiles[participantId];
@@ -355,7 +371,14 @@ public sealed partial class ChatSessionService
                 var trigger = roster.Conversation.Messages.Single(item => item.Kind == CollaborativeMessageKind.User);
                 var recipients = roster.Conversation.EligibleRecipients(trigger);
                 if (recipients.Count == 0) throw new InvalidOperationException("No eligible assistant can receive this message.");
-                foreach (var participantId in recipients) _ = Route(participantId);
+                var historyLimit = options.ContextLimit;
+                foreach (var participantId in recipients)
+                {
+                    var member = await ResolveMemberAsync(participantId).ConfigureAwait(false);
+                    // Keep enough source history for the largest active recipient.
+                    // Each role compacts against its own limit before dispatch.
+                    historyLimit = Math.Max(historyLimit, member.Options.ContextLimit);
+                }
                 var admission = await branch.CommitInputAsync(message, token).ConfigureAwait(false);
                 var receipt = admission.Receipt ?? throw new InvalidOperationException(admission.RefusalMessage);
                 if (!ReferenceEquals(message, receipt.Message) || turn.Coordination.BranchId != receipt.BranchId ||
@@ -371,7 +394,7 @@ public sealed partial class ChatSessionService
                 // content are never promoted to general history.
                 var prior = await branch.GetContextMessagesAsync(token).ConfigureAwait(false);
                 History = ChatContextWindow.Build(prior.TakeWhile(item => item.Id != message.Id).ToArray(),
-                    (int)Math.Clamp(4L * options.ContextLimit, 1L, 4_194_304L));
+                    (int)Math.Clamp(4L * historyLimit, 1L, 4_194_304L));
                 return;
             }
             await branch.AddMessageAsync(message, token).ConfigureAwait(false);

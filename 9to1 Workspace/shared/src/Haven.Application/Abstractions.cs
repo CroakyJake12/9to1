@@ -296,6 +296,12 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? OutputTokenLimit { get; init; }
 
+    // Live host checks only. A captured profile ID never supplies authority.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ExpectedModelProfile { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? ProfileRepetitionPenalty { get; init; }
+
     /// <summary>Outcome selected for this request. An effort hint is never
     /// a tool grant, a provider override or permission for background effects.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

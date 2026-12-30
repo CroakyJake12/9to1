@@ -780,6 +780,18 @@ public sealed partial class ChatSessionService(
         CurrentCanonicalTask = null;
         await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.send", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.send", cancellationToken), cancellationToken)).ConfigureAwait(false);
+        // Resolve once before the Space budgets its captured sources. A later
+        // profile change affects the next user turn, never a tool continuation.
+        ChatModelPreferences? profileSettings = null;
+        if (!canonicalIntent && ordinaryOriginal is not null && model.ProviderIdentity is not null &&
+            conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } && _modelPreferences is { } reader)
+        {
+            var expected = generationOptions?.ExpectedModelProfile;
+            profileSettings = await ordinaryOriginal.Read(() => reader.ReadForChatAsync(model, expected, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+            if (profileSettings is not null)
+                generationOptions = profileSettings.Apply(model, generationOptions ?? new GenerationOptions());
+        }
         // This is Space-scoped memory. It never opts the conversation into
         // global Learn Me or the independent Assistant memory source.
         var offerChatMemory = !canonicalIntent && ordinaryOriginal != null && existingUserInput == null &&
@@ -1774,6 +1786,11 @@ public sealed partial class ChatSessionService(
         var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, requestedOutcome, cancellationToken).ConfigureAwait(false);
         var reviewPasses = goalExecution || reasoning is { Adjustable: true } ? 0 :
             requestedOutcome?.SoftwareReviewPasses() ?? 0;
+        // The saved preference requests a review, never a second action
+        // pass. An already scheduled review satisfies it within the same turn.
+        if (profileSettings is { Review: true } && compact && !canonicalIntent && !translating &&
+            ordinaryOriginal is { ConfiguredChatReads: null } && generationOptions?.SpecialistId is null)
+            reviewPasses = Math.Max(1, reviewPasses);
         var toolCallLimit = Math.Clamp(generationOptions?.ActionLimit ?? 24, 1, 100);
         var callBudget = new ToolCallBudget(toolCallLimit);
         List<OllamaToolTurn>? goalTurns = null;
@@ -2561,7 +2578,8 @@ public sealed partial class ChatSessionService(
                     execution.Update(ChatExecutionStage.Testing, goalExecution ? "Checking the objective"
                         : reviewPasses > 1 ? "Reviewing the draft" : "Checking the answer");
                     review = new ObjectiveReview(prompt, buffer.ToString(), toolActivities,
-                        canonicalTask?.Steers ?? [], callBudget.Remaining == 0);
+                        canonicalTask?.Steers ?? [], callBudget.Remaining == 0,
+                        canonicalIntent ? null : budget.AnsweredQuestions.Concat(steering?.Received() ?? []).ToArray());
                 }
                 var responseTextStart = buffer.Length;
                 var firstChunk = true;
@@ -2592,6 +2610,12 @@ public sealed partial class ChatSessionService(
                 }
                 if (!canonicalIntent)
                 {
+                    if (review is not null && originalRequest.Options is { } reviewOptions)
+                        originalRequest = originalRequest with { Options = reviewOptions with
+                        {
+                            RequestedRoutingConstraints = (reviewOptions.RequestedRoutingConstraints ?? new()) with { AllowFallback = false }
+                        } };
+                    if (compact) originalRequest = budget.FitRequest(originalRequest);
                     await CaptureOriginalChatAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
                     HttpRequestException? unavailable = null;
                     IAsyncEnumerable<string> OpenStream() =>

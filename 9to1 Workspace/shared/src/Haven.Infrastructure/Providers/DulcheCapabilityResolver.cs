@@ -32,7 +32,10 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             JsonSerializer.SerializeToUtf8Bytes(new[] { provider, endpoint.TrimEnd('/'), model })));
 
     public sealed record Report(int? Context = null, bool? Tools = null, bool? Vision = null,
-        int? Loaded = null, int? Trained = null);
+        int? Loaded = null, int? Trained = null)
+    {
+        public bool CanRequestRepetitionPenalty { get; init; }
+    }
     private sealed class Reading
     {
         internal readonly SemaphoreSlim Gate = new(1, 1);
@@ -157,6 +160,7 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             Evidence = new(contextSource, toolSource, visionSource, report.Loaded, report.Trained, accepted)
             {
                 Route = route, DetectedTools = detectedTools, DetectedVision = detectedVision,
+                CanRequestRepetitionPenalty = report.CanRequestRepetitionPenalty,
                 DetectedToolSource = reportedToolSource, DetectedVisionSource = reportedVisionSource
             }
         };

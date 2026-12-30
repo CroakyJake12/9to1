@@ -2355,7 +2355,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 return;
             }
             var contextLimit = _preferences.GenerationOptions.ContextLimit;
-            if (admittedModel.ProviderIdentity is { } routeIdentity && ProfileContexts is { } contexts)
+            if (originalConversation is not { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } &&
+                admittedModel.ProviderIdentity is { } routeIdentity && ProfileContexts is { } contexts)
             {
                 contextLimit = await AwaitChatOriginalAsync(contexts.ContextLimitAsync(admittedModel, contextLimit, originalSendToken));
                 await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
@@ -2528,11 +2529,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                    BuildRegisteredContext(regeneration?.AttachmentContext, instruction, translation),
                                generationOptions: admittedPersistedInput is not null
                                    ? (exactGenerationOptions ?? throw new InvalidOperationException("The original accepted input context is unavailable."))
-                                       with { ContextLimit = contextLimit }
+                                       with { ContextLimit = contextLimit, ExpectedModelProfile = ProfileContexts?.ProfileId }
                                    : WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                                {
                                    RequestedOutcome = outcome,
                                    ContextLimit = contextLimit,
+                                   ExpectedModelProfile = ProfileContexts?.ProfileId,
                                    TranslationTargets = translationTargets,
                                    OfferChatSpaceMemory = regeneration is null && _activeAgent is null &&
                                        _activeInstructions.Count == 0 && _attachedImages.Count == 0 &&
@@ -2871,6 +2873,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             case ChatStreamEventKind.AssistantStarted when streamEvent.MessageId is { } assistantId:
                 _liveAssistantUpdates = null;
                 _liveBudget = streamEvent.DisplayProgress is { } clock ? (assistantId, clock) : null;
+                if (streamEvent.DisplayProgress?.Usage is { Limit: > 0 } usage &&
+                    _selectedModel?.ProviderIdentity is { } route && streamEvent.Model == _selectedModel.Name)
+                    _lastTurnContext = (route, usage.Limit);
                 _streamingMessages.Add(assistantId);
                 _thinkingStartTick[assistantId] = Environment.TickCount64;
                 _thinkingEndTick.Remove(assistantId);
