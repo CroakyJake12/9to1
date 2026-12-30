@@ -105,6 +105,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         _transcriptView.SetReadingInset(0d);
         _transcriptView.CodeActionRequested += OnTranscriptCodeActionRequested;
         var controlRegistry = new CuiControlRegistry();
+        NineToOne.Web.BrowserCanonicalIcons.Register(controlRegistry);
         controlRegistry.BindAuthoredControl("transcript-mount", _ => _transcriptView);
         var composerDock = _permissionCard.DockAbove(_composerView);
         controlRegistry.BindAuthoredControl("composer-mount", _ => composerDock);
