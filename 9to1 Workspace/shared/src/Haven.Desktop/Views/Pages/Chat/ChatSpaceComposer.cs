@@ -74,8 +74,11 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
     }
     internal Func<ChatSpaceMessage?>? SteeringTarget { get; set; }
     internal Func<ChatSpaceMessage, ChatSpaceComposer, bool>? OfferSteering { get; set; }
+    internal Func<(string Hint, string Label, string Tooltip)>? Destination { get; set; }
+    public string SendShelfLabel => IsEditing ? "Update message" : Destination?.Invoke().Label ?? "Send";
+    public string SendTooltip => IsEditing ? "Update this message" : Destination?.Invoke().Tooltip ?? "Send message";
     public string Placeholder => SteeringTarget?.Invoke() is { } owner
-        ? $"Steer {owner.SpeakerLabel} with Alt+Enter" : "Ask anything";
+        ? $"Steer {owner.SpeakerLabel} with Alt+Enter" : Destination?.Invoke().Hint ?? "Ask anything";
     public bool HasSteerAction => IsSending && SteeringTarget?.Invoke() is not null;
     public bool CanSteer => HasSteerAction && !IsEditing && !IsSafetyLocked &&
         Draft.Length <= 4096 && !string.IsNullOrWhiteSpace(Draft) && Chips.Count == 0;

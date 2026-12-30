@@ -164,10 +164,10 @@ public sealed partial class ChatSpacePage
                 return false;
             if (_catalogue is null || (_coordination is null && _controller.State.Conversation is not null))
                 return false;
-            if (_mode == ChatConversationMode.SingleModel || _modelEditor is not null ||
+            if (_mode == ChatConversationMode.SingleModel ||
                 _draftModels.Any(item => FindRoute(_controller.State, item) is null)) return false;
             if (!_draftDirty && IsModeAlignedWithSavedRoster) return false;
-            if (_draftParticipantIds.Count == 0) return false;
+            if (_draftParticipantIds.Count == 0 || EditingRosterEntry) return false;
             var eligible = EligibleParticipantIds();
             if (_draftParticipantIds.Any(id => !eligible.Contains(id))) return false;
             if (_mode == ChatConversationMode.Swarm)
@@ -263,8 +263,8 @@ public sealed partial class ChatSpacePage
     private void UpdateModeHeaderWidth(double width)
     {
         var logical = width <= 0 ? 0 : width / Math.Max(0.5, _transcriptView.InterfaceScale);
-        var compact = logical <= 0 || logical < 1080;
-        var stacked = logical <= 0 || logical < 760;
+        var compact = logical <= 0 || logical < 880;
+        var stacked = logical <= 0 || logical < (_hostedNavigation is null ? 690 : 540);
         if (_compactModeWidth == compact && _stackedModeWidth == stacked) return;
         _compactModeWidth = compact;
         _stackedModeWidth = stacked;
@@ -301,6 +301,7 @@ public sealed partial class ChatSpacePage
             _memberRefs = new(ReferenceEqualityComparer.Instance);
             _draftParticipantIds.Clear();
             RestoreModelDraft(null);
+            _rosterOpen = false;
             _draftLeaderId = null;
             _modeNotice = null;
             _dismissedMentionDraft = null;
@@ -408,7 +409,7 @@ public sealed partial class ChatSpacePage
     {
         _coordination = snapshot;
         _catalogue = catalogue;
-        if (!_draftDirty)
+        if (!_draftDirty && !EditingRosterEntry)
         {
             _draftParticipantIds.Clear();
             RestoreModelDraft(snapshot.Roster);
@@ -554,6 +555,7 @@ public sealed partial class ChatSpacePage
     private void ToggleDraftParticipant(string participantId)
     {
         if (!EligibleAssistantIds(_catalogue).Contains(participantId)) return;
+        _choosingAssistant = false;
         _draftDirty = true;
         _modeNotice = null;
         var index = _draftParticipantIds.FindIndex(id => string.Equals(id, participantId, StringComparison.Ordinal));
@@ -1059,8 +1061,8 @@ public sealed partial class ChatSpacePage
 
     private DeliveryTargets ResolveCollaborativeTargets(ChatSpaceViewState state, object? explicitParameter)
     {
-        const string saveRoster = "Choose and save the roster before sending.";
-        if (_modelEditor is not null) return DeliveryTargets.Blocked("Apply or cancel the model settings first.");
+        const string saveRoster = "Open Members and save your selection before sending.";
+        if (EditingRosterEntry) return DeliveryTargets.Blocked("Finish choosing a participant first.");
         if (_draftDirty || !IsModeAlignedWithSavedRoster ||
             _coordination is not { IsSingleModel: false, Roster: not null } shown ||
             shown.Conversation.Id != state.Conversation?.Id || shown.BranchId != state.Conversation?.CurrentBranchId ||
@@ -1105,19 +1107,32 @@ public sealed partial class ChatSpacePage
         return new(ids, false, $"Send to {shortName}", $"Send this message to {names[0]}");
     }
 
+    private (string Hint, string Label, string Tooltip) ComposerDestination()
+    {
+        if (_mode == ChatConversationMode.SingleModel) return ("Ask anything", "Send", "Send message");
+        var target = ResolveCollaborativeTargets(_controller.State, null);
+        var hint = !IsModeAlignedWithSavedRoster || _draftDirty ? "Choose members to start" :
+            _mode == ChatConversationMode.Swarm && _leaderMember is { } lead
+                ? $"Message {lead.DisplayName} or @mention a worker"
+                : "Message everyone or @mention a member";
+        return (hint, target.Label, target.AccessibleName);
+    }
+
     private bool? IsModeExtensionAvailable(string command) => command switch
     {
-        "chat.set-mode" => !_controller.State.Composer.IsSending && !_savingCoordination && _modelEditor is null,
-        "chat.add-model" => CanEditModels && _modelEditor is null && _draftModels.Count < ChatModelInstance.MaximumCount,
-        "chat.edit-model" or "chat.remove-model" => CanEditModels && _modelEditor is null,
-        "chat.lead-model" => CanEditModels && _modelEditor is null && _mode == ChatConversationMode.Swarm,
-        "chat.cancel-model" or "chat.apply-model" => CanEditModels && _modelEditor is not null,
-        "chat.discard-roster" => CanEditModels && _draftDirty && _modelEditor is null,
+        "chat.set-mode" => !_controller.State.Composer.IsSending && !_savingCoordination && !EditingRosterEntry,
+        "chat.add-model" => CanEditModels && !EditingRosterEntry && _draftModels.Count < ChatModelInstance.MaximumCount,
+        "chat.edit-model" or "chat.remove-model" => CanEditModels && !EditingRosterEntry,
+        "chat.lead-model" => CanEditModels && !EditingRosterEntry && _mode == ChatConversationMode.Swarm,
+        "chat.cancel-model" => EditingRosterEntry,
+        "chat.apply-model" => CanEditModels && _modelEditor is not null,
+        "chat.pick-assistant" => CanEditModels && !EditingRosterEntry && _eligibleChoices.Any(item => !item.IsSelected),
+        "chat.discard-roster" => CanEditModels && _draftDirty && !EditingRosterEntry,
         "chat.send-collaborative" => _controller.State.Conversation is not null &&
             !_controller.State.IsSafetyLocked && _controller.State.Composer.CanSend && IsModeAlignedWithSavedRoster,
-        "chat.toggle-roster" => _mode != ChatConversationMode.SingleModel && _modelEditor is null,
+        "chat.toggle-roster" => _mode != ChatConversationMode.SingleModel && !EditingRosterEntry,
         "chat.toggle-advanced-editor" => _mode != ChatConversationMode.SingleModel && _teamEditor is not null &&
-            !_savingCoordination && !_draftDirty && _modelEditor is null && _draftModels.Count == 0,
+            !_savingCoordination && !_draftDirty && !EditingRosterEntry && _draftModels.Count == 0,
         "chat.toggle-participant" or "chat.select-leader" => CanEditModels && _modelEditor is null && _catalogue is not null,
         "chat.save-coordination" => CanSaveDraftSelection,
         "chat.insert-mention" => _mentionSuggestions.Count > 0,
@@ -1149,31 +1164,27 @@ public sealed partial class ChatSpacePage
                     .Select(item => item.Reason)
                     .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
                 ?? "No enabled Assistants are available yet. Add or enable one in Assistants.";
-        var statusBadge = _savingCoordination
-            ? "Saving…"
-            : _modelEditor is not null ? "Editing" : _draftDirty ? "Unsaved changes" :
-            !aligned || !hasRoster
-                ? _mode == ChatConversationMode.Swarm && hasEligibleChoices && _draftParticipantIds.Count > 0 && string.IsNullOrWhiteSpace(_draftLeaderId)
-                    ? "Lead needed"
-                    : hasRetainedRoster
-                        ? "Confirm roster"
-                        : "Setup needed"
-                : "Saved";
-        var draftSummary = BuildDraftSelectionSummary();
+        var statusBadge = _savingCoordination ? "Saving…" : _draftDirty ? "Unsaved" : "";
+        var setupTitle = _modelEditor is { } editor
+            ? editor.Original is null ? "Add a model" : $"Edit {editor.Original.Name}"
+            : _choosingAssistant ? "Add an assistant"
+            : _advancedEditorOpen ? "Saved teams"
+            : _mode == ChatConversationMode.Swarm ? "Swarm members" : "Team members";
         var setupSummary = _modeNotice ?? (showingCatalogueNoticeInSummary ? _catalogueNotice :
             _modelEditor is { } edit
             ? edit.Original is null
-                ? "Copies start with separate contexts. Edit each one after adding it."
-                : "Changing the model starts a separate context. Other changes keep its history."
+                ? "Each copy has its own context in this chat. You can edit them individually."
+                : "Changing the model starts a new context."
+            : _choosingAssistant ? "Choose from your saved assistants."
             : _mode == ChatConversationMode.Swarm
-                ? "Choose one coordinator. Use @name to address a worker directly."
-                : "Add models or assistants. Use @name to address an individual.");
-        var columns = _stackedModeWidth ? "1fr" : (_compactModeWidth ? "1fr Auto" : "1fr Auto 1fr");
-        var rows = _stackedModeWidth ? "Auto Auto Auto" : (_compactModeWidth ? "Auto Auto" : "Auto");
-        var modeColumn = _stackedModeWidth ? 0 : (_compactModeWidth ? 0 : 1);
-        var modeRow = _compactModeWidth || _stackedModeWidth ? 1 : 0;
-        var controlsColumn = _stackedModeWidth ? 0 : (_compactModeWidth ? 1 : 2);
-        var controlsRow = _stackedModeWidth ? 2 : (_compactModeWidth ? 1 : 0);
+                ? "The coordinator replies and can assign work. Use @name to ask a worker directly."
+                : "Everyone replies unless you @mention a specific member.");
+        var columns = _stackedModeWidth ? "1fr" : _compactModeWidth ? "1fr Auto" : "1fr Auto 1fr";
+        var rows = _stackedModeWidth ? "Auto Auto" : "Auto";
+        var modeColumn = _compactModeWidth ? 0 : 1;
+        var modeRow = 0;
+        var controlsColumn = _stackedModeWidth ? 0 : _compactModeWidth ? 1 : 2;
+        var controlsRow = _stackedModeWidth ? 1 : 0;
         var showPanel = isCollaborative && _rosterOpen;
         var hasNoMessages = _controller.State.Conversation is null || _controller.State.Conversation.Messages.Count == 0;
         var hasUnsavedDraftChanges = _draftDirty && hasRoster && aligned;
@@ -1192,17 +1203,17 @@ public sealed partial class ChatSpacePage
             "Header.ModeRow" => modeRow,
             "Header.ControlsColumn" => controlsColumn,
             "Header.ControlsRow" => controlsRow,
+            "Header.ShowTitle" => !_compactModeWidth,
+            "Header.ModeAlignment" => _compactModeWidth && !_stackedModeWidth ? "Left" : "Center",
+            "Header.ShowModel" => _hostedNavigation is null ||
+                string.IsNullOrEmpty(_controller.State.Composer.SelectedModelName) && _controller.State.Models.Count > 0,
             "Header.NoModels" => _controller.State.Models.Count == 0,
-            "Header.NoBranches" => _controller.State.Conversation is not { Branches.Count: > 0 },
+            "Header.NoBranches" => _controller.State.Conversation is not { Branches.Count: > 1 },
             "Mode.IsSingleModel" => _mode == ChatConversationMode.SingleModel,
             "Mode.IsTeam" => _mode == ChatConversationMode.Team,
             "Mode.IsSwarm" => _mode == ChatConversationMode.Swarm,
             "Mode.IsCollaborative" => isCollaborative,
-            "Mode.CanSend" => isCollaborative && aligned && _controller.State.Conversation is not null &&
-                !_controller.State.IsSafetyLocked && _controller.State.Composer.CanSend,
-            "Mode.SendLabel" => ResolveCollaborativeTargets(_controller.State, null).Label,
-            "Mode.SendAccessibleName" => ResolveCollaborativeTargets(_controller.State, null).AccessibleName,
-            "Mode.SetupTitle" => _mode == ChatConversationMode.Swarm ? "Swarm setup" : "Team setup",
+            "Mode.SetupTitle" => setupTitle,
             "Mode.SetupSummary" => setupSummary,
             "EmptyState.Visible" => isCollaborative && !showPanel && hasNoMessages,
             "EmptyState.Title" => emptyTitle,
@@ -1212,21 +1223,21 @@ public sealed partial class ChatSpacePage
             "EmptyState.ActionLabel" => emptyActionLabel,
             "Roster.ShowPanel" => showPanel,
             "Roster.IsOpen" => showPanel,
-            "Roster.ToggleLabel" => hasRoster ? $"Roster ({_activeRoster!.Participants.Count})" : "Set up roster",
+            "Roster.ToggleLabel" => _draftParticipantIds.Count > 0 ? $"Members ({_draftParticipantIds.Count})" : "Add members",
+            "Roster.ShowStatus" => !EditingRosterEntry && statusBadge.Length != 0,
             "Roster.StatusBadge" => statusBadge,
-            "Roster.HasDraftSummary" => _modelEditor is null && !_advancedEditorOpen && !string.IsNullOrWhiteSpace(draftSummary),
-            "Roster.DraftSummary" => draftSummary,
+            "Roster.HasDraftSummary" => !EditingRosterEntry && !_advancedEditorOpen && !string.IsNullOrEmpty(BuildDraftSelectionSummary()),
+            "Roster.DraftSummary" => BuildDraftSelectionSummary(),
             "Roster.MemberRoleTag" => _mode == ChatConversationMode.Swarm ? "Worker" : "Peer",
             "Roster.HasMembers" => hasRoster && _catalogueReader is null,
             "Roster.ShowManualAssignmentActions" => showManualAssignmentActions,
             "Roster.IsEmpty" => !hasRoster,
             "Roster.ShowEmptyHint" => !hasRoster && !hasEligibleChoices && !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
             "Roster.EmptyHint" => emptyReason,
-            "Roster.HasEligibleChoices" => isCollaborative && _eligibleChoices.Count > 0 &&
-                !_advancedEditorOpen && _modelEditor is null,
-            "Roster.EligibleChoices" => _eligibleChoices,
-            "Roster.PickerHeading" => "Saved assistants",
-            "Roster.ShowSaveButton" => isCollaborative && !_advancedEditorOpen && _modelEditor is null && _catalogueReader is not null && (hasEligibleChoices || _draftDirty || !aligned || !hasRoster),
+            "Roster.HasEligibleChoices" => _choosingAssistant,
+            "Roster.EligibleChoices" => _eligibleChoices.Where(choice => !choice.IsSelected).ToArray(),
+            "Roster.ShowSaveButton" => isCollaborative && !_advancedEditorOpen && !EditingRosterEntry &&
+                _catalogueReader is not null && (_draftDirty || !aligned && _draftParticipantIds.Count > 0),
             "Roster.CanSaveDraft" => CanSaveDraftSelection,
             "Roster.SaveLabel" => _mode == ChatConversationMode.Swarm ? "Save swarm" : "Save team",
             "Roster.SaveAccessibleName" => _mode == ChatConversationMode.Swarm
@@ -1243,9 +1254,9 @@ public sealed partial class ChatSpacePage
                 ? (hasUnsavedDraftChanges ? "Saved workers" : "Workers")
                 : (hasUnsavedDraftChanges ? "Saved team peers" : "Team peers"),
             "Roster.Members" => _rosterMembers,
-            "Roster.HasAdvancedEditor" => _teamEditor is not null && _modelEditor is null &&
+            "Roster.HasAdvancedEditor" => _teamEditor is not null && !EditingRosterEntry &&
                 !_draftDirty && _draftModels.Count == 0,
-            "Roster.EditorToggleLabel" => _advancedEditorOpen ? "Hide advanced" : "Advanced editor",
+            "Roster.EditorToggleLabel" => _advancedEditorOpen ? "Back to members" : "Saved teams",
             "Roster.ShowAdvancedEditor" => _teamEditor is not null && _advancedEditorOpen,
             "Mentions.IsOpen" => isCollaborative && _mentionSuggestions.Count > 0,
             "Mentions.Suggestions" => _mentionSuggestions,
@@ -1266,7 +1277,7 @@ public sealed partial class ChatSpacePage
             var body = hasRetainedRoster
                 ? "Review the saved roster and confirm how messages should be delivered."
                 : "Add models or saved assistants to start this chat.";
-            return (title, body, modelHint, "Set up roster");
+            return (title, body, modelHint, "Choose members");
         }
         if (_mode == ChatConversationMode.Swarm && _leaderMember is not null)
         {
@@ -1274,27 +1285,21 @@ public sealed partial class ChatSpacePage
             var body = count == 0
                 ? $"Messages go to {_leaderMember.DisplayName}. Add workers in the roster."
                 : $"{_leaderMember.DisplayName} coordinates {count} worker{(count == 1 ? "" : "s")}. Use @name to reach one directly.";
-            return ("Swarm ready", body, modelHint, "View roster");
+            return ("Swarm ready", body, modelHint, "Manage members");
         }
         return ("Team ready", "Messages reach the whole team. Use @name to address individual participants.",
-            modelHint, "View roster");
+            modelHint, "Manage members");
     }
 
     private string BuildDraftSelectionSummary()
     {
-        if (_savingCoordination) return "Saving roster…";
-        var count = _draftParticipantIds.Count;
-        if (count == 0) return "Add a model or select an assistant.";
+        if (_savingCoordination || _draftParticipantIds.Count == 0) return string.Empty;
         if (_draftParticipantIds.Any(id => DraftName(id) is null))
             return "A saved participant is unavailable. Review the roster before sending.";
         if (_draftModels.Any(item => FindRoute(_controller.State, item) is null))
             return "A model is unavailable. Edit or remove it before saving.";
-        if (_mode == ChatConversationMode.Swarm)
-        {
-            if (DraftName(_draftLeaderId) is not { } leader) return "Choose one participant to coordinate this swarm.";
-            return $"{leader} · Coordinator   ·   {count - 1} worker{(count == 2 ? "" : "s")}";
-        }
-        return count == 1 ? "1 participant" : $"{count} participants";
+        return _mode == ChatConversationMode.Swarm && DraftName(_draftLeaderId) is null
+            ? "Choose a coordinator to save this swarm." : string.Empty;
     }
 
     private (bool Handled, object? Value) TryGetModeExtensionItemValue(object item, string path)
@@ -1323,22 +1328,21 @@ public sealed partial class ChatSpacePage
             object? value = path switch
             {
                 "Id" => choice.Id,
+                "Name" => choice.DisplayName,
+                "Details" => string.IsNullOrWhiteSpace(choice.Role) ? "Assistant" : choice.Role,
+                "Editable" => false,
+                "Lead" => choice.IsLead,
+                "LeadLabel" => choice.IsLead ? "Coordinator" : "Set lead",
+                "LeadName" => $"Make {choice.DisplayName} the coordinator",
+                "Edit" => $"Edit {choice.DisplayName}",
+                "Remove" => $"Remove {choice.DisplayName}",
                 "DisplayName" => choice.DisplayName,
                 "HasRole" => !string.IsNullOrWhiteSpace(choice.Role),
                 "Role" => choice.Role,
                 "IsSelected" => choice.IsSelected,
-                "ActionGlyph" => choice.IsSelected ? "×" : "+",
-                "HasSelectionRoleLabel" => choice.IsSelected && (_mode != ChatConversationMode.Swarm || !choice.IsLead),
-                "SelectionRoleLabel" => _mode == ChatConversationMode.Swarm ? "Worker" : "Peer",
-                "IsLead" => choice.IsLead,
-                "ShowSetLead" => choice.ShowSetLead,
-                "LeadButtonLabel" => choice.IsLead ? "Lead" : "Set lead",
                 "AccessibleName" => choice.IsSelected
                     ? $"Remove {choice.DisplayName} from roster"
                     : $"Add {choice.DisplayName} to roster",
-                "LeadAccessibleName" => choice.IsLead
-                    ? $"{choice.DisplayName} is the lead coordinator"
-                    : $"Set {choice.DisplayName} as lead coordinator",
                 _ => null
             };
             return (value is not null, value);

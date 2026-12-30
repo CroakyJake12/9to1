@@ -149,6 +149,9 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         await RunUserActionAsync("refresh", cancellationToken);
     }
 
+    private static string ModelTitle(ModelDescriptor? model) => model is null ? "Model" :
+        HavenOS.Home.HomeModelLabels.Name(model.Label, model.ProviderIdentity?.ModelId ?? model.Name);
+
     private async Task RefreshAsync(CancellationToken token)
     {
         var previous = (Selected(_model) as ModelDescriptor)?.Name;
@@ -172,7 +175,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         var models = (await _models.GetModelsAsync(token)).Where(m => m.ProviderIdentity is { IsLocal: true }).ToArray();
         token.ThrowIfCancellationRequested();
         Choices(_model, models.Length == 0 ? [new("No local models available", null)] :
-            models.Select(m => new Option(m.Label, m)).ToArray(), models.FirstOrDefault(m => m.Name == previous));
+            models.Select(m => new Option(ModelTitle(m), m)).ToArray(), models.FirstOrDefault(m => m.Name == previous));
         _status = models.Length == 0 ? "Set up a local model in Home → Models, then refresh here." : "";
     }
 
@@ -484,7 +487,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Set("Lines", _lines.Where(_ => _captions).Select(line => new Dictionary<string, object?>
         {
             ["Key"] = line.Id.ToString("N"), ["Text"] = line.Text, ["Side"] = line.User ? "Right" : "Left",
-            ["Name"] = line.User ? "You" : _selected?.Label ?? "Model"
+            ["Name"] = line.User ? "You" : ModelTitle(_selected)
         }).ToArray());
         Set("Empty", !_captions || _lines.Count == 0);
         Set("EmptyLabel", _captions ? "Your conversation will appear here." : "Captions are hidden.");
@@ -505,7 +508,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         var visual = chosen?.Supports(ToolCapability.Vision) == true && _call is ICallImageInput;
         var speech = Selected(_recognition) as SpeechModelInfo;
         Set("Title", live ? "A live conversation" : "Voice & Vision");
-        Set("Detail", live ? chosen?.Label + " · " + (_bindings.Get("Voice.Keep") is true ? "Transcript on" : "Transcript off")
+        Set("Detail", live ? ModelTitle(chosen) + " · " + (_bindings.Get("Voice.Keep") is true ? "Transcript on" : "Transcript off")
             : "Your model runs on this device.");
         Set("Live", live);
         Set("Setup", !live);
@@ -557,7 +560,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Set("StateNote", _recording ? "Finish speaking to send this recording for local transcription." :
             _call.IsScreenSharing && Live ? "Sharing your selected screen." :
             Paused ? "Resume when you’re ready." :
-            _call.State == CallState.Thinking ? (_elapsed >= 12 ? "Still waiting for " + _selected?.Label + ". Use Stop to interrupt." : "Waiting for " + _selected?.Label + ".") :
+            _call.State == CallState.Thinking ? (_elapsed >= 12 ? "Still waiting for " + ModelTitle(_selected) + ". Use Stop to interrupt." : "Waiting for " + ModelTitle(_selected) + ".") :
             _call.State == CallState.Transcribing ? "Recognising your words on this device." :
             Mic && _liveInput == CallInputMode.PushToTalk ? "Choose Push to talk when you’re ready." :
             "Type a message below.");

@@ -94,6 +94,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         if (composerView.Source is ChatSpaceComposerSource source)
         {
             source.SteeringTarget = WaitingParticipant;
+            source.Destination = ComposerDestination;
             source.OfferSteering = SteerWaitingParticipant;
         }
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
@@ -479,8 +480,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.send":
             case "chat.send-collaborative":
                 {
-                    // The main composer (Enter and arrow) and the roster action have
-                    // one delivery decision. Never treat an unconfirmed team as Single.
+                    // The composer and Enter have one delivery decision.
+                    // Never treat an unconfirmed team as Single.
                     var state = _controller.State;
                     if (ReviewDelivery(state, parameter, out var targets) is { } reason)
                     {
@@ -533,7 +534,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     }
                 })).GetTask()).ConfigureAwait(false);
                 break;
-            case "chat.add-model" or "chat.edit-model" or "chat.remove-model" or "chat.lead-model" or
+            case "chat.pick-assistant" or "chat.add-model" or "chat.edit-model" or "chat.remove-model" or "chat.lead-model" or
                 "chat.cancel-model" or "chat.apply-model" or "chat.discard-roster":
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
                     InvokeOriginalSource(() => EditInstance(command, parameter))).GetTask()).ConfigureAwait(false);

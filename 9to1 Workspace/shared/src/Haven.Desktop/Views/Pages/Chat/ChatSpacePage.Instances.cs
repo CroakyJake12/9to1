@@ -10,6 +10,8 @@ public sealed partial class ChatSpacePage
 {
     private readonly List<ChatModelInstance> _draftModels = [];
     private ModelEditor? _modelEditor;
+    private bool _choosingAssistant;
+    private bool EditingRosterEntry => _modelEditor is not null || _choosingAssistant;
 
     // The selector owns this exact ordered inventory until Apply. A
     // catalogue refresh cannot turn a held index into another route.
@@ -34,7 +36,8 @@ public sealed partial class ChatSpacePage
     private static readonly string[] PositionLabels = ["Worker", "Coordinator"];
 
     private static string ModelLabel(ChatSpaceModelChoice model) =>
-        $"{model.DisplayName} · {(model.ProviderIdentity?.IsLocal == true ? "Local" : "Cloud")}";
+        $"{HavenOS.Home.HomeModelLabels.Name(model.DisplayName, model.ProviderIdentity?.ModelId ?? model.Name)} · " +
+        (model.ProviderIdentity?.IsLocal == true ? "Local" : "Cloud");
 
     private static bool ExactRoute(ChatSpaceModelChoice row) =>
         row.ProviderIdentity is { } identity && row.Capabilities.Contains(ToolCapability.Text) &&
@@ -60,6 +63,7 @@ public sealed partial class ChatSpacePage
     private void RestoreModelDraft(AssistantTeam? team)
     {
         _modelEditor = null;
+        _choosingAssistant = false;
         _draftModels.Clear();
         if (team is not null) _draftModels.AddRange(team.ModelInstances);
     }
@@ -142,7 +146,23 @@ public sealed partial class ChatSpacePage
     private void EditInstance(string command, object? parameter)
     {
         Dispatcher.UIThread.VerifyAccess();
+        if (command == "chat.cancel-model")
+        {
+            _modelEditor = null;
+            _choosingAssistant = false;
+            _modeNotice = null;
+            _bindings.Refresh();
+            _composerView.RefreshSurface();
+            return;
+        }
         if (!CanEditModels) return;
+        if (parameter is EligibleChoiceItem choice)
+        {
+            if (!_eligibleChoices.Any(row => ReferenceEquals(row, choice)) || !choice.IsSelected) return;
+            if (command == "chat.lead-model" && _mode == ChatConversationMode.Swarm) SelectDraftLeader(choice.Id);
+            if (command == "chat.remove-model") ToggleDraftParticipant(choice.Id);
+            return;
+        }
         var member = parameter as ChatModelInstance;
         if (member is not null && !_draftModels.Any(current => ReferenceEquals(current, member))) return;
         _modeNotice = null;
@@ -152,7 +172,7 @@ public sealed partial class ChatSpacePage
             {
                 case "chat.add-model": StartModelEdit(null); break;
                 case "chat.edit-model" when member is not null: StartModelEdit(member); break;
-                case "chat.cancel-model": _modelEditor = null; break;
+                case "chat.pick-assistant": _choosingAssistant = true; break;
                 case "chat.apply-model" when _modelEditor is { } edit: ApplyModelEdit(edit); break;
                 case "chat.remove-model" when member is not null:
                     _draftModels.Remove(member);
@@ -200,17 +220,29 @@ public sealed partial class ChatSpacePage
         return true;
     }
 
+    private object[] DraftMembers()
+    {
+        var rows = new List<object>(_draftParticipantIds.Count);
+        foreach (var id in _draftParticipantIds.OrderByDescending(id => _mode == ChatConversationMode.Swarm && id == _draftLeaderId))
+        {
+            if (_draftModels.Find(item => item.ParticipantId == id) is { } model) rows.Add(model);
+            else if (_eligibleChoices.FirstOrDefault(item => item.Id == id) is { } assistant) rows.Add(assistant);
+        }
+        return rows.ToArray();
+    }
+
     private object? InstanceValue(string path) => path switch
     {
         "Instance.Visible" => _catalogueReader is not null && !_advancedEditorOpen && _mode != ChatConversationMode.SingleModel,
-        "Instance.Browsing" => _modelEditor is null,
+        "Instance.Browsing" => !EditingRosterEntry,
+        "Instance.CanCancel" => EditingRosterEntry,
+        "Instance.HasAssistants" => _eligibleChoices.Any(item => !item.IsSelected),
+        "Instance.HasModels" => _controller.State.Models.Any(ExactRoute),
         "Instance.Editing" => _modelEditor is not null,
         "Instance.New" => _modelEditor is { Original: null },
-        "Instance.CanRevert" => _modelEditor is null && _draftDirty && !_advancedEditorOpen,
+        "Instance.CanRevert" => !EditingRosterEntry && _draftDirty && !_advancedEditorOpen,
         "Instance.CanAdd" => CanEditModels && _draftModels.Count < ChatModelInstance.MaximumCount,
-        "Instance.Members" => _draftModels.ToArray(),
-        "Instance.Heading" => _draftModels.Count == 0 ? "Chat models" : $"Chat models ({_draftModels.Count})",
-        "Instance.EditorTitle" => _modelEditor?.Original is null ? "Add chat models" : "Edit " + _modelEditor.Original.Name,
+        "Instance.Members" => DraftMembers(),
         "Instance.Apply" => _modelEditor?.Original is null ? "Add to roster" : "Apply changes",
         "Instance.Routes" => _modelEditor?.Labels ?? Array.Empty<string>(),
         "Instance.Route" => _modelEditor?.Selected ?? -1,
@@ -227,6 +259,15 @@ public sealed partial class ChatSpacePage
         _ => null
     };
 
+    private string ModelDetails(ChatModelInstance item)
+    {
+        var model = FindRoute(_controller.State, item);
+        var title = model is null ? "Model unavailable" :
+            HavenOS.Home.HomeModelLabels.Name(model.DisplayName, item.Model.ModelId);
+        var role = item.Role is "Worker" or "Coordinator" or "Peer" ? "" : " · " + item.Role;
+        return title + role + (item.ToolsEnabled ? "" : " · No tools");
+    }
+
     private object? ModelMemberValue(ChatModelInstance member, string path)
     {
         if (!_draftModels.Any(item => ReferenceEquals(item, member))) return null;
@@ -235,8 +276,8 @@ public sealed partial class ChatSpacePage
         {
             "Id" => member.ParticipantId,
             "Name" => member.Name,
-            "Details" => $"{member.Role} · {EffortLabels[(int)member.Effort]}" + (member.ToolsEnabled ? "" : " · No tools"),
-            "Model" => FindRoute(_controller.State, member) is { } model ? ModelLabel(model) : "Model unavailable",
+            "Details" => ModelDetails(member),
+            "Editable" => true,
             "Lead" => lead,
             "LeadLabel" => lead ? "Coordinator" : "Set lead",
             "LeadName" => $"Make {member.Name} the coordinator",
