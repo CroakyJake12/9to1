@@ -125,7 +125,8 @@ public sealed partial class ChatSessionService
     }
 
     private async Task<OriginalChatQuestion?> CaptureTeamQuestionAsync(TeamExecution team, ChatToolSelection selection,
-        Guid operation, Guid reply, IReadOnlyList<OllamaToolDefinition> offered, GenerationOptions options, CancellationToken token)
+        Guid operation, Guid reply, IReadOnlyList<OllamaToolDefinition> offered, GenerationOptions options,
+        TeamParticipantDeadline deadline, CancellationToken token)
     {
         if (team.Turn.QuestionSurface is not { } surface || team.Policy is not { } policy ||
             team.Receipt is not { AttachmentIds.Count: 0 } receipt || receipt.Conversation.SpaceId != SpaceRegistry.ChatSpaceId ||
@@ -133,7 +134,7 @@ public sealed partial class ChatSessionService
             team.Branch is not IConversationPendingInput pending || remediations is null ||
             ollama is not IOriginalQuestionToolTransportSource transport || token.IsCancellationRequested ||
             options.OriginalPrivateContext is not null || offered.Count == 0) return null;
-        var owner = new TeamQuestionOwner(team.Sources, token);
+        var owner = new TeamQuestionOwner(team.Sources, token, deadline);
         var native = await owner.Read(() => surface.CaptureAsync(receipt, operation, reply, token), token).ConfigureAwait(false);
         if (native is null) return null;
         var question = new OriginalChatQuestion(safety, owner, receipt, team.Branch, pending, selection,

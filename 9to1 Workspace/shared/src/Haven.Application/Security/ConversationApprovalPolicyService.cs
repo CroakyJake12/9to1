@@ -67,9 +67,11 @@ public interface IConversationApprovalPolicyStore
 /// <summary>The admitted input and the real inline signal of a single pending
 /// Chat call. A saved blocker or a delegate alone cannot recreate this source.</summary>
 internal sealed class OriginalChatApprovalSource(Func<RemediationRequest, bool> publish,
-    IConversationAdmittedChatInputInvocation branch, Guid branchId, ChatMessage input, Func<CancellationToken, Task> check, SemaphoreSlim? gate = null)
+    IConversationAdmittedChatInputInvocation branch, Guid branchId, ChatMessage input, Func<CancellationToken, Task> check,
+    SemaphoreSlim? gate = null, TeamParticipantDeadline? deadline = null)
 {
     internal SemaphoreSlim? Gate => gate;
+    internal TimeSpan RemainingApprovalTime(TimeSpan maximum) => deadline?.Remaining(maximum) ?? maximum;
     internal Guid BranchId => branchId;
     internal bool Publish(RemediationRequest request) => publish(request);
 

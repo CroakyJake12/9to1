@@ -180,16 +180,18 @@ public sealed class RemediationCoordinator(
                 || await validateOriginalOwner(originalBranch, input, token).ConfigureAwait(false) != OriginalUserChoiceAdmission.Current
                 || token.IsCancellationRequested || Volatile.Read(ref _disposed) == 1)
                 return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
-            // Local edits never call RecordInteractionAsync. Give the original
-            // question its full fixed window, including time spent publishing.
+            // The user cannot extend a participant's remaining time by
+            // editing the answer. Include time spent publishing the card.
             var issuedTimestamp = _time.GetTimestamp();
             var now = _time.GetUtcNow();
             var idle = RecoveryPolicyDefaults.InitialUserInteractionTimeout;
             var maximum = RecoveryPolicyDefaults.MaximumInteractiveWait;
+            var remaining = originalOwner.RemainingQuestionTime(maximum);
+            if (remaining <= TimeSpan.Zero) return OriginalUserChoiceIssueOutcome.RefusedBeforeCommit();
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.UserChoice,
                 "Answer requested", "The original Chat turn needs clarification. Answer in its live Chat card. Do not enter secrets.",
                 "conversation-user-choice", "Conversation question", null, [], [], RemediationSensitivity.Normal,
-                false, true, idle, maximum, RemediationState.Waiting, now, now, now + maximum)
+                false, true, idle, maximum, RemediationState.Waiting, now, now, now + remaining)
             {
                 UserChoiceOrigin = new(SpaceRegistry.ChatSpaceId, conversation.Id, input.BranchId, input.TurnId,
                     message.Id, assistantMessageId)
@@ -588,12 +590,21 @@ public sealed class RemediationCoordinator(
         var now = _time.GetUtcNow();
         // The monotonic timer also bounds a backwards wall-clock change. It
         // ends the wait only, never an already admitted tool's own lifetime.
-        using var deadline = new CancellationTokenSource(maximum, _time);
+        var remaining = source.RemainingApprovalTime(maximum);
+        if (remaining <= TimeSpan.Zero)
+        {
+            permit.Refuse("The assistant's time limit was reached. The tool did not run.");
+            return;
+        }
+        var expires = now + remaining;
+        using var deadline = new CancellationTokenSource(remaining, _time);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(permit.Token, deadline.Token);
         var waiting = request with
         {
-            CreatedAt = now, LastActivityAt = now, MaximumWait = maximum, ExpiresAt = now + maximum,
-            Explanation = request.Explanation + $" You have up to {maximum.TotalMinutes:0} minutes to respond.",
+            CreatedAt = now, LastActivityAt = now, MaximumWait = maximum, ExpiresAt = expires,
+            Explanation = request.Explanation + (remaining < maximum
+                ? $" Respond by {expires.ToLocalTime():HH:mm:ss} before the assistant's time runs out."
+                : $" You have up to {maximum.TotalMinutes:0} minutes to respond."),
             AllowedActions = Array.AsReadOnly(request.AllowedActions.ToArray())
         };
         Validate(waiting);

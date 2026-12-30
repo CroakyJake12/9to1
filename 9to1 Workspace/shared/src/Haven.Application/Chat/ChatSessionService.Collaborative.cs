@@ -36,13 +36,12 @@ public sealed record CollaborativeProcedureOutcome(
 
 /// <summary>Canonical Chat/Spaces integration for <see cref="CollaborativeConversation"/>
 /// (Multi-Agent Chat and persistent Assistant Teams). The coordinator owns routing, scope and
-/// visibility; this service owns execution through the SAME ollama client and conversation
+/// visibility. This service uses the same Dulche route and conversation
 /// repository as ordinary chat, persisting every committed message in turn order with its
 /// immutable participant attribution. Each participant's model request is built only from its
 /// eligible shared context plus its own private notes — directed messages for other
-/// participants and other participants' private notes never enter it. Participant sends are
-/// serialised through one gate because this service instance carries single-execution state,
-/// even though the coordinator dispatches recipients in parallel.
+/// participants and other participants' private notes never enter it. Participants have
+/// independent action budgets. They share one visible decision card per turn.
 ///
 /// Tool execution: when the caller supplies tool context (a workspace root and/or selected
 /// capabilities and/or a non-empty conversation grant), the offered definitions come from the
@@ -69,8 +68,7 @@ public sealed record CollaborativeProcedureOutcome(
 /// when a step does not complete.</summary>
 public sealed partial class ChatSessionService
 {
-    /// <summary>Maximum number of collaborative team participants executed concurrently in a single turn
-    /// (matches dual-GPU 16+16 local swarm capacity).</summary>
+    /// <summary>Turn concurrency ceiling. The shared scheduler still owns device allocation.</summary>
     public const int DefaultMaxConcurrentCollaborativeParticipants = 32;
     private sealed class CollaborativeToolContext : IDisposable
     {
@@ -193,9 +191,7 @@ public sealed partial class ChatSessionService
             isUser ? null : routedModel, metadataObject.ToJsonString(), DateTimeOffset.UtcNow);
     }
 
-    /// <summary>Runs one participant (text or tool loop). Caller owns serialisation: this
-    /// service instance carries single-execution state, so concurrent participant runs must
-    /// be gated by the caller (the turn gate in <see cref="SendCollaborativeAsync"/>).
+    /// <summary>Runs one participant under the caller's concurrency limit.
     /// Relevance gating happens first: when the trigger message is in the participant's
     /// eligible context and <see cref="CollaborativeRelevanceClassifier"/> classifies it
     /// irrelevant for this participant, the run declines without any model call.</summary>
@@ -203,7 +199,7 @@ public sealed partial class ChatSessionService
         Conversation conversation, CollaborativeConversation collaboration,
         ModelDescriptor model, EffortLevel effort, GenerationOptions? generationOptions,
         CollaborativeToolContext toolContext, CollaborativeRunRequest request,
-        List<ToolActivity> activities, CancellationToken token)
+        List<ToolActivity> activities, CancellationToken token, TeamParticipantDeadline? leadDeadline = null)
     {
         var participant = collaboration.Participants.Single(
             item => item.ParticipantId == request.ParticipantId);
@@ -218,6 +214,7 @@ public sealed partial class ChatSessionService
         var visible = team is not null && request.TaskId is null;
         var replyId = visible ? team!.ReplyId(request.ParticipantId) : Guid.Empty;
         var system = new StringBuilder(participant.Instructions);
+        TeamParticipantDeadline? participantDeadline = null;
         using var timeout = route is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token);
         if (route is not null)
         {
@@ -226,7 +223,9 @@ public sealed partial class ChatSessionService
             effort = route.Profile.Effort;
             var interval = route.Profile.TimeLimit ?? TimeSpan.FromMinutes(5);
             if (interval <= TimeSpan.Zero) throw new InvalidOperationException("This assistant has no remaining time.");
-            timeout!.CancelAfter(interval < TimeSpan.FromMinutes(5) ? interval : TimeSpan.FromMinutes(5));
+            var duration = interval < TimeSpan.FromMinutes(5) ? interval : TimeSpan.FromMinutes(5);
+            participantDeadline = new(duration, leadDeadline);
+            timeout!.CancelAfter(duration);
             token = timeout.Token;
             await team!.ValidateAsync(token).ConfigureAwait(false);
         }
@@ -344,7 +343,7 @@ public sealed partial class ChatSessionService
             var question = visible && team is not null && selection is not null && generationOptions is not null &&
                 callBudget.Remaining >= 2 && route?.Profile.Approval != ConversationApprovalLevel.BlockAllActions
                 ? await CaptureTeamQuestionAsync(team, selection, participantOperationId, replyId, offeredTools,
-                    generationOptions, turnToken).ConfigureAwait(false) : null;
+                    generationOptions, participantDeadline!, turnToken).ConfigureAwait(false) : null;
 
             async Task<ToolReply> GenerateAsync(ToolLoop dialogue)
             {
@@ -382,7 +381,7 @@ public sealed partial class ChatSessionService
                     execution?.Update(ChatExecutionStage.RunningTool);
                     return call.Name == DelegateTaskName && team is not null && request.TaskId is null
                         ? DelegateAsync(team, parentContext, route!, request, actual!, call,
-                            participantOperationId, replyId, execution!, current)
+                            participantOperationId, replyId, execution!, participantDeadline!, current)
                         : ExecuteToolAsync(call, offeredTools, actual, participantOperationId, signals.Activity, current);
                 },
                 Checkpoint = async item =>
@@ -460,7 +459,7 @@ public sealed partial class ChatSessionService
                             team.Policy is { } space && SpaceRequestPolicyConstraints.RequiresWebApproval(space.Snapshot, runtime, call.Name);
                         approval = await policies.AcquireForDispatchAsync(conversation, call, runtime, participantOperationId,
                             invocationId, $"{participant.DisplayName} — {DescribeTool(call)}", turnToken,
-                            null, ask, team.ApprovalSource(ownerId, execution!, ValidateActorAsync))
+                            null, ask, team.ApprovalSource(ownerId, execution!, participantDeadline!, ValidateActorAsync))
                             .ConfigureAwait(false);
                     }
                     if (!approval.Allowed)
@@ -692,7 +691,7 @@ public sealed partial class ChatSessionService
         Conversation conversation, CollaborativeConversation collaboration, string taskId, string participantId,
         ModelDescriptor model, EffortLevel effort, IReadOnlySet<string>? conversationToolGrant,
         GenerationOptions? generationOptions, CollaborativeToolContext toolContext, CancellationToken cancellationToken,
-        ChatAssignment? authorization)
+        ChatAssignment? authorization, TeamParticipantDeadline? leadDeadline = null)
     {
         var team = toolContext.Team;
         if ((team is null) != (authorization is null) || authorization is not null &&
@@ -707,7 +706,7 @@ public sealed partial class ChatSessionService
         var activities = new List<ToolActivity>();
         var (text, _) = await RunCollaborativeParticipantAsync(
             conversation, collaboration, model, effort, generationOptions,
-            toolContext, request, activities, cancellationToken).ConfigureAwait(false);
+            toolContext, request, activities, cancellationToken, leadDeadline).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (team is not null)
         {

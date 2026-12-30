@@ -161,8 +161,10 @@ internal sealed class OriginalUserChoice
         if (elapsed >= TimeSpan.Zero && elapsed < Request.MaximumWait && Request.ExpiresAt is { } deadline)
         {
             var untilDeadline = deadline - clock.GetUtcNow();
-            var budget = Request.MaximumWait - elapsed;
-            if (untilDeadline > TimeSpan.Zero) return untilDeadline < budget ? untilDeadline : budget;
+            var issued = deadline - Request.CreatedAt;
+            var budget = (issued < Request.MaximumWait ? issued : Request.MaximumWait) - elapsed;
+            if (budget > TimeSpan.Zero && untilDeadline > TimeSpan.Zero)
+                return untilDeadline < budget ? untilDeadline : budget;
         }
         // Once observed, expiry cannot be undone by setting the clock back.
         Interlocked.Exchange(ref _deadlineReached, 1);

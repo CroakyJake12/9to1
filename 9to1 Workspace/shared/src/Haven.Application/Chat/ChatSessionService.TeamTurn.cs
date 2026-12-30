@@ -188,13 +188,13 @@ public sealed partial class ChatSessionService
         internal SemaphoreSlim ApprovalGate { get; } = new(1, 1);
 
         internal OriginalChatApprovalSource ApprovalSource(Guid replyId, ChatExecutionTracker execution,
-            Func<CancellationToken, Task> validate) => new(prompt =>
+            TeamParticipantDeadline deadline, Func<CancellationToken, Task> validate) => new(prompt =>
         {
             if (Turn.Progress is null) return false;
             execution.Update(ChatExecutionStage.WaitingForApproval);
             Turn.Progress.Report(ChatStreamEvent.PermissionRequired(replyId, prompt));
             return true;
-        }, Branch, Turn.Coordination.BranchId, Input, validate, ApprovalGate);
+        }, Branch, Turn.Coordination.BranchId, Input, validate, ApprovalGate, deadline);
 
         // A participant can answer the user and separately execute an approved
         // assignment. A coordinator message ID is only unique within this turn.

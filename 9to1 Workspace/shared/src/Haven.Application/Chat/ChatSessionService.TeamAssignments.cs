@@ -8,7 +8,8 @@ public sealed partial class ChatSessionService
 {
     private async Task<WorkspaceToolResult> DelegateAsync(TeamExecution team, CollaborativeToolContext context,
         MemberRoute lead, CollaborativeRunRequest request, ProviderModelDescriptor actual, OllamaToolCall call,
-        Guid operationId, Guid replyId, ChatExecutionTracker execution, CancellationToken token)
+        Guid operationId, Guid replyId, ChatExecutionTracker execution, TeamParticipantDeadline leadDeadline,
+        CancellationToken token)
     {
         var watch = Stopwatch.StartNew();
         var id = Guid.NewGuid();
@@ -41,7 +42,7 @@ public sealed partial class ChatSessionService
         await safety.EnsureMayActAsync(source.Conversation.Id, "chat.team.assign", token).ConfigureAwait(false);
         var permit = await policies.AcquireForDispatchAsync(source.Conversation, call, ToolRuntimeKind.Assignment,
                 operationId, id, disclosure, token,
-                null, true, team.ApprovalSource(replyId, execution, async ct =>
+                null, true, team.ApprovalSource(replyId, execution, leadDeadline, async ct =>
                 {
                     await team.ValidateAsync(ct).ConfigureAwait(false);
                     await safety.EnsureMayActAsync(source.Conversation.Id, "chat.team.assign", ct).ConfigureAwait(false);
@@ -71,7 +72,7 @@ public sealed partial class ChatSessionService
             {
                 outcome = await ExecuteAssignmentCoreAsync(source.Conversation, roster, authorization.TaskId, workerId,
                     worker.Model, worker.Profile.Effort, context.ConversationGrant, worker.Options, context, lifetime,
-                    authorization).ConfigureAwait(false);
+                    authorization, leadDeadline).ConfigureAwait(false);
             }
             catch (Exception failure)
             {

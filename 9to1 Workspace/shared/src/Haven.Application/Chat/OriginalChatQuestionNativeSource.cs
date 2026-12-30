@@ -74,6 +74,7 @@ internal sealed class OrdinaryQuestionSurface(IOriginalChatQuestionNativeSource 
 
 internal interface IQuestionTurnOwner
 {
+    TimeSpan RemainingQuestionTime(TimeSpan maximum) => maximum;
     bool OwnsOriginalQuestionToken(CancellationToken token);
     Task<T> CaptureQuestionDecision<T>(Func<Task<T>> factory, Action<Task<T>> acquired);
     Task<T> Read<T>(Func<Task<T>> factory, CancellationToken token);
@@ -82,8 +83,10 @@ internal interface IQuestionTurnOwner
     Task CleanupOriginalQuestionAsync(Func<Task> factory);
 }
 
-internal sealed class TeamQuestionOwner(CloudflareOriginalTaskLedger ledger, CancellationToken turn) : IQuestionTurnOwner
+internal sealed class TeamQuestionOwner(CloudflareOriginalTaskLedger ledger, CancellationToken turn,
+    TeamParticipantDeadline deadline) : IQuestionTurnOwner
 {
+    public TimeSpan RemainingQuestionTime(TimeSpan maximum) => deadline.Remaining(maximum);
     public bool OwnsOriginalQuestionToken(CancellationToken token) => turn.CanBeCanceled && turn == token;
     public Task<T> CaptureQuestionDecision<T>(Func<Task<T>> factory, Action<Task<T>> acquired) =>
         ledger.Invoke(() =>
