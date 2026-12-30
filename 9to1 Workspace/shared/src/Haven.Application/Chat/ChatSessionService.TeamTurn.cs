@@ -295,14 +295,17 @@ public sealed partial class ChatSessionService
         internal async Task<MemberRoute> ResolveMemberAsync(string participantId)
         {
             var route = Route(participantId);
-            if (owner._modelPreferences is not { } reader || route.Model.ProviderIdentity is not { } identity) return route;
+            MemberRoute Bounded(GenerationOptions current) => route with
+                { Options = ChatModelPreferences.ConstrainWindow(route.Model, route.Profile.Effort, current) };
+            if (owner._modelPreferences is not { } reader || route.Model.ProviderIdentity is not { } identity)
+                return Bounded(route.Options);
             // All participants sharing a model use one authenticated observation
             // for this user input. Never capture another member's shorter timer.
             var pending = _profiles.GetOrAdd(identity, _ => new Lazy<Task<ChatModelPreferences?>>(() =>
                 sources.Invoke(() => reader.ReadForChatAsync(route.Model, roster.Capabilities?.Actor.ProfileId,
                     commands.Lifetime)))).Value;
             var profile = await sources.AwaitAsync(pending).ConfigureAwait(false);
-            return profile is null ? route : route with { Options = profile.Apply(route.Model, route.Options) };
+            return Bounded(profile?.Apply(route.Model, route.Options) ?? route.Options);
         }
 
         internal MemberRoute Route(string participantId)

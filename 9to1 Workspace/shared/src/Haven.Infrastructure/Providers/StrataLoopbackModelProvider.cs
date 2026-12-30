@@ -196,13 +196,14 @@ public sealed class StrataLoopbackModelProvider(
             : "Strata did not return the exact tool-call probe, or its service/model changed. Tools remain unavailable.", Stopwatch.GetElapsedTime(started), DateTimeOffset.UtcNow);
     }
 
-    protected override object BuildChatPayload(OllamaChatRequest request, bool stream) => Bounded(base.BuildChatPayload(request, stream));
-    protected override object BuildToolPayload(OllamaToolRequest request) => Bounded(base.BuildToolPayload(request));
-    private static object Bounded(object payload)
+    protected override object BuildChatPayload(OllamaChatRequest request, bool stream) =>
+        Bounded(base.BuildChatPayload(request, stream), request.Options);
+    protected override object BuildToolPayload(OllamaToolRequest request) =>
+        Bounded(base.BuildToolPayload(request), request.Options);
+    private static object Bounded(object payload, GenerationOptions? options)
     {
         var value = JsonSerializer.SerializeToElement(payload, ProviderHttp.Json).EnumerateObject().ToDictionary(x => x.Name, x => (object?)x.Value.Clone());
-        if (!value.TryGetValue("max_tokens", out var existing) || existing is not JsonElement el || el.ValueKind != JsonValueKind.Number || !el.TryGetInt32(out var n) || n <= 0)
-            value["max_tokens"] = 8192;
+        value["max_tokens"] = GenerationOptions.ResolveOutputBudget(options, 8192);
         if (!value.ContainsKey("reasoning_effort"))
             value["reasoning_effort"] = "none";
         return value;

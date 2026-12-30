@@ -16,6 +16,18 @@ public sealed record ChatModelPreferences(ModelProviderIdentity Identity, int? C
         return model.ReportedContextWindow is > 0 and var window ? Math.Min(requested, window) : requested;
     }
 
+    // Share the real adapter's allocation before capturing Space sources,
+    // selecting history, estimating tokens or offering schemas to a model.
+    internal static GenerationOptions ConstrainWindow(ModelDescriptor model, EffortLevel effort, GenerationOptions current)
+    {
+        if (current.ContextLimit <= 0) throw new InvalidOperationException("Choose a positive context limit.");
+        var limit = model.ReportedContextWindow is > 0 and var reported
+            ? Math.Min(current.ContextLimit, reported) : current.ContextLimit;
+        if (model.Evidence?.UsesEffortContext == true)
+            limit = LocalInferenceRuntimeProfile.Create(effort, limit).ContextLimit;
+        return limit == current.ContextLimit ? current : current with { ContextLimit = limit };
+    }
+
     internal GenerationOptions Apply(ModelDescriptor model, GenerationOptions current)
     {
         if (OutputLimit is <= 0 or > 1_000_000 || Temperature is { } t && (!double.IsFinite(t) || t is < 0 or > 2) ||

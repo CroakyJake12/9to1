@@ -321,8 +321,8 @@ public sealed class GeminiModelProvider(
             ["generationConfig"] = new
             {
                 temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-                maxOutputTokens = request.Options?.OutputTokenLimit is > 0 and var limit ? limit :
-                    Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536)
+                maxOutputTokens = GenerationOptions.ResolveOutputBudget(request.Options,
+                    Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536))
             }
         };
         if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
@@ -342,8 +342,8 @@ public sealed class GeminiModelProvider(
             ["generationConfig"] = new
             {
                 temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-                maxOutputTokens = request.Options?.OutputTokenLimit is > 0 and var limit ? limit :
-                    Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536)
+                maxOutputTokens = GenerationOptions.ResolveOutputBudget(request.Options,
+                    Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536))
             },
             ["tools"] = new[]
             {

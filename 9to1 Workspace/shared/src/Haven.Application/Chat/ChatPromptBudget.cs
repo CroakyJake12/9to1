@@ -75,7 +75,12 @@ internal sealed class ChatPromptBudget
         if (input >= _limit)
             throw new InvalidOperationException("The current model cannot fit the active input and requirements. Review the context limit.");
         var room = (int)(_limit - input);
-        return options?.OutputTokenLimit > room ? options with { OutputTokenLimit = room } : options;
+        options ??= new GenerationOptions(ContextLimit: _limit);
+        return options with
+        {
+            OutputTokenLimit = options.OutputTokenLimit > room ? room : options.OutputTokenLimit,
+            RemainingOutputWindow = room
+        };
     }
 
     internal IReadOnlyList<string> AnsweredQuestions => _questions;

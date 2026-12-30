@@ -35,6 +35,7 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
         int? Loaded = null, int? Trained = null)
     {
         public bool CanRequestRepetitionPenalty { get; init; }
+        public bool UsesEffortContext { get; init; }
     }
     private sealed class Reading
     {
@@ -162,6 +163,7 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             {
                 Route = route, DetectedTools = detectedTools, DetectedVision = detectedVision,
                 CanRequestRepetitionPenalty = report.CanRequestRepetitionPenalty,
+                UsesEffortContext = report.UsesEffortContext,
                 DetectedToolSource = reportedToolSource, DetectedVisionSource = reportedVisionSource
             }
         };
@@ -229,19 +231,30 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             // model response is inconclusive and cannot opt a route into tools.
             var body = await ProviderStreamDeadline.ReadBoundedBodyAsync(response.Content, token).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.TryGetProperty("error", out _) ||
-                doc.RootElement.TryGetProperty("model", out var returnedModel) &&
-                (returnedModel.ValueKind != JsonValueKind.String || !returnedModel.ValueEquals(model))) return null;
-            return doc.RootElement.TryGetProperty("choices", out var choices) &&
-                choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() == 1 &&
-                choices[0].ValueKind == JsonValueKind.Object && choices[0].TryGetProperty("message", out var message) &&
-                message.ValueKind == JsonValueKind.Object ? true : null;
+            return AcceptsFormat(doc.RootElement, model);
         }
         if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)) return null;
         var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, token).ConfigureAwait(false);
         ObserveLimit(provider, endpoint, model, detail);
         return detail.Contains("tool", StringComparison.OrdinalIgnoreCase) || detail.Contains("function", StringComparison.OrdinalIgnoreCase)
             ? false : null;
+    }
+
+    // Both the owned Unix-socket adapter and compatible HTTP adapters
+    // must see a single ordinary model response to infer schema acceptance.
+    internal static bool? AcceptsFormat(JsonElement frame, string model)
+    {
+        if (frame.ValueKind != JsonValueKind.Object || frame.TryGetProperty("error", out _) ||
+            frame.TryGetProperty("model", out var returned) &&
+                (returned.ValueKind != JsonValueKind.String || !returned.ValueEquals(model)) ||
+            !frame.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
+            choices.GetArrayLength() != 1 || choices[0].ValueKind != JsonValueKind.Object ||
+            !choices[0].TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
+            !message.TryGetProperty("role", out var role) || role.ValueKind != JsonValueKind.String ||
+            !role.ValueEquals("assistant") || message.TryGetProperty("error", out _) ||
+            System.Text.Encoding.UTF8.GetByteCount(frame.GetRawText()) > 16 * 1024)
+            return null;
+        return true;
     }
 
     public static Report RuntimeReport(JsonElement properties, JsonElement slots, string model, bool soleModel)

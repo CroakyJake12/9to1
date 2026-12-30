@@ -19,7 +19,8 @@ public sealed record LocalInferenceRuntimeProfile(
         EffortLevel effort,
         int requestedContextLimit)
     {
-        var requested = Math.Clamp(requestedContextLimit, 2048, 262_144);
+        // Never raise a smaller positive user or measured context limit.
+        var requested = requestedContextLimit > 0 ? Math.Min(requestedContextLimit, 262_144) : 2048;
 
         return effort switch
         {

@@ -362,7 +362,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             { throw new TimeoutException("The local model stopped sending data."); }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             { token.ThrowIfCancellationRequested(); throw; }
-            if (line is null) throw new InvalidDataException("The original local stream ended before its required [DONE] terminal; shown output remains accepted.");
+            if (line is null) throw new EndOfStreamException("The local model disconnected before confirming completion.");
             if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             var data = line[5..].Trim();
             if (data == "[DONE]") return;
@@ -416,8 +416,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
                 {
                     var result = await CompleteWireAsync(DulcheCapabilityResolver.ProbePayload(_options.ModelAlias!), ct)
                         .ConfigureAwait(false);
-                    return result.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array
-                        && choices.GetArrayLength() > 0 ? true : null;
+                    return DulcheCapabilityResolver.AcceptsFormat(result, _options.ModelAlias!);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
                 {

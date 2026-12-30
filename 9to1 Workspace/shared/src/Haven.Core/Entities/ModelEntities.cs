@@ -27,6 +27,8 @@ public sealed record ModelCapabilityEvidence(
     public ModelRuntimeAssignment? Assignment { get; init; }
     /// <summary>True only for an adapter that can encode the numeric setting.</summary>
     public bool CanRequestRepetitionPenalty { get; init; }
+    /// <summary>The adapter encodes a context allocation from the shared local effort profile.</summary>
+    public bool UsesEffortContext { get; init; }
     public bool? DetectedTools { get; init; }
     public bool? DetectedVision { get; init; }
     public ModelEvidenceSource DetectedToolSource { get; init; }

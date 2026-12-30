@@ -300,8 +300,8 @@ public sealed class AnthropicModelProvider(
     private static object BuildPayload(OllamaChatRequest request, bool stream) => new
     {
         model = request.Model,
-        max_tokens = request.Options?.OutputTokenLimit is > 0 and var limit ? Math.Min(limit, 32768) :
-            Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 32768),
+        max_tokens = GenerationOptions.ResolveOutputBudget(request.Options,
+            Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 32768), 32768),
         system = request.SystemPrompt,
         messages = request.Messages.Where(message => message.Role is "user" or "assistant").Select(ToMessage),
         temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 1),
@@ -314,8 +314,8 @@ public sealed class AnthropicModelProvider(
     private static object BuildToolPayload(OllamaToolRequest request) => new
     {
         model = request.Model,
-        max_tokens = request.Options?.OutputTokenLimit is > 0 and var limit ? Math.Min(limit, 32768) :
-            Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 32768),
+        max_tokens = GenerationOptions.ResolveOutputBudget(request.Options,
+            Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 32768), 32768),
         system = ProviderHttp.ToolSystemPrompt(request),
         messages = BuildToolMessages(request.Messages),
         tools = request.Tools.Select(tool => new { name = tool.Name, description = tool.Description, input_schema = ProviderHttp.ConvertToolSchema(tool) }),

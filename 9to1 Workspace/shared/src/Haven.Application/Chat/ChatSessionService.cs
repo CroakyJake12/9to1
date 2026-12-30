@@ -792,6 +792,9 @@ public sealed partial class ChatSessionService(
             if (profileSettings is not null)
                 generationOptions = profileSettings.Apply(model, generationOptions ?? new GenerationOptions());
         }
+        if (!canonicalIntent && ordinaryOriginal is not null && generationOptions is not null &&
+            conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat })
+            generationOptions = ChatModelPreferences.ConstrainWindow(model, effort, generationOptions);
         // This is Space-scoped memory. It never opts the conversation into
         // global Learn Me or the independent Assistant memory source.
         var offerChatMemory = !canonicalIntent && ordinaryOriginal != null && existingUserInput == null &&
@@ -2458,6 +2461,7 @@ public sealed partial class ChatSessionService(
                     if (originalQuestion is not null && !await originalQuestion.CanRetainOriginalOfferAsync(originalRequest).ConfigureAwait(false))
                     {
                         originalRequest = ordinaryToolRequest with { OriginalQuestionContinuation = originalRequest.OriginalQuestionContinuation };
+                        if (compact) originalRequest = budget.FitRequest(originalRequest);
                         await CaptureOriginalToolsAsync(originalRequest, actualInventory, cancellationToken).ConfigureAwait(false);
                     }
                     // An already received answer is not replayed or handed to a

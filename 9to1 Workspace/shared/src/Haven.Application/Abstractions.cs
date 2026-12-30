@@ -296,6 +296,17 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? OutputTokenLimit { get; init; }
 
+    // Live envelope only. Keep a provider's implicit output allocation within
+    // this exact prompt's remaining room without persisting it as a preference.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? RemainingOutputWindow { get; internal init; }
+
+    public static int ResolveOutputBudget(GenerationOptions? options, int fallback, int ceiling = int.MaxValue)
+    {
+        var requested = options?.OutputTokenLimit is > 0 and var limit ? limit : fallback;
+        return Math.Min(requested, Math.Min(ceiling, options?.RemainingOutputWindow ?? int.MaxValue));
+    }
+
     // Live host checks only. A captured profile ID never supplies authority.
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ExpectedModelProfile { get; init; }

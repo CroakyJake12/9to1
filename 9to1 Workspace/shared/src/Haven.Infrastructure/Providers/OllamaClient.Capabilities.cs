@@ -44,7 +44,7 @@ public sealed partial class OllamaClient
             // No speculative model starts during discovery. Only consider a
             // one-token probe for a resident model with unknown tool support.
             result[index] = await _capabilities.ResolveAsync("ollama", httpClient.BaseAddress!.AbsoluteUri, descriptor,
-                reported with { CanRequestRepetitionPenalty = true }, true, reported.Loaded.HasValue
+                reported with { CanRequestRepetitionPenalty = true, UsesEffortContext = true }, true, reported.Loaded.HasValue
                     ? probe => _capabilities.ProbeAsync(httpClient, "ollama", name, probe, "v1/chat/completions")
                     : null, ct, choices: choices).ConfigureAwait(false);
         }).ConfigureAwait(false);
