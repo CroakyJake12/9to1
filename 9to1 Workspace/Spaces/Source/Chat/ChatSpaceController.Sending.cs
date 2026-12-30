@@ -642,18 +642,18 @@ public sealed partial class ChatSpaceController
         {
             if (!queue.AcceptProgress || state.Conversation is not { } conversation) return state;
             var overlay = queue.Overlay;
-            if (submission.Team is { } roster && value.Steering is { } participant &&
-                participant.Reply == value.MessageId && participant.Operation == value.ProgressOperation &&
-                participant.Conversation == conversation.Id && participant.Branch == conversation.CurrentBranchId &&
-                roster.Coordination.BranchId == participant.Branch &&
-                overlay.TryGetValue(participant.Input, out var inputRow) && inputRow.Role == MessageRole.User &&
-                overlay.TryGetValue(participant.Reply, out var replyRow) && replyRow.IsStreaming &&
-                replyRow.Progress.LiveOperation == participant.Operation)
+            if (submission.Team is { } roster && value.Steering is { } steeringTurn &&
+                steeringTurn.Reply == value.MessageId && steeringTurn.Operation == value.ProgressOperation &&
+                steeringTurn.Conversation == conversation.Id && steeringTurn.Branch == conversation.CurrentBranchId &&
+                roster.Coordination.BranchId == steeringTurn.Branch &&
+                overlay.TryGetValue(steeringTurn.Input, out var inputRow) && inputRow.Role == MessageRole.User &&
+                overlay.TryGetValue(steeringTurn.Reply, out var replyRow) && replyRow.IsStreaming &&
+                replyRow.Progress.LiveOperation == steeringTurn.Operation)
             {
                 if (value.Kind == ChatStreamEventKind.StageChanged)
-                    queue.Participants[participant.Reply] = participant;
+                    queue.Participants[steeringTurn.Reply] = steeringTurn;
                 if (value.Kind == ChatStreamEventKind.SteeringAccepted && queue.Steering is { } pendingSteer &&
-                    ReferenceEquals(pendingSteer.Turn, participant) && value.SteeringReceipt == pendingSteer.Receipt)
+                    ReferenceEquals(pendingSteer.Turn, steeringTurn) && value.SteeringReceipt == pendingSteer.Receipt)
                 {
                     queue.Steering = null;
                     // The model, not the click, accepted this text. Never

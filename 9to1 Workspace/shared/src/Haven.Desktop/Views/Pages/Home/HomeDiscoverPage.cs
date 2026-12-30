@@ -251,7 +251,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             foreach (var model in _catalogueModels.Where(model => selected.Contains(model.Identity.StableKey)))
                 _models.SelectedItems?.Add(model);
             var offline = page.Providers.Where(provider => provider.ErrorMessage is not null)
-                .Select(provider => provider.DisplayName).Distinct(StringComparer.Ordinal).ToArray();
+                .Select(provider => ShowDiagnostics ? provider.ProviderId : HomeModelLabels.Provider(provider.DisplayName))
+                .Distinct(StringComparer.Ordinal).ToArray();
             var problem = offline.Length > 0 ? "Unavailable providers · " + string.Join(", ", offline) : "";
             SetDiscoverValue(_status, "Text", _observedModelCount <= MaximumObservedModels ? problem :
                 $"Showing up to {MaximumObservedModels} of {_observedModelCount} models. Narrow your search and refresh.\n" + problem);

@@ -15,6 +15,7 @@ public static class HomeModelLabels
     public static string Provider(string provider) => provider switch
     {
         "dulche-local" => "This device",
+        "strata-local" => "Strata",
         "hf" => "Hugging Face",
         _ => provider
     };

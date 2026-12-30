@@ -548,7 +548,7 @@
                 <Button id="settings-model-participant" Action="ToggleCompactParticipant" AccessibleName="{Binding CompactParticipantDisclosureName}" HorizontalContentAlignment="Stretch"
                         Background="Transparent" Padding="8 6" MinHeight="34" CornerRadius="10" BorderWidth="0">
                   <Container Type="Grid" ColumnSizes="1fr 1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
-                    <Text Text="Default assistant" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Text id="settings-model-default-assistant" Text="Default assistant" FontWeight="650" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
                     <Text id="settings-model-participant-value" Column="1" Text="{Binding CompactParticipantName}" Foreground="{Resource CuiTextSoftBrush}" FontWeight="650" FontSize="14" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" />
                     <Image id="settings-model-participant-chevron" Column="2" Source="{Binding CompactParticipantChevron}" Width="16" Height="16" VerticalAlignment="Center" />
                   </Container>
@@ -675,7 +675,7 @@
                                BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                       <Container Type="Vertical Stack" CellGap="5">
                         <Text Text="{Binding model.DisplayName}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
-                        <Text Text="{Binding model.CatalogueFacts}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                        <Text id="model-catalogue-facts" Text="{Binding model.CatalogueFacts}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
                         <Text Text="{Binding model.Capabilities}" IsVisible="{Binding model.HasCapabilities}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
                         <Container Type="Vertical Stack" CellGap="3" IsVisible="{Binding ModelDiagnostics, fallback=false}">
                           <Text Text="{Binding model.DiagnosticIdentity}" FontSize="12" TextWrapping="Wrap" />
