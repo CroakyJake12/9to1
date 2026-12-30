@@ -181,24 +181,10 @@
         </If>
       </Container>
       </If>
-      <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.Draft}"
+      <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.EditorText, mode=TwoWay, type=string}"
              IsEnabled="{Binding Composer.CanEditDraft}"
              placeholdertext="{Binding Composer.Placeholder}" embedded-input="true" BorderWidth="0"
              background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="14" FontWeight="600" VerticalContentAlignment="Center" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
-      <If Condition="{Binding Composer.HasChips}">
-      <Container id="chips-row" Type="Wrap" CellGap="4" Margin="0 3 0 4" MaxHeight="84" VerticalScrolling="True" HorizontalScrolling="False">
-        <Repeat Source="{Binding Composer.Chips}" As="chip" Key="{Binding chip.Id}">
-          <Container id="chat-chip-item" Type="Horizontal Stack" CellGap="6" Padding="9 3 4 3" Background="{Resource CuiAccentSoftBrush}" CornerRadius="15">
-            <Image id="chat-chip-icon" Source="{Binding chip.Icon}" Width="15" Height="15" VerticalAlignment="Center" />
-            <Text id="chat-chip-label" Text="{Binding chip.Label}" IsVisible="{Binding chip.Static}" ToolTip="{Binding chip.Label}" Foreground="{Resource CuiTextBrush}" FontSize="12" FontWeight="600" MaxWidth="180" MaxLines="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            <Button id="chat-chip-open" Action="composer.invoke-chip.Id" Content="{Binding chip.Label}" FontSize="12" FontWeight="600" MaxWidth="180" Height="23" MinHeight="18" Padding="0" Chromeless="True" Background="Transparent" BorderWidth="0" IsVisible="{Binding chip.Invokable}" Interactive="{Binding chip.Invokable}" AccessibleName="{Binding chip.Label}" />
-            <Button id="chat-chip-remove" Action="composer.remove-chip.Id" Width="24" Height="24" MinHeight="24" MinWidth="24" Padding="3" CornerRadius="12" Chromeless="True" Background="Transparent" BorderWidth="0" AccessibleName="{Binding chip.RemoveName}" ToolTip="{Binding chip.RemoveName}">
-              <Image id="chat-chip-remove-mark" Source="icon:close" Width="14" Height="14" IsHitTestVisible="False" />
-            </Button>
-          </Container>
-        </Repeat>
-      </Container>
-      </If>
     </Container>
 
 

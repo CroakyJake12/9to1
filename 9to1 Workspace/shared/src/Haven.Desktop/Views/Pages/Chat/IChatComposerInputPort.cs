@@ -1,3 +1,5 @@
+using Haven.Application;
+
 namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>
@@ -13,6 +15,9 @@ public interface IChatComposerInputPort
     int SelectionLength { get; }
     string SelectedText { get; }
     bool IsFocused { get; }
+    IReadOnlyList<ChatInlineChip> InlineItems => [];
+    void RestoreInline(IReadOnlyList<ChatInlinePosition> positions) { }
+    event EventHandler? FocusLeft { add { } remove { } }
 
     event EventHandler? TextChanged;
     event EventHandler? Invalidated;

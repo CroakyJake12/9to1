@@ -23,7 +23,30 @@ using HavenOS.Apps.Spaces.Chat;
 namespace Haven.Desktop.Views.Pages.Chat;
 
 /// <summary>One authored composer chip (capability/Agent/Skill/resource or persisted attachment).</summary>
-public sealed record ChatComposerChip(string Id, string Label, bool Invokable, string? IconKey = null);
+public sealed record ChatComposerChip(string Id, string Label, bool Invokable, string? IconKey = null)
+{
+    internal string DisplayLabel
+    {
+        get
+        {
+            var label = string.Concat(Label.Where(c => !char.IsControl(c))).Trim();
+            if (label.Length == 0) return "Attachment";
+            return label.Length <= 512 ? label : label[..ChatInlinePosition.Boundary(label, 510)] + "…";
+        }
+    }
+
+    internal string Icon => Id.Split(':', 2)[0] switch
+    {
+        "instruction" => IconKey == "plan" ? "plan" : "skills",
+        "agent" => "user-check", "capability" => "plugin",
+        "app" => IconKey is { Length: > 0 and <= 64 } icon &&
+            icon.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') &&
+            !ReferenceEquals(Haven.UI.HavenIconCatalog.Resolve(icon), Haven.UI.HavenIconCatalog.Resolve("help-circle"))
+            ? icon : "apps",
+        "tab" => "window",
+        _ => IconKey is "mic" or "image" or "play" ? IconKey : "file"
+    };
+}
 
 /// <summary>Borrowed actual host of the existing Voice workflow. Opening presentation never
 /// starts capture; its owning Start command retains device consent and call lifetime.</summary>
@@ -86,6 +109,7 @@ public interface IChatComposerSource
     bool CanEnterVoice => false;
     ValueTask EnterVoice() => ValueTask.FromException(new NotSupportedException("No actual Voice workflow owner is bound."));
     string Draft { get; set; }
+    void SetEditorDraft(string text, IReadOnlyList<ChatInlineChip> items) => Draft = text;
     string Placeholder { get; }
     bool IsSending { get; }
     bool CanStop => IsSending;
@@ -159,6 +183,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     private readonly IChatComposerSource _source;
+    internal CuiComposerInputPort? Editor { get; set; }
+    internal bool CanEditItems => !_source.IsSafetyLocked && QueueOwner?.Busy != true;
     private readonly Func<object, bool>? _ownsSubmitSender;
     private readonly Func<ValueTask>? _focusDraft;
     private bool _settingsOpen;
@@ -351,6 +377,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.DraftPadding": value = new Thickness(5, 6); return true;
             case "Composer.DraftMinimumHeight": value = ControlSize; return true;
             case "Composer.ControlGap": value = _narrow ? 0d : 3d; return true;
+            case "Composer.EditorText":
+                value = Editor?.Project(_source.Draft, _source.Chips) ?? _source.Draft;
+                return true;
             case "Composer.Draft":
                 value = _source.Draft;
                 return true;
@@ -360,12 +389,6 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.DismissFormatting": value = _source.IsSending || _source.IsSafetyLocked; return true;
             case "Composer.CanEditDraft": value = !_source.IsSafetyLocked && QueueOwner?.Busy != true; return true;
             case "Composer.CanAdd": value = !_source.IsSafetyLocked && _source.HasAdd; return true;
-            case "Composer.HasChips":
-                value = _source.Chips.Count > 0;
-                return true;
-            case "Composer.Chips":
-                value = _source.Chips;
-                return true;
             case "Composer.CanSend":
                 value = !_source.IsSafetyLocked && _source.CanSend;
                 return true;
@@ -463,12 +486,19 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (path.StartsWith("Translate.", StringComparison.Ordinal)) return SetTranslationValue(path, value);
         if (TrySetHavenContextValue(path, value)) return true;
         if (path == "Composer.RegisterFilter") return ChangeRegisterFilter(value);
-        if (path == "Composer.Draft")
+        if (path is "Composer.Draft" or "Composer.EditorText")
         {
-            if (_source.IsSafetyLocked) return false;
+            if (!CanEditItems) return false;
             _fileNotice = "";
             _noticeOwner = null;
-            _source.Draft = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+            var raw = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+            if (path == "Composer.EditorText" && Editor is { } editor)
+            {
+                var text = editor.AcceptEditorText(raw, out var removed);
+                _source.SetEditorDraft(text, editor.InlineItems);
+                editor.ActOnChips(removed);
+            }
+            else _source.Draft = raw;
             Refresh();
             return true;
         }
@@ -1023,30 +1053,6 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (item is ConversationApprovalLevel level) return TryGetApprovalItem(level, path, out value);
         if (TryGetHavenContextItemValue(item, path, out value)) return true;
         value = null;
-        if (item is ChatComposerChip chip)
-        {
-            value = path switch
-            {
-                "Id" => chip.Id,
-                "Label" => chip.Label,
-                "Invokable" => chip.Invokable,
-                "Static" => !chip.Invokable,
-                "RemoveName" => "Remove " + chip.Label,
-                "Icon" => "icon:" + (chip.Id.Split(':', 2)[0] switch
-                {
-                    "instruction" => chip.IconKey == "plan" ? "plan" : "skills",
-                    "agent" => "user-check", "capability" => "plugin",
-                    "app" => chip.IconKey is { Length: > 0 and <= 64 } icon &&
-                        icon.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') &&
-                        !ReferenceEquals(Haven.UI.HavenIconCatalog.Resolve(icon), Haven.UI.HavenIconCatalog.Resolve("help-circle"))
-                        ? icon : "apps",
-                    "tab" => "window",
-                    _ => chip.IconKey is "mic" or "image" or "play" ? chip.IconKey : "file"
-                }),
-                _ => null
-            };
-            return value is not null;
-        }
         if (item is EmojiCatalogueSource group)
         {
             value = path switch
@@ -1277,6 +1283,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         SizeChanged += OnComposerSizeChanged;
         Content = _host;
         _input = new CuiComposerInputPort(() => FindComposerTextBox(), focused => _bindings.IsFocused = focused);
+        _input.Bind(_bindings);
         _bindings.OpenLinkFormatting = OpenLinkFormattingAsync;
         _owningAppId = owningAppId;
         _themePreference = themePreference;
@@ -1360,7 +1367,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         }
         if (rawShow is null || _closing || initTask is null || !initTask.IsCompletedSuccessfully)
             throw new InvalidOperationException("The composer has no completed live initialization to capture from.");
-        return _host.CaptureOriginalActionSettlement(rawShow);
+        return Task.WhenAll(_host.CaptureOriginalActionSettlement(rawShow), _input.ChipAction);
     }
 
     /// <summary>Publishes one child close task BEFORE any close callback can reenter, mirroring the
@@ -1399,6 +1406,9 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         lock (_initGate) initTask = _initializeTask;
 
         try { await hostClose.ConfigureAwait(false); }
+        catch (Exception error) { faults.Add(error); }
+
+        try { await _input.ChipAction.ConfigureAwait(false); }
         catch (Exception error) { faults.Add(error); }
 
         try { await linkClose.ConfigureAwait(false); }
@@ -1756,7 +1766,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
 /// retirement and retained textbox references are cleared so no delayed attachment can publish
 /// after close.
 /// </summary>
-internal sealed class CuiComposerInputPort : IChatComposerInputPort
+internal sealed partial class CuiComposerInputPort : IChatComposerInputPort
 {
     private readonly Func<TextBox?> _resolve;
     private readonly Action<bool>? _onFocusChanged;
@@ -1806,13 +1816,14 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
     {
         if (_attached is { } previous && !ReferenceEquals(previous, box))
         {
+            UnsubscribeEditor(previous);
             if (_textChangingHandler is not null) previous.TextChanging -= _textChangingHandler;
         }
         _attached = box;
         _attachVersion++;
         if (_pendingText is not null)
         {
-            box.Text = _pendingText;
+            WritePlain(box, _pendingText);
             _pendingText = null;
         }
         // The fork's TextBox raises TextChanging SYNCHRONOUSLY after the Text property is set
@@ -1821,10 +1832,12 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
         // the real value is captured before the clear: this is the actual edit signal.
         _textChangingHandler = (_, _) =>
         {
+            if (!_withdrawn && !_released && ReferenceEquals(box, _attached)) ApplyCaret(box);
             NotifyLiveInputSubscribers(TextChanged);
             NotifyLiveInputSubscribers(Invalidated);
         };
         box.TextChanging += _textChangingHandler;
+        SubscribeEditor(box);
         ObserveCompoundFocus(box);
     }
 
@@ -1860,6 +1873,7 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
             if (!ReferenceEquals(_attached, capturedBox)) return;
             if (_attachVersion != capturedVersion) return;
             _onFocusChanged?.Invoke(focused);
+            if (!focused) NotifyLiveInputSubscribers(FocusLeft);
         };
         scope.FocusChanged += _focusScopeHandler;
         _onFocusChanged?.Invoke(scope.IsFocused);
@@ -1908,12 +1922,18 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
         Dispatcher.UIThread.VerifyAccess();
         if (_attached is { } box)
         {
+            UnsubscribeEditor(box);
             if (_textChangingHandler is not null) box.TextChanging -= _textChangingHandler;
         }
         UnobserveCompoundFocus();
         _textChangingHandler = null;
         _attached = null;
         _pendingText = null;
+        _slots = [];
+        _document = null;
+        _restored = [];
+        _restoreText = null;
+        _move = null;
         _released = true;
     }
 
@@ -1935,30 +1955,31 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
         get
         {
             if (_released) return string.Empty;
-            return Current?.Text ?? _pendingText ?? string.Empty;
+            return Current is { } box ? PlainText(box) : _pendingText ?? string.Empty;
         }
         set
         {
             // After retirement onset or terminal release no delayed write may reach the real box.
             if (_released || _withdrawn) return;
-            if (Current is { } box) box.Text = value ?? string.Empty;
+            if (Current is { } box) WritePlain(box, value ?? string.Empty);
             else _pendingText = value ?? string.Empty;
         }
     }
 
-    public int CaretIndex => Current?.CaretIndex ?? 0;
+    public int CaretIndex => Current is { } box ? Logical(box.CaretIndex) : 0;
     // Native drag/Shift+Arrow selections can run backwards. Consumers edit the bounded
     // selected region, independent of which endpoint is the keyboard caret.
-    public int SelectionStart => Current is { } box ? Math.Min(box.SelectionStart, box.SelectionEnd) : 0;
+    public int SelectionStart => Current is { } box ? Logical(Math.Min(box.SelectionStart, box.SelectionEnd)) : 0;
     public int SelectionLength
     {
         get
         {
             if (Current is not { } box) return 0;
-            return Math.Abs(box.SelectionEnd - box.SelectionStart);
+            return Math.Abs(Logical(box.SelectionEnd) - Logical(box.SelectionStart));
         }
     }
-    public string SelectedText => Current?.SelectedText ?? string.Empty;
+    public string SelectedText => Text.Substring(SelectionStart, SelectionLength);
+    public event EventHandler? FocusLeft;
     public bool IsFocused => Current?.IsKeyboardFocusWithin ?? false;
 
     public event EventHandler? TextChanged;
@@ -1985,9 +2006,9 @@ internal sealed class CuiComposerInputPort : IChatComposerInputPort
     {
         if (_released || _withdrawn) return;
         if (Current is not { } box) return;
-        var length = box.Text?.Length ?? 0;
-        var start = Math.Clamp(anchor, 0, length);
-        var end = Math.Clamp(caret, 0, length);
+        var length = Text.Length;
+        var start = Visual(Math.Clamp(anchor, 0, length));
+        var end = Visual(Math.Clamp(caret, 0, length));
         // Normalize to the bounded selection region so SelectionLength stays non-negative and
         // deterministic regardless of the control's own clamping/clamping ordering.
         box.SelectionStart = Math.Min(start, end);

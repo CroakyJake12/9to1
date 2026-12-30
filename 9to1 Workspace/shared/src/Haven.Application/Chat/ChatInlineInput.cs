@@ -41,17 +41,20 @@ public sealed record ChatInlinePosition(string Kind, Guid Id, int Offset)
     // the edit. The editor itself supplies precise side-of-pill positions.
     public static ChatInlinePosition[] Rebase(IEnumerable<ChatInlinePosition> prior, string before, string after)
     {
+        var adjust = RebaseOffsets(before, after);
+        return prior.Select(item => item with { Offset = adjust(item.Offset) }).ToArray();
+    }
+
+    public static Func<int, int> RebaseOffsets(string before, string after)
+    {
         var start = 0;
         while (start < before.Length && start < after.Length && before[start] == after[start]) start++;
         var oldEnd = before.Length;
         var newEnd = after.Length;
         while (oldEnd > start && newEnd > start && before[oldEnd - 1] == after[newEnd - 1])
         { oldEnd--; newEnd--; }
-        return prior.Select(position => position with
-        {
-            Offset = Boundary(after, position.Offset <= start ? position.Offset :
-                position.Offset >= oldEnd ? position.Offset + newEnd - oldEnd : newEnd)
-        }).ToArray();
+        return offset => Boundary(after, offset <= start ? offset :
+            offset >= oldEnd ? offset + newEnd - oldEnd : newEnd);
     }
 }
 
