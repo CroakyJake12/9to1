@@ -4,7 +4,16 @@ using Haven.Core;
 
 namespace Haven.Application;
 
-public sealed record ChatCompactionResult(ConversationCompaction? Replacement, string? Notice);
+public sealed record ChatCompactionResult(ConversationCompaction? Replacement, string? Notice)
+{
+    internal const string ReviewNote = " The selected model returned KEEP in a separate review with tools disabled.";
+
+    // A display receipt for an existing validated replacement. Admission
+    // and source coverage remain the responsibility of the branch reader.
+    public static bool HasReviewNote(ConversationCompaction saved) =>
+        saved.Summary.Kind == ContextEntryKind.CompactSummary &&
+        saved.Summary.Evidence?.EndsWith(ReviewNote, StringComparison.Ordinal) == true;
+}
 
 public sealed partial class ChatSessionService
 {
@@ -136,7 +145,7 @@ public sealed partial class ChatSessionService
             if (!await CurrentAsync().ConfigureAwait(false)) return new(null, changed);
             var now = DateTimeOffset.UtcNow;
             var evidence = $"Retained {selected.Count} original messages at {now:O}." +
-                (cumulative ? " The selected model returned KEEP in a separate review with tools disabled." : "");
+                (cumulative ? ChatCompactionResult.ReviewNote : "");
             var entry = new ConversationContextEntry(Guid.NewGuid(), chat.Id, ContextEntryKind.CompactSummary,
                 "Manual context summary", summary, evidence, now);
             var replacement = chat.IsTemporary

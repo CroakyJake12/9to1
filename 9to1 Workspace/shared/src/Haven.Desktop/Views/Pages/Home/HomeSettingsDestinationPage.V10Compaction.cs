@@ -151,7 +151,10 @@ internal sealed partial class HomeSettingsDestinationPage
             : string.Empty);
         _bindings.Set("SettingsV10CompactionStatus", _v10CompactionMessage ?? view?.Message ??
             (_v10CompactionBusy ? "Reading context compaction policy…" : "Context compaction settings are read from the shared policy service."));
-        _bindings.Set("SettingsV10CompactionSubtitle", view?.Header.Subtitle ?? string.Empty);
+        var diagnostics = DebugPreferences?.Current?.Value.Enabled == true;
+        var subtitle = view?.Header.Subtitle ?? string.Empty;
+        if (diagnostics && view is not null) subtitle += $" · {view.Header.PolicyRevision}";
+        _bindings.Set("SettingsV10CompactionSubtitle", subtitle);
         _bindings.Set("SettingsV10CompactionRows", view?.Strategy.Rows.Select(row => (object)new Dictionary<string, object?>
         {
             ["Key"] = row.Name,
@@ -163,7 +166,19 @@ internal sealed partial class HomeSettingsDestinationPage
         }).ToArray() ?? Array.Empty<object>());
         _bindings.Set("SettingsV10CompactionSaveAvailable",
             view is { SaveAvailable: true } && !_v10CompactionBusy);
-        _bindings.Set("SettingsV10CompactionActiveRows", view?.ActiveContextRows.Select(row => (object)new Dictionary<string, object?>
+        // Manual summaries have their own receipts. An idle automatic
+        // cycle has no candidate to audit. Preserve active or stale warnings.
+        var idle = view is { CandidateState: "none", AuditStale: false, FutureContextInvalidated: false } &&
+            string.IsNullOrWhiteSpace(view.AuditReceipt);
+        bool Show(ContextCompactionRow row) => diagnostics || (row.Label switch
+        {
+            "Active context revision" or "Candidate revision" or "Source cut" => false,
+            "Audit receipt" => !idle && row.Value == "Missing",
+            "Candidate state" => false,
+            "Current cycle strategy" => row.Value != "No cycle recorded",
+            _ => true
+        });
+        _bindings.Set("SettingsV10CompactionActiveRows", view?.ActiveContextRows.Where(Show).Select(row => (object)new Dictionary<string, object?>
         {
             ["Key"] = row.Label,
             ["Label"] = row.Label,
@@ -179,7 +194,14 @@ internal sealed partial class HomeSettingsDestinationPage
         }).ToArray() ?? Array.Empty<object>());
         _bindings.Set("SettingsV10CompactionBoundaryNote", view?.BoundaryNote.Message ??
             "Compaction changes the model-facing context. History, plans, logs and checkpoints remain independently available under their existing permissions.");
-        _bindings.Set("SettingsV10CompactionCandidateExplanation", view?.CandidateStatusExplanation ?? string.Empty);
+        var explanation = view?.CandidateStatusExplanation ?? string.Empty;
+        if (!diagnostics && view is { AuditStale: false, FutureContextInvalidated: false })
+        {
+            if (idle) explanation = "No automatic change is pending. Original messages remain available.";
+            else if (view.CandidateState is not ("none" or "ready") && !string.IsNullOrWhiteSpace(view.AuditReceipt))
+                explanation = "A proposed replacement needs review. The current strategy remains in effect.";
+        }
+        _bindings.Set("SettingsV10CompactionCandidateExplanation", explanation);
     }
 
     private void MaybeScheduleV10CompactionLoad()

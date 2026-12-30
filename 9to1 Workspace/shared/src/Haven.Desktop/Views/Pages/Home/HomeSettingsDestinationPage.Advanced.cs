@@ -30,6 +30,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _debugNotice = "";
         RefreshDebugMode();
         if (_category == "security-permissions") RefreshV10GuardianPresentation();
+        if (_category == "context-compaction") RefreshV10CompactionPresentation();
     }
 
     private ValueTask SetDebugModeAsync(CancellationToken caller)

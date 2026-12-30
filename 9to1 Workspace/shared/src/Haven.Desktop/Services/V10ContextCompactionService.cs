@@ -133,6 +133,9 @@ internal sealed class V10ContextCompactionService : IChatCompactionPolicyReader
                         rows.Add(new("Replacements reviewed", usage.ReviewedReplacements.ToString()));
                 }
                 rows.Add(new("Saved summaries on this branch", context.Compactions.Count.ToString()));
+                var reviewed = context.Compactions.Count(ChatCompactionResult.HasReviewNote);
+                if (reviewed > 0)
+                    rows.Add(new("Summaries approved by a separate review", reviewed.ToString()));
             }
             catch (Exception unavailable) when (unavailable is IOException or InvalidDataException or
                 System.Data.Common.DbException or System.Text.Json.JsonException or InvalidOperationException)
@@ -147,7 +150,7 @@ internal sealed class V10ContextCompactionService : IChatCompactionPolicyReader
             ActiveContextRows = rows.AsReadOnly(),
             Header = view.Header with
             {
-                Subtitle = $"{title} · {conversation.UpdatedAt.ToLocalTime():d MMM yyyy HH:mm:ss} · {view.Header.PolicyRevision}"
+                Subtitle = $"{title} · {conversation.UpdatedAt.ToLocalTime():d MMM yyyy HH:mm:ss}"
             }
         };
     }
