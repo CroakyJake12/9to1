@@ -190,7 +190,8 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             {
                 var items = teams.Select(team => new TeamItem(
                     team.TeamId.ToString("D"),
-                    team.Name + (team.ConversationId is null ? " · reusable" :
+                    team.Name + (team.NeedsLinkReview ? " · previous chat unavailable" :
+                        team.ConversationId is null ? " · reusable" :
                         team.ConversationId == opening ? " · this chat" : " · another chat"),
                     team)).ToArray();
                 var select = Select("teams");
@@ -203,10 +204,8 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             finally { _suspendSelection = false; }
             if (teams.Count == 0) ClearEditor();
             else LoadSelectedIntoEditor();
-            if (!_disposed)
-                SetStatus(teams.Count == 0
-                    ? "No saved teams. Enter a name and participants, then Save team."
-                    : teams.Count == 1 ? "1 saved team." : $"{teams.Count} saved teams. Select one to edit.");
+            if (!_disposed && teams.Count == 0)
+                SetStatus("No saved teams. Enter a name and add assistants, then save the roster.");
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -467,6 +466,10 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             Select("visibility").SelectedIndex = Array.IndexOf(VisibilityModes, team.AssistantAssistantVisibility);
             Input("rounds").Text = team.MaximumRounds.ToString();
             RenderTarget(team.ConversationId);
+            SetStatus(team.NeedsLinkReview
+                ? "The previous chat was not found. Review the members, then choose this chat or save the roster for reuse."
+                : team.ConversationId is null ? "This roster can be used in a chat." :
+                    team.ConversationId == _conversationId ? "This roster belongs to this chat." : "This roster belongs to another chat.");
         }
         finally { _suspendSelection = false; RenderButtons(); }
     }

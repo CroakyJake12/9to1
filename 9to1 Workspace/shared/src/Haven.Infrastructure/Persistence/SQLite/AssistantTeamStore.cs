@@ -43,14 +43,28 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
     private async Task EnsureStorageAsync(SqliteConnection connection, CancellationToken token)
     {
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_teams';";
-        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not null) return;
+        command.CommandText = """
+            SELECT CASE
+                WHEN EXISTS(SELECT 1 FROM pragma_table_info('assistant_teams') WHERE name='unresolved_conversation_id') THEN 2
+                WHEN EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_teams') THEN 1
+                ELSE 0
+            END;
+            """;
+        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is 2L) return;
 
-        // Table creation and import share one writer transaction. Another process
-        // may have finished the same upgrade while this reader was waiting.
+        // A second window may have completed the migration while we waited.
         await using var transaction = connection.BeginTransaction(deferred: false);
         command.Transaction = transaction;
-        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not null) return;
+        var state = await command.ExecuteScalarAsync(token).ConfigureAwait(false);
+        if (state is 2L) return;
+        if (state is 1L)
+        {
+            // Already imported. Never replay the original JSON over SQLite edits.
+            command.CommandText = "ALTER TABLE assistant_teams ADD COLUMN unresolved_conversation_id TEXT NULL;";
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            await transaction.CommitAsync(token).ConfigureAwait(false);
+            return;
+        }
         command.CommandText = "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='conversation_branches';";
         if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is null)
             throw new InvalidOperationException("Chat storage is still starting. Reopen Teams once Chat is ready.");
@@ -64,6 +78,7 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
                 mode INTEGER NOT NULL CHECK(mode IN (0,1)),
                 leader TEXT NULL, visibility INTEGER NOT NULL, maximum_rounds INTEGER NOT NULL,
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                unresolved_conversation_id TEXT NULL,
                 CHECK ((mode=0 AND leader IS NULL) OR (mode=1 AND leader IS NOT NULL))
             );
             """;
@@ -74,7 +89,22 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
             var team = Normalize(original);
             if (team.Revision <= 0)
                 throw new InvalidOperationException("Saved teams need a valid revision. The original file was left intact.");
-            await WriteRowAsync(connection, transaction, new(team, false), null, token).ConfigureAwait(false);
+            // The old editor accepted a free-text Guid. A deleted chat or
+            // pasted branch ID must neither bind another conversation nor
+            // prevent every unrelated roster from migrating.
+            Guid? unresolved = null;
+            if (team.ConversationId is { } chat)
+            {
+                command.CommandText = "SELECT 1 FROM conversations WHERE id=$chat;";
+                command.Parameters.Clear();
+                command.Parameters.AddWithValue("$chat", chat.ToString("D"));
+                if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is null)
+                {
+                    unresolved = chat;
+                    team = team with { ConversationId = null };
+                }
+            }
+            await WriteRowAsync(connection, transaction, new(team, false), null, token, unresolved).ConfigureAwait(false);
         }
         await transaction.CommitAsync(token).ConfigureAwait(false);
     }
@@ -108,7 +138,8 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
             row.IsDBNull(row.GetOrdinal("leader")) ? null : row.String("leader"),
             (AssistantAssistantChatVisibility)row.Int32("visibility"), row.Int32("maximum_rounds"),
             row.GetInt64(row.GetOrdinal("revision")), row.DateTimeOffset("created_at"), row.DateTimeOffset("updated_at"));
-        return new(Normalize(team), row.Int32("single_model") == 1);
+        var needsReview = team.ConversationId is null && !row.IsDBNull(row.GetOrdinal("unresolved_conversation_id"));
+        return new(Normalize(team) with { NeedsLinkReview = needsReview }, row.Int32("single_model") == 1);
     }
 
     private static async Task<Stored?> FindAsync(SqliteConnection connection, SqliteTransaction transaction,
@@ -282,6 +313,7 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
         var now = DateTimeOffset.UtcNow;
         var saved = requested with
         {
+            NeedsLinkReview = false,
             Revision = checked(requested.Revision + 1), CreatedAt = prior?.Team.CreatedAt ?? now, UpdatedAt = now
         };
         await WriteRowAsync(db, tx, new(saved, single), prior?.Team.Revision, token).ConfigureAwait(false);
@@ -289,21 +321,22 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
     }
 
     private static async Task WriteRowAsync(SqliteConnection db, SqliteTransaction tx, Stored row,
-        long? expectedRevision, CancellationToken token)
+        long? expectedRevision, CancellationToken token, Guid? unresolved = null)
     {
         await using var command = db.CreateCommand();
         command.Transaction = tx;
         command.CommandText = expectedRevision is null ? """
             INSERT INTO assistant_teams(id,conversation_id,revision,single_model,name,participants_json,mode,
-                leader,visibility,maximum_rounds,created_at,updated_at)
-            VALUES ($id,$chat,$revision,$single,$name,$members,$mode,$leader,$visibility,$rounds,$created,$updated);
+                leader,visibility,maximum_rounds,created_at,updated_at,unresolved_conversation_id)
+            VALUES ($id,$chat,$revision,$single,$name,$members,$mode,$leader,$visibility,$rounds,$created,$updated,$unresolved);
             """ : """
             UPDATE assistant_teams SET conversation_id=$chat,revision=$revision,single_model=$single,name=$name,
                 participants_json=$members,mode=$mode,leader=$leader,visibility=$visibility,maximum_rounds=$rounds,
-                created_at=$created,updated_at=$updated WHERE id=$id AND revision=$expected;
+                created_at=$created,updated_at=$updated,unresolved_conversation_id=NULL WHERE id=$id AND revision=$expected;
             """;
         var team = row.Team;
         if (expectedRevision is not null) command.Parameters.AddWithValue("$expected", expectedRevision.Value);
+        else command.Parameters.AddWithValue("$unresolved", (object?)unresolved?.ToString("D") ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", team.TeamId.ToString());
         command.Parameters.AddWithValue("$chat", (object?)team.ConversationId?.ToString() ?? DBNull.Value);
         command.Parameters.AddWithValue("$revision", team.Revision);

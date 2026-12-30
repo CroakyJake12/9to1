@@ -21,6 +21,11 @@ public sealed record AssistantTeam(
     DateTimeOffset CreatedAt = default,
     DateTimeOffset UpdatedAt = default)
 {
+    /// <summary>A legacy chat reference no longer resolves. Only an explicit
+    /// save can link this roster or confirm it for reuse.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsLinkReview { get; init; }
+
     /// <summary>Creates a validated, normalized team. Revision and timestamps are assigned by
     /// the store on save; until then they remain 0/default.</summary>
     public static AssistantTeam Create(string name, IEnumerable<string> participantIds,
