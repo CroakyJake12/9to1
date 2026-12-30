@@ -856,7 +856,7 @@
               </Container>
               <Container Type="Vertical Stack" CellGap="4">
                 <Text id="home-settings-native-compact-label" Text="{Binding NativeAppsCompactLabel}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" />
-                <Input id="home-settings-native-compact-slider" Type="Slider" AccessibleName="Context compaction threshold" Minimum="50" Maximum="95" Step="1" Value="{Binding NativeAppsCompactPercent, Mode=TwoWay}" />
+                <Input id="home-settings-native-compact-slider" Type="Slider" AccessibleName="Context compaction threshold" Minimum="50" Maximum="95" Increment="1" Value="{Binding NativeAppsCompactPercent, Mode=TwoWay}" />
               </Container>
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                 <Container Type="Vertical Stack" CellGap="2">

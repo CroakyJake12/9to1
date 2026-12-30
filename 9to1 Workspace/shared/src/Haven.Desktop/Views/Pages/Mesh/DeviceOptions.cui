@@ -11,7 +11,7 @@
         <Container id="mesh-devices" Type="Grid" ColumnSizes="1fr" RowSizes="Auto Auto 1fr"
                    Padding="22 32 30 32" CellGap="12" IsEnabled="{Binding SurfaceEnabled, fallback=true}">
           <Container id="mesh-header" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="12"
-                     MaxWidth="1120" HorizontalAlignment="Center" HorizontalContentAlignment="Stretch">
+                     MaxWidth="1120" HorizontalAlignment="Stretch">
             <Container Type="Vertical Stack" CellGap="2">
               <Text Text="PERSONAL MESH" FontSize="11.5" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="mesh-title" Text="Mesh &amp; devices" FontSize="28" FontWeight="800" />
@@ -36,10 +36,10 @@
                 Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
 
           <Container id="mesh-content" Row="2" Type="Vertical Stack" CellGap="16"
-                     MaxWidth="1120" HorizontalAlignment="Center" Padding="0 0 4 16"
+                     MaxWidth="1120" HorizontalAlignment="Stretch" Padding="0 0 4 16"
                      VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="5">
             <Container id="mesh-error-card" Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="18"
-                       Background="{Resource CuiSurfaceMaterial}" BorderBrush="{Resource CuiDangerBrush}" BorderWidth="1"
+                       Background="{Resource CuiSurfaceMaterial}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
                        IsVisible="{Binding SurfaceHasError, fallback=false}">
               <Container Type="Horizontal Stack" CellGap="12">
                 <Image Source="icon:info" Width="22" Height="22" VerticalAlignment="Top" />
