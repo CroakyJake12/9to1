@@ -644,16 +644,34 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     private async Task<string[]> PickOriginalAttachmentPathsAsync(
         DesktopOriginalWorkLifetime.Original original, CancellationToken token)
     {
-        var storage = await original.AwaitAsync(InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(
-            () => TopLevel.GetTopLevel(this)?.StorageProvider).GetTask())).ConfigureAwait(false);
-        if (storage is null)
-            throw new InvalidOperationException("The platform file picker is unavailable in this Chat Space window.");
-        original.DemandPublication();
-        var files = await original.AwaitAsync(InvokeOriginalSource(() => storage.OpenFilePickerAsync(
-            new FilePickerOpenOptions { Title = "Add files to this chat", AllowMultiple = true })))
-            .ConfigureAwait(false);
-        return files.Select(file => file.TryGetLocalPath()).OfType<string>()
-            .Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
+        // The owning window, picker launch and returned paths all belong to
+        // the same UI visit. Do not start a native picker on a pool thread.
+        return await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync<Task<string[]>>(async () =>
+        {
+            token.ThrowIfCancellationRequested();
+            original.DemandPublication();
+            var window = TopLevel.GetTopLevel(this);
+            if (window?.StorageProvider is not { CanOpen: true } storage)
+            {
+                _bindings.ExplainSendRefusal("The file picker is unavailable in this window.");
+                return [];
+            }
+            var visit = _controller.ObserveNavigation();
+            var draft = _controller.State.Composer;
+            var files = await original.AwaitAsync(InvokeOriginalSource(() => storage.OpenFilePickerAsync(
+                new FilePickerOpenOptions { Title = "Add files to this chat", AllowMultiple = true })));
+            token.ThrowIfCancellationRequested();
+            original.DemandPublication();
+            if (files.Count == 0) return [];
+            if (!ReferenceEquals(window, TopLevel.GetTopLevel(this)) || visit != _controller.ObserveNavigation() ||
+                !ReferenceEquals(draft, _controller.State.Composer) || _controller.State.IsSafetyLocked)
+            {
+                _bindings.ExplainSendRefusal("This chat or draft changed. Choose the files again.");
+                return [];
+            }
+            return files.Select(file => file.TryGetLocalPath()).OfType<string>()
+                .Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
+        }).GetTask().Unwrap()).ConfigureAwait(false);
     }
 
     private void RefreshTranscript()
