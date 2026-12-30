@@ -263,6 +263,17 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private void OnCommandHostChanged(object? sender, EventArgs args)
     {
         _creator.SetShellHosted(_pageCommands!.IsHosted, _pageCommands.IsSelected);
+        // Browse keeps an inactive tab alive, so Deactivate alone cannot
+        // invalidate a pending confirmation or refresh the displayed policy.
+        if (ShowingModelRules && _category == "security-permissions")
+        {
+            ++_modelRuleVisit;
+            _modelRemoval = null;
+            _modelPolicy = null;
+            _modelRuleNotice = "";
+            _v10GuardianLoaded = false;
+            if (_pageCommands.IsHosted && _pageCommands.IsSelected) MaybeScheduleV10GuardianLoad();
+        }
         RefreshInterfaceScaleHost();
         UpdateSettingsAssistant();
     }
@@ -314,6 +325,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
         _connectionOverviewReady = false;
+        _v10GuardianLoaded = false;
+        _modelRemoval = null;
+        _modelPolicy = null;
         _assistantState?.Cancel();
         UpdateSettingsAssistant();
         EndLayoutDrag(); _source.EndDisplayPreview(this); DeactivateAdditionalOwners(); RefreshInterfaceScale(); UpdatePageCommand();
@@ -393,6 +407,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "security-privacy" => "privacy",
         "ai-plugins" or "ai-skills" => "extensions",
         "ai-voice" when LocalPreferences is null => "voice",
+        "security-permissions" when V10Guardian is not null => null,
         "security-general" or "security-permissions" or "security-sandbox" => "permissions",
         "apps-shared" => "apps",
         _ => null

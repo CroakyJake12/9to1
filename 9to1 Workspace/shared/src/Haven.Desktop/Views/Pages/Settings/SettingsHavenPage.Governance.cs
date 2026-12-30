@@ -11,7 +11,7 @@ public sealed partial class SettingsHavenPage
     private IModelPermissionStore? _modelPermissions;
     private IDefaultProviderStore? _defaultProviders;
     private ModelPermissionPolicy _governancePolicy = ModelPermissionPolicy.Empty;
-    private bool _loadingGovernance;
+    private bool _loadingGovernance, _editingRules;
 
     private void InitializeGovernance()
     {
@@ -203,91 +203,46 @@ public sealed partial class SettingsHavenPage
 
     private void RenderPermissionRules()
         => _route.SetPermissionRules(_governancePolicy.Rules
-            .Select(SettingsHavenScene.DescribePermissionRule)
+            .Select(ModelPermissionChanges.Describe)
             .ToArray());
 
-    private async Task AddPermissionRuleAsync()
-    {
-        if (_disposed || _modelPermissions is null) return;
-        var target = _route.ReadPermissionTarget();
-        if (target is null) return;
-        var kind = target.Value;
-        var match = _route.PermissionMatchInput.Text.Trim();
-        double? maxBillions = null;
-        if (kind == ModelPermissionTargetKind.ParameterSizeBelow)
-        {
-            if (!_route.TryReadMaxParameterBillions(out var parsed))
-            {
-                _route.SetStatus("Enter the maximum parameter size in billions, for example 27.");
-                return;
-            }
-            maxBillions = parsed;
-        }
-        else if (kind is ModelPermissionTargetKind.ExactModel
-                 or ModelPermissionTargetKind.ModelFamily
-                 or ModelPermissionTargetKind.Provider)
-        {
-            if (match.Length == 0)
-            {
-                _route.SetStatus("Enter the text this rule should match.");
-                return;
-            }
-        }
-        var scope = _route.ReadPermissionScope() ?? ModelPermissionScope.ThisDevice;
-        var denied = _route.ReadDeniedCapabilities();
-        if (denied.Count == 0)
-        {
-            _route.SetStatus("Choose at least one capability to deny.");
-            return;
-        }
+    private Task AddPermissionRuleAsync() => ChangePermissionRuleAsync(false);
+    private Task RemoveSelectedPermissionRuleAsync() => ChangePermissionRuleAsync(true);
 
-        var rule = new ModelPermissionRule(
-            Guid.NewGuid(), kind, match, maxBillions, scope, denied.ToHashSet());
-        _governancePolicy = new ModelPermissionPolicy([.. _governancePolicy.Rules, rule]);
-        try
-        {
-            await _modelPermissions.SavePolicyAsync(_governancePolicy, _lifetime.Token);
-            if (_disposed) return;
-            RenderPermissionRules();
-            _route.ResetPermissionDraft();
-            _route.SetStatus("Saved model permission rule.");
-            _bus.Fire("Settings.Models.PermissionRuleAdded");
-        }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            if (!_disposed) _route.SetStatus($"Could not save the permission rule: {ex.Message}");
-        }
-    }
-
-    private async Task RemoveSelectedPermissionRuleAsync()
+    private async Task ChangePermissionRuleAsync(bool remove)
     {
-        if (_disposed || _modelPermissions is null) return;
+        if (_disposed || _loadingGovernance || _editingRules || _modelPermissions is null) return;
+        var before = _governancePolicy;
+        var problem = "Choose a saved rule to remove.";
         var index = _route.PermissionRulesSelect.SelectedIndex;
-        if (index < 0 || index >= _governancePolicy.Rules.Count)
-        {
-            _route.SetStatus("Choose a saved rule to remove.");
-            return;
-        }
-        _governancePolicy = new ModelPermissionPolicy(
-            _governancePolicy.Rules.Where((_, position) => position != index).ToList());
+        var next = remove
+            ? index >= 0 && index < before.Rules.Count ? ModelPermissionChanges.Remove(before, before.Rules[index].Id) : null
+            : ModelPermissionChanges.Add(before, _route.ReadPermissionTarget(), _route.ReadPermissionScope(),
+                _route.PermissionMatchInput.Text, _route.PermissionMaxParametersInput.Text,
+                _route.ReadDeniedCapabilities(), out problem);
+        if (next is null) { _route.SetStatus(problem); return; }
+        _editingRules = true;
         try
         {
-            await _modelPermissions.SavePolicyAsync(_governancePolicy, _lifetime.Token);
+            var saved = await _modelPermissions.TryReplaceAsync(before, next, _lifetime.Token);
+            _governancePolicy = saved ? next : await _modelPermissions.GetPolicyAsync(_lifetime.Token);
             if (_disposed) return;
             RenderPermissionRules();
-            _route.SetStatus("Removed model permission rule.");
-            _bus.Fire("Settings.Models.PermissionRuleRemoved");
+            if (!saved)
+            {
+                _route.SetStatus("The policy changed in another window. Review the refreshed list.");
+                return;
+            }
+            if (!remove) _route.ResetPermissionDraft();
+            _route.SetStatus(remove ? "Removed model permission rule." : "Saved model permission rule.");
+            _bus.Fire(remove ? "Settings.Models.PermissionRuleRemoved" : "Settings.Models.PermissionRuleAdded");
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception)
         {
+            if (!_disposed) _route.SetStatus("The change could not be confirmed. Reopen Settings and review the saved rules.");
         }
-        catch (Exception ex)
-        {
-            if (!_disposed) _route.SetStatus($"Could not remove the permission rule: {ex.Message}");
-        }
+        finally { _editingRules = false; }
     }
 
     private async Task SaveDefaultProviderAsync(ProviderCategory category)

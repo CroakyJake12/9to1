@@ -48,6 +48,10 @@ public interface IModelPermissionStore
 {
     Task<ModelPermissionPolicy> GetPolicyAsync(CancellationToken cancellationToken);
     Task SavePolicyAsync(ModelPermissionPolicy policy, CancellationToken cancellationToken);
+
+    /// <summary>Apply an edit only to the exact policy the user reviewed.</summary>
+    Task<bool> TryReplaceAsync(ModelPermissionPolicy expected, ModelPermissionPolicy replacement, CancellationToken token) =>
+        Task.FromResult(false);
 }
 
 /// <summary>
@@ -188,8 +192,19 @@ public sealed class ModelPermissionEvaluator(IModelPermissionStore store)
     private static double? ParseParameterBillions(string parameterSize)
     {
         if (string.IsNullOrWhiteSpace(parameterSize)) return null;
-        var digits = new string(parameterSize.TakeWhile(value => char.IsAsciiDigit(value) || value is '.').ToArray());
-        return double.TryParse(digits, out var value) && value > 0 ? value : null;
+        // Provider metadata uses invariant quantities. Keep unknown sizes
+        // unknown and compare a reported 350M as 0.35B, not 350B.
+        var text = parameterSize.AsSpan().Trim();
+        var scale = char.ToUpperInvariant(text[^1]) switch
+        {
+            'K' => 0.000001d, 'M' => 0.001d, 'B' => 1d, 'T' => 1000d, _ => 0d
+        };
+        if (scale > 0) text = text[..^1].TrimEnd();
+        else scale = 1d;
+        if (!double.TryParse(text, System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)) return null;
+        var billions = value * scale;
+        return double.IsFinite(billions) && billions > 0 ? billions : null;
     }
 
     private static string DescribeTarget(ModelPermissionRule rule) => rule.Target switch

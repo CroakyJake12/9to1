@@ -13,6 +13,9 @@
     <Action name="SettingsV10GuardianTabGranted" command="SettingsV10GuardianTab" parameter="granted" />
     <Action name="SettingsV10GuardianTabBlocked" command="SettingsV10GuardianTab" parameter="blocked" />
     <Action name="SettingsV10GuardianTabDefaults" command="SettingsV10GuardianTab" parameter="defaults" />
+    <Action name="SettingsModelRules" command="SettingsV10GuardianTab" parameter="models" />
+    <Action name="ToggleBlockedAction" command="ModelRule.Toggle" parameter="{Binding capability.Key}" />
+    <Action name="RemoveModelRule" command="ModelRule.Remove" parameter="{Binding restriction.Key}" />
     <Action name="SettingsV10GuardianSelectGrant" command="SettingsV10GuardianSelectGrant" parameter="{Binding grant.Key}" />
     <Action name="SettingsV10GuardianSelectReview" command="SettingsV10GuardianSelectReview" parameter="{Binding review.Key}" />
     <Action name="SettingsV10GuardianNarrowToggle" command="SettingsV10GuardianNarrowToggle" parameter="{Binding scope.Key}" />
@@ -288,6 +291,62 @@
                         Selected="{Binding SettingsV10GuardianTabBlocked, fallback=false}" CornerRadius="17" Padding="14 7" />
                 <Button id="home-settings-v10-tab-defaults" Action="SettingsV10GuardianTabDefaults" Content="Approval defaults"
                         Selected="{Binding SettingsV10GuardianTabDefaults, fallback=false}" CornerRadius="17" Padding="14 7" />
+                <Button id="home-settings-model-rules-tab" Action="SettingsModelRules" Content="Model rules"
+                        IsVisible="{Binding ModelRulesAvailable, fallback=false}"
+                        Selected="{Binding ModelRulesVisible, fallback=false}" CornerRadius="17" Padding="14 7" />
+              </Container>
+              <Container id="home-settings-model-rules" Type="Vertical Stack" CellGap="12"
+                         IsVisible="{Binding ModelRulesVisible, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="10" Padding="16" CornerRadius="14" Background="{Resource CuiSurfaceMaterial}">
+                  <Text Text="Model permissions" FontSize="17" FontRole="SectionTitle" />
+                  <Text Text="Block specific actions for matching models, even if a chat allows them." FontSize="13"
+                        TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Type="Vertical Stack" CellGap="8" IsEnabled="{Binding ModelRulesEditable, fallback=false}">
+                    <Container Type="Grid" ColumnSizes="{Binding SettingsDetailColumns}" RowSizes="{Binding SettingsDetailRows}" CellGap="12">
+                      <Container Type="Vertical Stack" CellGap="5">
+                        <Text Text="Applies to" FontSize="13" FontWeight="650" />
+                        <Input id="model-rule-target" Type="Select" AccessibleName="Rule target"
+                               ItemsSource="{Binding ModelRuleTargets.Labels}" SelectedIndex="{Binding ModelRuleTargets.SelectedIndex, Mode=TwoWay, type=int}"
+                               HorizontalAlignment="Stretch" MinHeight="38" Padding="12 7" />
+                      </Container>
+                      <Container Column="{Binding SettingsDetailColumn}" Row="{Binding SettingsDetailRow}" Type="Vertical Stack" CellGap="5">
+                        <Text Text="Scope" FontSize="13" FontWeight="650" />
+                        <Input id="model-rule-scope" Type="Select" AccessibleName="Rule scope"
+                               ItemsSource="{Binding ModelRuleScopes.Labels}" SelectedIndex="{Binding ModelRuleScopes.SelectedIndex, Mode=TwoWay, type=int}"
+                               HorizontalAlignment="Stretch" MinHeight="38" Padding="12 7" />
+                      </Container>
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding ModelRuleWantsText, fallback=false}">
+                      <Container Type="Wrap" CellGap="8">
+                        <Text Text="{Binding ModelRuleField}" FontSize="13" FontWeight="650" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button Action="ModelRule.UseSaved" Content="Use saved chat model" MinHeight="36" Padding="12 7"
+                                IsVisible="{Binding ModelRuleCanUseSaved, fallback=false}" />
+                      </Container>
+                      <Input id="model-rule-match" Type="Text" MinHeight="38" HorizontalAlignment="Stretch" />
+                    </Container>
+                    <Text Text="Actions to block" FontSize="13" FontWeight="650" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Repeat Source="{Binding ModelRuleChoices}" As="capability" Key="{Binding capability.Key}">
+                        <Button Action="ToggleBlockedAction" Content="{Binding capability.Label}" Selected="{Binding capability.Selected}"
+                                AccessibleName="{Binding capability.Label}" Padding="12 7" MinHeight="36" CornerRadius="10" />
+                      </Repeat>
+                    </Container>
+                    <Button id="model-rule-add" Action="ModelRule.Add" Content="Add rule" HorizontalAlignment="Left" MinHeight="38" />
+                  </Container>
+                  <Text Text="{Binding ModelRuleStatus}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Container Type="Wrap" CellGap="12">
+                  <Text Text="Saved rules" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
+                  <Button Action="ModelRule.Cancel" Content="Cancel removal" IsVisible="{Binding ModelRuleRemoving, fallback=false}" />
+                </Container>
+                <Text Text="No model restrictions saved." FontSize="13" Foreground="{Resource CuiTextSoftBrush}"
+                      IsVisible="{Binding ModelRulesEmpty, fallback=false}" TextWrapping="Wrap" />
+                <Repeat Source="{Binding ModelRules}" As="restriction" Key="{Binding restriction.Key}">
+                  <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12">
+                    <Text Text="{Binding restriction.Title}" FontSize="13" TextWrapping="Wrap" />
+                    <Button Action="RemoveModelRule" Content="{Binding restriction.Button}" HorizontalAlignment="Left" MinHeight="36" />
+                  </Container>
+                </Repeat>
               </Container>
               <Container id="home-settings-v10-grant-table-owner" Type="Grid" ColumnSizes="{Binding SettingsGrantColumns}" RowSizes="{Binding SettingsDetailRows}" CellGap="16"
                          IsVisible="{Binding SettingsV10GrantTableVisible, fallback=false}">

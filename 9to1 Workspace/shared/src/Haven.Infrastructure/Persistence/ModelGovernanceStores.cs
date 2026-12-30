@@ -181,11 +181,34 @@ public sealed class VersionedModelPermissionStore : IModelPermissionStore
         Task<ModelPermissionPolicy?> original;
         try { original = _settings.GetAsync<ModelPermissionPolicy>(Key, cancellationToken); }
         catch (OperationCanceledException source) { throw new AggregateException("Synchronous model-policy source fault.", source); }
-        try { return await original.ConfigureAwait(false) ?? ModelPermissionPolicy.Empty; }
+        try
+        {
+            var policy = await original.ConfigureAwait(false) ?? ModelPermissionPolicy.Empty;
+            if (policy.Rules is null || policy.Rules.Any(rule => rule is null || rule.Id == Guid.Empty ||
+                    !Enum.IsDefined(rule.Target) || !Enum.IsDefined(rule.Scope) || rule.Denied is null ||
+                    rule.Denied.Any(action => !Enum.IsDefined(action))) ||
+                policy.Rules.Select(rule => rule.Id).Distinct().Count() != policy.Rules.Count)
+                throw new InvalidDataException("The model permission list contains unrecognised rules. The original data was preserved.");
+            return policy;
+        }
         catch (Exception) when (original.IsFaulted)
         { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(original.Exception!).Throw(); throw; }
     }
 
     public Task SavePolicyAsync(ModelPermissionPolicy policy, CancellationToken cancellationToken)
         => _settings.SetAsync(Key, policy ?? ModelPermissionPolicy.Empty, cancellationToken);
+
+    public async Task<bool> TryReplaceAsync(ModelPermissionPolicy expected, ModelPermissionPolicy replacement,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(replacement);
+        if (_settings is not IVersionedSettingsCompareExchange writer) return false;
+        // Empty is the sentinel for an absent key in GetPolicyAsync. An actual
+        // stored list with no rules is a distinct, serialised policy.
+        var previous = ReferenceEquals(expected, ModelPermissionPolicy.Empty) ? null :
+            System.Text.Json.JsonSerializer.Serialize(expected);
+        var next = System.Text.Json.JsonSerializer.Serialize(replacement);
+        return (await writer.CompareExchangeAsync(Key, previous, next, token).ConfigureAwait(false)).Exchanged;
+    }
 }

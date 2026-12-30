@@ -30,6 +30,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private string? _v10GuardianNarrowId;
 
     private static bool IsV10GuardianCommand(string command) => command is
+        "ModelRule.UseSaved" or "ModelRule.Add" or "ModelRule.Remove" or "ModelRule.Toggle" or "ModelRule.Cancel" or
         "SettingsV10GuardianTab" or "SettingsV10GuardianHistory" or "SettingsV10GuardianRefresh" or
         "SettingsV10GuardianSelectGrant" or "SettingsV10GuardianRevoke" or "SettingsV10GuardianBlock" or
         "SettingsV10GuardianSelectReview" or "SettingsV10GuardianReviewRange" or
@@ -39,6 +40,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RegisterV10GuardianControls()
     {
+        RegisterModelRules();
         AutomationProperties.SetName(_v10NarrowResources, "Resources this caller can reach");
         AutomationProperties.SetName(_v10NarrowActions, "Actions this caller can perform");
         _v10NarrowResources.TextChanged += (_, _) => { if (_v10GuardianNarrowId is not null) RefreshV10GuardianBindings(); };
@@ -53,7 +55,10 @@ internal sealed partial class HomeSettingsDestinationPage
             return false;
         return command switch
         {
-            "SettingsV10GuardianTab" or "SettingsV10GuardianHistory" or "SettingsV10GuardianRefresh" or
+            "ModelRule.UseSaved" => CanEditModelRules && ReadRuleModelAsync is not null && _modelTarget == Haven.Core.ModelPermissionTargetKind.ExactModel,
+            "ModelRule.Add" or "ModelRule.Remove" or "ModelRule.Toggle" or "ModelRule.Cancel" => CanEditModelRules,
+            "SettingsV10GuardianTab" or "SettingsV10GuardianRefresh" => !_v10GuardianBusy,
+            "SettingsV10GuardianHistory" or
                 "SettingsV10GuardianReviewRange" or "SettingsV10GuardianReviewScope" or
                 "SettingsV10GuardianReviewClearFilters" => true,
             "SettingsV10GuardianSelectGrant" => !_v10GuardianBusy && _v10GuardianSnapshot is not null,
@@ -71,11 +76,24 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         switch (command)
         {
+            case "ModelRule.UseSaved":
+                return RunV10GuardianAuthoritativeAsync(command, null, caller);
+            case "ModelRule.Add" or "ModelRule.Remove" or "ModelRule.Toggle" or "ModelRule.Cancel":
+                return EditModelRuleAsync(command, parameter, caller);
             case "SettingsV10GuardianTab":
-                _v10GuardianTab = parameter as string is "blocked" or "defaults" ? (string)parameter! : "granted";
+                _v10GuardianTab = parameter switch
+                {
+                    "blocked" => "blocked", "defaults" => "defaults",
+                    "models" when ModelPermissions is not null => "models",
+                    _ => "granted"
+                };
+                _modelRemoval = null;
+                _modelPolicy = null;
+                _modelRuleNotice = "";
                 _v10GuardianHistoryOpen = false;
                 _v10GuardianMessage = null;
                 EnsureV10GuardianSelection();
+                if (ShowingModelRules) return RunV10GuardianAuthoritativeAsync("ModelRule.Load", null, caller);
                 RefreshV10GuardianBindings();
                 _loader.RefreshBindings();
                 return Task.CompletedTask;
@@ -137,6 +155,8 @@ internal sealed partial class HomeSettingsDestinationPage
             case "SettingsV10GuardianNarrow":
                 BeginV10Narrow();
                 return Task.CompletedTask;
+            case "SettingsV10GuardianRefresh" when ShowingModelRules:
+                return RunV10GuardianAuthoritativeAsync("ModelRule.Load", null, caller);
             case "SettingsV10GuardianRefresh":
             case "SettingsV10GuardianRevoke":
             case "SettingsV10GuardianBlock":
@@ -165,7 +185,10 @@ internal sealed partial class HomeSettingsDestinationPage
         var service = V10Guardian ?? throw new InvalidOperationException("The V10 Guardian owner is unavailable.");
         var generation = _generation;
         var category = _category;
-        original.BindPublicationGuard(() => _active && IsAlive && generation == _generation && category == _category);
+        var modelRules = command is "ModelRule.Load" or "ModelRule.Save" or "ModelRule.UseSaved";
+        var visit = _modelRuleVisit;
+        original.BindPublicationGuard(() => _active && IsAlive && generation == _generation && category == _category &&
+            (!modelRules || ShowingModelRules && RuleTabSelected && visit == _modelRuleVisit));
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, caller);
         var token = linked.Token;
         _v10GuardianBusy = true;
@@ -182,6 +205,34 @@ internal sealed partial class HomeSettingsDestinationPage
             }
             if (!original.IsAcceptedPublicationCurrent) return;
             token.ThrowIfCancellationRequested();
+            if (modelRules)
+            {
+                var owner = ModelPermissions ?? throw new InvalidOperationException("Model rules are unavailable.");
+                if (command == "ModelRule.UseSaved")
+                {
+                    if (ReadRuleModelAsync is not { } read) return;
+                    var saved = await original.AwaitAsync(read(generation, token));
+                    if (original.IsAcceptedPublicationCurrent)
+                        original.RunAcceptedPublicationCallback(() =>
+                        {
+                            if (string.IsNullOrWhiteSpace(saved))
+                                ResetModelDecision("No chat model is saved for this profile. Enter the model ID.");
+                            else
+                            {
+                                _modelRuleMatch.Text = saved;
+                                ResetModelDecision("Check the saved model ID before adding this rule.");
+                            }
+                        });
+                    return;
+                }
+                var edit = parameter as RuleEdit;
+                if (command == "ModelRule.Save" && (edit is null || !ReferenceEquals(edit.Before, _modelPolicy))) return;
+                var applied = edit is not null && await original.AwaitAsync(owner.TryReplaceAsync(edit.Before, edit.After, token));
+                var policy = applied ? edit!.After : await original.AwaitAsync(owner.GetPolicyAsync(token));
+                if (original.IsAcceptedPublicationCurrent)
+                    original.RunAcceptedPublicationCallback(() => AcceptModelRules(policy, edit, applied));
+                return;
+            }
             V10GuardianOutcome outcome;
             if (command == "SettingsV10GuardianRefresh")
             {
@@ -233,7 +284,13 @@ internal sealed partial class HomeSettingsDestinationPage
             if (original.IsAcceptedPublicationCurrent)
                 original.RunAcceptedPublicationCallback(() =>
                 {
-                    _v10GuardianMessage = "Guardian did not complete the request: " + failure.Message;
+                    if (command == "ModelRule.UseSaved") _modelRuleNotice = "Could not read the saved model. Enter the model ID.";
+                    else if (modelRules)
+                    {
+                        _modelPolicy = null;
+                        _modelRuleNotice = "The policy could not be confirmed. Refresh before editing.";
+                    }
+                    else _v10GuardianMessage = "Guardian did not complete the request: " + failure.Message;
                     RefreshV10GuardianPresentation();
                 });
             else original.Retain(failure);
@@ -241,6 +298,8 @@ internal sealed partial class HomeSettingsDestinationPage
         finally
         {
             _v10GuardianBusy = false;
+            if (_active && IsAlive && ShowingModelRules && RuleTabSelected && !_v10GuardianLoaded)
+                MaybeScheduleV10GuardianLoad();
             if (_active && IsAlive)
             {
                 if (original.IsAcceptedPublicationCurrent) original.RunAcceptedPublicationCallback(RefreshV10GuardianPresentation);
@@ -263,6 +322,7 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var visible = _category == "security-permissions" && V10Guardian is not null;
         _bindings.Set("SettingsV10GuardianVisible", visible);
+        PresentModelRules(visible);
         if (!visible)
         {
             _bindings.Set("SettingsV10GuardianTabGranted", false);
@@ -521,15 +581,15 @@ internal sealed partial class HomeSettingsDestinationPage
             _v10GuardianLoaded = false;
             return;
         }
-        if (_v10GuardianLoaded || _v10GuardianScheduled) return;
+        if (_v10GuardianLoaded || _v10GuardianScheduled || _v10GuardianBusy || ShowingModelRules && !RuleTabSelected) return;
         _v10GuardianScheduled = true;
         Dispatcher.UIThread.Post(() =>
         {
             _v10GuardianScheduled = false;
             if (!_active || _work.IsRetiring || _category != "security-permissions" ||
-                V10Guardian is null || _v10GuardianLoaded) return;
+                V10Guardian is null || _v10GuardianLoaded || _v10GuardianBusy || ShowingModelRules && !RuleTabSelected) return;
             _v10GuardianLoaded = true;
-            _ = RunV10GuardianActionAsync("SettingsV10GuardianRefresh", null, CancellationToken.None);
+            ObserveNotification(RunV10GuardianActionAsync("SettingsV10GuardianRefresh", null, CancellationToken.None));
         }, DispatcherPriority.Background);
     }
 

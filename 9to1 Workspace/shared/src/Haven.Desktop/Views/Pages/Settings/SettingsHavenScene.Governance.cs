@@ -1,4 +1,3 @@
-using System.Globalization;
 using Haven.Application;
 using Haven.Core;
 using Haven.UI;
@@ -21,11 +20,6 @@ internal sealed partial class SettingsHavenScene
         nameof(ModelPersonality.ExplanationDepth)
     ];
     private const string PersonalityInheritOption = "(use 9to1 default)";
-    private static readonly string[] PermissionTargetLabels =
-        ["Exact model", "Model family", "Provider", "Parameter size below", "All local models", "All cloud models"];
-    private static readonly string[] PermissionScopeLabels = ["This device", "Across mesh"];
-    private static readonly string[] PermissionCapabilityLabels = ["Edit Files", "Run Commands", "Computer Use", "Browser Automation"];
-
     public Input FallbackOrderInput { get; private set; } = null!;
     public HavenButton SaveFallbackOrderButton { get; private set; } = null!;
 
@@ -163,8 +157,8 @@ internal sealed partial class SettingsHavenScene
         var card = Card("Settings.Models.Permissions");
         card.Add(Heading("Settings.Models.Permissions.Heading", "Model permissions", 18));
         card.Add(Muted("Settings.Models.Permissions.Description",
-            "Deny-rules restrict what matched models may do. More specific rules win over broader ones; a capability without a matching deny stays allowed."));
-        PermissionTargetKindSelect = NewSelect("Settings.Models.Permissions.Target", PermissionTargetLabels);
+            "Block selected actions for matching models. Other permissions still apply."));
+        PermissionTargetKindSelect = NewSelect("Settings.Models.Permissions.Target", ModelPermissionChanges.Targets);
         PermissionTargetKindSelect.SelectedIndex = 0;
         PermissionTargetKindSelect.Accessibility.AccessibleName = "Permission rule target kind";
         PermissionTargetKindSelect.SelectionChanged += (_, _) => UpdatePermissionRuleFields();
@@ -174,7 +168,7 @@ internal sealed partial class SettingsHavenScene
         PermissionMaxParametersInput = new Input { Name = "Settings.Models.Permissions.MaxParameters", Placeholder = "Maximum size in billions, e.g. 27" };
         PermissionMaxParametersInput.Accessibility.AccessibleName = "Maximum parameter size in billions";
         PermissionMaxParametersInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-        PermissionScopeSelect = NewSelect("Settings.Models.Permissions.Scope", PermissionScopeLabels);
+        PermissionScopeSelect = NewSelect("Settings.Models.Permissions.Scope", ModelPermissionChanges.Scopes);
         PermissionScopeSelect.SelectedIndex = 0;
         PermissionScopeSelect.Accessibility.AccessibleName = "Where this permission rule applies";
         DenyEditFilesToggle = NewToggle("Settings.Models.Permissions.DenyEditFiles");
@@ -280,25 +274,6 @@ internal sealed partial class SettingsHavenScene
         RemovePermissionRuleButton.SetValue(HavenProperties.Enabled, lines.Count > 0);
     }
 
-    internal static string DescribePermissionRule(ModelPermissionRule rule)
-    {
-        var denied = rule.Denied.Count == 0
-            ? "nothing"
-            : string.Join(", ", Enum.GetValues<RestrictedModelCapability>()
-                .Where(rule.Denied.Contains)
-                .Select(capability => PermissionCapabilityLabels[(int)capability]));
-        var target = rule.Target switch
-        {
-            ModelPermissionTargetKind.ExactModel => $"Model '{rule.Match}'",
-            ModelPermissionTargetKind.ModelFamily => $"Model family '{rule.Match}'",
-            ModelPermissionTargetKind.Provider => $"Provider '{rule.Match}'",
-            ModelPermissionTargetKind.ParameterSizeBelow => $"Models below {(rule.MaxParameterBillion?.ToString("0.#", CultureInfo.InvariantCulture) ?? "?")}B",
-            ModelPermissionTargetKind.LocalModels => "All local models",
-            _ => "All cloud models"
-        };
-        return $"{target} — deny {denied} ({PermissionScopeLabels[(int)rule.Scope]})";
-    }
-
     public void SetDefaultProviderAssignment(ProviderCategory category, string? assignment)
     {
         if (!DefaultProviderSelects.TryGetValue(category, out var select)) return;
@@ -352,14 +327,10 @@ internal sealed partial class SettingsHavenScene
     internal ModelPermissionTargetKind? ReadPermissionTarget()
     {
         var index = PermissionTargetKindSelect.SelectedIndex;
-        return index >= 0 && index < PermissionTargetLabels.Length
+        return index >= 0 && index < ModelPermissionChanges.Targets.Length
             ? (ModelPermissionTargetKind)index
             : null;
     }
-
-    internal bool TryReadMaxParameterBillions(out double billions)
-        => double.TryParse(PermissionMaxParametersInput.Text.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out billions)
-           && billions > 0;
 
     internal ModelPermissionScope? ReadPermissionScope()
         => PermissionScopeSelect.SelectedIndex switch

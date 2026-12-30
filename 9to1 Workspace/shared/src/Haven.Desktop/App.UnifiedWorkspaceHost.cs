@@ -708,6 +708,17 @@ public sealed partial class App
                     NativeAppAvailable = apps.HasImplementation,
                     SpacesStoreSetup = _services.GetRequiredService<SpacesOriginalStoreSetupBackend>(),
                     V10Guardian = _services.GetRequiredService<V10GuardianService>(),
+                    ModelPermissions = _services.GetService<IModelPermissionStore>(),
+                    ReadRuleModelAsync = _actor is { } ruleActor && ruleActor.ProfileId == request.ProfileId &&
+                        _services.GetService<HomeModelSelectionSource>() is { } ruleSource
+                        ? async (generation, token) =>
+                        {
+                            var saved = await ruleSource.ResolveConfiguredAsync(generation, token);
+                            if (saved is not { RouteRevision: > 0, ProviderId.Length: > 0, ModelId.Length: > 0 } ||
+                                saved.Generation != generation || saved.Actor != ruleActor || _actor != ruleActor ||
+                                saved.AuthenticationRevision != ruleActor.AuthenticationRevision) return null;
+                            return $"{saved.ProviderId}:{saved.ModelId}";
+                        } : null,
                     V10Compaction = _services.GetRequiredService<V10ContextCompactionService>(),
                     V10ActiveWork = _services.GetRequiredService<V10HavenActiveWorkService>(),
                     V10ScheduledWork = _services.GetRequiredService<V10ScheduledWorkService>(),
