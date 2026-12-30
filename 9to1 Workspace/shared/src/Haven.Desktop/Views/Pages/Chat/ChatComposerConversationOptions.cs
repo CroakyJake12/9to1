@@ -193,6 +193,10 @@ public sealed partial class ChatComposerBindings
             case "Composer.TemporaryStatus": value = _source.ConversationActions?.Current?.TemporaryStatus ?? string.Empty; return true;
             case "Composer.CanCompactContext": value = HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanCompactContext == true; return true;
             case "Composer.HasCompactionSettings": value = HasCompactionSettings; return true;
+            case "Composer.CompactionLabel":
+                value = _contextPreview is { } policy ? $"Context compaction · {policy.Strategy} ↗" :
+                    "Context compaction · Review settings ↗";
+                return true;
             case "Composer.CanOpenCompactionSettings": value = CanOpenCompactionSettings; return true;
             case "Composer.CompactionStatus": value = _source.ConversationActions?.Current?.CompactionStatus ?? string.Empty; return true;
             case "Composer.StorageStatus": value = _source.ConversationActions?.Current?.StorageStatus ?? string.Empty; return true;

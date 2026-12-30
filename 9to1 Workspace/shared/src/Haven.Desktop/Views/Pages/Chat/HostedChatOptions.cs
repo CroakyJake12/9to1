@@ -6,6 +6,9 @@ using HavenOS.Apps.Spaces.Chat;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
+internal sealed record ChatCompactionLink(Func<Guid, Task, bool> Open,
+    Func<Conversation, CancellationToken, Task<ChatCompactionPolicy>> Read);
+
 internal interface IHostedOptionsSource
 {
     HostedOptionsPort? OptionsPort { get; set; }
@@ -18,11 +21,20 @@ internal sealed record HostedOptionsPort(
     Func<ChatBranchOptions, ChatActionMode, GenerativeUiResponseMode, CancellationToken, Task<string?>> Save)
 {
     internal Func<ChatBranchOptions, Func<bool>, CancellationToken, Task<string?>>? OpenCompaction { get; init; }
+    internal Func<ChatBranchOptions, CancellationToken, Task<ChatCompactionPolicy?>>? ReadCompaction { get; init; }
 
     internal static HostedOptionsPort Create(Func<ChatBranchOptions?> observe,
         Func<ChatBranchOptions, ChatActionMode, GenerativeUiResponseMode, CancellationToken, Task<string?>> save,
-        ChatBranchOptionsOwner owner, ChatComposerCuiView composer, Func<Guid, Task, bool>? navigate)
+        ChatBranchOptionsOwner owner, ChatComposerCuiView composer, ChatCompactionLink? link)
     {
+        async Task<ChatCompactionPolicy?> ReadAsync(ChatBranchOptions target, CancellationToken token)
+        {
+            if (link is null || !ReferenceEquals(target, observe())) return null;
+            if (await AttemptAsync(() => owner.DemandCurrentAsync(target, token)) is not null) return null;
+            var saved = await link.Read(target.Conversation, token);
+            return ReferenceEquals(target, observe()) ? saved : null;
+        }
+
         async Task<string?> OpenAsync(ChatBranchOptions target, Func<bool> current, CancellationToken token)
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -31,11 +43,15 @@ internal sealed record HostedOptionsPort(
             var issue = await AttemptAsync(() => owner.DemandCurrentAsync(target, token));
             if (issue is not null) return issue;
             token.ThrowIfCancellationRequested();
-            if (!current() || !ReferenceEquals(target, observe()) || navigate is null ||
-                !navigate(target.Conversation.Id, settlement)) return "Reopen the original chat before changing context settings.";
+            if (!current() || !ReferenceEquals(target, observe()) || link is null ||
+                !link.Open(target.Conversation.Id, settlement)) return "Reopen the original chat before changing context settings.";
             return null;
         }
-        return new(observe, save) { OpenCompaction = navigate is null ? null : OpenAsync };
+        return new(observe, save)
+        {
+            OpenCompaction = link is null ? null : OpenAsync,
+            ReadCompaction = link is null ? null : ReadAsync
+        };
     }
 
     internal static async Task<string?> AttemptAsync(Func<Task> action)
@@ -52,7 +68,7 @@ internal sealed record HostedOptionsPort(
 
 public sealed partial class ChatSpacePage
 {
-    internal void BindHostedOptions(ChatBranchOptionsOwner owner, Func<Guid, Task, bool>? openCompaction = null)
+    internal void BindHostedOptions(ChatBranchOptionsOwner owner, ChatCompactionLink? openCompaction = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _controller.BindOriginalOptions(owner);
@@ -170,7 +186,7 @@ public sealed partial class NewChatPage
     // no-row observation. It cannot bind controls or authorise an action.
     private (OriginalConversationTarget Target, ChatBranchOptions Source)? _legacyTaskOrigin;
 
-    internal void BindHostedOptions(ChatBranchOptionsOwner owner, Func<Guid, Task, bool>? openCompaction = null)
+    internal void BindHostedOptions(ChatBranchOptionsOwner owner, ChatCompactionLink? openCompaction = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _chatOptionsOwner = owner;

@@ -8,15 +8,47 @@ namespace Haven.Desktop.Services;
 /// the most recently used conversation. It owns no compaction state: strategy,
 /// draft/save boundary, retained records and audit evidence all come from the
 /// shared IContextCompactionService.</summary>
-internal sealed class V10ContextCompactionService
+internal sealed class V10ContextCompactionService : IChatCompactionPolicyReader
 {
+    private readonly IAuthenticatedResourceActorSource? _actors;
     private readonly V10FoundationService _foundation;
     private readonly IConversationRepository _conversations;
 
-    public V10ContextCompactionService(V10FoundationService foundation, IConversationRepository conversations)
+    public V10ContextCompactionService(V10FoundationService foundation, IConversationRepository conversations,
+        IAuthenticatedResourceActorSource? actors = null)
     {
+        _actors = actors;
         _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
         _conversations = conversations ?? throw new ArgumentNullException(nameof(conversations));
+    }
+
+    // Reading policy at the response boundary never creates a Settings entry
+    // or takes its editable draft. Use the actual chat, never the latest row.
+    public async Task<ChatCompactionPolicy> ReadForResponseAsync(Conversation conversation, string? expectedProfile,
+        CancellationToken token)
+    {
+        var actor = _actors is null ? null : await _actors.GetCurrentAsync(token).ConfigureAwait(false);
+        if (_actors is not null && string.IsNullOrWhiteSpace(actor?.ProfileId) ||
+            expectedProfile is not null && actor?.ProfileId != expectedProfile)
+            throw new UnauthorizedAccessException("Reopen the chat with the original profile.");
+        var key = conversation.Id.ToString("D");
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        ContextCompactionView? view;
+        try { view = await runtime.ContextCompactions.OpenAsync(key, runtime.OwnerContext, token).ConfigureAwait(false); }
+        catch (V10Exception missing) when (missing.Error.Code == "compaction.not_found") { view = null; }
+        if (_actors is not null && actor != await _actors.GetCurrentAsync(token).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("The current profile changed while reading the context policy.");
+        if (view is null) return ChatCompactionPolicy.Default;
+        if (view.Header.CurrentConversationId != key || view.FutureContextInvalidated)
+            throw new InvalidOperationException("Review context compaction for this conversation before continuing.");
+        var choice = view.FuturePolicyStrategy switch
+        {
+            "Summary" => ChatCompactionStrategy.Summary,
+            "Cumulative" => ChatCompactionStrategy.Cumulative,
+            "Disabled" => ChatCompactionStrategy.Disabled,
+            _ => throw new InvalidDataException("The saved context strategy is unavailable.")
+        };
+        return new(choice, view.Header.PolicyRevision);
     }
 
     public async Task<ContextCompactionView?> OpenCurrentAsync(Guid? target, CancellationToken token)

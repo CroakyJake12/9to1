@@ -145,6 +145,8 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
             actualChat.BindChatCapabilityRegistry(provider.GetRequiredService<CapabilityRegistryService>());
             if (provider.GetService<IChatModelPreferencesReader>() is { } preferences)
                 actualChat.BindModelPreferences(preferences);
+            if (provider.GetService<IChatCompactionPolicyReader>() is { } compaction)
+                actualChat.BindCompactionPolicy(compaction);
             actualChat.BindConversationApprovalPolicies(provider.GetRequiredService<ConversationApprovalPolicyService>());
             actualChat.BindBoardsToolRuntime(provider.GetRequiredService<BoardsToolRuntime>());
 #if !ANDROID

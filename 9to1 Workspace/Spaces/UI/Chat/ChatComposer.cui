@@ -415,7 +415,7 @@
               </Container>
             </Container>
             <Text Text="{Binding Composer.PresentationScope}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            <Button id="options-compaction-settings" Action="composer.compaction-settings" Content="Context compaction ↗"
+            <Button id="options-compaction-settings" Action="composer.compaction-settings" Content="{Binding Composer.CompactionLabel}"
                     IsVisible="{Binding Composer.HasCompactionSettings}" IsEnabled="{Binding Composer.CanOpenCompactionSettings}"
                     MinHeight="40" HorizontalContentAlignment="Left" AccessibleName="Open context compaction settings for this conversation"
                     ToolTip="Open this conversation’s strategy in Settings" />

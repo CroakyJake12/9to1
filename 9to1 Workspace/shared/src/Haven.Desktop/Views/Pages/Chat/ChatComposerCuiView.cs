@@ -596,7 +596,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "composer.focus-draft":
                 return _focusDraft?.Invoke() ?? ValueTask.CompletedTask;
             case "composer.settings" when _source.HasSettings:
-                return _settingsOpen ? CancelOptions() : OpenOptionsAsync();
+                return _settingsOpen ? CancelOptions() : OpenOptionsAsync(token: cancellationToken);
             case "composer.permissions" when _source.HasSettings:
                 return OpenPermissionsAsync();
             case "composer.tool-scope" when HasCurrentOptions && HasApprovalMenu:
@@ -708,7 +708,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(sourceFailure).Throw();
     }
 
-    private async ValueTask OpenOptionsAsync(bool permissions = false)
+    private ChatCompactionPolicy? _contextPreview;
+
+    private async ValueTask OpenOptionsAsync(bool permissions = false, CancellationToken token = default)
     {
         if (_detachingOptions) return;
         var generation = ++_optionsGeneration;
@@ -718,6 +720,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _optionsDismissRestoresFocus = false;
         _openingActionMode = _draftActionMode = _source.ActionMode;
         _openingBranchOptions = HostedOptions?.Observe();
+        _contextPreview = null;
         _openingResponseMode = _draftResponseMode = _source.ResponseMode;
         _optionsSaveProblem = null;
         _optionsTarget = _source.ActionIdentity;
@@ -743,6 +746,25 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             {
                 DismissOptions();
                 return;
+            }
+            if (!permissions && HasCompactionSettings && _openingBranchOptions is { } target &&
+                HostedOptions?.ReadCompaction is { } read)
+            {
+                ChatCompactionPolicy? saved;
+                try { saved = await read(target, token); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    // Settings stays reachable to explain or repair an unavailable
+                    // policy. Never replace an unreadable choice with a default.
+                    saved = null;
+                }
+                if (generation != _optionsGeneration || !_settingsOpen) return;
+                if (!HasCurrentOptions || !ReferenceEquals(target, _openingBranchOptions))
+                {
+                    DismissOptions();
+                    return;
+                }
+                _contextPreview = saved;
             }
             _openingApproval = conversationOwner?.Current?.ApprovalPolicy;
             RefreshSource();
@@ -851,6 +873,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             _detachingOptions = false;
             _optionsTarget = null;
             _openingBranchOptions = null;
+            _contextPreview = null;
             _optionsSaveProblem = null;
             _optionsConversationOwner = null;
             _openingApproval = null;
