@@ -797,7 +797,62 @@ public static class CuiControlTemplates
         popup.Bind(Popup.VerticalOffsetProperty, owner.GetResourceObservable("CuiPopupVerticalOffset"));
         Bind(popup, Popup.IsOpenProperty, owner, "IsDropDownOpen", true);
         popup.Child = PopupFrame(owner, new ScrollViewer { Content = ItemPresenter(owner, scope) }); row.Children.Add(popup);
-        return Frame(owner, row);
+        var frame = Frame(owner, row);
+        AttachAdaptiveDropdownSurface(owner, frame);
+        return frame;
+    }
+
+    private static void AttachAdaptiveDropdownSurface(ComboBox owner, Border frame)
+    {
+        void Refresh()
+        {
+            if (owner.IsSet(TemplatedControl.BackgroundProperty)) return;
+            var bg = ResolveAncestorSolidBackground(owner);
+            if (bg is not { } color) return;
+            var lum = (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) / 255d;
+            // Prefer lighter when the surface behind the dropdown is not already white/near-white;
+            // darken subtly when the surface is white or super-light so the dropdown always reads cleanly.
+            var adapted = lum >= 0.90
+                ? BlendColor(color, Colors.Black, 0.055)
+                : BlendColor(color, Colors.White, lum < 0.35 ? 0.085 : 0.78);
+            frame.Background = new SolidColorBrush(adapted);
+        }
+
+        owner.AttachedToVisualTree += (_, _) =>
+        {
+            Refresh();
+            Avalonia.Threading.Dispatcher.UIThread.Post(Refresh, Avalonia.Threading.DispatcherPriority.Loaded);
+        };
+        owner.ActualThemeVariantChanged += (_, _) => Refresh();
+        owner.ResourcesChanged += (_, _) => Refresh();
+    }
+
+    private static Color? ResolveAncestorSolidBackground(Visual start)
+    {
+        for (var current = Avalonia.VisualTree.VisualExtensions.GetVisualParent(start); current is not null; current = Avalonia.VisualTree.VisualExtensions.GetVisualParent(current))
+        {
+            IBrush? brush = current switch
+            {
+                CuiContainerControl c => c.Background,
+                Border b => b.Background,
+                Panel p => p.Background,
+                TemplatedControl tc => tc.Background,
+                _ => null
+            };
+            if (brush is ISolidColorBrush solid && solid.Color.A >= 200)
+                return solid.Color;
+        }
+        return null;
+    }
+
+    private static Color BlendColor(Color from, Color to, double amount)
+    {
+        var t = Math.Clamp(amount, 0, 1);
+        return Color.FromArgb(
+            255,
+            (byte)Math.Round(from.R + (to.R - from.R) * t),
+            (byte)Math.Round(from.G + (to.G - from.G) * t),
+            (byte)Math.Round(from.B + (to.B - from.B) * t));
     }
 
     private static Control MenuItem(MenuItem owner, INameScope scope)

@@ -15,10 +15,16 @@ internal sealed partial class HomeSettingsDestinationPage
     private static readonly string[] LearningModeNames = Enum.GetNames<BackgroundLearningMode>();
     private static readonly string[] ExtensionUpdateModeNames = Enum.GetNames<ExtensionUpdateMode>();
 
+    private readonly TextBox _extSearch = new();
     private readonly TextBox _extSourceName = new();
     private readonly TextBox _extSourceUri = new();
     private readonly TextBox _extConnectedAccount = new();
+    private readonly TextBox _customMcpUrl = new();
+    private readonly TextBox _customMcpName = new();
     private readonly TextBox _learnMeCorrection = new();
+    private bool _customModalOpen;
+    private bool _customIsRepo;
+    private bool _customAdvancedOpen;
 
     private IPrivacyPreferenceStore? _privacyStore;
     private IBackgroundLearningScheduler? _learningScheduler;
@@ -47,10 +53,14 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         if (_nativeSectionsBound) return;
         _nativeSectionsBound = true;
+        _loader.BindAuthoredControl("home-settings-ext-search", _ => _extSearch);
         _loader.BindAuthoredControl("home-settings-ext-source-name", _ => _extSourceName);
         _loader.BindAuthoredControl("home-settings-ext-source-uri", _ => _extSourceUri);
         _loader.BindAuthoredControl("home-settings-ext-connected-account", _ => _extConnectedAccount);
+        _loader.BindAuthoredControl("home-settings-custom-mcp-url", _ => _customMcpUrl);
+        _loader.BindAuthoredControl("home-settings-custom-mcp-name", _ => _customMcpName);
         _loader.BindAuthoredControl("home-settings-learnme-correction", _ => _learnMeCorrection);
+        _extSearch.TextChanged += (_, _) => PublishVisualConnectors();
 
         _bindings.Set("NativePermissionModeLabels", PermissionModeNames);
         _bindings.Set("NativeLearningModeLabels", LearningModeNames);
@@ -63,6 +73,18 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("NativeExtInstalledLabels", Array.Empty<string>());
         _bindings.Set("NativeCalendarServices", Array.Empty<object>());
         _bindings.Set("NativeMcpConnections", Array.Empty<object>());
+        _bindings.Set("NativeInstalledConnectors", Array.Empty<object>());
+        _bindings.Set("NativeAvailableConnectors", Array.Empty<object>());
+        _bindings.Set("NativeNoInstalledConnectors", true);
+        _bindings.Set("NativeInstalledHeading", "Installed (0)");
+        _bindings.Set("NativeDiscoverHeading", "Available");
+        _bindings.Set("NativeCustomModalOpen", false);
+        _bindings.Set("NativeCustomIsMcp", true);
+        _bindings.Set("NativeCustomIsRepo", false);
+        _bindings.Set("NativeCustomAdvancedOpen", false);
+        _bindings.Set("NativeCustomTitle", "Connect to an MCP server");
+        _bindings.Set("NativeCustomAdvancedLabel", "Additional settings ▾");
+        _bindings.Set("NativeCustomSubmitLabel", "Connect");
         _bindings.Set("NativePermFilesIndex", 0);
         _bindings.Set("NativePermCommandsIndex", 0);
         _bindings.Set("NativePermBrowserIndex", 0);
@@ -141,6 +163,9 @@ internal sealed partial class HomeSettingsDestinationPage
                 => _category == "security-privacy",
             "NativeSettings.ExtAddSource" or "NativeSettings.ExtRefreshSource" or "NativeSettings.ExtRemoveSource"
                 or "NativeSettings.ExtInstall" or "NativeSettings.ExtToggle" or "NativeSettings.ExtUninstall"
+                or "NativeSettings.ToggleCustomModal" or "NativeSettings.CustomModeMcp" or "NativeSettings.CustomModeRepo"
+                or "NativeSettings.ToggleCustomAdvanced" or "NativeSettings.SubmitCustom"
+                or "NativeSettings.ConnectorAdd" or "NativeSettings.ConnectorManage"
                 => _category is "ai-plugins" or "ai-skills",
             "NativeSettings.RefreshConnections" or "NativeSettings.ConnectService" or "NativeSettings.DisconnectService"
                 or "NativeSettings.RefreshMcp" or "NativeSettings.RemoveMcp"
@@ -202,17 +227,18 @@ internal sealed partial class HomeSettingsDestinationPage
 
         if (showExtensions)
         {
-            var isActions = _category == "ai-plugins";
-            _bindings.Set("NativeExtSourcesHeading", isActions ? "Sources for Actions & Connectors" : "Sources for Skills");
-            _bindings.Set("NativeExtSourcesDescription", isActions
-                ? "Repositories that publish Actions & Connectors (MIP). Private sources use an existing connected-account reference; 9to1 never requests a GitHub password."
-                : "Repositories that publish reusable Skills. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password.");
-            _bindings.Set("NativeExtAvailableHeading", isActions ? "Available Actions & Connectors" : "Available Skills");
-            _bindings.Set("NativeExtInstalledHeading", isActions ? "Installed Actions & Connectors" : "Installed Skills");
+            _customIsRepo = _category == "ai-skills";
+            PublishCustomModalState();
+            PublishVisualConnectors();
             _ = _work.RunAsync(async original =>
             {
                 original.BindPublicationGuard(() => IsAlive && _active && _category is "ai-plugins" or "ai-skills");
                 await RefreshNativeExtensionsAsync(original.Token);
+                if (_serviceConnections is not null)
+                {
+                    await _serviceConnections.RefreshCommand.ExecuteAsync();
+                    if (!original.Token.IsCancellationRequested && IsAlive) PublishVisualConnectors();
+                }
             });
         }
 
@@ -299,6 +325,32 @@ internal sealed partial class HomeSettingsDestinationPage
                         break;
                     case "NativeSettings.ExtUninstall":
                         await UninstallSelectedNativeExtensionAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ToggleCustomModal":
+                        _customModalOpen = !_customModalOpen;
+                        if (!_customModalOpen) _customAdvancedOpen = false;
+                        PublishCustomModalState();
+                        break;
+                    case "NativeSettings.CustomModeMcp":
+                        _customIsRepo = false;
+                        PublishCustomModalState();
+                        break;
+                    case "NativeSettings.CustomModeRepo":
+                        _customIsRepo = true;
+                        PublishCustomModalState();
+                        break;
+                    case "NativeSettings.ToggleCustomAdvanced":
+                        _customAdvancedOpen = !_customAdvancedOpen;
+                        PublishCustomModalState();
+                        break;
+                    case "NativeSettings.SubmitCustom":
+                        await SubmitCustomConnectorAsync(linked.Token);
+                        break;
+                    case "NativeSettings.ConnectorAdd":
+                        if (parameter is string addKey) await HandleVisualConnectorAddAsync(addKey, linked.Token);
+                        break;
+                    case "NativeSettings.ConnectorManage":
+                        if (parameter is string manageKey) await HandleVisualConnectorManageAsync(manageKey, linked.Token);
                         break;
                     case "NativeSettings.RefreshConnections":
                         await RefreshNativeServiceConnectionsAsync(linked.Token);
@@ -600,6 +652,244 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("NativeExtStatus", $"{_extSources.Count} source(s), {_extVisibleAvailable.Count} available, {_extVisibleInstalled.Count} installed package(s).");
         UpdateSelectedAvailableExtension();
         UpdateSelectedInstalledExtension();
+        PublishVisualConnectors();
+    }
+
+    private void PublishCustomModalState()
+    {
+        _bindings.Set("NativeCustomModalOpen", _customModalOpen);
+        _bindings.Set("NativeCustomIsMcp", !_customIsRepo);
+        _bindings.Set("NativeCustomIsRepo", _customIsRepo);
+        _bindings.Set("NativeCustomAdvancedOpen", _customAdvancedOpen);
+        _bindings.Set("NativeCustomTitle", _customIsRepo ? "Add a plugin repository" : "Connect to an MCP server");
+        _bindings.Set("NativeCustomAdvancedLabel", _customAdvancedOpen ? "Additional settings ▴" : "Additional settings ▾");
+        _bindings.Set("NativeCustomSubmitLabel", _customIsRepo ? "Add repository" : "Connect");
+    }
+
+    private void PublishVisualConnectors()
+    {
+        if (!IsAlive) return;
+        var query = _extSearch.Text?.Trim() ?? string.Empty;
+        bool Matches(string name, string desc) => string.IsNullOrWhiteSpace(query)
+            || name.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || desc.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+        var installed = new List<Dictionary<string, object?>>();
+        var available = new List<Dictionary<string, object?>>();
+
+        if (_category == "ai-plugins" && _serviceConnections is not null)
+        {
+            foreach (var svc in _serviceConnections.Services)
+            {
+                var desc = svc.IsConnected
+                    ? $"{svc.AccountLabel} · {svc.LastSyncLabel}"
+                    : "Read and manage calendar events with 9to1.";
+                if (!Matches(svc.DisplayName, desc)) continue;
+                if (svc.IsConnected)
+                {
+                    installed.Add(new Dictionary<string, object?>
+                    {
+                        ["Key"] = "svc:" + svc.Kind,
+                        ["Name"] = svc.DisplayName,
+                        ["Description"] = desc,
+                        ["Icon"] = "icon:calendar",
+                        ["ActionLabel"] = "Disconnect"
+                    });
+                }
+                else
+                {
+                    available.Add(new Dictionary<string, object?>
+                    {
+                        ["Key"] = "svc:" + svc.Kind,
+                        ["Name"] = svc.DisplayName,
+                        ["Description"] = desc,
+                        ["Icon"] = "icon:calendar",
+                        ["ActionLabel"] = "Connect " + svc.DisplayName,
+                        ["AccessibleAdd"] = "Connect " + svc.DisplayName
+                    });
+                }
+            }
+
+            foreach (var mcp in _serviceConnections.ExternalConnections)
+            {
+                var desc = $"{mcp.ProviderLabel} · {mcp.ConnectionLabel}";
+                if (!Matches(mcp.DisplayName, desc)) continue;
+                installed.Add(new Dictionary<string, object?>
+                {
+                    ["Key"] = "mcp:" + mcp.Id.ToString("D"),
+                    ["Name"] = mcp.DisplayName,
+                    ["Description"] = desc,
+                    ["Icon"] = "icon:link",
+                    ["ActionLabel"] = "Remove"
+                });
+            }
+
+            foreach (var sug in _serviceConnections.SuggestedConnections)
+            {
+                if (!Matches(sug.DisplayName, sug.Description)) continue;
+                available.Add(new Dictionary<string, object?>
+                {
+                    ["Key"] = "sug:" + sug.Key,
+                    ["Name"] = sug.DisplayName,
+                    ["Description"] = sug.Description,
+                    ["Icon"] = sug.Key == "custom-mcp" ? "icon:plus" : "icon:link",
+                    ["ActionLabel"] = sug.ActionLabel,
+                    ["AccessibleAdd"] = "Add " + sug.DisplayName
+                });
+            }
+        }
+
+        foreach (var pkg in _extVisibleInstalled)
+        {
+            var desc = string.IsNullOrWhiteSpace(pkg.Manifest.Description)
+                ? $"{pkg.Manifest.Version} · {(pkg.IsEnabled ? "Enabled" : "Disabled")}"
+                : pkg.Manifest.Description;
+            if (!Matches(pkg.Manifest.DisplayName, desc)) continue;
+            installed.Add(new Dictionary<string, object?>
+            {
+                ["Key"] = "pkg-inst:" + pkg.Id.ToString("D"),
+                ["Name"] = pkg.Manifest.DisplayName,
+                ["Description"] = desc,
+                ["Icon"] = "icon:apps",
+                ["ActionLabel"] = pkg.IsEnabled ? "Disable" : "Enable"
+            });
+        }
+
+        foreach (var pkg in _extVisibleAvailable)
+        {
+            var desc = string.IsNullOrWhiteSpace(pkg.Manifest.Description)
+                ? $"{pkg.Manifest.Version} by {pkg.Manifest.Author}"
+                : pkg.Manifest.Description;
+            if (!Matches(pkg.Manifest.DisplayName, desc)) continue;
+            available.Add(new Dictionary<string, object?>
+            {
+                ["Key"] = "pkg-avail:" + pkg.Manifest.PackageId,
+                ["Name"] = pkg.Manifest.DisplayName,
+                ["Description"] = desc,
+                ["Icon"] = "icon:apps",
+                ["ActionLabel"] = "Install " + pkg.Manifest.DisplayName,
+                ["AccessibleAdd"] = "Install " + pkg.Manifest.DisplayName
+            });
+        }
+
+        _bindings.Set("NativeInstalledConnectors", installed.ToArray());
+        _bindings.Set("NativeAvailableConnectors", available.ToArray());
+        _bindings.Set("NativeNoInstalledConnectors", installed.Count == 0);
+        _bindings.Set("NativeInstalledHeading", $"Installed ({installed.Count})");
+        _bindings.Set("NativeDiscoverHeading", available.Count > 0 ? $"Available ({available.Count})" : "Available");
+    }
+
+    private async Task SubmitCustomConnectorAsync(CancellationToken token)
+    {
+        if (_customIsRepo)
+        {
+            var uri = _extSourceUri.Text?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(_extSourceName.Text) && !string.IsNullOrWhiteSpace(uri))
+            {
+                var segments = uri.TrimEnd('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+                _extSourceName.Text = segments.Length > 0 ? segments[^1] : "Custom repository";
+            }
+            await AddNativeExtensionSourceAsync(token);
+            if (!string.IsNullOrWhiteSpace(uri))
+            {
+                _customModalOpen = false;
+                PublishCustomModalState();
+            }
+            return;
+        }
+
+        var mcpUrl = _customMcpUrl.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(mcpUrl))
+        {
+            _bindings.Set("NativeExtStatus", "Enter an MCP server URL starting with https:// or http://127.0.0.1.");
+            return;
+        }
+        var suggested = _serviceConnections?.SuggestedConnections.FirstOrDefault(s => s.Key == "custom-mcp");
+        if (_serviceConnections is null || suggested is null)
+        {
+            _bindings.Set("NativeExtStatus", "MCP connection services are unavailable in this session.");
+            return;
+        }
+        var displayName = _customMcpName.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = Uri.TryCreate(mcpUrl, UriKind.Absolute, out var parsed) ? parsed.Host : "Custom MCP";
+        suggested.Endpoint = mcpUrl;
+        suggested.ConnectionName = displayName;
+        await _serviceConnections.ConnectSuggestedConnectionCommand.ExecuteAsync(suggested);
+        _customMcpUrl.Text = string.Empty;
+        _customMcpName.Text = string.Empty;
+        _customModalOpen = false;
+        PublishCustomModalState();
+        _bindings.Set("NativeExtStatus", _serviceConnections.ExternalConnectionsStatus);
+        PublishVisualConnectors();
+    }
+
+    private async Task HandleVisualConnectorAddAsync(string key, CancellationToken token)
+    {
+        if (key.StartsWith("svc:", StringComparison.Ordinal) &&
+            Enum.TryParse<CalendarProviderKind>(key[4..], true, out var kind))
+        {
+            await ToggleCalendarServiceAsync(kind, connect: true);
+            PublishVisualConnectors();
+            return;
+        }
+        if (key == "sug:custom-mcp")
+        {
+            _customIsRepo = false;
+            _customModalOpen = true;
+            PublishCustomModalState();
+            return;
+        }
+        if (key.StartsWith("sug:", StringComparison.Ordinal) && _serviceConnections is not null)
+        {
+            var sugKey = key[4..];
+            var suggested = _serviceConnections.SuggestedConnections.FirstOrDefault(s => s.Key == sugKey);
+            if (suggested is not null)
+            {
+                await _serviceConnections.ConnectSuggestedConnectionCommand.ExecuteAsync(suggested);
+                _bindings.Set("NativeExtStatus", _serviceConnections.ExternalConnectionsStatus);
+                PublishVisualConnectors();
+            }
+            return;
+        }
+        if (key.StartsWith("pkg-avail:", StringComparison.Ordinal) && _extensionManager is not null)
+        {
+            var pkgId = key[10..];
+            var pkg = _extVisibleAvailable.FirstOrDefault(p => p.Manifest.PackageId == pkgId);
+            if (pkg is not null)
+            {
+                await _extensionManager.InstallAsync(pkg, pkg.Manifest.RequestedPermissions, token);
+                await RefreshNativeExtensionsAsync(token);
+                _bindings.Set("NativeExtStatus", $"{pkg.Manifest.DisplayName} installed.");
+            }
+        }
+    }
+
+    private async Task HandleVisualConnectorManageAsync(string key, CancellationToken token)
+    {
+        if (key.StartsWith("svc:", StringComparison.Ordinal) &&
+            Enum.TryParse<CalendarProviderKind>(key[4..], true, out var kind))
+        {
+            await ToggleCalendarServiceAsync(kind, connect: false);
+            PublishVisualConnectors();
+            return;
+        }
+        if (key.StartsWith("mcp:", StringComparison.Ordinal) && Guid.TryParse(key[4..], out var mcpId))
+        {
+            await ManageMcpConnectionAsync(mcpId, remove: true);
+            PublishVisualConnectors();
+            return;
+        }
+        if (key.StartsWith("pkg-inst:", StringComparison.Ordinal) &&
+            Guid.TryParse(key[9..], out var instId) && _extensionManager is not null)
+        {
+            var pkg = _extVisibleInstalled.FirstOrDefault(p => p.Id == instId);
+            if (pkg is not null)
+            {
+                await _extensionManager.SetEnabledAsync(pkg.Id, !pkg.IsEnabled, token);
+                await RefreshNativeExtensionsAsync(token);
+            }
+        }
     }
 
     private void UpdateSelectedAvailableExtension()

@@ -29,6 +29,8 @@
     <Action name="NativeSettingsDisconnectService" command="NativeSettings.DisconnectService" parameter="{Binding svc.Kind}" />
     <Action name="NativeSettingsRefreshMcp" command="NativeSettings.RefreshMcp" parameter="{Binding mcp.Id}" />
     <Action name="NativeSettingsRemoveMcp" command="NativeSettings.RemoveMcp" parameter="{Binding mcp.Id}" />
+    <Action name="NativeSettingsConnectorAdd" command="NativeSettings.ConnectorAdd" parameter="{Binding item.Key}" />
+    <Action name="NativeSettingsConnectorManage" command="NativeSettings.ConnectorManage" parameter="{Binding item.Key}" />
   </Actions>
   <Variable Type="bool" ID="ScheduledWorkFormOpen">False</Variable>
   <Theme Name="user_preference">
@@ -84,10 +86,10 @@
                 <Container id="home-settings-tree-stem" Type="Overlay" Width="1.5" Margin="18 0 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Resource CuiLineStrongBrush}"
                            Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.HasTreeContinue, fallback=false}" />
-                <Container id="home-settings-tree-stem-last" Type="Overlay" Width="1.5" Height="20" Margin="18 0 0 0"
+                <Container id="home-settings-tree-stem-last" Type="Overlay" Width="1.5" Height="21" Margin="18 0 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Top" Background="{Resource CuiLineStrongBrush}"
                            Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeLast, fallback=false}" />
-                <Container id="home-settings-tree-branch" Type="Overlay" Width="10" Height="1.5" Margin="18 0 0 0"
+                <Container id="home-settings-tree-branch" Type="Overlay" Width="10" Height="1.5" Margin="18 2 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Center" Background="{Resource CuiLineStrongBrush}"
                            Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeChild, fallback=false}" />
               </Container>
@@ -998,45 +1000,129 @@
               </Container>
             </Container>
 
-            <Container id="home-settings-native-extensions" Type="Vertical Stack" CellGap="14" IsVisible="{Binding NativeExtensionsVisible, fallback=false}">
-              <Container id="home-settings-native-ext-sources" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
-                <Text id="home-settings-ext-sources-heading" Text="{Binding NativeExtSourcesHeading}" FontSize="16" FontRole="SectionTitle" />
-                <Text id="home-settings-ext-sources-desc" Text="{Binding NativeExtSourcesDescription}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Input id="home-settings-ext-source-name" Type="Text" AccessibleName="Source name" PlaceholderText="Source name" />
-                <Input id="home-settings-ext-source-uri" Type="Text" AccessibleName="GitHub repository URL" PlaceholderText="https://github.com/owner/repository" />
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-                  <Text Text="Private repository" FontWeight="650" VerticalAlignment="Center" />
-                  <Input Column="1" Type="Switch" AccessibleName="Private repository" Checked="{Binding NativeExtPrivate, Mode=TwoWay}" VerticalAlignment="Center" />
+            <Container id="home-settings-native-extensions" Type="Vertical Stack" CellGap="18" IsVisible="{Binding NativeExtensionsVisible, fallback=false}">
+              <Container id="home-settings-connectors-toolbar" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container id="home-settings-connectors-search-box" Type="Grid" ColumnSizes="Auto 1fr" CellGap="8"
+                           Padding="12 0" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" MinHeight="38">
+                  <Image Source="icon:search" Width="15" Height="15" VerticalAlignment="Center" />
+                  <Input id="home-settings-ext-search" Column="1" Type="Text" EmbeddedInput="True" AccessibleName="Search connectors"
+                         PlaceholderText="Search connectors and skills" Height="36" FontSize="13" Background="Transparent" BorderWidth="0" VerticalContentAlignment="Center" />
                 </Container>
-                <Input id="home-settings-ext-connected-account" Type="Text" AccessibleName="Connected GitHub account reference" PlaceholderText="Connected GitHub account reference (optional)" IsVisible="{Binding NativeExtPrivate, fallback=false}" />
-                <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
-                  <Text Text="Update mode" FontWeight="650" VerticalAlignment="Center" />
-                  <Input id="home-settings-ext-update-mode" Column="1" Type="Select" AccessibleName="Update mode" ItemsSource="{Binding NativeExtUpdateModeLabels}" SelectedIndex="{Binding NativeExtUpdateModeIndex, Mode=TwoWay, type=int}" />
+                <Button id="home-settings-connectors-custom-btn" Column="1" Action="NativeSettings.ToggleCustomModal"
+                        AccentRole="Primary" CornerRadius="19" Padding="16 8" MinHeight="38">
+                  <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
+                    <Image Source="icon:plus" Width="14" Height="14" VerticalAlignment="Center" />
+                    <Text Text="Custom" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+                  </Container>
+                </Button>
+              </Container>
+
+              <Container id="home-settings-custom-modal" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
+                         BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="20" CellGap="12"
+                         IsVisible="{Binding NativeCustomModalOpen, fallback=false}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                  <Text id="home-settings-custom-title" Text="{Binding NativeCustomTitle}" FontSize="17" FontWeight="700" VerticalAlignment="Center" />
+                  <Button id="home-settings-custom-close" Column="1" Action="NativeSettings.ToggleCustomModal" AccessibleName="Close"
+                          Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" Background="Transparent" BorderWidth="0" CornerRadius="15">
+                    <Image Source="icon:close" Width="14" Height="14" IsHitTestVisible="False" />
+                  </Button>
                 </Container>
-                <Button id="home-settings-ext-add-btn" Action="NativeSettings.ExtAddSource" Content="Add GitHub repository" AccentRole="Primary" HorizontalAlignment="Left" />
-                <Container id="home-settings-ext-source-manage" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasNativeExtSources, fallback=false}">
-                  <Input id="home-settings-ext-source-select" Type="Select" AccessibleName="Configured source" ItemsSource="{Binding NativeExtSourceLabels}" SelectedIndex="{Binding NativeExtSourceIndex, Mode=TwoWay, type=int}" />
-                  <Container Type="Horizontal Stack" CellGap="8">
-                    <Button Action="NativeSettings.ExtRefreshSource" Content="Refresh selected source" />
-                    <Button Action="NativeSettings.ExtRemoveSource" Content="Remove selected source" AccentRole="Negative" />
+                <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="4" Padding="4" CornerRadius="18" Background="{Resource CuiWorkspaceBrush}">
+                  <Button Action="NativeSettings.CustomModeMcp" Content="MCP server" SelectionRole="Navigation" Selected="{Binding NativeCustomIsMcp}"
+                          BorderWidth="0" Background="Transparent" CornerRadius="14" Padding="10 6" />
+                  <Button Column="1" Action="NativeSettings.CustomModeRepo" Content="GitHub repository" SelectionRole="Navigation" Selected="{Binding NativeCustomIsRepo}"
+                          BorderWidth="0" Background="Transparent" CornerRadius="14" Padding="10 6" />
+                </Container>
+                <Container id="home-settings-custom-mcp-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding NativeCustomIsMcp, fallback=true}">
+                  <Text Text="MCP server URL" FontSize="13" FontWeight="650" />
+                  <Input id="home-settings-custom-mcp-url" Type="Text" AccessibleName="MCP server URL" PlaceholderText="https://your-app-link.com/mcp" MinHeight="40" Padding="12 8" />
+                  <Text Text="Make sure your URL starts with https:// (or http://127.0.0.1 for local servers)." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Button id="home-settings-custom-mcp-more-btn" Action="NativeSettings.ToggleCustomAdvanced" Content="{Binding NativeCustomAdvancedLabel}"
+                          HorizontalAlignment="Left" Background="Transparent" BorderWidth="0" Padding="2 4" FontSize="12.5" FontWeight="600" />
+                  <Container id="home-settings-custom-mcp-advanced" Type="Vertical Stack" CellGap="8" IsVisible="{Binding NativeCustomAdvancedOpen, fallback=false}">
+                    <Text Text="Display name (optional)" FontSize="12.5" FontWeight="600" />
+                    <Input id="home-settings-custom-mcp-name" Type="Text" AccessibleName="MCP server name" PlaceholderText="My custom connector" MinHeight="38" Padding="12 8" />
                   </Container>
                 </Container>
+                <Container id="home-settings-custom-repo-fields" Type="Vertical Stack" CellGap="8" IsVisible="{Binding NativeCustomIsRepo, fallback=false}">
+                  <Text Text="Repository URL" FontSize="13" FontWeight="650" />
+                  <Input id="home-settings-ext-source-uri" Type="Text" AccessibleName="GitHub repository URL" PlaceholderText="https://github.com/owner/repository" MinHeight="40" Padding="12 8" />
+                  <Button id="home-settings-custom-repo-more-btn" Action="NativeSettings.ToggleCustomAdvanced" Content="{Binding NativeCustomAdvancedLabel}"
+                          HorizontalAlignment="Left" Background="Transparent" BorderWidth="0" Padding="2 4" FontSize="12.5" FontWeight="600" />
+                  <Container id="home-settings-custom-repo-advanced" Type="Vertical Stack" CellGap="8" IsVisible="{Binding NativeCustomAdvancedOpen, fallback=false}">
+                    <Input id="home-settings-ext-source-name" Type="Text" AccessibleName="Source name" PlaceholderText="Source name (optional)" MinHeight="38" Padding="12 8" />
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                      <Text Text="Private repository" FontWeight="650" VerticalAlignment="Center" />
+                      <Input Column="1" Type="Switch" AccessibleName="Private repository" Checked="{Binding NativeExtPrivate, Mode=TwoWay}" VerticalAlignment="Center" />
+                    </Container>
+                    <Input id="home-settings-ext-connected-account" Type="Text" AccessibleName="Connected GitHub account reference" PlaceholderText="Connected GitHub account reference" IsVisible="{Binding NativeExtPrivate, fallback=false}" MinHeight="38" Padding="12 8" />
+                    <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                      <Text Text="Update mode" FontWeight="650" VerticalAlignment="Center" />
+                      <Input id="home-settings-ext-update-mode" Column="1" Type="Select" AccessibleName="Update mode" ItemsSource="{Binding NativeExtUpdateModeLabels}" SelectedIndex="{Binding NativeExtUpdateModeIndex, Mode=TwoWay, type=int}" />
+                    </Container>
+                  </Container>
+                </Container>
+                <Text Text="Custom connectors and repositories are not reviewed by 9to1. Make sure you trust a service before connecting."
+                      FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Horizontal Stack" CellGap="8" HorizontalAlignment="Right">
+                  <Button Action="NativeSettings.ToggleCustomModal" Content="Cancel" Background="Transparent" BorderWidth="0" CornerRadius="18" Padding="14 7" />
+                  <Button id="home-settings-custom-submit" Action="NativeSettings.SubmitCustom" Content="{Binding NativeCustomSubmitLabel}" AccentRole="Primary" CornerRadius="18" Padding="18 7" />
+                </Container>
               </Container>
 
-              <Container id="home-settings-native-ext-available" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
-                <Text id="home-settings-ext-available-heading" Text="{Binding NativeExtAvailableHeading}" FontSize="16" FontRole="SectionTitle" />
-                <Input id="home-settings-ext-available-select" Type="Select" AccessibleName="Available package" ItemsSource="{Binding NativeExtAvailableLabels}" SelectedIndex="{Binding NativeExtAvailableIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeExtAvailable, fallback=false}" />
-                <Text id="home-settings-ext-available-details" Text="{Binding NativeExtAvailableDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Button id="home-settings-ext-install-btn" Action="NativeSettings.ExtInstall" Content="{Binding NativeExtInstallLabel}" AccentRole="Primary" HorizontalAlignment="Left" IsVisible="{Binding HasNativeExtAvailable, fallback=false}" />
+              <Container id="home-settings-connectors-installed-section" Type="Vertical Stack" CellGap="10">
+                <Text id="home-settings-connectors-installed-title" Text="{Binding NativeInstalledHeading}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-connectors-empty-installed" Type="Grid" ColumnSizes="1fr Auto" CellGap="12"
+                           Padding="16 14" CornerRadius="14" Background="{Resource CuiSurfaceMaterial}"
+                           IsVisible="{Binding NativeNoInstalledConnectors, fallback=true}">
+                  <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                    <Text Text="Nothing connected yet" FontSize="14" FontWeight="650" />
+                    <Text Text="Pick a connector below or add your own custom MCP server or repository." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Button Column="1" Action="NativeSettings.ToggleCustomModal" Content="+ Add custom" VerticalAlignment="Center" CornerRadius="18" Padding="14 7" />
+                </Container>
+                <Repeat Source="{Binding NativeInstalledConnectors}" As="item" Key="{Binding item.Key}" Panel="Wrap">
+                  <Container id="home-settings-inst-card" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Width="460" Padding="14 12" Margin="0 0 12 10"
+                             CornerRadius="14" Background="{Resource CuiSurfaceMaterial}">
+                    <Container id="home-settings-inst-icon-box" Type="Overlay" Width="40" Height="40" CornerRadius="12" Background="{Resource CuiWorkspaceBrush}" VerticalAlignment="Center">
+                      <Image id="home-settings-inst-icon" Source="{Binding item.Icon}" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Container>
+                    <Container Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                      <Text id="home-settings-inst-name" Text="{Binding item.Name}" FontSize="14" FontWeight="650" TextTrimming="CharacterEllipsis" />
+                      <Text id="home-settings-inst-desc" Text="{Binding item.Description}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
+                    </Container>
+                    <Button Column="2" Action="NativeSettingsConnectorManage" Content="{Binding item.ActionLabel}" VerticalAlignment="Center" CornerRadius="16" Padding="12 6" />
+                  </Container>
+                </Repeat>
               </Container>
 
-              <Container id="home-settings-native-ext-installed" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
-                <Text id="home-settings-ext-installed-heading" Text="{Binding NativeExtInstalledHeading}" FontSize="16" FontRole="SectionTitle" />
-                <Input id="home-settings-ext-installed-select" Type="Select" AccessibleName="Installed package" ItemsSource="{Binding NativeExtInstalledLabels}" SelectedIndex="{Binding NativeExtInstalledIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeExtInstalled, fallback=false}" />
-                <Text id="home-settings-ext-installed-details" Text="{Binding NativeExtInstalledDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Container id="home-settings-ext-installed-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeExtInstalled, fallback=false}">
-                  <Button Action="NativeSettings.ExtToggle" Content="{Binding NativeExtToggleLabel}" />
-                  <Button Action="NativeSettings.ExtUninstall" Content="{Binding NativeExtUninstallLabel}" AccentRole="Negative" />
+              <Container id="home-settings-connectors-discover-section" Type="Vertical Stack" CellGap="10">
+                <Text id="home-settings-connectors-discover-title" Text="{Binding NativeDiscoverHeading}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                <Repeat Source="{Binding NativeAvailableConnectors}" As="item" Key="{Binding item.Key}" Panel="Wrap">
+                  <Container id="home-settings-avail-card" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Width="460" Padding="14 12" Margin="0 0 12 10"
+                             CornerRadius="14" Background="{Resource CuiSurfaceMaterial}">
+                    <Container id="home-settings-avail-icon-box" Type="Overlay" Width="40" Height="40" CornerRadius="12" Background="{Resource CuiWorkspaceBrush}" VerticalAlignment="Center">
+                      <Image id="home-settings-avail-icon" Source="{Binding item.Icon}" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Container>
+                    <Container Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                      <Text id="home-settings-avail-name" Text="{Binding item.Name}" FontSize="14" FontWeight="650" TextTrimming="CharacterEllipsis" />
+                      <Text id="home-settings-avail-desc" Text="{Binding item.Description}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
+                    </Container>
+                    <Button Column="2" Action="NativeSettingsConnectorAdd" AccessibleName="{Binding item.AccessibleAdd}" Tooltip="{Binding item.ActionLabel}"
+                            VerticalAlignment="Center" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" CornerRadius="17" Background="Transparent" BorderWidth="0">
+                      <Image Source="icon:plus" Width="16" Height="16" IsHitTestVisible="False" />
+                    </Button>
+                  </Container>
+                </Repeat>
+              </Container>
+
+              <Container id="home-settings-ext-source-manage" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16" CellGap="8"
+                         IsVisible="{Binding HasNativeExtSources, fallback=false}">
+                <Text Text="Added repositories" FontSize="14" FontWeight="700" />
+                <Input id="home-settings-ext-source-select" Type="Select" AccessibleName="Configured source" ItemsSource="{Binding NativeExtSourceLabels}" SelectedIndex="{Binding NativeExtSourceIndex, Mode=TwoWay, type=int}" />
+                <Container Type="Horizontal Stack" CellGap="8">
+                  <Button Action="NativeSettings.ExtRefreshSource" Content="Refresh repository" />
+                  <Button Action="NativeSettings.ExtRemoveSource" Content="Remove repository" AccentRole="Negative" />
                 </Container>
               </Container>
 
