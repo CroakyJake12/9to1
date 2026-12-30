@@ -36,7 +36,7 @@ public sealed partial class LlamaCppModelProvider : ILlamaCppOriginalRuntimeObse
                     if (!IsOriginalEndpointObservation(actual)) throw new InvalidOperationException("The original loaded catalogue retired before disclosure.");
                     if (!actual.ObservedCapabilities.Contains(ToolCapability.Text)) return [];
                     return [new(Id, true, new(actual.ModelId, actual.ModelBytes, "llama.cpp", "", "",
-                        actual.ObservedCapabilities, actual.ObservedAt), _context, actual.ModelId)];
+                        actual.ObservedCapabilities, actual.ObservedAt) { Evidence = _evidence, ReportedContextWindow = _context }, _context, actual.ModelId)];
                 }
             });
         }, token, externalLive: false, out _, originalScope: originalScope, captureRuntimeMetadata: false);
@@ -212,7 +212,7 @@ public sealed partial class LlamaCppModelProvider : ILlamaCppOriginalRuntimeObse
     private static long ReadNonnegative(string value) => long.TryParse(value, NumberStyles.None,
         CultureInfo.InvariantCulture, out var parsed) && parsed >= 0 ? parsed : throw new InvalidDataException("Invalid actual memory count.");
 
-    private sealed record GgufRuntimeMetadata(string Architecture, uint FileType)
+    private sealed record GgufRuntimeMetadata(string Architecture, uint FileType, int? Context, bool? ToolTemplate)
     {
         public static GgufRuntimeMetadata Read(Stream stream, CancellationToken token)
         {
@@ -224,6 +224,8 @@ public sealed partial class LlamaCppModelProvider : ILlamaCppOriginalRuntimeObse
             var count = parser.U64();
             if (count > 65536) throw new InvalidDataException("GGUF metadata exceeds the finite inspection bound.");
             string? architecture = null; uint? fileType = null;
+            var contexts = new Dictionary<string, int>(StringComparer.Ordinal);
+            bool? toolTemplate = null;
             for (ulong index = 0; index < count; index++)
             {
                 var key = parser.Text(256); var type = parser.U32();
@@ -238,10 +240,22 @@ public sealed partial class LlamaCppModelProvider : ILlamaCppOriginalRuntimeObse
                     if (fileType is not null || type is not (4 or 10)) throw new InvalidDataException("Duplicate or mistyped actual GGUF file type.");
                     fileType = type == 4 ? parser.U32() : checked((uint)parser.U64());
                 }
+                else if (key.EndsWith(".context_length", StringComparison.Ordinal) && type is 4 or 10)
+                {
+                    var length = type == 4 ? parser.U32() : parser.U64();
+                    if (length is > 0 and <= 128_000_000) contexts.Add(key, (int)length);
+                }
+                else if (key == "tokenizer.chat_template" && type == 8)
+                {
+                    var template = parser.Text(1024 * 1024);
+                    if (template.Contains("tools", StringComparison.Ordinal) &&
+                        template.Contains("tool_call", StringComparison.Ordinal)) toolTemplate = true;
+                }
                 else parser.Skip(type, arrayAllowed: true);
             }
             return new(architecture ?? throw new InvalidDataException("Actual GGUF architecture is missing."),
-                fileType ?? throw new InvalidDataException("Actual GGUF quantization file type is missing."));
+                fileType ?? throw new InvalidDataException("Actual GGUF quantization file type is missing."),
+                contexts.TryGetValue(architecture + ".context_length", out var trained) ? trained : null, toolTemplate);
         }
         private sealed class MetadataReader(Stream stream, CancellationToken token)
         {

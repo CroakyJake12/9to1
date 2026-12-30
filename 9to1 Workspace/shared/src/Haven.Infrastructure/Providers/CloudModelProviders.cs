@@ -142,7 +142,7 @@ internal static class ProviderHttp
     {
         var client = factory.CreateClient(name);
         client.BaseAddress = new Uri(configuration.Endpoint, UriKind.Absolute);
-        client.Timeout = Timeout.InfiniteTimeSpan;
+        client.Timeout = ProviderStreamDeadline.Response;
         return client;
     }
 
@@ -160,7 +160,7 @@ internal static class ProviderHttp
     {
         if (response.IsSuccessStatusCode) return;
         var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        if (detail.Length > 16_000) detail = detail[..16_000] + "…";
+        detail = SensitiveTextRedactor.Redact(detail, 1600);
         throw new HttpRequestException($"{providerName} returned {(int)response.StatusCode}: {detail}", null, response.StatusCode);
     }
 
@@ -204,6 +204,15 @@ public abstract class OpenAiCompatibleModelProviderBase(
     protected virtual bool RequiresApiKey => true;
     protected virtual void ValidateConfiguration(ProviderConfiguration configuration) { }
     protected IProviderConfigurationStore ConfigurationStore => configurations;
+    protected DulcheCapabilityResolver CapabilityResolver { get; } = new();
+
+    private async Task EnsureModelResponseAsync(HttpClient client, HttpResponseMessage response, string model, CancellationToken token)
+    {
+        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+            CapabilityResolver.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, model,
+                await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
+        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, token).ConfigureAwait(false);
+    }
 
     protected Task<ProviderConfiguration?> ReadConfigurationAsync(CancellationToken token) => configurations.GetAsync(Id, token);
     /// <summary>
@@ -272,9 +281,9 @@ public abstract class OpenAiCompatibleModelProviderBase(
             var title = configuration.Metadata.TryGetValue("specifiedTitle", out var label) &&
                 !string.IsNullOrWhiteSpace(label) ? label : specified;
             var reported = await ReadConfiguredModelAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false);
-            var capacity = reported.Capacity;
-            var descriptor = new ModelDescriptor(specified, 0, DisplayName, string.Empty, string.Empty,
-                reported.Capabilities(specified, configuration, configured: true), DateTimeOffset.UtcNow);
+            var descriptor = await ResolveReportAsync(client, configuration, specified, reported, true, cancellationToken)
+                .ConfigureAwait(false);
+            var capacity = descriptor.ReportedContextWindow;
             // The Add model form supplies an initial budget, not a provider capability.
             if (int.TryParse(configuration.Metadata.GetValueOrDefault("contextBudget"), out var budget) && budget > 0)
                 descriptor = descriptor with { InitialCloudBudget = Math.Min(budget, capacity ?? int.MaxValue) };
@@ -286,9 +295,9 @@ public abstract class OpenAiCompatibleModelProviderBase(
         var result = new List<ProviderModelDescriptor>();
         foreach (var (name, report) in ReadModelReports(document.RootElement))
         {
-            result.Add(new ProviderModelDescriptor(Id, false,
-                new ModelDescriptor(name, 0, DisplayName, string.Empty, string.Empty,
-                    report.Capabilities(name, configuration, configured: false), DateTimeOffset.UtcNow), report.Capacity, name));
+            var descriptor = await ResolveReportAsync(client, configuration, name, report, false, cancellationToken)
+                .ConfigureAwait(false);
+            result.Add(new ProviderModelDescriptor(Id, false, descriptor, descriptor.ReportedContextWindow, name));
         }
         return result;
     }
@@ -305,11 +314,11 @@ public abstract class OpenAiCompatibleModelProviderBase(
             Content = JsonContent.Create(BuildChatPayload(request, true), options: ProviderHttp.Json)
         };
         using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
+        await EnsureModelResponseAsync(client, response, request.Model, cancellationToken).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
-        var publicChannel = true;
-        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        var channel = new PublicAssistantChannel();
+        while (await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var payload = line[5..].Trim();
@@ -317,25 +326,10 @@ public abstract class OpenAiCompatibleModelProviderBase(
             if (payload.Length == 0) continue;
             using var document = JsonDocument.Parse(payload);
             CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
-            if (!document.RootElement.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0) continue;
-            var choice = choices[0];
-            if (!ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") ||
-                !ProviderHttp.IsPublicTextChannel(choice, "assistant") ||
-                !choice.TryGetProperty("delta", out var delta) || !ProviderHttp.IsPublicTextChannel(delta, "assistant"))
-            {
-                publicChannel = false;
-                continue;
-            }
-            // Role/channel can be sent once for a series of deltas. A bare
-            // continuation after a private channel must not become public text.
-            if (!publicChannel)
-                publicChannel = document.RootElement.TryGetProperty("channel", out _) ||
-                    choice.TryGetProperty("channel", out _) || delta.TryGetProperty("channel", out _) ||
-                    delta.TryGetProperty("visibility", out _);
-            if (publicChannel && delta.TryGetProperty("content", out var content) &&
-                content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text)
-                yield return text;
+            var text = channel.ReadDelta(document.RootElement);
+            if (text.Length > 0) yield return text;
         }
+        throw new EndOfStreamException("The model stream ended before the completion marker.");
     }
 
     /// <summary>
@@ -346,7 +340,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         request.GenerationRate?.Start();
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync("chat/completions", BuildChatPayload(request, false), ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
+        await EnsureModelResponseAsync(client, response, request.Model, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var choice = document.RootElement.GetProperty("choices")[0];
@@ -362,7 +356,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         request.GenerationRate?.Start();
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync("chat/completions", BuildToolPayload(request), ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
+        await EnsureModelResponseAsync(client, response, request.Model, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var choice = document.RootElement.GetProperty("choices")[0];
@@ -626,12 +620,12 @@ public abstract class OpenAiCompatibleModelProviderBase(
     {
         if (!ProviderHttp.IsPublicTextChannel(message, "assistant") ||
             !message.TryGetProperty("content", out var content)) return string.Empty;
-        if (content.ValueKind == JsonValueKind.String) return content.GetString() ?? string.Empty;
+        if (content.ValueKind == JsonValueKind.String) return PublicAssistantChannel.Filter(content.GetString());
         if (content.ValueKind != JsonValueKind.Array) return string.Empty;
-        return string.Concat(content.EnumerateArray()
+        return PublicAssistantChannel.Filter(string.Concat(content.EnumerateArray()
             .Where(item => ProviderHttp.IsPublicTextChannel(item, "assistant", part: true, requireType: true) &&
                 item.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
-            .Select(item => item.GetProperty("text").GetString()));
+            .Select(item => item.GetProperty("text").GetString())));
     }
 
     private readonly object _catalogueGate = new();
@@ -673,7 +667,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         if (row.ValueKind != JsonValueKind.Object) return null;
         foreach (var key in new[] { "context_length", "context_window", "context_window_size", "max_context_length",
             "max_model_len", "contextLength", "contextWindow", "max_position_embeddings", "max_input_tokens",
-            "max_context_tokens", "max_input_length", "inputTokenLimit" })
+            "max_context_tokens", "max_input_length", "inputTokenLimit", "input_token_limit", "maxModelLen", "n_ctx" })
         {
             if (!row.TryGetProperty(key, out var value)) continue;
             if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number > 0) return number;
@@ -681,16 +675,17 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 System.Globalization.NumberStyles.Integer | System.Globalization.NumberStyles.AllowThousands,
                 System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0) return number;
         }
-        if (row.TryGetProperty("top_provider", out var top) && top.ValueKind == JsonValueKind.Object &&
-            top.TryGetProperty("context_length", out var nested) && nested.ValueKind == JsonValueKind.Number &&
-            nested.TryGetInt32(out var capacity) && capacity > 0) return capacity;
+        foreach (var container in new[] { "top_provider", "meta", "limits", "capabilities", "config" })
+            if (row.TryGetProperty(container, out var nested) && nested.ValueKind == JsonValueKind.Object)
+                foreach (var key in new[] { "context_length", "context_window", "max_model_len", "input_token_limit", "n_ctx" })
+                    if (nested.TryGetProperty(key, out var field) && DulcheCapabilityResolver.Positive(field) is { } capacity)
+                        return capacity;
         return null;
     }
 
     // These facts describe the request format. Every proposed action still
     // goes through model, role, Space, Home and per-invocation permission checks.
-    // Deliberately user-initiated. Discovery and ordinary text calls must not
-    // send a paid probe. This contains only a random marker and runs no tool.
+    // The explicit full check verifies an identified model call independently of schema acceptance.
     public async Task<bool> CheckModelToolsAsync(string model, string profile, string endpoint, DateTimeOffset revision,
         CancellationToken token)
     {
@@ -725,33 +720,45 @@ public abstract class OpenAiCompatibleModelProviderBase(
         return verified;
     }
 
-    private readonly record struct ModelReport(int? Capacity, bool? Tools, bool Vision)
+    protected readonly record struct ModelReport(int? Capacity, bool? Tools, bool? Vision);
+
+    private Task<ModelDescriptor> ResolveReportAsync(HttpClient client, ProviderConfiguration row, string model,
+        ModelReport report, bool configured, CancellationToken token)
     {
-        public IReadOnlySet<ToolCapability> Capabilities(string name, ProviderConfiguration configuration, bool configured)
-        {
-            if (!configured && name.Contains("embed", StringComparison.OrdinalIgnoreCase))
-                return new HashSet<ToolCapability> { ToolCapability.Embeddings };
-            var result = configured
-                ? new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }
-                : new HashSet<ToolCapability>(ProviderHttp.DefaultCapabilities());
-            if (Tools ?? ProviderConfigurationStore.HasToolCheck(configuration, name))
-                result.Add(ToolCapability.Tools);
-            if (Vision) result.Add(ToolCapability.Vision);
-            return result;
-        }
+        if (!configured && model.Contains("embed", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(new ModelDescriptor(model, 0, DisplayName, "", "",
+                new HashSet<ToolCapability> { ToolCapability.Embeddings }, DateTimeOffset.UtcNow));
+        var caps = configured ? new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }
+            : new HashSet<ToolCapability>(ProviderHttp.DefaultCapabilities());
+        var descriptor = new ModelDescriptor(model, 0, DisplayName, "", "", caps, DateTimeOffset.UtcNow);
+        // One bounded format probe for a connected, explicitly targeted model only.
+        // Enumerating a catalogue must never fan out into a paid request per row.
+        var probe = configured && row is { IsEnabled: true, PendingCredential: null } &&
+            !string.IsNullOrWhiteSpace(row.Metadata.GetValueOrDefault("connectedProfile")) &&
+            Id is "openai-compatible" or "openai" or "openrouter";
+        return CapabilityResolver.ResolveAsync(Id, client.BaseAddress!.AbsoluteUri, descriptor,
+            new(report.Capacity, report.Tools, report.Vision), IsLocal,
+            probe ? ct => CapabilityResolver.ProbeAsync(client, Id, model, ct) : null,
+            token, ProviderConfigurationStore.HasToolCheck(row, model));
     }
 
     private static Dictionary<string, ModelReport> ReadModelReports(JsonElement root, string? exactId = null)
     {
         var reports = new Dictionary<string, ModelReport>(StringComparer.Ordinal);
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data) ||
-            data.ValueKind != JsonValueKind.Array || root.EnumerateObject().Count(item => item.NameEquals("data")) != 1)
-            return reports;
+        var data = root;
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            if (!root.TryGetProperty("data", out data) && !root.TryGetProperty("models", out data))
+                return reports;
+            if (root.EnumerateObject().Count(p => p.Name is "data" or "models") != 1) return reports;
+        }
+        if (data.ValueKind != JsonValueKind.Array) return reports;
         foreach (var row in data.EnumerateArray())
         {
-            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("id", out var key) ||
+            if (row.ValueKind != JsonValueKind.Object ||
+                !row.TryGetProperty("id", out var key) && !row.TryGetProperty("name", out key) && !row.TryGetProperty("model", out key) ||
                 key.ValueKind != JsonValueKind.String || key.GetString() is not { } id ||
-                string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl) || exactId is not null && id != exactId)
+                string.IsNullOrWhiteSpace(id) || id.Length > 1024 || id.Any(char.IsControl) || exactId is not null && id != exactId)
                 continue;
             // Duplicate identities cannot identify a unique capability owner.
             if (!reports.TryAdd(id, ReadReport(row))) reports[id] = new(null, false, false);
@@ -759,7 +766,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         return reports;
     }
 
-    private static ModelReport ReadReport(JsonElement row)
+    protected static ModelReport ReadReport(JsonElement row)
     {
         bool? tools = null, vision = null;
         // A negative or malformed explicit declaration always wins. A
@@ -767,7 +774,12 @@ public abstract class OpenAiCompatibleModelProviderBase(
         static void Observe(ref bool? prior, bool supported) => prior = prior != false && supported;
         static bool Lists(JsonElement list, string name) =>
             list.ValueKind == JsonValueKind.Array && list.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String) &&
-            list.EnumerateArray().Any(item => item.ValueEquals(name));
+            list.EnumerateArray().Any(item => item.GetString()?.ToLowerInvariant() switch
+            {
+                "tool_calls" or "tool_calling" or "function_calling" when name == "tools" => true,
+                "image" or "images" when name == "vision" => true,
+                var value => value == name
+            });
 
         void ReadFields(JsonElement fields)
         {
@@ -787,7 +799,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         }
 
         ReadFields(row);
-        if (row.EnumerateObject().Count(item => item.NameEquals("id")) != 1) return new(null, false, false);
+        if (row.EnumerateObject().Count(item => item.NameEquals("id")) > 1) return new(null, false, false);
         foreach (var field in row.EnumerateObject())
         {
             if (field.NameEquals("capabilities"))
@@ -812,7 +824,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 }
             }
         }
-        return new(ReadCapacity(row), tools, vision == true);
+        return new(ReadCapacity(row), tools, vision);
     }
 }
 

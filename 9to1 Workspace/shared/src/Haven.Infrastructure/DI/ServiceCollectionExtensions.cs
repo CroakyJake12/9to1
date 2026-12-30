@@ -104,6 +104,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IConversationApprovalPolicyStore, SqliteConversationApprovalPolicyStore>();
         services.AddSingleton<ConversationApprovalPolicyService>();
         services.AddSingleton<ConversationRepository>();
+        // Mesh's registered model provider borrows the conversation store. Resolve
+        // the catalogue only when accounting for an actual assistant message.
+        services.AddSingleton(provider => new Lazy<IModelProviderRegistry>(provider.GetRequiredService<IModelProviderRegistry>));
         services.AddSingleton<UsageTrackingConversationRepository>();
         services.AddSingleton<IConversationRepository>(provider => provider.GetRequiredService<UsageTrackingConversationRepository>());
         services.AddSingleton<ConversationProductionRepository>();
@@ -205,7 +208,7 @@ public static class ServiceCollectionExtensions
             if (string.IsNullOrWhiteSpace(endpoint)) endpoint = "http://127.0.0.1:11434/";
             if (!endpoint.EndsWith("/", StringComparison.Ordinal)) endpoint += "/";
             client.BaseAddress = new Uri(endpoint, UriKind.Absolute);
-            client.Timeout = Timeout.InfiniteTimeSpan;
+            client.Timeout = ProviderStreamDeadline.Response;
         });
         services.AddSingleton<IOllamaClient>(provider => provider.GetRequiredService<OllamaClient>());
         services.AddSingleton<ILocalOllamaClient, LocalOllamaClientAdapter>();

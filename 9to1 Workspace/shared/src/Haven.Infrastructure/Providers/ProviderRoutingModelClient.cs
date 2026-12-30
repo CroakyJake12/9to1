@@ -27,7 +27,6 @@ public sealed class ProviderRoutingModelClient(
     /// </summary>
     public async Task<bool> IsAvailableAsync(CancellationToken cancellationToken)
     {
-        if (await localOllama.IsAvailableAsync(cancellationToken).ConfigureAwait(false)) return true;
         foreach (var provider in providers.Providers.Where(item =>
                      (!RuntimeSafetyState.IsSafeMode || item.IsLocal)
                      && (!privacy.Current.LocalOnlyMode || item.IsLocal)))
@@ -67,7 +66,7 @@ public sealed class ProviderRoutingModelClient(
             try
             {
                 var current = await provider.GetModelsAsync(cancellationToken).ConfigureAwait(false);
-                descriptors.AddRange(providerId is null ? current : current.Where(item =>
+                descriptors.AddRange(current.Where(item =>
                     StringComparer.OrdinalIgnoreCase.Equals(item.ProviderId, provider.Id) && item.IsLocal == provider.IsLocal));
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException
@@ -152,9 +151,7 @@ public sealed class ProviderRoutingModelClient(
     /// </summary>
     public ModelDescriptor ToCompatibilityDescriptor(ProviderModelDescriptor descriptor)
     {
-        var requestName = descriptor.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase)
-            ? descriptor.Name
-            : descriptor.Key;
+        var requestName = ProviderModelKey.ForRequest(descriptor);
         var family = descriptor.IsLocal
             ? descriptor.Model.Family
             : string.IsNullOrWhiteSpace(descriptor.DisplayName)
@@ -209,21 +206,11 @@ public sealed class ProviderRoutingModelClient(
     private ResolvedProvider Resolve(string model)
     {
         if (string.IsNullOrWhiteSpace(model)) throw new ArgumentException("A model is required.", nameof(model));
-        var trimmed = model.Trim();
-        var separator = trimmed.IndexOf(':');
-        if (separator > 0)
-        {
-            var providerId = trimmed[..separator];
-            if (providers.Find(providerId) is { } provider)
-            {
-                if (!provider.IsLocal && (RuntimeSafetyState.IsSafeMode || privacy.Current.LocalOnlyMode))
-                    throw new InvalidOperationException("Cloud model providers are disabled by the active safety or local-only privacy policy. Select a local Ollama model or change the applicable policy first.");
-                var actualModel = trimmed[(separator + 1)..];
-                if (string.IsNullOrWhiteSpace(actualModel)) throw new ArgumentException("The provider-qualified model key is incomplete.", nameof(model));
-                return new ResolvedProvider(provider, actualModel);
-            }
-        }
-        return new ResolvedProvider(providers.GetRequired("ollama"), trimmed);
+        var key = ProviderModelKey.Resolve(providers, model);
+        var provider = providers.GetRequired(key.ProviderId);
+        if (!provider.IsLocal && (RuntimeSafetyState.IsSafeMode || privacy.Current.LocalOnlyMode))
+            throw new InvalidOperationException("Cloud providers are disabled. Choose an available local model.");
+        return new ResolvedProvider(provider, key.ModelName);
     }
 
     /// <summary>

@@ -63,6 +63,9 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     private LocalModelEndpointObservation? _current;
     private IReadOnlySet<ToolCapability> _capabilities = Array.Empty<ToolCapability>().ToFrozenSet();
     private int? _context;
+    private GgufRuntimeMetadata? _fileMetadata;
+    private ModelCapabilityEvidence? _evidence;
+    private readonly DulcheCapabilityResolver _resolver = new();
     private Task? _close;
     private bool _closing;
     private Exception? _capacityRefusal;
@@ -79,7 +82,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             ConnectCallback = ConnectOriginalSocketAsync,
             PooledConnectionLifetime = TimeSpan.FromMinutes(1)
         };
-        _http = new(handler) { BaseAddress = new Uri("http://llamacpp.local/"), Timeout = Timeout.InfiniteTimeSpan };
+        _http = new(handler) { BaseAddress = new Uri("http://llamacpp.local/"), Timeout = ProviderStreamDeadline.Response };
     }
     public string Id => "llama-cpp";
     public string DisplayName => "Local llama.cpp";
@@ -142,9 +145,8 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             var text = await CompleteWireAsync(new { model = _options.ModelAlias,
                 messages = new[] { new { role = "user", content = "Reply with a short greeting." } },
                 stream = false, max_tokens = 32, temperature = 0 }, ct).ConfigureAwait(false);
-            if (text.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0
-                && choices[0].GetProperty("message").TryGetProperty("content", out var content)
-                && content.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(content.GetString()))
+            if (text.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0 &&
+                !string.IsNullOrWhiteSpace(ReadText(text)))
                 capabilities.Add(ToolCapability.Text);
             var streamed = await ProbeStreamBodyAsync(ct).ConfigureAwait(false);
             if (streamed) capabilities.Add(ToolCapability.Streaming);
@@ -202,9 +204,13 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         catch (Exception cause) when (!token.IsCancellationRequested && cause is IOException or SocketException)
         { throw new HttpRequestException("The actual local model catalogue is unavailable.", cause); }
         if (!observation.ObservedCapabilities.Contains(ToolCapability.Text)) return [];
-        int? context; lock (_sync) context = _context;
-        return [new(Id, true, new(observation.ModelId, observation.ModelBytes, "llama.cpp", "", "",
-            observation.ObservedCapabilities, observation.ObservedAt), context, observation.ModelId)];
+        lock (_sync)
+        {
+            if (!IsOriginalEndpointObservation(observation)) throw new InvalidOperationException("The local model changed during discovery.");
+            return [new(Id, true, new(observation.ModelId, observation.ModelBytes, "llama.cpp", "", "",
+                observation.ObservedCapabilities, observation.ObservedAt) { Evidence = _evidence, ReportedContextWindow = _context },
+                _context, observation.ModelId)];
+        }
     }
     public Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken token) => StartOriginal(async ct =>
     {
@@ -217,11 +223,11 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     {
         await RequireGenerationAsync(request.Model, ToolCapability.Tools, ct).ConfigureAwait(false);
         await ObserveOriginalAsync(() => OriginalPrivateContextDispatch.ValidateAsync(request.Options, true, ct)).ConfigureAwait(false);
-        if (request.Messages.Any(message => message.Images is { Count: > 0 })) throw new NotSupportedException("Vision has no original local capability probe.");
-        var payload = new { model = request.Model, messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(request.Messages, request.SystemPrompt),
+        DemandVision(request.Messages.Any(message => message.Images is { Count: > 0 }));
+        var payload = new { model = request.Model, messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(request.Messages, ProviderHttp.ToolSystemPrompt(request)),
             tools = request.Tools.Select(tool => new { type = "function", function = new { name = tool.Name, description = tool.Description, parameters = ProviderHttp.ConvertToolSchema(tool) } }).ToArray(),
             tool_choice = "auto", stream = false, temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2) };
-        return ParseTools(await CompleteWireAsync(payload, ct).ConfigureAwait(false));
+        return ParseTools(await CompleteWireAsync(payload, ct).ConfigureAwait(false), request);
     }, token);
 
     public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, [EnumeratorCancellation] CancellationToken token)
@@ -332,16 +338,24 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
 
     private async Task ReadOriginalSseAsync(BoundedLineReader reader, ChannelWriter<string> writer, CancellationToken token)
     {
+        var channel = new PublicAssistantChannel();
         while (true)
         {
-            var line = await ObserveOriginalAsync(() => reader.ReadLineAsync(token)).ConfigureAwait(false);
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+            idle.CancelAfter(ProviderStreamDeadline.Idle);
+            string? line;
+            try { line = await ObserveOriginalAsync(() => reader.ReadLineAsync(idle.Token)).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested && idle.IsCancellationRequested)
+            { throw new TimeoutException("The local model stopped sending data."); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            { token.ThrowIfCancellationRequested(); throw; }
             if (line is null) throw new InvalidDataException("The original local stream ended before its required [DONE] terminal; shown output remains accepted.");
             if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             var data = line[5..].Trim();
             if (data == "[DONE]") return;
-            using var json = JsonDocument.Parse(data); var choices = json.RootElement.GetProperty("choices");
-            if (choices.GetArrayLength() > 0 && choices[0].GetProperty("delta").TryGetProperty("content", out var content)
-                && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text)
+            using var json = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var text = channel.ReadDelta(json.RootElement);
+            if (text.Length > 0)
                 await ObserveOriginalAsync(() => writer.WriteAsync(text, token).AsTask()).ConfigureAwait(false);
         }
     }
@@ -361,14 +375,45 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         if (props.GetProperty("model_alias").GetString() != _options.ModelAlias)
             throw new InvalidOperationException("The actual local server has a different observed model path/alias.");
         var model = await HashActualModelAsync(props.GetProperty("model_path").GetString(), token).ConfigureAwait(false);
-        var context = props.GetProperty("default_generation_settings").GetProperty("n_ctx").GetInt32();
-        if (context <= 0) throw new InvalidDataException("The local context observation is invalid.");
+        JsonElement slots = default;
+        using (var response = await ObserveOriginalAsync(() =>
+            _http.GetAsync("slots", HttpCompletionOption.ResponseHeadersRead, token)).ConfigureAwait(false))
+        {
+            // Some servers intentionally disable this endpoint. In that case
+            // the actual properties still identify this process and model.
+            if (response.IsSuccessStatusCode) slots = await ReadBoundedJsonAsync(response, token).ConfigureAwait(false);
+        }
+        var runtime = DulcheCapabilityResolver.RuntimeReport(props, slots, _options.ModelAlias!, true);
+        var context = runtime.Loaded ?? runtime.Context ?? _fileMetadata?.Context;
+        if (context is not > 0) throw new InvalidDataException("The local context observation is invalid.");
+        var reportedTools = runtime.Tools ?? _fileMetadata?.ToolTemplate;
+        var probed = _capabilities.Contains(ToolCapability.Tools);
+        var descriptor = await _resolver.ResolveAsync(Id, _options.SocketPath!,
+            new(_options.ModelAlias!, model.Bytes, "llama.cpp", "", "", _capabilities, DateTimeOffset.UtcNow),
+            runtime with { Tools = reportedTools, Trained = _fileMetadata?.Context }, true,
+            !probed && _capabilities.Contains(ToolCapability.Text) ? async ct =>
+            {
+                try
+                {
+                    var result = await CompleteWireAsync(DulcheCapabilityResolver.ProbePayload(_options.ModelAlias!), ct)
+                        .ConfigureAwait(false);
+                    return result.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array
+                        && choices.GetArrayLength() > 0 ? true : null;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
+                {
+                    return ex.Message.Contains("tool", StringComparison.OrdinalIgnoreCase) ? false : null;
+                }
+            } : null, token, probed).ConfigureAwait(false);
         lock (_sync)
         {
             var peer = _peer ?? throw new InvalidOperationException("No original kernel peer observation exists.");
             var observation = new LocalModelEndpointObservation(Id, peer.Pid, peer.Start, peer.BinarySha,
-                model.Sha, model.Bytes, model.Tensors, _options.ModelAlias!, _capabilities, DateTimeOffset.UtcNow);
-            _observations.Add(observation, peer); _current = observation; _context = context;
+                model.Sha, model.Bytes, model.Tensors, _options.ModelAlias!, descriptor.Capabilities.ToFrozenSet(), DateTimeOffset.UtcNow);
+            _observations.Add(observation, peer);
+            _current = observation;
+            _context = descriptor.ReportedContextWindow;
+            _evidence = descriptor.Evidence;
             return observation;
         }
     }
@@ -490,8 +535,17 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         var tensors = BinaryPrimitives.ReadUInt64LittleEndian(header.AsSpan(8));
         if (!header.AsSpan(0, 4).SequenceEqual("GGUF"u8) || version is not (2 or 3) || tensors == 0)
             throw new InvalidDataException("The actual file is not a GGUF with real tensors.");
+        var metadata = _fileMetadata;
         if (CurrentOriginalWork().CaptureRuntimeMetadata)
+        {
             InvokePhysical(() => { stream.Position = 0; CaptureOriginalRuntimeMetadata(stream, token); return true; });
+            _runtimeMetadata.TryGetValue(CurrentOriginalWork(), out metadata);
+        }
+        else if (metadata is null)
+        {
+            try { metadata = InvokePhysical(() => GgufRuntimeMetadata.Read(stream, token)); }
+            catch (InvalidDataException) { /* Optional metadata is not file-identity proof. */ }
+        }
         InvokePhysical(() => { stream.Position = 0; return true; });
         var sha = Convert.ToHexString(await ObserveOriginalAsync(() => SHA256.HashDataAsync(stream, token).AsTask()).ConfigureAwait(false)).ToLowerInvariant();
         if (!sha.Equals(_options.ExpectedModelSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("The actual configured GGUF differs from its exact selected SHA256.");
@@ -503,6 +557,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         var latestPeer = await ObserveOriginalAsync(() => File.ReadAllTextAsync($"/proc/{peer.Pid}/stat", token)).ConfigureAwait(false);
         if (latestPeer[(latestPeer.LastIndexOf(')') + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(19) != peer.Start)
             throw new UnauthorizedAccessException("The original loaded-model process ended or changed during observation.");
+        lock (_sync) _fileMetadata ??= metadata;
         return (sha, stream.Length, tensors);
     }
     // A server's /proc/self/fd path names its own held descriptor. Resolve only this exact
@@ -907,17 +962,22 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         finally { await ObserveOriginalAsync(() => resource.CloseAsync(this, errors), cleanup: true).ConfigureAwait(false); }
         ThrowOriginal(errors, false); return text && done;
     }
-    private static object ChatPayload(OllamaChatRequest request, bool stream)
+    private void DemandVision(bool requested)
     {
-        if (request.Messages.Any(message => message.Images is { Count: > 0 })) throw new NotSupportedException("Vision has no original local probe.");
-        var messages = new List<object>();
-        if (!string.IsNullOrEmpty(request.SystemPrompt)) messages.Add(new { role = "system", content = request.SystemPrompt });
-        messages.AddRange(request.Messages.Select(message => (object)new { role = message.Role, content = message.Content }));
+        lock (_sync)
+            if (requested && _current?.ObservedCapabilities.Contains(ToolCapability.Vision) != true)
+                throw new NotSupportedException("The current local endpoint has no verified image input.");
+    }
+
+    private object ChatPayload(OllamaChatRequest request, bool stream)
+    {
+        DemandVision(request.Messages.Any(message => message.Images is { Count: > 0 }));
+        var messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(
+            request.Messages.Select(m => new OllamaToolTurn(m.Role, m.Content, Images: m.Images)).ToArray(), request.SystemPrompt);
         return new { model = request.Model, messages, stream, temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2) };
     }
-    private static string ReadText(JsonElement root) => root.GetProperty("choices")[0].GetProperty("message").TryGetProperty("content", out var content)
-        && content.ValueKind == JsonValueKind.String ? content.GetString() ?? "" : "";
-    private static OllamaToolResponse ParseTools(JsonElement root)
+    private static string ReadText(JsonElement root) => PublicAssistantChannel.ReadMessage(root);
+    private static OllamaToolResponse ParseTools(JsonElement root, OllamaToolRequest? request = null)
     {
         var message = root.GetProperty("choices")[0].GetProperty("message"); var calls = new List<OllamaToolCall>();
         if (message.TryGetProperty("tool_calls", out var all)) foreach (var item in all.EnumerateArray())
@@ -928,7 +988,9 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             calls.Add(new(function.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing tool name"),
                 new ReadOnlyDictionary<string, JsonElement>(values), item.TryGetProperty("id", out var id) ? id.GetString() : null));
         }
-        return new(message.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String ? content.GetString() ?? "" : "", calls);
+        var text = ReadText(root);
+        return new(text, calls) { HasPublicAssistantText = text.Length > 0 && request is not null &&
+            ProviderHttp.HasPublicText(request, message, calls.Count) };
     }
 
     private Task<T> StartOriginal<T>(Func<CancellationToken, Task<T>> body, CancellationToken token) =>

@@ -109,7 +109,8 @@ public sealed class StrataLoopbackModelProvider(
         // The service reports one primary context and the explicit probe
         // exercises only that model. Discovery may also list independent
         // models and aliases. A duplicate routing name cannot inherit proof.
-        var serviceModels = status.Models.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var properties = await RuntimeDocumentAsync(client, "/props", cancellationToken).ConfigureAwait(false);
+        var slots = await RuntimeDocumentAsync(client, "/slots", cancellationToken).ConfigureAwait(false);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ambiguous = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in data.EnumerateArray())
@@ -132,18 +133,24 @@ public sealed class StrataLoopbackModelProvider(
             if (string.IsNullOrWhiteSpace(id) || id.Length > 1024 ||
                 (!status.AllowsModel(id) && (aliasOf is null || !status.AllowsModel(aliasOf)))) continue;
             if (item.TryGetProperty("status", out var state) && Text(state, "value") is { } value && value != "loaded") continue;
-            int? context = null;
-            if (item.TryGetProperty("meta", out var meta) && meta.TryGetProperty("n_ctx", out var window) && window.ValueKind == JsonValueKind.Number && window.TryGetInt32(out var actual) && actual > 0) context = actual;
+            if (ambiguous.Contains(id)) continue;
             var primary = primaryUnambiguous && id == status.Model;
-            var directAlias = primaryUnambiguous && aliasOf == status.Model &&
-                !serviceModels.Contains(id) && !ambiguous.Contains(id);
-            if (primary || directAlias) context ??= status.Context;
-            var capabilities = new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming };
-            if (primary && status.Fingerprint is { } fingerprint && (Volatile.Read(ref _toolsFingerprint) == fingerprint ||
-                ProviderConfigurationStore.HasToolCheck(configuration, id, fingerprint)))
-                capabilities.Add(ToolCapability.Tools);
-            // ModelDescriptor's legacy zero-size sentinel means not reported by this HTTP catalogue.
-            models.Add(new(Id, true, new(id, 0, "Strata", "", "", capabilities, DateTimeOffset.UtcNow), context, id));
+            // A listed alias is selectable, but never inherits context, a probe
+            // or modalities from a different model on a multi-model router.
+            var report = ReadReport(item);
+            var runtime = DulcheCapabilityResolver.RuntimeReport(properties, slots, id,
+                primary && status.Models.Count == 1 && seen.Count == 1);
+            var caps = new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming };
+            var proven = primary && status.Fingerprint is { } fingerprint &&
+                (Volatile.Read(ref _toolsFingerprint) == fingerprint ||
+                    ProviderConfigurationStore.HasToolCheck(configuration, id, fingerprint));
+            var facts = new DulcheCapabilityResolver.Report(runtime.Context ?? report.Capacity ?? (primary ? status.Context : null),
+                report.Tools == false ? false : runtime.Tools ?? report.Tools, runtime.Vision ?? report.Vision, runtime.Loaded);
+            var descriptor = await CapabilityResolver.ResolveAsync(Id, client.BaseAddress!.AbsoluteUri,
+                new(id, 0, "Strata", "", "", caps, DateTimeOffset.UtcNow), facts, true,
+                primary && status.InFlight == 0 ? ct => CapabilityResolver.ProbeAsync(client, Id, id, ct) : null,
+                cancellationToken, proven).ConfigureAwait(false);
+            models.Add(new(Id, true, descriptor, descriptor.ReportedContextWindow, id));
         }
         return models;
     }
@@ -195,6 +202,22 @@ public sealed class StrataLoopbackModelProvider(
         if (!value.ContainsKey("reasoning_effort"))
             value["reasoning_effort"] = "none";
         return value;
+    }
+
+    private static async Task<JsonElement> RuntimeDocumentAsync(HttpClient client, string path, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            using var response = await client.GetAsync(path, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return default;
+            using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token)
+                .ConfigureAwait(false), cancellationToken: timeout.Token).ConfigureAwait(false);
+            return document.RootElement.Clone();
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return default; }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException) { return default; }
     }
 
     private sealed record Status(string Endpoint, string Model, bool Loaded, long Started, int? Context, int? InFlight, IReadOnlySet<string> Models)

@@ -139,15 +139,16 @@ public sealed class GeminiModelProvider(
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
+        var channel = new PublicAssistantChannel();
         ProviderUsageSnapshot? lastUsage = null;
-        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        while (await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var json = line[5..].Trim();
             if (json.Length == 0 || json == "[DONE]") continue;
             using var document = JsonDocument.Parse(json);
             lastUsage = ReadUsage(document.RootElement, request.Model) ?? lastUsage;
-            var text = ReadText(document.RootElement);
+            var text = channel.Append(ReadText(document.RootElement));
             if (text.Length > 0) yield return text;
         }
         if (lastUsage is not null) usageCapture.Set(lastUsage);
@@ -167,7 +168,7 @@ public sealed class GeminiModelProvider(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         if (ReadUsage(document.RootElement, request.Model) is { } usage) usageCapture.Set(usage);
-        return ReadText(document.RootElement);
+        return PublicAssistantChannel.Filter(ReadText(document.RootElement));
     }
 
     /// <summary>
@@ -219,7 +220,12 @@ public sealed class GeminiModelProvider(
             }
             calls.Add(new OllamaToolCall(name, arguments, callId));
         }
-        return new OllamaToolResponse(ReadText(document.RootElement), calls);
+        var answer = PublicAssistantChannel.Filter(ReadText(document.RootElement));
+        return new OllamaToolResponse(answer, calls)
+        {
+            HasPublicAssistantText = answer.Length > 0 && calls.Count > 0 && ProviderHttp.CanReportUpdates(request)
+                && document.RootElement.GetProperty("candidates").GetArrayLength() == 1
+        };
     }
 
     /// <summary>
@@ -287,8 +293,8 @@ public sealed class GeminiModelProvider(
                 }
             }
         };
-        if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
-            payload["systemInstruction"] = new { parts = new[] { new { text = request.SystemPrompt } } };
+        if (ProviderHttp.ToolSystemPrompt(request) is { Length: > 0 } instruction)
+            payload["systemInstruction"] = new { parts = new[] { new { text = instruction } } };
         return payload;
     }
 

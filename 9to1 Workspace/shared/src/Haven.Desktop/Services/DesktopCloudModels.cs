@@ -274,7 +274,7 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
     // reconnect. Display titles and the order of the returned catalogue are not identities.
     internal async Task<int> ContextLimitAsync(ModelDescriptor model, int fallback, CancellationToken ct)
     {
-        if (model.ProviderIdentity is not { IsLocal: false } id) return fallback;
+        if (model.ProviderIdentity is not { } id) return fallback;
         await CheckAsync(ct, false);
         var contexts = new HomeModelContextPolicyRepository(services.GetRequiredService<IHomeCoreStateStore>());
         var key = HomeModelContextPolicyRepository.ProfileKey(profile,
@@ -282,9 +282,9 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
         var saved = await contexts.GetAsync(key, ct);
         await CheckAsync(ct, false);
         var capacity = model.ReportedContextWindow;
-        if (saved is not null && HomeModelContextPolicy.AppliesTo(saved, capacity, remote: true))
+        if (saved is not null && HomeModelContextPolicy.AppliesTo(saved, capacity, remote: !id.IsLocal))
             return saved.EffectiveTokens;
-        var requested = model.InitialCloudBudget is > 0 ? model.InitialCloudBudget.Value : fallback;
+        var requested = !id.IsLocal && model.InitialCloudBudget is > 0 ? model.InitialCloudBudget.Value : fallback;
         return capacity is > 0 ? Math.Min(capacity.Value, requested) : requested;
     }
 

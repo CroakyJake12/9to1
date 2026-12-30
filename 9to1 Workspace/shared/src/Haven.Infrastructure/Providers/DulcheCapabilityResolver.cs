@@ -1,0 +1,219 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Haven.Application;
+using Haven.Core;
+using static Haven.Core.ModelEvidenceSource;
+
+namespace Haven.Infrastructure;
+
+/// <summary>Resolve facts for an exact route. Never copy one model's report to a
+/// sibling, or treat successful schema admission as a completed tool invocation.</summary>
+public sealed class DulcheCapabilityResolver
+{
+    public sealed record Report(int? Context = null, bool? Tools = null, bool? Vision = null,
+        int? Loaded = null, int? Trained = null);
+    private sealed class Reading
+    {
+        internal readonly SemaphoreSlim Gate = new(1, 1);
+        internal DateTimeOffset Due;
+        internal bool? Accepted;
+        internal int Limit;
+        internal DateTimeOffset LimitDue;
+    }
+
+    private readonly ConcurrentDictionary<(string Provider, string Endpoint, string Model), Reading> _cache = new();
+
+    // Exact catalogue IDs only. These conservative ceilings are estimates for a
+    // compatible host; a measured endpoint limit takes precedence.
+    private static readonly IReadOnlyDictionary<string, (int Context, bool? Tools, bool? Vision)> Baselines =
+        new Dictionary<string, (int, bool?, bool?)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["deepseek-v4.1-flash"] = (1_000_000, true, null),
+            ["deepseek-v4-flash"] = (1_000_000, true, null),
+            ["deepseek-v4-pro"] = (1_000_000, true, null),
+            ["deepseek-flash"] = (1_000_000, true, null),
+            ["gpt-4.1"] = (1_047_576, true, true),
+            ["gpt-4o"] = (128_000, true, true),
+            ["gemini-2.5-flash"] = (1_048_576, true, true)
+        };
+
+    private static (int Context, bool? Tools, bool? Vision) Baseline(string id)
+    {
+        var slash = id.IndexOf('/');
+        if (slash > 0 && id[..slash].ToLowerInvariant() is "deepseek" or "openai" or "google" or "models")
+            id = id[(slash + 1)..];
+        return Baselines.GetValueOrDefault(id);
+    }
+
+    private Reading For(string provider, string endpoint, string model) =>
+        _cache.GetOrAdd((provider, endpoint.TrimEnd('/'), model), _ => new Reading());
+
+    public async Task<ModelDescriptor> ResolveAsync(string provider, string endpoint, ModelDescriptor input, Report report,
+        bool local, Func<CancellationToken, Task<bool?>>? probe, CancellationToken token, bool verifiedTools = false)
+    {
+        token.ThrowIfCancellationRequested();
+        var reading = For(provider, endpoint, input.Name);
+        var source = local ? Runtime : Provider;
+        var known = Baseline(input.Name);
+        var tools = report.Tools;
+        var vision = report.Vision;
+        var context = report.Loaded ?? report.Context ?? report.Trained;
+        var toolSource = tools.HasValue ? source : Unknown;
+        var visionSource = vision.HasValue ? source : Unknown;
+        var contextSource = context.HasValue ? source : Unknown;
+        if (tools != false && verifiedTools)
+        {
+            tools = true;
+            toolSource = Probed;
+        }
+        bool? accepted = null;
+        if (tools is null && probe is not null && !RuntimeSafetyState.IsSafeMode)
+        {
+            await reading.Gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (DateTimeOffset.UtcNow >= reading.Due)
+                {
+                    using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    bounded.CancelAfter(TimeSpan.FromSeconds(6));
+                    try { reading.Accepted = await probe(bounded.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { reading.Accepted = null; }
+                    catch (Exception e) when (e is IOException or HttpRequestException or JsonException) { reading.Accepted = null; }
+                    reading.Due = DateTimeOffset.UtcNow.AddMinutes(reading.Accepted.HasValue ? 60 : 2);
+                }
+                if (reading.Accepted is { } supported)
+                {
+                    accepted = tools = supported;
+                    toolSource = Probed;
+                }
+            }
+            finally { reading.Gate.Release(); }
+        }
+        if (!local)
+        {
+            if (tools is null && known.Tools.HasValue) { tools = known.Tools; toolSource = Estimated; }
+            if (vision is null && known.Vision.HasValue) { vision = known.Vision; visionSource = Estimated; }
+        }
+        if (context is null)
+        {
+            // A working allocation, never a claim about physical capacity.
+            context = known.Context > 0 ? known.Context : 8192;
+            contextSource = Estimated;
+        }
+        lock (reading)
+        {
+            if (reading.Limit > 0 && reading.LimitDue > DateTimeOffset.UtcNow &&
+                (contextSource == Estimated || reading.Limit <= context))
+            {
+                context = reading.Limit;
+                contextSource = Probed;
+            }
+        }
+        var caps = new HashSet<ToolCapability>(input.Capabilities);
+        if (tools == true) caps.Add(ToolCapability.Tools); else caps.Remove(ToolCapability.Tools);
+        if (vision == true) caps.Add(ToolCapability.Vision); else caps.Remove(ToolCapability.Vision);
+        return input with
+        {
+            Capabilities = caps, ReportedContextWindow = context,
+            Evidence = new(contextSource, toolSource, visionSource, report.Loaded, report.Trained, accepted)
+        };
+    }
+
+    private static readonly Regex ContextLimit = new(
+        @"(?:maximum context length|context (?:length|window|limit)|maximum (?:input )?tokens?|max_model_len|n_ctx)(?:\s+is|\s+of|\s+for this model is)?[\s:=""']{0,12}([0-9][0-9,]{2,10})(?:\s+tokens?)?\b",
+        RegexOptions.IgnoreCase | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+
+    public void ObserveLimit(string provider, string endpoint, string model, string? error)
+    {
+        if (string.IsNullOrWhiteSpace(error)) return;
+        var match = ContextLimit.Match(error[..Math.Min(error.Length, 16000)]);
+        if (!match.Success || !int.TryParse(match.Groups[1].Value, NumberStyles.AllowThousands,
+            CultureInfo.InvariantCulture, out var limit) || limit is < 256 or > 128_000_000) return;
+        var reading = For(provider, endpoint, model);
+        lock (reading)
+        {
+            reading.Limit = limit;
+            reading.LimitDue = DateTimeOffset.UtcNow.AddHours(6);
+        }
+    }
+
+    internal static object ProbePayload(string model) => new
+        {
+            model, stream = false, max_tokens = 1,
+            messages = new[] { new { role = "user", content = "Reply OK." } },
+            tools = new[] { new { type = "function", function = new { name = "check_format",
+                parameters = new { type = "object", properties = new { } } } } },
+            tool_choice = "auto"
+        };
+
+    internal async Task<bool?> ProbeAsync(HttpClient client, string provider, string model, CancellationToken token,
+        string path = "chat/completions")
+    {
+        using var response = await client.PostAsJsonAsync(path, ProbePayload(model), ProviderHttp.Json, token)
+            .ConfigureAwait(false);
+        var endpoint = client.BaseAddress!.AbsoluteUri;
+        if (response.IsSuccessStatusCode)
+        {
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                doc.RootElement.TryGetProperty("model", out var returnedModel) &&
+                (returnedModel.ValueKind != JsonValueKind.String || !returnedModel.ValueEquals(model))) return null;
+            return doc.RootElement.TryGetProperty("choices", out var choices) &&
+                choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 ? true : null;
+        }
+        if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)) return null;
+        var detail = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+        ObserveLimit(provider, endpoint, model, detail);
+        return detail.Contains("tool", StringComparison.OrdinalIgnoreCase) || detail.Contains("function", StringComparison.OrdinalIgnoreCase)
+            ? false : null;
+    }
+
+    public static Report RuntimeReport(JsonElement properties, JsonElement slots, string model, bool soleModel)
+    {
+        static JsonElement Field(JsonElement row, string key) => row.ValueKind == JsonValueKind.Object &&
+            row.TryGetProperty(key, out var value) ? value : default;
+        static bool? Flag(JsonElement value) => value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean() : null;
+        static bool Matches(JsonElement row, string name, bool sole)
+        {
+            foreach (var property in new[] { "model_alias", "model", "model_id" })
+            {
+                var value = Field(row, property);
+                if (value.ValueKind != JsonValueKind.Undefined)
+                    return value.ValueKind == JsonValueKind.String && value.ValueEquals(name);
+            }
+            return sole;
+        }
+        if (properties.ValueKind != JsonValueKind.Object || !Matches(properties, model, soleModel)) return new();
+        var context = Positive(Field(Field(properties, "default_generation_settings"), "n_ctx")) ??
+            Positive(Field(properties, "n_ctx"));
+        var template = Field(properties, "chat_template");
+        var flags = Field(properties, "chat_template_caps");
+        var tools = Flag(Field(flags, "supports_tools")) ?? Flag(Field(flags, "supports_tool_calls"));
+        if (tools is null && template.ValueKind == JsonValueKind.String)
+        {
+            var text = template.GetString()!;
+            if (text.Contains("tools", StringComparison.Ordinal) && (text.Contains("tool_call", StringComparison.Ordinal) ||
+                text.Contains("function", StringComparison.Ordinal))) tools = true;
+        }
+        var vision = Flag(Field(Field(properties, "modalities"), "vision"));
+        int? slotContext = null;
+        if (slots.ValueKind == JsonValueKind.Array)
+            foreach (var slot in slots.EnumerateArray())
+                if (Matches(slot, model, soleModel) && Positive(Field(slot, "n_ctx")) is { } n)
+                    slotContext = Math.Min(slotContext ?? n, n);
+        return new(context, tools, vision, slotContext ?? context);
+    }
+
+    internal static int? Positive(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) ||
+            value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), NumberStyles.Integer | NumberStyles.AllowThousands,
+                CultureInfo.InvariantCulture, out n)) return n is > 0 and <= 128_000_000 ? n : null;
+        return null;
+    }
+}

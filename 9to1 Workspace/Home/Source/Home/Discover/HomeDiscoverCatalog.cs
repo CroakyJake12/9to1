@@ -86,6 +86,7 @@ public sealed record HomeDiscoverModel(
     string? DisplayName = null)
 {
     public int? InitialCloudBudget { get; init; }
+    public global::Haven.Core.ModelCapabilityEvidence? Evidence { get; init; }
 }
 
 public sealed record HomeDiscoverProviderSnapshot(

@@ -115,6 +115,8 @@ public sealed partial class ResilientProviderRoutingModelClient(
             constraints: request.Options?.RequestedRoutingConstraints, privateContextOptions: request.Options).ConfigureAwait(false);
         Exception? firstFailure = null;
         var emitted = false;
+        var retries = 0;
+        var announced = -1;
         for (var index = 0; index < candidates.Count; index++)
         {
             var selected = candidates[index];
@@ -128,7 +130,11 @@ public sealed partial class ResilientProviderRoutingModelClient(
                 ? new HashSet<ToolCapability>(required) { ToolCapability.Streaming } : required;
             await PrepareAttemptAsync(state, selected, selectedRequirements, [], index > 0, cancellationToken).ConfigureAwait(false);
             await BindOriginalResponseActionAsync(request, state, cancellationToken).ConfigureAwait(false);
-            if (index > 0) PublishFallback(request.Model, selected.Key, state.Context);
+            if (index > 0 && announced != index)
+            {
+                announced = index;
+                PublishFallback(request.Model, selected.Key, state.Context);
+            }
             GuardReasoningTarget(selected, request);
             using var frameCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(1)
@@ -331,6 +337,13 @@ public sealed partial class ResilientProviderRoutingModelClient(
             var observedRaw = observedProviderFailure is not null
                 && (ReferenceEquals(actualCause, observedProviderFailure)
                     || originalObservation is not null && ReferenceEquals(originalObservation.OriginalCause, observedProviderFailure));
+            if (observedRaw && !emitted && state.Admission is null && state.Context is null &&
+                await DelayRetryAsync(actualCause, retries, cancellationToken).ConfigureAwait(false))
+            {
+                retries++;
+                index--;
+                continue;
+            }
             if (observedRaw)
                 await RecordProviderFailureAsync(state, producer, actualCause, cancellationToken, allowRecovery: !emitted,
                     originalObservation: originalObservation).ConfigureAwait(false);
@@ -365,6 +378,8 @@ public sealed partial class ResilientProviderRoutingModelClient(
             var candidates = await GetCandidatesAsync(request.Model, required, cancellationToken, context: state.Context,
                 constraints: request.Options?.RequestedRoutingConstraints, privateContextOptions: request.Options).ConfigureAwait(false);
             Exception? firstFailure = null;
+            var retries = 0;
+            var announced = -1;
             for (var index = 0; index < candidates.Count; index++)
             {
                 var selected = candidates[index];
@@ -376,7 +391,11 @@ public sealed partial class ResilientProviderRoutingModelClient(
                 }
                 await PrepareAttemptAsync(state, selected, required, [], index > 0, cancellationToken).ConfigureAwait(false);
                 await BindOriginalResponseActionAsync(request, state, cancellationToken).ConfigureAwait(false);
-                if (index > 0) PublishFallback(request.Model, selected.Key, state.Context);
+                if (index > 0 && announced != index)
+                {
+                    announced = index;
+                    PublishFallback(request.Model, selected.Key, state.Context);
+                }
                 GuardReasoningTarget(selected, request);
                 Exception? synchronousProviderFailure = null;
                 Task<string>? originalProviderTask = null;
@@ -399,6 +418,13 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     var originalObservation = originalFrame is null ? null : ObserveOriginalFrame(state, originalFrame);
                     var observed = originalObservation?.OriginalCause ?? ObserveExactRawFailure(originalProviderTask, synchronousProviderFailure, failure);
                     if (observed is null) throw;
+                    if (state.Admission is null && state.Context is null &&
+                        await DelayRetryAsync(observed, retries, cancellationToken).ConfigureAwait(false))
+                    {
+                        retries++;
+                        index--;
+                        continue;
+                    }
                     await RecordProviderFailureAsync(state, originalFrame!, observed, cancellationToken,
                         originalObservation: originalObservation).ConfigureAwait(false);
                     if (!IsRecoverable(observed, cancellationToken, state.Admission?.Lease.Candidate.ProviderId)) ExceptionDispatchInfo.Capture(observed).Throw();
@@ -436,6 +462,8 @@ public sealed partial class ResilientProviderRoutingModelClient(
             var canOfferOriginalQuestion = CanOfferOriginalQuestion(request, candidates, state);
             ValidateOriginalQuestionContinuationRoute(request, candidates, state);
             Exception? firstFailure = null;
+            var retries = 0;
+            var announced = -1;
             for (var index = 0; index < candidates.Count; index++)
             {
                 var selected = candidates[index];
@@ -447,7 +475,11 @@ public sealed partial class ResilientProviderRoutingModelClient(
                 }
                 await PrepareAttemptAsync(state, selected, required, restrictions, index > 0, cancellationToken).ConfigureAwait(false);
                 await BindOriginalResponseActionAsync(request, state, cancellationToken).ConfigureAwait(false);
-                if (index > 0) PublishFallback(request.Model, selected.Key, state.Context);
+                if (index > 0 && announced != index)
+                {
+                    announced = index;
+                    PublishFallback(request.Model, selected.Key, state.Context);
+                }
                 GuardReasoningTarget(selected, request);
                 Exception? synchronousProviderFailure = null;
                 Task<OllamaToolResponse>? originalProviderTask = null;
@@ -478,6 +510,13 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     var originalObservation = originalFrame is null ? null : ObserveOriginalFrame(state, originalFrame);
                     var observed = originalObservation?.OriginalCause ?? ObserveExactRawFailure(originalProviderTask, synchronousProviderFailure, failure);
                     if (observed is null) throw;
+                    if (state.Admission is null && state.Context is null &&
+                        await DelayRetryAsync(observed, retries, cancellationToken).ConfigureAwait(false))
+                    {
+                        retries++;
+                        index--;
+                        continue;
+                    }
                     await RecordProviderFailureAsync(state, originalFrame!, observed, cancellationToken,
                         originalObservation: originalObservation).ConfigureAwait(false);
                     if (!IsRecoverable(observed, cancellationToken, state.Admission?.Lease.Candidate.ProviderId)) ExceptionDispatchInfo.Capture(observed).Throw();
@@ -508,14 +547,9 @@ public sealed partial class ResilientProviderRoutingModelClient(
         var availability = await GetEligibleModelsAsync(cancellationToken, constraints, onlyProvider,
             requirePrivateContextProvider: OriginalPrivateContextDispatch.RequiresGuard(privateContextOptions)).ConfigureAwait(false);
         var descriptors = availability.Models;
-        var requested = descriptors.FirstOrDefault(item => item.Matches(requestedModel));
-        if (requested is null)
-        {
-            var providerId = ProviderId(requestedModel);
-            var modelName = ModelName(requestedModel);
-            requested = descriptors.FirstOrDefault(item => item.ProviderId.Equals(providerId, StringComparison.OrdinalIgnoreCase)
-                                                            && item.Name.Equals(modelName, StringComparison.OrdinalIgnoreCase));
-        }
+        var identity = ResolveRequestedIdentity(requestedModel);
+        var requested = descriptors.SingleOrDefault(item => item.ProviderId.Equals(identity.ProviderId, StringComparison.OrdinalIgnoreCase)
+            && item.Name.Equals(identity.ModelName, StringComparison.Ordinal));
 
         if (requested is null && context is not null && taskCoordinator is not null && routeCapture is not null)
         {
@@ -526,7 +560,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
         if (requested is not null && !required.All(requested.Supports))
             throw new NotSupportedException("The selected model does not support the requested capabilities.");
         var firstKey = requested is null ? requestedModel : RequestKey(requested);
-        var selectedProviderId = requested?.ProviderId ?? ProviderId(requestedModel);
+        var selectedProviderId = requested?.ProviderId ?? identity.ProviderId;
         var selectedConfiguration = await configurations.GetAsync(selectedProviderId, cancellationToken).ConfigureAwait(false);
         var allowCloud = constraints?.AllowCloud != false && !privacy.Current.LocalOnlyMode
                          && (requested?.IsLocal == false || selectedConfiguration?.AllowCloudFallback == true);
@@ -567,7 +601,7 @@ public sealed partial class ResilientProviderRoutingModelClient(
                      .ThenBy(item => item.Label, StringComparer.OrdinalIgnoreCase))
             Add(descriptor);
         var ordered = result.DistinctBy(candidate => candidate.Key, StringComparer.OrdinalIgnoreCase)
-            .Where(candidate => !requireObservedLocalStreaming || (candidate.Descriptor?.ProviderId ?? ProviderId(candidate.Key)) != "llama-cpp"
+            .Where(candidate => !requireObservedLocalStreaming || (candidate.Descriptor?.ProviderId ?? ResolveRequestedProviderId(candidate.Key)) != "llama-cpp"
                 || candidate.Descriptor?.Capabilities.Contains(ToolCapability.Streaming) == true).ToArray();
         if (catalogueEligibility is null) return ordered;
         var originalDescriptors = ordered.Where(item => item.Descriptor is not null).Select(item => item.Descriptor!).ToArray();
@@ -605,20 +639,12 @@ public sealed partial class ResilientProviderRoutingModelClient(
     private bool MatchesPinnedToolModel(SelectedProvider candidate, string requestedModel)
     {
         if (candidate.Descriptor is not { } actual) return false;
-        if (!requestedModel.StartsWith("ollama:", StringComparison.OrdinalIgnoreCase))
-            return string.Equals(candidate.Key, requestedModel, StringComparison.Ordinal);
-
-        // A participant names the provider explicitly. Ollama's catalogue
-        // uses the full native name (including any tag) as its request key.
-        // Require both identities from the same freshly eligible descriptor.
-        return actual is { ProviderId: "ollama", IsLocal: true } &&
-            string.Equals(requestedModel, actual.Key, StringComparison.Ordinal) &&
-            string.Equals(candidate.Key, actual.Name, StringComparison.Ordinal) &&
-            providers.Find(actual.ProviderId) is { Id: "ollama", Kind: ModelProviderKind.Ollama, IsLocal: true };
+        var bound = ResolveRequestedIdentity(requestedModel);
+        return actual.ProviderId == bound.ProviderId && actual.Name == bound.ModelName &&
+            candidate.Key == RequestKey(actual) && providers.Find(actual.ProviderId)?.IsLocal == actual.IsLocal;
     }
 
-    private static string RequestKey(ProviderModelDescriptor descriptor) =>
-        descriptor.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? descriptor.Name : descriptor.Key;
+    private static string RequestKey(ProviderModelDescriptor descriptor) => ProviderModelKey.ForRequest(descriptor);
 
     private async Task CaptureOriginalAttemptAsync(RoutingState state, CancellationToken token)
     {
@@ -1006,12 +1032,8 @@ public sealed partial class ResilientProviderRoutingModelClient(
             }));
     }
 
-    private string ResolveRequestedProviderId(string requestedModel)
-    {
-        var trimmed = requestedModel.Trim();
-        var separator = trimmed.IndexOf(':');
-        return separator > 0 && providers.Find(trimmed[..separator]) is { } provider ? provider.Id : "ollama";
-    }
+    private string ResolveRequestedProviderId(string requestedModel) => ResolveRequestedIdentity(requestedModel).ProviderId;
+
     private void GuardRequestedProvider(string requestedModel, ModelRequestRoutingConstraints? constraints)
     {
         if (constraints?.PermitsProvider(ResolveRequestedProviderId(requestedModel)) == false)
@@ -1077,6 +1099,24 @@ public sealed partial class ResilientProviderRoutingModelClient(
     /// <summary>
     /// Reports whether recoverable applies to the current state.
     /// </summary>
+    private static async Task<bool> DelayRetryAsync(Exception cause, int retries, CancellationToken token)
+    {
+        // The previous attempt must have settled first. Never replay a partial
+        // stream, an unconfirmed managed job, or an admitted Task operation.
+        if (retries >= 2 || token.IsCancellationRequested) return false;
+        var transient = cause switch
+        {
+            HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => true,
+            HttpRequestException { StatusCode: { } status } => (int)status is >= 500 and <= 599,
+            HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded } => true,
+            EndOfStreamException or HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded } => true,
+            _ => false
+        };
+        if (!transient) return false;
+        await Task.Delay(TimeSpan.FromMilliseconds((400 << retries) + Random.Shared.Next(120)), token).ConfigureAwait(false);
+        return true;
+    }
+
     private bool IsRecoverable(Exception exception, CancellationToken cancellationToken, string? issuedProviderId = null) => !cancellationToken.IsCancellationRequested && (exception switch
     {
         OperationCanceledException when cancellationToken.IsCancellationRequested => false,
@@ -1091,28 +1131,6 @@ public sealed partial class ResilientProviderRoutingModelClient(
         HttpRequestException { StatusCode: HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout } => true,
         _ => false
     });
-
-    /// <summary>
-    /// Performs the provider id step owned by this component.
-    /// </summary>
-    private static string ProviderId(string model)
-    {
-        var separator = model.IndexOf(':');
-        if (separator <= 0) return "ollama";
-        var prefix = model[..separator];
-        return prefix is "openai" or "anthropic" or "gemini" or "openrouter" or "openai-compatible" or "ollama" or "llama-cpp" ? prefix : "ollama";
-    }
-
-    /// <summary>
-    /// Performs the model name step owned by this component.
-    /// </summary>
-    private static string ModelName(string model)
-    {
-        var provider = ProviderId(model);
-        return provider == "ollama" || !model.StartsWith(provider + ":", StringComparison.OrdinalIgnoreCase)
-            ? model
-            : model[(provider.Length + 1)..];
-    }
 
     /// <summary>Refuses to dispatch an explicit named-reasoning selection to any target other than the
     /// one it was resolved for. A request carries the genuine bound provider/model identity; when that
@@ -1171,20 +1189,6 @@ public sealed partial class ResilientProviderRoutingModelClient(
         }
     }
 
-    /// <summary>Resolves the GENUINE requested provider/model identity from the registry (never a bare
-    /// colon guess). The provider prefix is resolved through the real provider registry; the model
-    /// name is the remainder after stripping exactly that resolved provider prefix. This keeps a native
-    /// Ollama tag name (e.g. "qwen:tag") intact when its provider is Ollama (which does use the
-    /// "ollama:" prefix convention) and strips only a known registry provider prefix — so a legacy
-    /// "reasoning:m1" request resolves to provider "reasoning", model "m1", never a leftover full
-    /// string.</summary>
-    private (string ProviderId, string ModelName) ResolveRequestedIdentity(string requestedModel)
-    {
-        var providerId = ResolveRequestedProviderId(requestedModel);
-        var prefix = providerId + ":";
-        if (requestedModel.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            return (providerId, requestedModel[prefix.Length..]);
-        var separator = requestedModel.IndexOf(':');
-        return separator > 0 ? (providerId, requestedModel[(separator + 1)..]) : (providerId, requestedModel);
-    }
+    private (string ProviderId, string ModelName) ResolveRequestedIdentity(string requestedModel) =>
+        ProviderModelKey.Resolve(providers, requestedModel);
 }

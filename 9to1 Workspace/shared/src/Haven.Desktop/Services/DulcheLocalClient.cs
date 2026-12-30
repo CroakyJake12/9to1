@@ -281,7 +281,9 @@ public sealed partial class DulcheLocalClient
             await OpenPrivateTransportAsync(validatePrivate, token).ConfigureAwait(false);
         using var activity = new GenerationActivity(this);
         HttpResponseMessage response;
-        try { response = await (guarded ?? _http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false); }
+        using var headers = CancellationTokenSource.CreateLinkedTokenSource(token);
+        headers.CancelAfter(Haven.Infrastructure.ProviderStreamDeadline.Response);
+        try { response = await (guarded ?? _http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headers.Token).ConfigureAwait(false); }
         catch (Exception failure) when (ownsIncompleteRun && (failure is HttpRequestException or IOException or OperationCanceledException))
         {
             throw new DulcheRunStopUnconfirmedException(null,
@@ -291,6 +293,7 @@ public sealed partial class DulcheLocalClient
         string? runId = null;
         var accepted = false;
         var completed = false;
+        var channel = new Haven.Infrastructure.PublicAssistantChannel();
         string? finishReason = null;
         Exception? streamFailure = null;
         try
@@ -310,7 +313,7 @@ public sealed partial class DulcheLocalClient
                 string? content = null;
                 try
                 {
-                    var line = await reader!.ReadLineAsync(token).ConfigureAwait(false);
+                    var line = await Haven.Infrastructure.ProviderStreamDeadline.ReadLineAsync(reader!, token).ConfigureAwait(false);
                     if (line is null)
                         throw new EndOfStreamException("Dulche disconnected before the response completed. Open the saved run for its outcome.");
                     if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
@@ -341,7 +344,8 @@ public sealed partial class DulcheLocalClient
                     if (chunk is not null) observe?.Invoke(chunk);
                     var choice = chunk?["choices"]?.AsArray().FirstOrDefault();
                     finishReason = choice?["finish_reason"]?.GetValue<string>() ?? finishReason;
-                    content = choice?["delta"]?["content"]?.GetValue<string>();
+                    using var document = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
+                    content = channel.ReadDelta(document.RootElement);
                 }
                 catch (Exception failure) { streamFailure = failure; break; }
                 if (!string.IsNullOrEmpty(content)) yield return content;

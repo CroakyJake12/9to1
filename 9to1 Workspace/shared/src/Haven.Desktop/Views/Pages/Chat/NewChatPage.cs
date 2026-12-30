@@ -2343,13 +2343,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 return;
             }
             var contextLimit = _preferences.GenerationOptions.ContextLimit;
-            if (admittedModel.ProviderIdentity is { IsLocal: false } remote && ProfileContexts is { } contexts)
+            if (admittedModel.ProviderIdentity is { } routeIdentity && ProfileContexts is { } contexts)
             {
                 contextLimit = await AwaitChatOriginalAsync(contexts.ContextLimitAsync(admittedModel, contextLimit, originalSendToken));
                 await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
                 {
                     DemandOriginalChatPublication();
-                    _lastTurnContext = (remote, contextLimit);
+                    _lastTurnContext = (routeIdentity, contextLimit);
                 }));
             }
 

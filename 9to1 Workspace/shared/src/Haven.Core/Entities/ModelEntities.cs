@@ -4,6 +4,21 @@ namespace Haven.Core;
 /// Human-readable labels never determine dispatch identity or whether a model is remote.</summary>
 public sealed record ModelProviderIdentity(string ProviderId, string ModelId, bool IsLocal);
 
+public enum ModelEvidenceSource { Unknown, Runtime, Probed, Provider, Estimated, UserOverride }
+
+/// <summary>Source tags describe a capability observation, not a tool or device permission.</summary>
+public sealed record ModelCapabilityEvidence(
+    ModelEvidenceSource Context, ModelEvidenceSource Tools, ModelEvidenceSource Vision,
+    int? LoadedContext = null, int? TrainedContext = null, bool? ToolFormatAccepted = null)
+{
+    public static string Label(ModelEvidenceSource source) => source switch
+    {
+        ModelEvidenceSource.UserOverride => "User Override",
+        ModelEvidenceSource.Unknown => "Unknown",
+        _ => source.ToString()
+    };
+}
+
 /// <summary>
 /// Represents a model descriptor.
 /// </summary>
@@ -21,6 +36,7 @@ public sealed record ModelDescriptor(
     public string? DisplayName { get; init; }
     public ModelProviderIdentity? ProviderIdentity { get; init; }
     public int? ReportedContextWindow { get; init; }
+    public ModelCapabilityEvidence? Evidence { get; init; }
     public int? InitialCloudBudget { get; init; }
     public string Label => string.IsNullOrWhiteSpace(DisplayName) ? Name : DisplayName;
 

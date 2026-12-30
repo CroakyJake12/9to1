@@ -15,6 +15,7 @@ namespace Haven.Desktop.Services;
 internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client) : IOriginalPrivateContextModelProvider
 {
     internal const string ProviderId = "dulche-local";
+    private readonly DulcheCapabilityResolver _resolver = new();
     private static readonly IReadOnlySet<ToolCapability> TextCapabilities =
         new[] { ToolCapability.Text, ToolCapability.Streaming }.ToFrozenSet();
 
@@ -32,18 +33,31 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
         var rows = raw["models"] as JsonArray ?? new JsonArray();
         // Unloaded entries require an explicit admission promise from the current daemon.
         // Older daemons remain usable for loaded text models without pretending they can cold-start.
-        return status.Models.Where(model => model.IsLoaded || model.CanStart == true)
+        var eligible = status.Models.Where(model => model.IsLoaded || model.CanStart == true)
             .GroupBy(model => model.Id, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() == 1)
-            .Select(group => group.Single())
-            .Select(model =>
-            {
-                var row = rows.OfType<JsonObject>().SingleOrDefault(item => item["id"]?.ToString() == model.Id);
-                var caps = ReadCapabilities(row?["capabilities"]);
-                return new ProviderModelDescriptor(Id, IsLocal,
-                    new(model.Id, 0, DisplayName, "", "", caps, DateTimeOffset.UnixEpoch),
-                    model.ContextLength > 0 ? model.ContextLength : null, model.Name);
-            }).ToArray();
+            .Select(group => group.Single());
+        var result = new List<ProviderModelDescriptor>();
+        foreach (var model in eligible)
+        {
+            var row = rows.OfType<JsonObject>().Single(item => item["id"]?.ToString() == model.Id);
+            var caps = ReadCapabilities(row["capabilities"]);
+            // Thunder is managed by Dulche. Use only the daemon's observation of
+            // this exact model, never connect to an unverified port from the catalogue.
+            var runtime = DulcheCapabilityResolver.RuntimeReport(JsonSerializer.SerializeToElement(row["props"]),
+                JsonSerializer.SerializeToElement(row["slots"]), model.Id, true);
+            int? context = model.ContextLength > 0 ? model.ContextLength : null;
+            var declared = row["capabilities"] is JsonArray;
+            var report = new DulcheCapabilityResolver.Report(runtime.Context ?? context,
+                declared ? caps.Contains(ToolCapability.Tools) : runtime.Tools,
+                declared ? caps.Contains(ToolCapability.Vision) : runtime.Vision,
+                model.IsLoaded ? runtime.Loaded ?? context : null);
+            var descriptor = await _resolver.ResolveAsync(Id, "dulche://local",
+                new(model.Id, 0, DisplayName, "", "", caps, DateTimeOffset.UnixEpoch), report, true, null, cancellationToken)
+                .ConfigureAwait(false);
+            result.Add(new(Id, IsLocal, descriptor, descriptor.ReportedContextWindow, model.Name));
+        }
+        return result;
     }
 
     private static IReadOnlySet<ToolCapability> ReadCapabilities(JsonNode? value)
@@ -171,7 +185,9 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
         {
             model = request.Model,
             specialist_id = request.Options?.SpecialistId?.ToString("D"),
-            messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(request.Messages, request.SystemPrompt),
+            messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(request.Messages,
+                request.AllowAssistantUpdates && request.ExecutionContext is null
+                    ? request.SystemPrompt + ChatAssistantUpdates.Instruction : request.SystemPrompt),
             tools = request.Tools.Select(tool => new
             {
                 type = "function",
@@ -203,6 +219,10 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             parsed.Add(new(name, arguments.RootElement.EnumerateObject().ToDictionary(
                 item => item.Name, item => item.Value.Clone(), StringComparer.Ordinal), id));
         }
-        return new(content.ToString(), parsed);
+        return new(content.ToString(), parsed)
+        {
+            HasPublicAssistantText = content.Length > 0 && parsed.Count > 0 && request.AllowAssistantUpdates &&
+                request.ExecutionContext is null
+        };
     }
 }

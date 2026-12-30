@@ -76,7 +76,7 @@ public sealed class OllamaModelProvider(IOllamaClient client, IProviderConfigura
         try
         {
             return (await client.GetModelsAsync(cancellationToken).ConfigureAwait(false))
-                .Select(model => new ProviderModelDescriptor(Id, isLocal, model)).ToArray();
+                .Select(model => new ProviderModelDescriptor(Id, isLocal, model, model.ReportedContextWindow)).ToArray();
         }
         catch (HttpRequestException failure) when (!cancellationToken.IsCancellationRequested &&
             isLocal && client is (LocalOllamaClientAdapter { IsOptionalLocalDiscovery: true } or

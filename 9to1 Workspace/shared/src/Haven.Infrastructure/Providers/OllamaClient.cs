@@ -19,7 +19,7 @@ namespace Haven.Infrastructure;
 /// <summary>
 /// Represents ollama client and keeps its related state and behavior together.
 /// </summary>
-public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuffer usageCapture) : IOllamaClient
+public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuffer usageCapture) : IOllamaClient
 {
     /// <summary>
     /// Stores json options locally so this component can preserve the dependency, cache, or state between member calls.
@@ -53,7 +53,7 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         using var response = await httpClient.GetAsync("api/tags", cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var payload = await response.Content.ReadFromJsonAsync<OllamaTagsResponse>(JsonOptions, cancellationToken).ConfigureAwait(false);
-        return payload?.Models.Select(MapModel).ToList() ?? [];
+        return await DescribeModelsAsync(payload?.Models ?? [], cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -69,17 +69,19 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         if (!response.IsSuccessStatusCode)
         {
             var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {detail}", null, response.StatusCode);
+            _capabilities.ObserveLimit("ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model, detail);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {SensitiveTextRedactor.Redact(detail, 800)}", null, response.StatusCode);
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
         var publicChannel = true;
+        var channel = new PublicAssistantChannel();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-            if (line is null) yield break;
+            var line = await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false);
+            if (line is null) throw new EndOfStreamException("Ollama disconnected before the final response.");
             if (string.IsNullOrWhiteSpace(line)) continue;
             using var document = JsonDocument.Parse(line);
             var root = document.RootElement;
@@ -105,7 +107,11 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
                 if (message.TryGetProperty("content", out var content) && content.ValueKind != JsonValueKind.Null)
                 {
                     var chunk = PublicContent(content, publicChannel);
-                    if (chunk.Length > 0) yield return chunk;
+                    if (chunk.Length > 0)
+                    {
+                        var visible = channel.Append(chunk);
+                        if (visible.Length > 0) yield return visible;
+                    }
                     else if (!content.ValueEquals(string.Empty))
                     {
                         publicChannel = false;
@@ -130,14 +136,15 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         if (!response.IsSuccessStatusCode)
         {
             var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {detail}", null, response.StatusCode);
+            _capabilities.ObserveLimit("ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model, detail);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {SensitiveTextRedactor.Redact(detail, 800)}", null, response.StatusCode);
         }
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model);
         var root = document.RootElement;
         var message = root.GetProperty("message");
-        return PublicContent(message.GetProperty("content"), ProviderHttp.IsPublicTextChannel(root, "assistant") &&
-            ProviderHttp.IsPublicTextChannel(message, "assistant"));
+        return PublicAssistantChannel.Filter(PublicContent(message.GetProperty("content"), ProviderHttp.IsPublicTextChannel(root, "assistant") &&
+            ProviderHttp.IsPublicTextChannel(message, "assistant")));
     }
 
     private static string PublicContent(JsonElement content, bool visible)
@@ -160,7 +167,8 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         if (!response.IsSuccessStatusCode)
         {
             var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {detail}", null, response.StatusCode);
+            _capabilities.ObserveLimit("ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model, detail);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {SensitiveTextRedactor.Redact(detail, 800)}", null, response.StatusCode);
         }
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
@@ -172,6 +180,7 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         var content = message.TryGetProperty("content", out var contentElement)
             ? PublicContent(contentElement, ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
                 ProviderHttp.IsPublicTextChannel(message, "assistant")) : string.Empty;
+        content = PublicAssistantChannel.Filter(content);
         if (!message.TryGetProperty("tool_calls", out var toolCalls)) return new(content, []);
         if (toolCalls.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Ollama returned an invalid tool-call list.");
@@ -249,7 +258,7 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         }
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
-        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        while (await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             using var document = JsonDocument.Parse(line);
@@ -336,24 +345,26 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
         var messages = new List<object>();
         var prompt = ProviderHttp.ToolSystemPrompt(request);
         if (!string.IsNullOrWhiteSpace(prompt)) messages.Add(new { role = "system", content = prompt });
-        foreach (var message in request.Messages)
+        foreach (var correlated in ProviderToolTurnCorrelation.Correlate(request.Messages, "ollama"))
         {
+            var message = correlated.Turn;
             if (message.ToolCalls is { Count: > 0 })
             {
                 messages.Add(new
                 {
                     role = message.Role,
                     content = message.Content,
-                    tool_calls = message.ToolCalls.Select(call => new
+                    tool_calls = correlated.Calls.Select(correlation => new
                     {
+                        id = correlation.Id,
                         type = "function",
-                        function = new { name = call.Name, arguments = call.Arguments }
+                        function = new { name = correlation.Call.Name, arguments = correlation.Call.Arguments }
                     })
                 });
             }
             else if (!string.IsNullOrWhiteSpace(message.ToolName))
             {
-                messages.Add(new { role = message.Role, content = message.Content, tool_name = message.ToolName });
+                messages.Add(new { role = message.Role, content = message.Content, tool_name = message.ToolName, tool_call_id = correlated.ResultCallId });
             }
             else
             {
@@ -384,20 +395,6 @@ public sealed class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuff
             },
             keep_alive = runtimeProfile.KeepAlive
         };
-    }
-
-    /// <summary>
-    /// Performs the map model step owned by this component.
-    /// </summary>
-    private static ModelDescriptor MapModel(OllamaModel model)
-    {
-        var family = model.Details?.Family ?? string.Empty;
-        var name = model.Name ?? model.Model ?? "unknown";
-        var lower = (name + " " + family).ToLowerInvariant();
-        var capabilities = new HashSet<ToolCapability> { ToolCapability.Text };
-        if (lower.Contains("vl", StringComparison.Ordinal) || lower.Contains("vision", StringComparison.Ordinal) || lower.Contains("llava", StringComparison.Ordinal)) capabilities.Add(ToolCapability.Vision);
-        if (lower.Contains("qwen", StringComparison.Ordinal) || lower.Contains("llama", StringComparison.Ordinal) || lower.Contains("mistral", StringComparison.Ordinal) || lower.Contains("gemma", StringComparison.Ordinal)) capabilities.Add(ToolCapability.Tools);
-        return new ModelDescriptor(name, model.Size, family, model.Details?.ParameterSize ?? string.Empty, model.Details?.QuantizationLevel ?? string.Empty, capabilities, model.ModifiedAt);
     }
 
     /// <summary>

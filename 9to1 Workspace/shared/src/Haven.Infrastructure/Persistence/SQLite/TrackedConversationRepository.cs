@@ -23,7 +23,7 @@ public sealed partial class UsageTrackingConversationRepository(
     IModelUsageRepository usageRepository,
     IProviderConfigurationStore configurations,
     IProviderPricingService pricingService,
-    ProviderUsageCaptureBuffer usageCapture) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, IConversationPresentationSnapshotRepository, IConversationAdmittedChatInputRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
+    ProviderUsageCaptureBuffer usageCapture, Lazy<IModelProviderRegistry>? providers = null) : IConversationRepository, IConversationCreateOnlyRepository, IConversationCurrentBranchBoundRepository, IConversationPresentationSnapshotRepository, IConversationAdmittedChatInputRepository, ISpaceConversationSearch, ITemporaryChatSaveRepository
 {
     /// <summary>
     /// Stores turn started locally so this component can preserve the dependency, cache, or state between member calls.
@@ -199,8 +199,7 @@ public sealed partial class UsageTrackingConversationRepository(
 
         try
         {
-            var expectedProvider = ResolveProviderId(message.ModelName);
-            var expectedModel = ResolveModelName(message.ModelName);
+            var (expectedProvider, expectedModel) = ProviderModelKey.Resolve(providers?.Value, message.ModelName);
             var captured = usageCapture.Consume(expectedProvider, expectedModel);
             var providerId = captured?.ProviderId ?? expectedProvider;
             var modelName = captured?.ModelName ?? expectedModel;
@@ -295,29 +294,4 @@ public sealed partial class UsageTrackingConversationRepository(
         return Math.Max(1, (long)Math.Ceiling(bytes / 4d));
     }
 
-    /// <summary>
-    /// Performs the resolve provider id step owned by this component.
-    /// </summary>
-    private static string ResolveProviderId(string? model)
-    {
-        if (string.IsNullOrWhiteSpace(model)) return "ollama";
-        var separator = model.IndexOf(':');
-        if (separator <= 0) return "ollama";
-        var prefix = model[..separator];
-        return prefix is "openai" or "anthropic" or "gemini" or "openrouter" or "openai-compatible" or "ollama"
-            ? prefix
-            : "ollama";
-    }
-
-    /// <summary>
-    /// Performs the resolve model name step owned by this component.
-    /// </summary>
-    private static string ResolveModelName(string? model)
-    {
-        if (string.IsNullOrWhiteSpace(model)) return "unknown";
-        var provider = ResolveProviderId(model);
-        return provider == "ollama" || !model.StartsWith(provider + ":", StringComparison.OrdinalIgnoreCase)
-            ? model
-            : model[(provider.Length + 1)..];
-    }
 }

@@ -2,6 +2,8 @@ using System.Globalization;
 using Avalonia.Threading;
 using Dulche.Runtime;
 using Haven.Application;
+using CapabilityFacts = global::Haven.Core.ModelCapabilityEvidence;
+using EvidenceSource = global::Haven.Core.ModelEvidenceSource;
 using Haven.Desktop.Services;
 using HavenOS.Home;
 using HavenOS.Home.Discover;
@@ -1958,8 +1960,33 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.contextManual", _profileContextMode == HomeModelContextPolicyMode.Manual);
         _bindings.Set("profile.contextAutoAccent", _profileContextMode == HomeModelContextPolicyMode.Auto ? "Secondary" : "None");
         _bindings.Set("profile.contextManualAccent", _profileContextMode == HomeModelContextPolicyMode.Manual ? "Secondary" : "None");
+        var evidence = model?.Evidence;
+        var defaultSource = model?.Locality == HomeDiscoverLocality.Local
+            ? EvidenceSource.Runtime : EvidenceSource.Provider;
+        string Capability(string label, string key, EvidenceSource? source)
+        {
+            var supported = model?.Capabilities?.Contains(key) == true;
+            var origin = source ?? (supported ? defaultSource : EvidenceSource.Unknown);
+            var availability = origin == EvidenceSource.Unknown ? "Unknown" :
+                supported ? key == "Tools" && evidence?.ToolFormatAccepted == true ? "Schema accepted" : "Supported" : "Unavailable";
+            return origin == EvidenceSource.Unknown ? $"{label} · {availability}" :
+                $"{label} · {availability} ({CapabilityFacts.Label(origin)})";
+        }
+        var facts = new List<string>
+        {
+            Capability("Tool calling", "Tools", evidence?.Tools),
+            Capability("Image input", "Vision", evidence?.Vision)
+        };
+        foreach (var flag in (model?.Capabilities ?? new HashSet<string>()).Order(StringComparer.Ordinal))
+            if (flag is not ("Tools" or "Vision"))
+                facts.Add(Capability(flag switch { "UsageReporting" => "Usage reporting", "StructuredOutput" => "Structured output", _ => flag },
+                    flag, null));
+        _bindings.Set("profile.capabilityEvidence", string.Join("  ·  ", facts));
+        var source = evidence?.Context ?? defaultSource;
+        var loaded = evidence?.LoadedContext is { } actual && actual != capacity ? $"  ·  Loaded {actual:N0}" : "";
+        var trained = evidence?.TrainedContext is { } maximum && maximum != capacity ? $"  ·  Trained {maximum:N0}" : "";
         _bindings.Set("profile.contextCapacity", capacity is > 0
-            ? $"Model capacity · {capacity.Value:N0} tokens"
+            ? $"{(source == EvidenceSource.Estimated ? "Working limit" : "Model capacity")} · {capacity.Value:N0} tokens ({CapabilityFacts.Label(source)}){loaded}{trained}"
             : "The provider hasn’t published a capacity. You can set a limit for this model.");
         _bindings.Set("profile.contextTokens", _typedContextTokens ?? (ProfileContextTokensValue > 0
             ? ProfileContextTokensValue.ToString(CultureInfo.InvariantCulture) : ""));
@@ -1969,7 +1996,8 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.contextCanStepDown", ProfileContextTokensAvailable && capacity is > 0 &&
             HomeModelContextPolicy.CanStep(ProfileContextTokensValue, capacity, -1));
         _bindings.Set("profile.contextEffective", confirmed
-            ? $"{_profileContext!.EffectiveTokens:N0} tokens"
+            ? $"{_profileContext!.EffectiveTokens:N0} tokens" + (_profileContext.Mode == HomeModelContextPolicyMode.Manual
+                ? " · User Override" : " · Auto")
             : context is { Succeeded: true, EffectiveTokens: { } effective } ? $"{effective:N0} tokens" : "Not chosen");
         _bindings.Set("profile.contextExplanation", confirmed
             ? $"Confirmed {(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "Set manually")} allocation. Device and runtime admission remain separate."

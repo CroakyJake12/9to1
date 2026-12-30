@@ -149,7 +149,7 @@ public sealed class HomeRegisteredModelCatalogueSource(
             Known(model.Model.Quantization), providerLocal && model.IsLocal ? HomeDiscoverLocality.Local : HomeDiscoverLocality.Cloud,
             HomeDiscoverInstallState.Unknown, HomeDiscoverConnectionState.Connected,
             null, null, null, null, null, null, new HashSet<HomeDiscoverAction>(), model.Label)
-            { InitialCloudBudget = providerLocal ? null : model.Model.InitialCloudBudget };
+            { InitialCloudBudget = providerLocal ? null : model.Model.InitialCloudBudget, Evidence = model.Model.Evidence };
     }
 
     private static bool IsDulcheProvider(IModelProvider provider) =>
