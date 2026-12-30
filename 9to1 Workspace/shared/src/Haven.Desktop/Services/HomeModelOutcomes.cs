@@ -112,7 +112,8 @@ internal sealed class HomeOutcomePicker(HomeModelOutcomes outcomes, HomeModelOut
             "OutcomeMark" => _value.Mark(),
             "OutcomeDescription" => _value == ModelOutcome.AutonomousWork
                 ? "Continues until done, blocked or stopped. Permissions still apply."
-                : _value.StartsTask() ? "Starts a task with your current permissions." : "Replies in this conversation.",
+                : _value.StartsTask() ? "Starts a task with your current permissions."
+                : conversation is null ? "Applies to new replies in this tab." : "Applies to the next reply in this conversation.",
             "OutcomeEffort" => DescribeLevel(),
             "OutcomeScope" => _notice ?? (conversation is null ? "This tab" : "This conversation"),
             "CanSaveOutcome" => !_saving && outcomes.CanSave && store.CanEdit && _value != outcomes.Default,

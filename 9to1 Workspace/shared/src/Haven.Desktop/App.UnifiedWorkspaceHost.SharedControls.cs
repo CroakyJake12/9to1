@@ -1500,6 +1500,8 @@ public sealed partial class App
                     // Fence publication BEFORE the controller mutates its surface: a retired panel or
                     // actor switch must never publish. Preserves standalone callers (gate null).
                     controller.PublicationGate = () => IsPanelCurrent(generation, actor.ProfileId);
+                    controller.Surface.ShowDiagnostics = _services.GetService<ConversationLayoutService>()?
+                        .DiagnosticsFor(actor)?.Current?.Value.Enabled == true;
                     // Owner repair 30 November 2026: the compact picker footer authors a settings
                     // gear glyph and a canonical chevron. The previous bare registry resolved
                     // neither, so every production open refused as PanelLoadFailed and the model
@@ -1902,6 +1904,8 @@ public sealed partial class App
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     _host.ShowModelPickerView(command == "ShowModelSettings");
+                    if (command == "ShowCompactPicker" && parameter is "model")
+                        _controller.Surface.RevealModelList();
                     return;
                 }
                 if (command == "GetMoreModels")

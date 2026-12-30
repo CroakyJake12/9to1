@@ -136,6 +136,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     public string? PendingApprovalRequestId { get; set; }
     public string? PendingAuditRequestId { get; set; }
     public bool IsSettingsOpen { get; private set; }
+    public bool ShowDiagnostics { get; set; }
     public HomeModelPickerCuiProjection Projection { get; private set; } =
         new(HomeModelPickerEditorState.Initial, "global", "chat");
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -150,6 +151,16 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         switch (path)
         {
             case "IsSettingsOpen": value = IsSettingsOpen; return true;
+            case "ShowRouteStatus": value = ShowDiagnostics || State.StatusCode != "Ready"; return true;
+            case "ModelDiagnostics": value = ShowDiagnostics; return true;
+            case "ShowCatalogueNotice": value = ShowDiagnostics || !_catalogueObserved || _catalogueReadFailed; return true;
+            case "BrowseCatalogue": value = IsSectionOpen("catalogue"); return true;
+            case "CatalogueChevron": value = SectionChevron("catalogue"); return true;
+            case "CatalogueLabel": value = IsSectionOpen("catalogue") ? "Hide available models" : "Browse models to add"; return true;
+            case "ShowModelWarning": value = CompactIdentity is not null && CompactCatalogueModel is null &&
+                _catalogueObserved && !IsCompactModelResolved; return true;
+            case "HasSettingsHardwareFit": value = ShowDiagnostics ||
+                CompactCatalogueModel?.Presentation?.KnownHardwareMemoryBytes is > 0; return true;
             case "IsPickerOpen": value = !IsSettingsOpen; return true;
             case "CanDiscardRoute": value = CanDiscardRoute(State); return true;
             case "RouteRefreshRequired": value = State.RouteRefreshRequired; return true;
@@ -201,7 +212,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                 return true;
             case "CompactModelSource":
                 value = CompactCatalogueModel is { IsLocal: true } || IsCompactModelResolved && _compactModel is { LocalityKnown: true, IsLocal: true }
-                    ? "This device" : CompactCatalogueModel?.ProviderName ?? CompactIdentity?.ProviderId;
+                    ? "This device" : HomeModelLabels.Provider(CompactCatalogueModel?.ProviderName ?? CompactIdentity?.ProviderId ?? "");
                 return true;
             case "HasCompactModelSource": value = CompactIdentity is not null; return true;
             case "CompactModelState":
@@ -232,7 +243,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                     SessionModel?.InitialCloudBudget is > 0 and var initialBudget ? $"{initialBudget:N0} token budget" :
                     SessionModel?.ContextWindow is > 0 and var capacity
                         ? $"{capacity:N0} tokens" + (SessionModel.ContextEstimated ? " · Estimated" : "") :
-                    SessionModel?.IsLocal == false ? "Provider managed" : "Capacity unknown";
+                    SessionModel?.IsLocal == false ? "Provider managed" : (ShowDiagnostics ? "Capacity unknown" : "No published limit");
                 return true;
             case "CompactContextDetails":
                 value = SessionModel?.ContextWindow is { } reported && reported > 0
@@ -360,14 +371,16 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     // A chat may already have an admitted model before the first profile
     // selection. Showing it here does not create a route or enable execution.
-    private string CompactDisplayName => CompactCatalogueModel?.DisplayName ??
-        (CompactIdentity is null ? ConversationModel?.DisplayName ?? "Choose a model" :
-            CompactIdentity.ProviderId == "dulche-local" ? "Saved local model" : CompactIdentity.ModelId);
+    private string CompactDisplayName => SessionModel is { } model
+        ? HomeModelLabels.Name(model.DisplayName, model.ModelId)
+        : CompactIdentity is null ? "Choose a model"
+        : CompactIdentity.ProviderId == "dulche-local" ? "Saved local model"
+        : HomeModelLabels.Name(null, CompactIdentity.ModelId);
 
     private string SettingsModelSourceValue =>
         CompactCatalogueModel is { IsLocal: true } || IsCompactModelResolved && _compactModel is { LocalityKnown: true, IsLocal: true }
             ? "This device"
-            : CompactCatalogueModel?.ProviderName ?? CompactIdentity?.ProviderId ?? "Not configured";
+            : HomeModelLabels.Provider(CompactCatalogueModel?.ProviderName ?? CompactIdentity?.ProviderId ?? "Not configured");
 
     private string CompactModelStateValue =>
         CompactRouteIsDraft ? "Route preference pending"
@@ -489,7 +502,13 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     private bool IsSectionOpen(string section) =>
         _compactSections.TryGetValue((CompactRole, section), out var open)
-            ? open : section == "model" && !HasSessionSelection;
+            ? open : (section is "model" or "catalogue") && !HasSessionSelection;
+
+    public void RevealModelList()
+    {
+        _compactSections[(CompactRole, "model")] = true;
+        NotifyChanged();
+    }
 
     internal void FinishCompactChoice()
     {
@@ -503,7 +522,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     internal bool ToggleCompactSection(string? section)
     {
-        if (section is not ("model" or "context" or "participant" or "setup")) return false;
+        if (section is not ("model" or "context" or "participant" or "setup" or "catalogue")) return false;
         var key = (CompactRole, section);
         _compactSections[key] = !IsSectionOpen(section);
         NotifyChanged();
@@ -523,7 +542,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         ? setup.ModelCapacity > 0 ? FirstTimeContextModel?.ContextEstimated == true
                 ? $"Estimated working limit · {setup.ModelCapacity:N0} tokens"
                 : $"Reported capacity · {setup.ModelCapacity:N0} tokens"
-            : "Capacity unknown"
+            : (ShowDiagnostics ? "Capacity unknown" : "No published limit")
         : "";
 
     private int FirstTimeContextTokensValue => _firstTimeContext is { } setup

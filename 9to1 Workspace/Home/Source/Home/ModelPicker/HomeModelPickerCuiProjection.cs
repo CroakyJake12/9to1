@@ -210,13 +210,30 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
         Identity = JsonSerializer.Serialize(new[] { entry.ProviderId, entry.ModelId, entry.ArtifactRevision });
         Locality = entry.IsLocal switch { true => "Local", false => "Remote", null => "Locality unknown" };
         Capabilities = entry.Capabilities is { Count: > 0 }
-            ? string.Join(" · ", entry.Capabilities.OrderBy(value => value, StringComparer.Ordinal))
+            ? HomeModelLabels.Capabilities(entry.Capabilities)
             : "Capabilities unknown";
     }
 
     public string Identity { get; }
     public string Locality { get; }
     public string Capabilities { get; }
+    private string DisplayName => HomeModelLabels.Name(_entry.DisplayName, _entry.ModelId);
+    private string Source => _entry.IsLocal == true ? "This device" : HomeModelLabels.Provider(_entry.ProviderName);
+
+    private string CatalogueFacts()
+    {
+        var pieces = new List<string> { Source };
+        if (_entry.ContextWindow is > 0)
+            pieces.Add($"{_entry.ContextWindow:N0} tokens" + (_entry.ContextEstimated ? " (estimated)" : ""));
+        if ((_entry.Presentation?.KnownStorageBytes ?? _entry.ReportedMetadata?.ReportedSizeBytes) is > 0 and var bytes)
+            pieces.Add(SizeLabel(bytes));
+        if (_entry.Presentation?.KnownHardwareMemoryBytes is > 0 and var ram)
+            pieces.Add(SizeLabel(ram) + " required");
+        var format = _entry.Presentation?.Quantisation ?? _entry.ReportedMetadata?.ReportedQuantisation;
+        if (!string.IsNullOrWhiteSpace(format) && !string.Equals(format, "unknown", StringComparison.OrdinalIgnoreCase))
+            pieces.Add(format);
+        return string.Join(" · ", pieces);
+    }
 
     public bool TryGetValue(string path, out object? value)
     {
@@ -225,20 +242,23 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
             case "Identity": value = Identity; return true;
             case "ProviderId": value = _entry.ProviderId; return true;
             case "ModelId": value = _entry.ModelId; return true;
-            case "DisplayName": value = _entry.DisplayName; return true;
+            case "DisplayName": value = DisplayName; return true;
+            case "CatalogueFacts": value = CatalogueFacts(); return true;
+            case "HasCapabilities": value = _entry.Capabilities is { Count: > 0 }; return true;
+            case "DiagnosticIdentity": value = _entry.ProviderId + " · " + _entry.ModelId; return true;
             case "ProviderName": value = _entry.ProviderName; return true;
-            case "CompactSource": value = _entry.IsLocal == true ? "This device" : _entry.ProviderName; return true;
+            case "CompactSource": value = Source; return true;
             case "CompactChooseLabel": value = "Use model"; return true;
             case "CanChoose": value = _canChoose; return true;
             case "CompactAccent": value = _selected ? "Secondary" : "None"; return true;
             case "IsSelected": value = _selected; return true;
             case "CompactDetails":
                 value = !_available ? "Saved selection · unavailable in the current catalogue" :
-                    (_entry.IsLocal == true ? "This device" : _entry.ProviderName) +
+                    Source +
                     (_entry.ContextWindow is > 0
                         ? _entry.ContextEstimated ? $" · {_entry.ContextWindow:N0} estimated context" : $" · {_entry.ContextWindow:N0} context"
                         : ""); return true;
-            case "CompactChooseName": value = $"Use {_entry.DisplayName} from {_entry.ProviderName}"; return true;
+            case "CompactChooseName": value = $"Use {DisplayName} from {Source}"; return true;
             case "Locality": value = Locality; return true;
             case "Capabilities": value = Capabilities; return true;
             case "FamilyLabel": value = _entry.Presentation?.FamilyLabel switch
@@ -384,11 +404,11 @@ public sealed class HomeModelPickerCandidateRow : ICuiBindingContext
         {
             case "Identity": value = Identity; return true;
             case "ProviderId": value = _candidate.ProviderId; return true;
-            case "Name": value = _entry?.DisplayName ?? (_candidate.ProviderId == "dulche-local"
-                ? "Saved local model" : _candidate.ModelId); return true;
+            case "Name": value = _entry is { } entry ? HomeModelLabels.Name(entry.DisplayName, entry.ModelId)
+                : _candidate.ProviderId == "dulche-local" ? "Saved local model" : HomeModelLabels.Name(null, _candidate.ModelId); return true;
             case "Position": value = _position; return true;
-            case "ProviderName": value = _entry?.ProviderName ?? (_candidate.ProviderId == "dulche-local"
-                ? "This device" : "Provider unavailable"); return true;
+            case "ProviderName": value = _entry?.IsLocal == true || _candidate.ProviderId == "dulche-local"
+                ? "This device" : HomeModelLabels.Provider(_entry?.ProviderName ?? "Provider unavailable"); return true;
             case "Availability": value = _candidate.Enabled ? "Enabled" : "Disabled"; return true;
             case "ModelId": value = _candidate.ModelId; return true;
             case "ArtifactRevision": value = _candidate.ArtifactRevision; return true;
