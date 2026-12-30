@@ -4211,7 +4211,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             ReferenceEquals(selected, _selectedModel);
         if (!Current()) return;
         _scene.SetContextSummary(BuildContextSummaryLine(readout, null));
-        if (selected?.ProviderIdentity is null || ProfileContexts is not { } profiles) return;
+        if (!CanUseSelectedModel || selected?.ProviderIdentity is null || ProfileContexts is not { } profiles) return;
         try
         {
             var saved = await AwaitChatOriginalAsync(profiles.ContextLimitAsync(selected,
@@ -4242,7 +4242,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             previous.Target == readout.Target && previous.Identity == _selectedModel?.ProviderIdentity)
             observedWindow = previous.Limit;
         if (observedWindow is not > 0)
-            return $"{caption} · estimated {tokens:N0} tokens";
+        {
+            // Offline catalogue placeholders do not have an admitted
+            // capacity. A previous measured limit belongs to its reply only.
+            var last = _messages.LastOrDefault(row => row.Role == MessageRole.Assistant &&
+                _selectedModel is not null && row.ModelName == _selectedModel.Name);
+            var previousLimit = last is null ? null : ChatResponseProgress.For(last).Usage?.Limit;
+            return $"{caption} · estimated {tokens:N0} tokens" +
+                (previousLimit is > 0 ? $" · last limit {previousLimit:N0}" : "");
+        }
         var limit = observedWindow.Value;
         var percent = (int)Math.Clamp(Math.Round(tokens * 100d / limit), 0, 100);
         return $"{caption} · estimated {tokens:N0} / {limit:N0} tokens ({percent}%)";

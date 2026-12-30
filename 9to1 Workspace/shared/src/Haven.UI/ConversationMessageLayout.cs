@@ -7,5 +7,5 @@ public readonly record struct ConversationMessageLayout(bool IsUser)
     public string MessageAlignment => IsUser ? "Right" : "Left";
     public string ActionAlignment => IsUser ? "Right" : "Left";
     public double MaximumWidth => IsUser ? 675d : 820d;
-    public string Padding => IsUser ? "18 13" : "0";
+    public string Padding => IsUser ? "14 10" : "0";
 }

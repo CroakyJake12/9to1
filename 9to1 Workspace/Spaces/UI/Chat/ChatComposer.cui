@@ -184,7 +184,7 @@
       <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.EditorText, mode=TwoWay, type=string}"
              IsEnabled="{Binding Composer.CanEditDraft}"
              placeholdertext="{Binding Composer.Placeholder}" embedded-input="true" BorderWidth="0"
-             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="14" FontWeight="600" VerticalContentAlignment="Center" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
+             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="14" FontWeight="500" VerticalContentAlignment="Center" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
     </Container>
 
 
