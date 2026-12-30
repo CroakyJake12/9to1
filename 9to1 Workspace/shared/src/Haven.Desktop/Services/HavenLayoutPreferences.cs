@@ -102,7 +102,7 @@ internal sealed class HavenLayoutPreferences<T> where T : class
         // Provision only through the store owner, before acquiring the settings
         // lease. The commit guard never reenters the settings store.
         if (before.Serialized is null && !await _prepareWrite(token).ConfigureAwait(false))
-            return new(false, before, "Review local storage in Settings → Permissions before saving.");
+            return new(false, before, "This profile needs storage access to save changes.");
         var receipt = await store.CompareExchangeGuardedAsync(_key, before.Serialized, replacement,
             NoGuards, new Admission(_admit), token).ConfigureAwait(false);
         await DemandAsync(token).ConfigureAwait(false);

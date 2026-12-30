@@ -42,7 +42,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("LayoutDragName", "");
         _loader.BindAuthoredControl("settings-bar-strip", _ =>
         {
-            var strip = new CuiContainerControl("Wrap");
+            var strip = new CuiContainerControl("Horizontal Stack");
             strip.SizeChanged += (_, change) =>
             {
                 if (change.NewSize.Width < 1 || !IsAlive) return;
@@ -201,9 +201,9 @@ internal sealed partial class HomeSettingsDestinationPage
             _toolbarDraft = latest.Value;
             _toolbarHistory.Reset();
         }
-        // Leave both 12px insets, one 39px target and its 4px gap per
-        // fixed control. Past the minimum, Wrap keeps every target usable.
-        var addressWidth = Math.Max(143, Math.Floor(_toolbarStripWidth) - 26 - 43 * (_toolbarDraft.Bar.Length - 1));
+        // Size the field after the insets and fixed targets. Dense custom
+        // toolbars scroll on one axis just like the shell tab strip.
+        var addressWidth = Math.Max(128, Math.Floor(_toolbarStripWidth) - 30 - 43 * (_toolbarDraft.Bar.Length - 1));
         Dictionary<string, object?> Row(string key, ToolbarArea area)
         {
             var entry = ToolbarCatalogue.FirstOrDefault(item => item.Key == key) ??
@@ -212,7 +212,7 @@ internal sealed partial class HomeSettingsDestinationPage
             return new()
             {
                 ["Key"] = key, ["Label"] = entry.Label, ["Icon"] = "icon:" + entry.Icon,
-                ["Width"] = address ? addressWidth : area == ToolbarArea.Bar ? 39d : 116d,
+                ["Width"] = address ? addressWidth : area == ToolbarArea.Bar ? 39d : area == ToolbarArea.Available ? 98d : 116d,
                 ["Address"] = address, ["Field"] = address && _toolbarSelected != key, ["Selected"] = _toolbarSelected == key,
                 ["OpenName"] = $"Select {entry.Label}"
             };

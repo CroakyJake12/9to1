@@ -278,7 +278,7 @@
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Repeat id="home-settings-v10-review-rows" Source="{Binding SettingsV10GuardianReviewRows}" As="review" Key="{Binding review.Key}">
                     <Button id="home-settings-v10-review-row" Action="SettingsV10GuardianSelectReview" AccessibleName="{Binding review.Summary}"
-                            Selected="{Binding review.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
+                            SelectionRole="Navigation" Selected="{Binding review.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
                             HorizontalContentAlignment="Stretch" Padding="8 10" CornerRadius="8">
                       <Container Type="Vertical Stack" CellGap="3">
                         <Text Text="{Binding review.Summary}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
@@ -375,7 +375,7 @@
                     </Container>
                     <Repeat id="home-settings-v10-grants" Source="{Binding SettingsV10Grants}" As="grant" Key="{Binding grant.Key}">
                       <Button id="home-settings-v10-grant-row" Action="SettingsV10GuardianSelectGrant" AccessibleName="{Binding grant.Caller}"
-                              Selected="{Binding grant.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
+                              SelectionRole="Navigation" Selected="{Binding grant.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
                               HorizontalContentAlignment="Stretch" Padding="8 10" CornerRadius="8">
                         <Container Type="Grid" ColumnSizes="1.8fr 1.15fr 1fr 0.75fr" CellGap="10">
                           <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8">
@@ -511,7 +511,7 @@
                   </Container>
                   <Repeat id="home-settings-v10-compaction-strategies" Source="{Binding SettingsV10CompactionRows}" As="strategy" Key="{Binding strategy.Key}">
                     <Button Action="SettingsV10CompactionSelect" AccessibleName="{Binding strategy.Name}"
-                            Selected="{Binding strategy.Selected, fallback=false}" Background="Transparent" BorderWidth="1"
+                            SelectionRole="Navigation" Selected="{Binding strategy.Selected, fallback=false}" Background="Transparent" BorderWidth="1"
                             BorderColor="{Resource CuiLineBrush}" HorizontalContentAlignment="Stretch" Padding="14 10" CornerRadius="12">
                       <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10">
                         <Image id="home-settings-strategy-mark" Source="{Binding strategy.Mark}" Width="18" Height="18" VerticalAlignment="Top" />
@@ -574,7 +574,7 @@
                 <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="14 10">
                   <Repeat id="home-settings-v10-active-work-rows" Source="{Binding SettingsV10ActiveWorkRows}" As="work" Key="{Binding work.Key}">
                     <Button id="home-settings-v10-active-work-row" Action="SettingsV10ActiveWorkSelect" AccessibleName="{Binding work.Title}"
-                            Selected="{Binding work.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
+                            SelectionRole="Navigation" Selected="{Binding work.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
                             HorizontalContentAlignment="Stretch" Padding="10 10" CornerRadius="10">
                       <Container Type="Vertical Stack" CellGap="3">
                         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -624,7 +624,7 @@
                 <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="14 10">
                   <Repeat id="home-settings-v10-agent-rows" Source="{Binding SettingsV10AgentRows}" As="agent" Key="{Binding agent.Key}">
                     <Button id="home-settings-v10-agent-row" Action="SettingsV10AgentSelect" AccessibleName="{Binding agent.Title}"
-                            Selected="{Binding agent.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
+                            SelectionRole="Navigation" Selected="{Binding agent.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
                             HorizontalContentAlignment="Stretch" Padding="10 10" CornerRadius="10">
                       <Container Type="Vertical Stack" CellGap="3">
                         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -803,14 +803,14 @@
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16">
                 <Container Type="Vertical Stack" CellGap="6">
                   <Text Text="Debug Mode" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-                  <Text Text="Show extra Chat notices when you add or remove files and tools. Errors and permission requests always appear."
+                  <Text Text="Show attachment notices, short activity steps, model details and permission records. Errors and approval requests always appear."
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Input id="home-chat-debug" Type="Switch" Column="1" AccessibleName="Debug Mode"
                        IsChecked="{Binding SettingsDebugEnabled, Mode=TwoWay, type=bool}" VerticalAlignment="Center"
                        IsEnabled="{Binding SettingsDebugCanChange, fallback=false}" />
               </Container>
-              <Text Text="{Binding SettingsDebugStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+              <Text IsVisible="{Binding SettingsDebugHasStatus, fallback=false}" Text="{Binding SettingsDebugStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
             </Container>
             <Container id="home-settings-local-general" Type="Vertical Stack" CellGap="8" Padding="18"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="14"
@@ -818,7 +818,7 @@
               <Text id="home-settings-local-general-title" Text="Device storage &amp; runtime" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text id="home-settings-local-general-storage" Text="{Binding SettingsLocalGeneralStorage}" FontSize="13" TextWrapping="Wrap" />
               <Text id="home-settings-local-general-runtime" Text="{Binding SettingsLocalGeneralRuntime}" FontSize="13" TextWrapping="Wrap" />
-              <Text id="home-settings-local-general-diagnostics" Text="{Binding SettingsLocalGeneralDiagnostics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="home-settings-local-general-diagnostics" IsVisible="{Binding SettingsDebugEnabled, fallback=false}" Text="{Binding SettingsLocalGeneralDiagnostics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container id="home-settings-local-general-actions" Type="Wrap" CellGap="8">
                 <Button id="home-settings-local-general-refresh" Action="SettingsLocalGeneralRefresh" Content="Refresh device status"
                         IsEnabled="{Binding SettingsLocalGeneralCanRefresh, fallback=false}" />
@@ -931,12 +931,19 @@
               </Container>
               <Text Text="{Binding FontsNotice}" FontSize="13" TextWrapping="Wrap" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="10">
-              <Text Text="Interface" FontRole="SectionTitle" FontSize="17" />
+            <Container Type="Vertical Stack" CellGap="5" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+              <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}" CellGap="8" Margin="6 0 0 8">
+                <Text Text="Interface" FontRole="SectionTitle" FontSize="17" VerticalAlignment="Center" />
+                <Container Type="Wrap" Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" CellGap="8" HorizontalAlignment="Right">
+                  <Button id="font-defaults" Action="Fonts.Default" Content="Restore defaults" Interactive="{Binding FontCanReset, fallback=false}" Chromeless="True" Background="Transparent" Padding="14 7" />
+                  <Button id="font-cancel" Action="Fonts.Revert" Content="{Binding FontRevertLabel, fallback=Cancel}" IsVisible="{Binding FontCanRevert, fallback=false}" Padding="14 7" />
+                  <Button id="font-save" Action="Fonts.Save" Content="Apply fonts" Interactive="{Binding FontCanSave, fallback=false}" AccentRole="Primary" Padding="18 8" />
+                </Container>
+              </Container>
               <Repeat id="font-role-list" Source="{Binding FontRoles}" As="slot" Key="{Binding slot.Key}">
-                <Button id="font-role" Action="FontChooseRole" AccessibleName="{Binding slot.Accessible}" Selected="{Binding slot.Active}"
+                <Button id="font-role" Action="FontChooseRole" AccessibleName="{Binding slot.Accessible}" SelectionRole="Navigation" Selected="{Binding slot.Active}"
                         Interactive="{Binding slot.CanChoose}" Background="Transparent" HorizontalContentAlignment="Stretch"
-                        Padding="16 10" CornerRadius="14" MinHeight="58" BorderWidth="0" Margin="0 2">
+                        Padding="12 8" CornerRadius="11" MinHeight="48" BorderWidth="0" Margin="0">
                   <Container Type="Grid" ColumnSizes="{Binding FontsRoleColumns, fallback=120 1fr 196}" CellGap="8" IsHitTestVisible="False">
                     <Text Text="{Binding slot.Label}" FontWeight="700" FontSize="14" VerticalAlignment="Center" />
                     <Text Column="1" IsVisible="{Binding FontsShowPreview, fallback=false}" Text="{Binding slot.Sample}" FontFamily="{Binding slot.Preview}"
@@ -945,11 +952,6 @@
                   </Container>
                 </Button>
               </Repeat>
-              <Container Type="Wrap" CellGap="8" HorizontalAlignment="Right">
-                <Button id="font-defaults" Action="Fonts.Default" Content="Restore defaults" Interactive="{Binding FontCanReset, fallback=false}" Chromeless="True" Background="Transparent" Padding="12 7" />
-                <Button id="font-cancel" Action="Fonts.Revert" Content="{Binding FontRevertLabel, fallback=Cancel}" IsVisible="{Binding FontCanRevert, fallback=false}" Padding="14 7" />
-                <Button id="font-save" Action="Fonts.Save" Content="Apply fonts" Interactive="{Binding FontCanSave, fallback=false}" AccentRole="Primary" Padding="18 8" />
-              </Container>
             </Container>
             <Container Type="Vertical Stack" CellGap="14">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
@@ -971,9 +973,10 @@
               <Text Text="{Binding FontListEmpty}" IsVisible="{Binding FontsEmpty, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Repeat id="font-library" Source="{Binding FontFamilies}" As="face" Key="{Binding face.Id}">
                 <Button id="font-family" Action="FontChooseFamily" AccessibleName="{Binding face.Accessible}" ToolTip="{Binding face.Hint}"
-                        Selected="{Binding face.Active}" Interactive="{Binding face.CanChoose}" HorizontalContentAlignment="Stretch"
-                        Background="Transparent" Padding="14 10" MinHeight="48" CornerRadius="12" BorderWidth="0" Margin="0 1">
-                  <Container Type="Grid" ColumnSizes="1fr 1fr Auto" CellGap="12" IsHitTestVisible="False">
+                        SelectionRole="Navigation" Selected="{Binding face.Active}" Interactive="{Binding face.CanChoose}" HorizontalContentAlignment="Stretch"
+                        Background="Transparent" Padding="12 8" MinHeight="46" CornerRadius="12" BorderWidth="0" Margin="0 1">
+                  <Container Type="Grid" ColumnSizes="1fr 1fr Auto 18" CellGap="12" IsHitTestVisible="False">
+                    <Image Column="3" Source="icon:check" Width="16" Height="16" IsVisible="{Binding face.Active}" VerticalAlignment="Center" />
                     <Text Text="{Binding face.Name}" FontFamily="{Binding face.Name}" FontSize="16" FontWeight="500" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Text Column="1" Text="Aa Bb Cc  123" FontFamily="{Binding face.Name}" FontSize="17" FontWeight="500" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <Text Column="2" Text="{Binding face.Source}" FontSize="12" FontWeight="550" VerticalAlignment="Center" IsVisible="{Binding FontsWide, fallback=true}" />
@@ -1177,12 +1180,9 @@
               <Text id="home-settings-layout-title" Text="Layout" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
             </Container>
             <Container id="content-width" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ContentWidthAvailable, fallback=false}">
-              <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}" CellGap="8">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
                 <Text Text="Content width" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Input id="settings-width-choice" Type="Select" AccessibleName="Content width preset" Interactive="{Binding CanSetContentWidth}"
-                       ItemsSource="{Binding ContentWidthOptions.Labels}" SelectedIndex="{Binding ContentWidthOptions.SelectedIndex, Mode=TwoWay, type=int}"
-                       Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" Width="{Binding SettingsSelectWidth}"
-                       HorizontalAlignment="Right" VerticalAlignment="Center" MinHeight="38" Padding="14 8" />
+                <Text Column="1" Text="{Binding ContentWidthLabel}" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
               </Container>
               <Text Text="{Binding ContentWidthHint}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container id="conversation-width-options" Type="Vertical Stack" HorizontalAlignment="Stretch" CellGap="0">
@@ -1327,9 +1327,9 @@
                 <Button ID="settings-toolbar-reset" Column="3" Action="Toolbar.Reset" Content="Restore defaults" Interactive="{Binding ToolbarCanReset}" HorizontalAlignment="Right" Background="{Resource CuiTransparentBrush}" Chromeless="True" Padding="10 6" />
                 <Button ID="settings-toolbar-save" Column="4" Action="Toolbar.Save" Content="Save" AccessibleName="Save toolbar" Interactive="{Binding ToolbarCanSave}" AccentRole="Primary" MinWidth="78" Padding="18 7" />
               </Container>
-              <Container ID="settings-bar-strip" Type="Wrap" HorizontalAlignment="Stretch" MinHeight="60" Padding="12 10" CornerRadius="16" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Toolbar preview">
+              <Container ID="settings-bar-strip" Type="Horizontal Stack" HorizontalScrolling="True" HorizontalOverflowArrows="True" HorizontalAlignment="Stretch" MinHeight="60" Padding="12 10" CornerRadius="16" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Toolbar preview">
                 <Repeat ID="settings-bar-items" Source="{Binding ToolbarBar}" As="tool" Key="{Binding tool.Key}">
-                  <Button ID="settings-bar-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" MinWidth="38" Height="39" MinHeight="39" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="20" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+                  <Button ID="settings-bar-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" SelectionRole="Navigation" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" MinWidth="38" Height="39" MinHeight="39" HorizontalContentAlignment="Stretch" Padding="0" CornerRadius="20" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
                     <Container ID="settings-bar-face" Type="Grid" Height="39" IsHitTestVisible="False">
                       <Container ID="settings-bar-backdrop" Type="Overlay" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Margin="0 2" IsVisible="{Binding tool.Field}" />
                       <Container ID="settings-bar-label" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -1367,7 +1367,7 @@
                   <Text Text="Drop controls here to keep them one click away." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                 </Container>
                 <Repeat ID="settings-overflow-items" Source="{Binding ToolbarExtra}" As="tool" Key="{Binding tool.Key}">
-                  <Button ID="settings-overflow-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="69" MinHeight="69" Padding="5" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
+                  <Button ID="settings-overflow-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" SelectionRole="Navigation" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="69" MinHeight="69" Padding="5" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
                     <Container ID="settings-overflow-face" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False" HorizontalAlignment="Center">
                       <Image ID="settings-overflow-icon" Source="{Binding tool.Icon}" Width="21" Height="21" HorizontalAlignment="Center" />
                       <Text ID="settings-overflow-text" Text="{Binding tool.Label}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" MaxLines="2" TextTrimming="CharacterEllipsis" />
@@ -1376,10 +1376,10 @@
                 </Repeat>
               </Container>
               <Text Text="Available controls" FontSize="15" FontWeight="Bold" Margin="0 8 0 0" />
-              <Container ID="settings-available-strip" Type="Wrap" HorizontalAlignment="Stretch" CellGap="5" MinHeight="72" Padding="0 4" AccessibleName="Available controls">
+              <Container ID="settings-available-strip" Type="Wrap" HorizontalAlignment="Stretch" CellGap="3" MinHeight="60" Padding="0 2" AccessibleName="Available controls">
                 <Repeat ID="settings-available-items" Source="{Binding ToolbarUnused}" As="tool" Key="{Binding tool.Key}">
-                  <Button ID="settings-available-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="69" MinHeight="69" Padding="5" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
-                    <Container ID="settings-available-face" Type="Vertical Stack" CellGap="7" IsHitTestVisible="False" HorizontalAlignment="Center">
+                  <Button ID="settings-available-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" SelectionRole="Navigation" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="62" MinHeight="62" Padding="4" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
+                    <Container ID="settings-available-face" Type="Vertical Stack" CellGap="4" IsHitTestVisible="False" HorizontalAlignment="Center">
                       <Image ID="settings-available-icon" Source="{Binding tool.Icon}" Width="21" Height="21" HorizontalAlignment="Center" />
                       <Text ID="settings-available-text" Text="{Binding tool.Label}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" MaxLines="2" TextTrimming="CharacterEllipsis" />
                     </Container>

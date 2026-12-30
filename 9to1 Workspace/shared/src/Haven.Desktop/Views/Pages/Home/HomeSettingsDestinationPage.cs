@@ -401,7 +401,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         HomeSettingsInputs.BindSwitch(_bindings, "ProjectTasksEnabled", () => Apply("SettingsProjectTasks"));
         HomeSettingsInputs.BindSelect(_bindings, "DulchePolicyChoices", command => Apply((string)command));
         HomeSettingsInputs.BindSelect(_bindings, "FontSources", command => Apply((string)command));
-        HomeSettingsInputs.BindSelect(_bindings, "ContentWidthOptions", width => Apply("SetContentWidth", width));
         HomeSettingsInputs.BindSelect(_bindings, "SettingsV10ReviewRangeRows",
             range => Apply("SettingsV10GuardianReviewRange", range), "Key");
         HomeSettingsInputs.BindSelect(_bindings, "SettingsV10ReviewScopeRows",
@@ -577,7 +576,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
         "SettingsLayoutAccessibility" => _category == "layout",
         "Settings.ToggleDebug" => CanSetDebugMode,
-        "SetContentWidth" => _category == "layout" && CanSetContentWidth,
         "SettingsAccessibilityShortcuts" => _category == "accessibility",
         "SettingsInterfaceScaleApply" => CanApplyInterfaceScale,
         "SettingsInterfaceScaleRevert" => CanRevertInterfaceScale,
@@ -723,8 +721,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 return ValueTask.CompletedTask;
             case "Settings.ToggleDebug":
                 return SetDebugModeAsync(cancellationToken);
-            case "SetContentWidth":
-                return SetContentWidthAsync(parameter, cancellationToken);
             case "SettingsLayoutOpenNewTab":
                 return OpenDirectoryLinkAsync(LayoutNewTabLink, cancellationToken);
             case "SettingsAccessibilityShortcuts":

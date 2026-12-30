@@ -19,6 +19,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsAdvancedVisible", _category == "advanced");
         _bindings.Set("SettingsDebugEnabled", _debugDisplayed?.Value.Enabled == true);
         _bindings.Set("SettingsDebugCanChange", CanSetDebugMode);
+        _bindings.Set("SettingsDebugHasStatus", _debugDisplayed is null || _debugSaving || _debugNotice.Length > 0);
         _bindings.Set("SettingsDebugStatus", _debugDisplayed is null ? "Reopen Settings to read this preference." :
             _debugSaving ? "Saving…" : _debugNotice);
     }
