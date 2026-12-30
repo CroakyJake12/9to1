@@ -84,7 +84,7 @@ public sealed partial class ChatSessionService
                     token.ThrowIfCancellationRequested();
                     if (Withdrawn?.Invoke() == true) yield break;
                     var answering = Question?.HasAnswerContinuation == true;
-                    if (Compact && budget.FitRound(turns, system, offered, answering))
+                    if (Compact && await budget.FitRoundAsync(turns, system, offered, answering).ConfigureAwait(false))
                     {
                         Question?.ObserveCompaction(turns);
                         Execution?.Update(ChatExecutionStage.LoadingContext, "Compacted earlier steps");
@@ -93,7 +93,7 @@ public sealed partial class ChatSessionService
                     if (steering is not null)
                     {
                         turns.Add(new OllamaToolTurn("user", steering.Text));
-                        budget.FitRound(turns, system, offered, keepExactPrefix: true);
+                        await budget.FitRoundAsync(turns, system, offered, keepExactPrefix: true).ConfigureAwait(false);
                     }
                     var step = await Generate(this).ConfigureAwait(false);
                     if (step.Terminal is { } terminal)

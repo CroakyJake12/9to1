@@ -301,7 +301,7 @@ public sealed class ContextCompactionService : IContextCompactionService
         {
             new CompactionStrategyOption(
                 "Cumulative",
-                "Keeps cumulative context across the conversation so earlier decisions stay available to the model.",
+                "Keeps goals and decisions. Before replacing context, Chat asks the same model to review the candidate without tools.",
                 IsDefault: true,
                 DefaultLabel: "Default",
                 SelectedDraft: string.Equals(current.DraftStrategy, "Cumulative", StringComparison.Ordinal),
@@ -312,7 +312,7 @@ public sealed class ContextCompactionService : IContextCompactionService
                 NameStyle: "bold"),
             new CompactionStrategyOption(
                 "Summary",
-                "Compacts older context into a summary used by future responses.",
+                "Summarises earlier steps when the response needs more room. Keeps the original messages.",
                 IsDefault: false,
                 DefaultLabel: null,
                 SelectedDraft: string.Equals(current.DraftStrategy, "Summary", StringComparison.Ordinal),
@@ -323,7 +323,7 @@ public sealed class ContextCompactionService : IContextCompactionService
                 NameStyle: "bold"),
             new CompactionStrategyOption(
                 "Disabled",
-                "Disables context compaction; future responses use only the captured context boundary.",
+                "Keeps the captured context. Chat stops if the next request cannot fit without compaction.",
                 IsDefault: false,
                 DefaultLabel: null,
                 SelectedDraft: string.Equals(current.DraftStrategy, "Disabled", StringComparison.Ordinal),

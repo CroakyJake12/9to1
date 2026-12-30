@@ -81,7 +81,10 @@ public sealed partial class ChatSessionService
             if (policy?.Snapshot.Policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Agent) == true)
                 throw new InvalidOperationException("This Space does not allow agent conversations.");
             await using var commands = new ChatCommandGroup(token);
-            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources, commands);
+            var compaction = _compactionPolicy is null ? null :
+                await sources.AwaitAsync(sources.Invoke(() => ReadCompactionPolicyAsync(conversation,
+                    current.Capabilities?.Actor.ProfileId ?? options.ExpectedModelProfile, token))).ConfigureAwait(false);
+            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources, commands, compaction);
             return await SendCollaborativeCoreAsync(conversation, current.Conversation, prompt, selectedModel, effort,
                 grant, recipients, directedToAllAgents, options, null, capabilities, filePermission, commandPermission,
                 browserPermission, token, team).ConfigureAwait(false);
@@ -173,8 +176,10 @@ public sealed partial class ChatSessionService
     private sealed class TeamExecution(ChatSessionService owner, ChatTeamTurn turn, ChatTeamRoster roster,
         ModelDescriptor defaultModel, GenerationOptions options, OriginalSpacePolicyBinding? policy,
         IConversationAdmittedChatInputInvocation branch, CloudflareOriginalTaskLedger sources,
-        ChatCommandGroup commands) : IDisposable
+        ChatCommandGroup commands, ChatCompactionPolicy? compaction) : IDisposable
     {
+        internal ChatCompactionPolicy? Compaction => compaction;
+        internal IReadOnlyList<ChatMessage> Omitted { get; private set; } = [];
         internal ChatCommandGroup Commands => commands;
         internal ChatTeamTurn Turn => turn;
         internal CloudflareOriginalTaskLedger Sources => sources;
@@ -398,8 +403,11 @@ public sealed partial class ChatSessionService
                 // Prior visible transcript only. Private notes and worker-to-worker
                 // content are never promoted to general history.
                 var prior = await branch.GetContextMessagesAsync(token).ConfigureAwait(false);
-                History = ChatContextWindow.Build(prior.TakeWhile(item => item.Id != message.Id).ToArray(),
-                    (int)Math.Clamp(4L * historyLimit, 1L, 4_194_304L));
+                var visible = prior.TakeWhile(item => item.Id != message.Id)
+                    .Where(item => !item.IsCompacted && item.Role is MessageRole.User or MessageRole.Assistant).ToArray();
+                History = ChatContextWindow.Build(visible, (int)Math.Clamp(4L * historyLimit, 1L, 4_194_304L));
+                var retained = History.Select(item => item.Id).ToHashSet();
+                Omitted = visible.Where(item => !retained.Contains(item.Id)).ToArray();
                 return;
             }
             await branch.AddMessageAsync(message, token).ConfigureAwait(false);

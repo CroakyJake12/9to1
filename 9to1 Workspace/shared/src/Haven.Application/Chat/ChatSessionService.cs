@@ -795,6 +795,12 @@ public sealed partial class ChatSessionService(
         if (!canonicalIntent && ordinaryOriginal is not null && generationOptions is not null &&
             conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat })
             generationOptions = ChatModelPreferences.ConstrainWindow(model, effort, generationOptions);
+        ChatCompactionPolicy? compaction = null;
+        if (!canonicalIntent && ordinaryOriginal is not null && _compactionPolicy is not null &&
+            conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false } &&
+            conversation.SpaceId == SpaceRegistry.ChatSpaceId)
+            compaction = await ordinaryOriginal.Read(() => ReadCompactionPolicyAsync(conversation,
+                generationOptions?.ExpectedModelProfile, cancellationToken), cancellationToken).ConfigureAwait(false);
         // This is Space-scoped memory. It never opts the conversation into
         // global Learn Me or the independent Assistant memory source.
         var offerChatMemory = !canonicalIntent && ordinaryOriginal != null && existingUserInput == null &&
@@ -1774,11 +1780,35 @@ public sealed partial class ChatSessionService(
         var mayContinueQueue = ordinaryOriginal is not null && !translating && !canonicalIntent &&
             !goalExecution && !conversation.IsTemporary && resumedInput is null && duoMode == DuoMode.Solo;
         progressClock.Generation = generationRate;
-        var budget = new ChatPromptBudget(turnModel, generationOptions, prompt, generationRate);
-        var compact = !canonicalIntent && !translating && originalAttachmentContext is null && appReferences is null &&
+        async Task<bool> ReviewContextAsync(ChatContextReview candidate)
+        {
+            if (ordinaryOriginal is null || originalBranch is not IConversationPendingInput pending ||
+                originalSpacePolicy is null || turnModel.ProviderIdentity != model.ProviderIdentity) return false;
+            execution.Update(ChatExecutionStage.LoadingContext, "Reviewing the context replacement");
+            async Task CheckAsync()
+            {
+                await ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id,
+                    "chat.context-review", cancellationToken), cancellationToken).ConfigureAwait(false);
+                await ordinaryOriginal.Read(() => pending.ValidatePendingInputAsync(conversation, userMessage,
+                    cancellationToken), cancellationToken).ConfigureAwait(false);
+                await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
+            }
+            await CheckAsync().ConfigureAwait(false);
+            var approved = await candidate.CheckAsync(turnModel, generationOptions, effort, async audit =>
+            {
+                await CaptureOriginalChatAsync(audit, null, cancellationToken).ConfigureAwait(false);
+                return await ordinaryOriginal.ProviderCall(() => ollama.CompleteAsync(audit, cancellationToken)).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
+            await CheckAsync().ConfigureAwait(false);
+            return approved;
+        }
+        var budget = new ChatPromptBudget(turnModel, generationOptions, originalWirePrompt, generationRate, compaction, ReviewContextAsync);
+        var compact = !canonicalIntent && !translating && userMessageDerivation is null &&
+            originalAttachmentContext is null && appReferences is null &&
             chatMemory is null && generationOptions?.OriginalPrivateContext is null && originalSpacePolicy?.Snapshot.CapturedContext is null;
-        budget.FitHistory(requestMessages, system, toolDefinitions,
-            compact ? selectedContext.Messages.Where(m => !contributingHistoryIds.Contains(m.Id)).ToArray() : null, compact);
+        await budget.FitHistoryAsync(requestMessages, system, toolDefinitions,
+            compact ? selectedContext.Messages.Where(m => !contributingHistoryIds.Contains(m.Id) &&
+                m.Role is MessageRole.User or MessageRole.Assistant).ToArray() : null, compact).ConfigureAwait(false);
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
         execution.Update(ChatExecutionStage.Thinking, language == null ? "Thinking" : "Translating into " + language.Name);

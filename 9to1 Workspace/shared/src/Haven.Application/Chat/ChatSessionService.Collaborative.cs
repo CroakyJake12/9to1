@@ -302,9 +302,22 @@ public sealed partial class ChatSessionService
                 system.Append("\nUse the assignment tool to request help from another roster member. Only a returned worker result is evidence of completed work.");
         }
         var bounded = messages.ToList();
-        var budget = new ChatPromptBudget(model, generationOptions, trigger?.Content ?? "", rate);
-        budget.FitHistory(bounded, system.ToString(), offered,
-            allowCompaction: team is not null && generationOptions?.OriginalPrivateContext is null);
+        async Task<bool> ReviewContextAsync(ChatContextReview candidate)
+        {
+            if (team is null || team.Policy is null || route is null) return false;
+            execution?.Update(ChatExecutionStage.LoadingContext, "Reviewing the context replacement");
+            await team.ValidateAsync(token).ConfigureAwait(false);
+            await safety.EnsureMayActAsync(conversation.Id, "chat.team-context-review", token).ConfigureAwait(false);
+            var approved = await candidate.CheckAsync(model, generationOptions, effort,
+                audit => team.Sources.AwaitAsync(team.Sources.Invoke(() => ollama.CompleteAsync(audit, token))),
+                token).ConfigureAwait(false);
+            await team.ValidateAsync(token).ConfigureAwait(false);
+            return approved;
+        }
+        var budget = new ChatPromptBudget(model, generationOptions, trigger?.Content ?? "", rate,
+            team?.Compaction, ReviewContextAsync);
+        await budget.FitHistoryAsync(bounded, system.ToString(), offered, team?.Omitted,
+            allowCompaction: team is not null && generationOptions?.OriginalPrivateContext is null).ConfigureAwait(false);
         if (offered.Length == 0)
         {
             var ollamaRequest = new OllamaChatRequest(effectiveModelName, bounded, effort,
