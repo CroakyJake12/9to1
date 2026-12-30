@@ -40,7 +40,9 @@ public sealed class ChatModelInventoryCache(IOllamaClient ollama, TimeSpan? life
         string? preferred)
     {
         var name = current?.Name ?? preferred;
-        if (string.IsNullOrWhiteSpace(name)) return inventory.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(name))
+            return inventory.FirstOrDefault(model => model.ProviderIdentity is { IsLocal: true } &&
+                model.Supports(ToolCapability.Text));
         var matches = inventory.Where(candidate => current?.ProviderIdentity is { } provider
             ? candidate.ProviderIdentity == provider
             : string.Equals(candidate.Name, name, StringComparison.Ordinal)).Take(2).ToArray();

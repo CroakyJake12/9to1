@@ -19,16 +19,15 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
     internal static string DescribeOffer(IReadOnlyList<OllamaToolDefinition> offered) =>
         offered.Count == 0
             ? "\nNo functions were supplied for this turn. If asked, distinguish this turn from the tools 9to1 may support in other modes or profiles."
-            : ToolRegister.Prefix(offered) + "\nThis turn has callable functions " +
-                System.Text.Json.JsonSerializer.Serialize(offered.Select(item => item.Name)) +
-                ". For a list of available tools, describe these functions. Listing alone needs no action. " +
-                "Request an action only when it helps the user. Wait for the tool result before reporting success.";
+            : ToolRegister.Prefix(offered) +
+                " When asked what is available, use these functions. Listing them does not require an action. " +
+                "Request actions only when useful and wait for the actual result before reporting success.";
 
     // The reviewer is deliberately unable to act. It must judge the original
     // assistant's answer against that turn's actual policy-filtered inventory.
     internal static string DescribeReviewOffer(IReadOnlyList<OllamaToolDefinition> offered) =>
         "\nThe original assistant received these callable function names for this turn: " +
-        System.Text.Json.JsonSerializer.Serialize(offered.Select(item => item.Name)) +
+        System.Text.Json.JsonSerializer.Serialize(new ToolRegister(offered).Overview()) +
         ". This list is authoritative for questions about what the assistant can use. " +
         "Your review runs without functions. Do not substitute the reviewer's empty tool list. " +
         "Availability alone does not mean a function ran. Only recorded results establish that.";

@@ -14,6 +14,9 @@ internal static class ChatToolRound
             { ToolCallId = Call.Id, SessionArtifact = Result.Activity.ArtifactPath };
     }
 
+    internal static bool IsIndependent(string name) => name is NativeClock.ToolName or
+        "tool_register_overview" or "tool_register_schema" or "tool_register_search";
+
     internal static async Task<Completed[]> RunAsync(IReadOnlyList<OllamaToolCall> calls,
         Func<OllamaToolCall, Task<WorkspaceToolResult>> dispatch, Func<Completed, Task> completed,
         bool allowParallel, CancellationToken token)
@@ -25,8 +28,7 @@ internal static class ChatToolRound
         for (var i = 0; i < calls.Count; i++)
         {
             var call = calls[i];
-            var independent = allowParallel && call.Name is NativeClock.ToolName or "tool_register_overview"
-                or "tool_register_schema" or "tool_register_search";
+            var independent = allowParallel && IsIndependent(call.Name);
             var work = RunOneAsync(i, independent ? Task.CompletedTask : previous, independent);
             pending.Add(work);
             if (!independent) previous = work;

@@ -29,8 +29,18 @@ public sealed partial class NewChatPage
             chips.AddRange(_taskAttachments.Files.Select(path =>
                 new ChatAttachmentChip("file:" + path, Path.GetFileName(path), AttachmentIconForFile(path))));
         }
-        chips.AddRange(_taskAttachments.Capabilities.Select(item =>
-            new ChatAttachmentChip($"capability:{item.Id:D}", item.Name, "plugin")));
+        if (_taskAttachments.Capabilities.Count > 0)
+        {
+            var current = ActiveCapabilitiesForCurrentChat().ToHashSet();
+            var blocked = _scene.ComposerSource.ConversationActions?.Current?.ApprovalPolicy?.Level ==
+                ConversationApprovalLevel.BlockAllActions;
+            foreach (var item in _taskAttachments.Capabilities)
+            {
+                var enabled = !blocked && current.Contains(ActiveCapability.FromDefinition(item));
+                chips.Add(new ChatAttachmentChip($"capability:{item.Id:D}",
+                    enabled ? item.Name : $"{item.Name} · off", "plugin"));
+            }
+        }
         chips.AddRange(_taskAttachments.Apps.Select(item =>
             new ChatAttachmentChip($"app:{item.Id:D}", ChatAttachmentMenu.AppLabel(item), ChatAttachmentMenu.AppIcon(item))));
         return chips;

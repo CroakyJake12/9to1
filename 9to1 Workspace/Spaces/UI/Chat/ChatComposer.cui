@@ -176,7 +176,7 @@
         </Button>
         <Button id="settings-button" action="composer.settings" IsVisible="{Binding Composer.HasSettings}" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="5" CornerRadius="17"
                 background="Transparent" Chromeless="true" Selected="{Binding Composer.ShowSettings}"
-                accessible-name="Options" tooltip="Options for responses and allowed actions">
+                accessible-name="Options" tooltip="Response settings and tool availability">
           <Image Source="avares://Haven/Assets/composer-settings.svg" Width="18" Height="18" />
         </Button>
         <Button id="format-button" action="composer.toggle-formatting" Width="{Binding Composer.ControlSize}" Height="{Binding Composer.ControlSize}" MinWidth="{Binding Composer.ControlSize}" MinHeight="{Binding Composer.ControlSize}" Padding="0" BorderWidth="0"

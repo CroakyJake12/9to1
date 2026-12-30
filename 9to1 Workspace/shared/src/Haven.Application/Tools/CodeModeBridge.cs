@@ -44,41 +44,96 @@ internal sealed class CodeModeBridge : IAsyncDisposable
 
     private async Task ServeAsync(CancellationToken token)
     {
-        // Serialize nested effects, including permission publication. Bound both
-        // the number of requests and the size of each frame.
-        for (var count = 0; count < 64; count++)
+        // Admit a bounded number of clients. Read each complete request in
+        // arrival order and serialize effects. The same independent observations
+        // as ordinary Chat may overtake a pending approval.
+        var pending = new List<Task>();
+        var previous = Task.CompletedTask;
+        try
         {
-            using var client = await _listener.AcceptAsync(token).ConfigureAwait(false);
-            await using var stream = new NetworkStream(client);
-            try
+            for (var count = 0; count < 64; count++)
             {
-                using var data = new MemoryStream();
-                var buffer = new byte[8192];
-                while (true)
+                if (pending.Count >= 6)
                 {
-                    var n = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
-                    if (n == 0) break;
-                    if (data.Length + n > 65536) throw new InvalidDataException("Code Mode request too large.");
-                    data.Write(buffer, 0, n);
+                    var finished = await Task.WhenAny(pending).ConfigureAwait(false);
+                    pending.Remove(finished);
+                    await finished.ConfigureAwait(false);
                 }
-                using var document = JsonDocument.Parse(data.ToArray(),
-                    new JsonDocumentOptions { MaxDepth = 24, AllowDuplicateProperties = false });
-                var response = await HandleAsync(document.RootElement, token).ConfigureAwait(false);
-                await stream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(response), token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
+                var client = await _listener.AcceptAsync(token).ConfigureAwait(false);
+                NetworkStream stream;
+                try { stream = new NetworkStream(client, ownsSocket: true); }
+                catch { client.Dispose(); throw; }
+                JsonElement frame;
                 try
                 {
-                    await stream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new
-                    {
-                        ok = false, error = SensitiveTextRedactor.Redact(ex.Message, 400)
-                    }), token).ConfigureAwait(false);
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                    frame = await ReadFrameAsync(stream, timeout.Token).ConfigureAwait(false);
                 }
-                catch (IOException) { }
+                catch (Exception error) when (!token.IsCancellationRequested &&
+                    error is InvalidDataException or JsonException or IOException or OperationCanceledException)
+                {
+                    await using (stream)
+                        await ReportFailureAsync(stream, "Invalid or incomplete Code Mode request.", token).ConfigureAwait(false);
+                    continue;
+                }
+                catch { await stream.DisposeAsync().ConfigureAwait(false); throw; }
+                var independent = frame.TryGetProperty("kind", out var mode) && mode.ValueKind == JsonValueKind.String &&
+                    (mode.GetString() is "discover" or "schema" ||
+                        mode.ValueEquals("call") && frame.TryGetProperty("tool", out var tool) &&
+                        tool.ValueKind == JsonValueKind.String && ChatToolRound.IsIndependent(tool.GetString()!));
+                var work = RespondAsync(stream, frame, independent ? Task.CompletedTask : previous, token);
+                pending.Add(work);
+                if (!independent) previous = work;
             }
         }
-        _listener.Dispose();
+        finally
+        {
+            _listener.Dispose();
+            await Task.WhenAll(pending).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<JsonElement> ReadFrameAsync(NetworkStream stream, CancellationToken token)
+    {
+        using var data = new MemoryStream();
+        var buffer = new byte[8192];
+        while (true)
+        {
+            var n = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
+            if (n == 0) break;
+            if (data.Length + n > 65536) throw new InvalidDataException("Code Mode request too large.");
+            data.Write(buffer, 0, n);
+        }
+        using var document = JsonDocument.Parse(data.ToArray(),
+            new JsonDocumentOptions { MaxDepth = 24, AllowDuplicateProperties = false });
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Code Mode needs an object.");
+        return document.RootElement.Clone();
+    }
+
+    private async Task RespondAsync(NetworkStream stream, JsonElement frame, Task prerequisite, CancellationToken token)
+    {
+        await using (stream)
+        {
+            await prerequisite.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var response = await HandleAsync(frame, token).ConfigureAwait(false);
+                await stream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(response), token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                await ReportFailureAsync(stream, SensitiveTextRedactor.Redact(error.Message, 400), token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task ReportFailureAsync(NetworkStream stream, string error, CancellationToken token)
+    {
+        try { await stream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new { ok = false, error }), token).ConfigureAwait(false); }
+        catch (IOException) { /* The script has closed its end. Never repeat an effect. */ }
     }
 
     private async Task<object> HandleAsync(JsonElement request, CancellationToken token)
@@ -89,13 +144,15 @@ internal sealed class CodeModeBridge : IAsyncDisposable
         var name = request.GetProperty("tool").GetString() ?? "";
         if (!register.Contains(name)) return new { ok = false, error = "Unavailable in this turn." };
         if (kind == "schema") return new { ok = true, schema = register.Schema(name) };
-        if (kind != "call" || PlatformToolRuntime.CapabilityFor(name) == "dulche-sandbox" || name is "assign_task" or "ask_user")
+        if (kind != "call" || PlatformToolRuntime.CapabilityFor(name) == "dulche-sandbox" || name is "assign_task" or OriginalQuestionToolCandidate.ToolName)
             return new { ok = false, error = "Nested sandbox, question and delegation calls are unavailable." };
         var args = request.GetProperty("arguments").EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal);
         var call = new OllamaToolCall(name, args, "nested-" + Guid.NewGuid().ToString("N"));
         var result = await _invocation.InvokeNestedAsync(call, token).ConfigureAwait(false);
-        return new { ok = result.Activity.Succeeded, summary = result.Activity.Detail, output = result.Output };
+        return new { ok = result.Activity.Succeeded,
+            summary = SensitiveTextRedactor.Redact(result.Activity.Detail, 1200),
+            output = SensitiveTextRedactor.Redact(result.Output, 65_536) };
     }
 
     public async ValueTask DisposeAsync()

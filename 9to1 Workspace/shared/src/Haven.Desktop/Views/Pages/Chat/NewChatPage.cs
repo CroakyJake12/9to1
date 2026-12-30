@@ -545,11 +545,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
             else
             {
-                var selectedName = _selectedModel?.Name ?? _preferences.DefaultModel;
-                _selectedModel = models.FirstOrDefault(model => model.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase)) ??
-                    // Catalogue ordering must never opt a new conversation into a cloud provider.
-                    (string.IsNullOrWhiteSpace(selectedName) ? models.FirstOrDefault(model =>
-                        model.ProviderIdentity is { IsLocal: true } && model.Supports(ToolCapability.Text)) : null);
+                _selectedModel = ChatModelInventoryCache.Select(models, _selectedModel, _preferences.DefaultModel);
             }
             var admittedSelected = _selectedModel is null ? null : AdmittedCatalogueEntry(_selectedModel);
             _modelAvailability = admittedSelected is null ? ChatModelAvailability.Unavailable : ChatModelAvailability.Available;
@@ -596,8 +592,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     /// <summary>The latest successfully admitted catalogue snapshot; empty until a discovery
     /// read actually succeeds, so no selection is actionable before a real admission.</summary>
     private ModelDescriptor? AdmittedCatalogueEntry(ModelDescriptor model) =>
-        _admittedCatalogue.FirstOrDefault(entry =>
-            entry.Name.Equals(model.Name, StringComparison.OrdinalIgnoreCase));
+        ChatModelInventoryCache.Select(_admittedCatalogue, model, null);
 
     private void SetModelGateStatus(string connectingStatus) => SetProjectionStatus(
         _modelAvailability == ChatModelAvailability.Unavailable ? ModelUnavailableStatus : connectingStatus);
@@ -1882,10 +1877,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var wantsTask = !translation && (outcome?.StartsTask() == true || GoalExecutionSemantics.IsGoalPrompt(instruction));
         var routeToTask = !translation && regeneration is null && originalConversation.Mode == HavenMode.Chat &&
             !originalConversation.IsTemporary && (wantsTask || (outcome is null &&
-            // Do not convert a selected Chat read into a detached task solely
-            // because the question starts with a verb such as "compare".
-            (_taskAttachments.Capabilities.Count == 0 ||
-                !_taskAttachments.Capabilities.All(item => item.Key is "web-search" or "current-time")) &&
+            // A selected native Chat tool belongs to the original interactive
+            // branch. "Run" or "build" alone must not move it to a Task that
+            // cannot inherit its permission or continue a native question.
+            !_taskAttachments.Capabilities.Any(item => item.Key is "web-search" or "current-time" or
+                "tool-register" or "dulche-sandbox" or "blitz-surface" or "dulche-ritz") &&
             SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false)));
         var taskOrigin = routeToTask && originalConversation.Kind == ConversationKind.Chat
             ? CaptureChatTaskOrigin(originalConversation, originalGeneration, instruction, outcome, originalOptions) : null;
@@ -2033,9 +2029,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         if (regeneration is null && !CanUseSelectedModel)
         {
-            _pendingInstruction = instruction;
-            _pendingInstructionPreservesDraft = false;
-            SetModelGateStatus("Checking model availability…");
+            // A refused composer send stays an editable draft. A later catalogue
+            // refresh or different model selection must not replay it.
+            if (!_pendingInstructionPreservesDraft) _pendingInstruction = null;
+            SetModelGateStatus("Checking availability. Send again when a model is ready.");
             return;
         }
         // Exact admitted model snapshot: a held retry or a later degraded refresh must not
@@ -4120,6 +4117,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         if (!CanUseSelectedModel || _isSending || string.IsNullOrWhiteSpace(_pendingInstruction)) return;
         var pending = _pendingInstruction;
+        if (!_pendingInstructionPreservesDraft && !string.Equals(_composerInput.Text.Trim(), pending, StringComparison.Ordinal))
+        {
+            _pendingInstruction = null;
+            return;
+        }
         var restoreDraft = _pendingInstructionPreservesDraft ? _composerInput.Text : null;
         _composerInput.Text = pending;
         _pendingInstruction = null;
@@ -4134,6 +4136,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // A newly admitted conversation target withdraws the prior presentation.
         // The original remediation remains owned by its canonical continuation.
         _inlinePermissionCard.Refresh();
+        if (_taskAttachments.Capabilities.Count > 0) RefreshAttachmentStatus();
         _scene.SetResponseState(
             ActiveAgentName,
             EffectiveChatActionMode,
