@@ -8,41 +8,120 @@ namespace Haven.Infrastructure;
 public sealed class PublicAssistantChannel
 {
     private readonly StringBuilder _tag = new();
-    private int _hidden;
+    private readonly Stack<int> _hidden = new();
     private bool _public = true;
     private bool _suppressChannel;
-    private static readonly string[] Open = ["<think>", "<thinking>", "<analysis>", "<reasoning>", "<reason>", "<thought>", "<|begin_of_thought|>"];
-    private static readonly string[] Close = ["</think>", "</thinking>", "</analysis>", "</reasoning>", "</reason>", "</thought>", "<|end_of_thought|>"];
-    private static readonly string[] Private = ["<|channel|>analysis<|message|>", "<|channel|>reasoning<|message|>", "<|channel|>commentary<|message|>"];
-    private static readonly string[] Visible = ["<|channel|>final<|message|>", "<|end|>"];
-    private static readonly string[] Tags = [.. Open, .. Close, .. Private, .. Visible];
+    private int _attribute = -1;
+    private bool _closing;
+    private char _quote;
 
-    public static string Filter(string? content) => new PublicAssistantChannel().Append(content);
+    private static readonly string[] Open =
+    [
+        "<think>", "<thinking>", "<analysis>", "<reasoning>", "<reason>", "<thought>", "<reasoning_content>",
+        "<|begin_of_thought|>"
+    ];
+    private static readonly string[] Close =
+    [
+        "</think>", "</thinking>", "</analysis>", "</reasoning>", "</reason>", "</thought>", "</reasoning_content>",
+        "<|end_of_thought|>"
+    ];
+    private const string Channel = "<|channel|>";
+    private const string Final = "<|channel|>final<|message|>";
+    private const string End = "<|end|>";
+    private static readonly string[] Tags = [.. Open, .. Close, Channel, Final, End, "<|return|>", "<|start|>assistant"];
+
+    private bool Visible => _public && !_suppressChannel && _hidden.Count == 0 && _attribute < 0;
+    private bool PublicBoundary => Visible && _tag.Length == 0;
+
+    public void DemandToolBoundary()
+    {
+        if (!PublicBoundary) throw new InvalidDataException("The model did not end its private channel before requesting an action.");
+    }
+
+    public static string Filter(string? content) => Filter(content, false);
+
+    public static string Filter(string? content, bool requirePublicBoundary)
+    {
+        var channel = new PublicAssistantChannel();
+        var answer = channel.Append(content);
+        if (requirePublicBoundary) channel.DemandToolBoundary();
+        return answer;
+    }
+
+    private void Boundary(int index, bool closing)
+    {
+        if (closing)
+        {
+            // A different or stray closer cannot expose the remainder of a block.
+            if (_hidden.TryPeek(out var current) && current == index) _hidden.Pop();
+            return;
+        }
+        if (_hidden.Count >= 32) throw new InvalidDataException("The model nested too many private channels.");
+        _hidden.Push(index);
+    }
 
     public string Append(string? content)
     {
-        if (string.IsNullOrEmpty(content) || content.Contains('\0')) return string.Empty;
-        if (_tag.Length == 0 && _hidden == 0 && !_suppressChannel && !content.Contains('<')) return content;
+        if (string.IsNullOrEmpty(content)) return string.Empty;
+        if (content.Contains('\0')) throw new InvalidDataException("The model returned invalid response text.");
+        if (_tag.Length == 0 && Visible && !content.Contains('<')) return content;
         var result = new StringBuilder();
         foreach (var c in content)
         {
-            if (_tag.Length == 0 && c != '<')
+            // A private tag can include whitespace or quoted attributes. Discard
+            // attributes as they arrive rather than accumulating private data.
+            if (_attribute >= 0)
             {
-                if (_hidden == 0 && !_suppressChannel) result.Append(c);
+                if (_quote != '\0')
+                {
+                    if (c == _quote) _quote = '\0';
+                }
+                else if (c is '"' or '\'') _quote = c;
+                else if (c == '>')
+                {
+                    Boundary(_attribute, _closing);
+                    _attribute = -1;
+                }
                 continue;
             }
-            if (c == '<' && _tag.Length > 0 && !_tag.ToString().StartsWith("<|channel|>", StringComparison.OrdinalIgnoreCase))
+            if (_tag.Length == 0 && c != '<')
             {
-                if (_hidden == 0 && !_suppressChannel) result.Append(_tag);
+                if (Visible) result.Append(c);
+                continue;
+            }
+            if (c == '<' && _tag.Length > 0 && !_tag.ToString().StartsWith(Channel, StringComparison.OrdinalIgnoreCase))
+            {
+                if (Visible) result.Append(_tag);
                 _tag.Clear();
             }
+            if (_tag.Length > 0 && char.IsWhiteSpace(c))
+            {
+                var prefix = _tag.ToString() + ">";
+                _closing = prefix.StartsWith("</", StringComparison.Ordinal);
+                _attribute = Array.FindIndex(_closing ? Close : Open, value => value.Equals(prefix, StringComparison.OrdinalIgnoreCase));
+                if (_attribute >= 0) { _tag.Clear(); continue; }
+            }
             var tag = _tag.Append(c).ToString();
-            if (Open.Contains(tag, StringComparer.OrdinalIgnoreCase)) _hidden++;
-            else if (Close.Contains(tag, StringComparer.OrdinalIgnoreCase)) _hidden = Math.Max(0, _hidden - 1);
-            else if (Private.Contains(tag, StringComparer.OrdinalIgnoreCase)) _suppressChannel = true;
-            else if (Visible.Contains(tag, StringComparer.OrdinalIgnoreCase)) _suppressChannel = false;
-            else if (Tags.Any(key => key.StartsWith(tag, StringComparison.OrdinalIgnoreCase))) continue;
-            else if (_hidden == 0 && !_suppressChannel) result.Append(_tag);
+            if (tag.Equals(Channel, StringComparison.OrdinalIgnoreCase))
+            {
+                // Until we see the complete final header, an unknown channel or
+                // a split header cannot release text or native tool frames.
+                _suppressChannel = true;
+                continue;
+            }
+            if (tag.Equals(Final, StringComparison.OrdinalIgnoreCase) || tag.Equals(End, StringComparison.OrdinalIgnoreCase))
+                _suppressChannel = false;
+            else if (tag.EndsWith('>') && Array.FindIndex(Open, value => value.Equals(tag, StringComparison.OrdinalIgnoreCase)) is var start && start >= 0)
+                Boundary(start, false);
+            else if (tag.EndsWith('>') && Array.FindIndex(Close, value => value.Equals(tag, StringComparison.OrdinalIgnoreCase)) is var end && end >= 0)
+                Boundary(end, true);
+            else if (tag.Equals("<|start|>assistant", StringComparison.OrdinalIgnoreCase) || tag.Equals("<|return|>", StringComparison.OrdinalIgnoreCase))
+            {
+                _tag.Clear();
+                continue;
+            }
+            else if (Tags.Any(value => value.StartsWith(tag, StringComparison.OrdinalIgnoreCase))) continue;
+            else if (Visible) result.Append(_tag);
             _tag.Clear();
         }
         return result.ToString();
@@ -50,7 +129,7 @@ public sealed class PublicAssistantChannel
 
     public bool AllowsToolFrame(JsonElement root)
     {
-        if (!_public || _suppressChannel || _hidden != 0 || _tag.Length != 0 ||
+        if (!PublicBoundary ||
             root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
             choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return false;
         var choice = choices[0];
@@ -74,16 +153,29 @@ public sealed class PublicAssistantChannel
         if (!_public) _public = root.TryGetProperty("channel", out _) || root.TryGetProperty("visibility", out _) ||
             choice.TryGetProperty("channel", out _) || choice.TryGetProperty("visibility", out _) ||
             delta.TryGetProperty("channel", out _) || delta.TryGetProperty("visibility", out _);
-        return _public && delta.TryGetProperty("content", out var value) && value.ValueKind == JsonValueKind.String
-            ? Append(value.GetString()) : string.Empty;
+        return _public && delta.TryGetProperty("content", out var value)
+            ? Append(PublicParts(value)) : string.Empty;
     }
 
-    internal static string ReadMessage(JsonElement root)
+    internal static string PublicParts(JsonElement value) => value.ValueKind switch
     {
-        var choice = root.GetProperty("choices")[0];
+        JsonValueKind.String => value.GetString()!,
+        JsonValueKind.Array => string.Concat(value.EnumerateArray()
+            .Where(part => ProviderHttp.IsPublicTextChannel(part, "assistant", part: true, requireType: true) &&
+                part.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
+            .Select(part => part.GetProperty("text").GetString())),
+        _ => string.Empty
+    };
+
+    internal static string ReadMessage(JsonElement root, bool requirePublicBoundary = false)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
+            choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1)
+            throw new InvalidDataException("The provider did not return one message.");
+        var choice = choices[0];
         var message = choice.GetProperty("message");
         return ProviderHttp.IsPublicTextChannel(root, "assistant") && ProviderHttp.IsPublicTextChannel(choice, "assistant") &&
             ProviderHttp.IsPublicTextChannel(message, "assistant") && message.TryGetProperty("content", out var text) &&
-            text.ValueKind == JsonValueKind.String ? Filter(text.GetString()) : string.Empty;
+            text.ValueKind is JsonValueKind.String or JsonValueKind.Array ? Filter(PublicParts(text), requirePublicBoundary) : string.Empty;
     }
 }

@@ -1071,7 +1071,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
                 calls.Add(new(name, new ReadOnlyDictionary<string, JsonElement>(values), id));
             }
         }
-        var text = ReadText(root);
+        var text = PublicAssistantChannel.ReadMessage(root, calls.Count > 0);
         return new(text, calls) { HasPublicAssistantText = text.Length > 0 && request is not null &&
             ProviderHttp.HasPublicText(request, message, calls.Count) };
     }

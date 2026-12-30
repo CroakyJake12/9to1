@@ -121,6 +121,7 @@ public sealed class AnthropicModelProvider(
         long? cachedTokens = null;
         var seenMessage = false;
         var publicMessage = false;
+        var channel = new PublicAssistantChannel();
         var lastBlock = -1;
         var publicBlock = -1;
         while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
@@ -128,7 +129,7 @@ public sealed class AnthropicModelProvider(
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var json = line[5..].Trim();
             if (json.Length == 0) continue;
-            using var document = JsonDocument.Parse(json);
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
             var type = root.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
             if (type == "message_start" && root.TryGetProperty("message", out var startMessage) && startMessage.TryGetProperty("usage", out var startUsage))
@@ -182,7 +183,7 @@ public sealed class AnthropicModelProvider(
                 // even if its block or channel made the text unsuitable for display.
                 var value = bound ? text.GetString()! : string.Empty;
                 if (value.Contains('\0')) { publicBlock = -1; value = string.Empty; }
-                yield return value;
+                yield return channel.Append(value);
             }
             else if (type != "ping" || root.EnumerateObject().Count() != 1)
                 publicBlock = -1; // block stop, terminal metadata or unknown framing
@@ -200,7 +201,7 @@ public sealed class AnthropicModelProvider(
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model);
-        return ReadText(document.RootElement);
+        return PublicAssistantChannel.Filter(ReadText(document.RootElement));
     }
 
     /// <summary>
@@ -250,7 +251,7 @@ public sealed class AnthropicModelProvider(
         // Anthropic separates text blocks from private thinking and tool_use.
         // Only the single explicitly public block can supply an update.
         var root = document.RootElement;
-        var answer = ReadText(root);
+        var answer = PublicAssistantChannel.Filter(ReadText(root), calls.Count > 0);
         return new(answer, calls)
         {
             HasPublicAssistantText = answer.Length > 0 && ProviderHttp.CanReportUpdates(request) && calls.Count > 0 &&

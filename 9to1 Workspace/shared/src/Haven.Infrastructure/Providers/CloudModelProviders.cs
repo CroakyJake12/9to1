@@ -36,8 +36,9 @@ internal static class ProviderHttp
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
             choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return false;
         var choice = choices[0];
-        if (Text(choice, "finish_reason") != "tool_calls" || !choice.TryGetProperty("message", out var message) ||
-            message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("tool_calls", out var calls) ||
+        if (!IsPublicTextChannel(root, "assistant") || !IsPublicTextChannel(choice, "assistant") ||
+            Text(choice, "finish_reason") != "tool_calls" || !choice.TryGetProperty("message", out var message) ||
+            !IsPublicTextChannel(message, "assistant") || !message.TryGetProperty("tool_calls", out var calls) ||
             calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 1) return false;
         var call = calls[0];
         // The live OpenAI-compatible reader requires an identified function
@@ -169,10 +170,13 @@ internal static class ProviderHttp
 
     internal static string SafeError(string body)
     {
-        if (body.Contains("reasoning_content", StringComparison.OrdinalIgnoreCase) ||
-            body.Contains("thoughtSignature", StringComparison.OrdinalIgnoreCase) ||
+        if (body.Contains("reasoning", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("thinking", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("thought", StringComparison.OrdinalIgnoreCase) ||
             body.Contains("<think", StringComparison.OrdinalIgnoreCase) ||
-            body.Contains("<analysis", StringComparison.OrdinalIgnoreCase))
+            body.Contains("<analysis", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("<reason", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("<|channel|>", StringComparison.OrdinalIgnoreCase))
             return "The provider declined the model request.";
         return SensitiveTextRedactor.Redact(body, 1600);
     }
@@ -359,9 +363,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
             new JsonDocumentOptions { AllowDuplicateProperties = false });
         CapabilityResolver.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
-        var choice = document.RootElement.GetProperty("choices")[0];
-        return ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
-            ProviderHttp.IsPublicTextChannel(choice, "assistant") ? ReadContent(choice.GetProperty("message")) : string.Empty;
+        return PublicAssistantChannel.ReadMessage(document.RootElement);
     }
 
     /// <summary>
@@ -428,8 +430,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 calls.Add(new OllamaToolCall(name, ParseToolArguments(function, name), callId));
             }
         }
-        var answer = ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
-            ProviderHttp.IsPublicTextChannel(choice, "assistant") ? ReadContent(message) : string.Empty;
+        var answer = PublicAssistantChannel.ReadMessage(document.RootElement, calls.Count > 0);
         // In DeepSeek tool mode a live follow-up may require the original
         // provider-only field. Retain it solely behind an opaque per-turn key.
         object? continuation = null;
@@ -666,21 +667,6 @@ public abstract class OpenAiCompatibleModelProviderBase(
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Performs the read content step owned by this component.
-    /// </summary>
-    private static string ReadContent(JsonElement message)
-    {
-        if (!ProviderHttp.IsPublicTextChannel(message, "assistant") ||
-            !message.TryGetProperty("content", out var content)) return string.Empty;
-        if (content.ValueKind == JsonValueKind.String) return PublicAssistantChannel.Filter(content.GetString());
-        if (content.ValueKind != JsonValueKind.Array) return string.Empty;
-        return PublicAssistantChannel.Filter(string.Concat(content.EnumerateArray()
-            .Where(item => ProviderHttp.IsPublicTextChannel(item, "assistant", part: true, requireType: true) &&
-                item.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
-            .Select(item => item.GetProperty("text").GetString())));
     }
 
     private readonly object _catalogueGate = new();

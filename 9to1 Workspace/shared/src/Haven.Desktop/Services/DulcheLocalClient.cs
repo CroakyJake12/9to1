@@ -327,6 +327,7 @@ public sealed partial class DulcheLocalClient
                             ? finishReason is not ("stop" or "tool_calls")
                             : finishReason is not ("stop" or "length")))
                             throw new InvalidDataException("Dulche finished without confirming a text response.");
+                        if (allowToolCalls && finishReason == "tool_calls") channel.DemandToolBoundary();
                         // daemon.py emits [DONE] after the job reaches a terminal state.
                         // A finish_reason chunk alone can precede that state transition.
                         completed = true;

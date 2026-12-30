@@ -270,7 +270,7 @@ public sealed class GeminiModelProvider(
             }
             calls.Add(new OllamaToolCall(name, arguments, callId));
         }
-        var answer = PublicAssistantChannel.Filter(ReadText(document.RootElement));
+        var answer = PublicAssistantChannel.Filter(ReadText(document.RootElement), calls.Count > 0);
         return new OllamaToolResponse(answer, calls)
         {
             ProviderTurnKey = calls.Count != 0 && signatures.Any(value => value is not null)

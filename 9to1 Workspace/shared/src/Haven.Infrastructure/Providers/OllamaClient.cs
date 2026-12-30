@@ -181,8 +181,8 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
         var content = message.TryGetProperty("content", out var contentElement)
             ? PublicContent(contentElement, ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
                 ProviderHttp.IsPublicTextChannel(message, "assistant")) : string.Empty;
-        content = PublicAssistantChannel.Filter(content);
-        if (!message.TryGetProperty("tool_calls", out var toolCalls)) return new(content, []);
+        if (!message.TryGetProperty("tool_calls", out var toolCalls) || toolCalls.ValueKind == JsonValueKind.Null)
+            return new(PublicAssistantChannel.Filter(content), []);
         if (toolCalls.ValueKind != JsonValueKind.Array || !ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") ||
             !ProviderHttp.IsPublicTextChannel(message, "assistant") ||
             document.RootElement.TryGetProperty("done", out var done) && done.ValueKind != JsonValueKind.True ||
@@ -219,6 +219,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
                 throw new InvalidDataException("Ollama omitted the function arguments.");
             calls.Add(new OllamaToolCall(name, arguments, callId));
         }
+        content = PublicAssistantChannel.Filter(content, calls.Count > 0);
         return new OllamaToolResponse(content, calls)
             { HasPublicAssistantText = content.Length > 0 && ProviderHttp.HasPublicText(request, message, calls.Count) };
     }
