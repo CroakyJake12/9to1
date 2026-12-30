@@ -94,13 +94,15 @@ public sealed record ChatTranscriptProgressStep(
     /// <summary>True only when the host supplied a branch-qualified scope permitting isolated disclosure toggling.
     /// Defaults to false so unscoped structured steps render read-only without persisting cross-branch state.</summary>
     public bool CanExpand { get; init; }
+    public long? Milliseconds { get; init; }
 
     public static IReadOnlyList<ChatTranscriptProgressStep> From(ChatResponseProgress progress, bool canExpand = false) =>
         progress.Steps?.Select(step => new ChatTranscriptProgressStep(step.OccurrenceKey, step.Icon, step.Title,
             step.Detail ?? string.Empty, step.IsActive, step.Succeeded)
         {
             Stage = string.IsNullOrEmpty(step.Icon) ? null : step.Stage,
-            CanExpand = canExpand
+            CanExpand = canExpand,
+            Milliseconds = step.Milliseconds
         }).ToArray() ?? [];
 }
 

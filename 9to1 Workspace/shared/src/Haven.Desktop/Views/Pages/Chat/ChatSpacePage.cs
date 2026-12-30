@@ -185,7 +185,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 _diagnosticsChanged = snapshot =>
                 {
                     if (IsCurrent(generation) && column.IsPublished() && ReferenceEquals(diagnostics.Current, snapshot))
+                    {
                         _bindings.ShowComposerDiagnostics(snapshot.Value.Enabled);
+                        _transcriptView.ShowDiagnostics(snapshot.Value.Enabled);
+                    }
                 };
                 diagnostics.Committed += _diagnosticsChanged;
             }

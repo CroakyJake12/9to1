@@ -3,7 +3,6 @@
     <Action name="transcript.toggle-progress-step" command="chat.transcript.toggle-progress-step" parameter="{Binding step.ToggleKey}" />
     <Action name="transcript.toggle-output" command="chat.transcript.toggle-output" parameter="{Binding activity}" />
     <Action name="transcript.toggle-history" command="chat.transcript.toggle-history" parameter="{Binding message}" />
-    <Action name="transcript.toggle-activity" command="chat.transcript.toggle-activity" parameter="{Binding message.Id}" />
     <Action name="transcript.copy" command="chat.transcript.copy" parameter="{Binding message.Id}" />
     <Action name="transcript.edit" command="chat.transcript.edit" parameter="{Binding message.Id}" />
     <Action name="transcript.read-aloud" command="chat.transcript.read-aloud" parameter="{Binding message.Id}" />
@@ -53,10 +52,15 @@
               </If>
               <If Condition="{Binding message.HasProgressHistory}">
                 <Button id="chat-history-toggle" Type="Disclosure" IsExpanded="{Binding message.HistoryExpanded}"
-                        Action="transcript.toggle-history" Content="{Binding message.HistoryLabel}"
-                        AccessibleName="{Binding message.HistoryLabel}" HorizontalAlignment="Left"
-                        MinHeight="26" Padding="6 2" Margin="0 0 0 4" FontSize="12" Chromeless="True"
-                        Foreground="{Resource CuiTextSoftBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
+                        Action="transcript.toggle-history" AccessibleName="{Binding message.HistoryLabel}"
+                        HorizontalAlignment="Left" MinHeight="30" Padding="4 3" Margin="0 0 0 6" CornerRadius="8"
+                        Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+                  <Container Type="Grid" ColumnSizes="14 1fr" CellGap="6" IsHitTestVisible="False">
+                    <Image Source="{Binding message.HistoryIcon}" Width="14" Height="14" VerticalAlignment="Center" />
+                    <Text Text="{Binding message.HistoryLabel}" FontSize="13" FontWeight="600" TextWrapping="Wrap"
+                          Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  </Container>
+                </Button>
               </If>
               <If Condition="{Binding message.HasProgressSteps}">
                 <Container id="chat-message-progress-steps" Type="Vertical Stack" CellGap="4" Margin="0 0 0 8" HorizontalAlignment="Stretch" AccessibleName="Observed response stages">
@@ -94,6 +98,43 @@
 
               <If Condition="{Binding message.HasLegacyProgressHistory}">
                 <Text id="chat-message-progress-summary" Margin="0 0 0 8" Text="{Binding message.ProgressHistory}" FontSize="12" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Response status" />
+              </If>
+
+              <If Condition="{Binding message.ActivityExpanded}">
+                <Container id="chat-message-activity-list" Margin="0 0 0 10" Type="Vertical Stack" CellGap="8" AccessibleName="Tool activity">
+                  <Repeat Source="{Binding message.ToolActivities}" As="activity" Key="{Binding activity.Id}">
+                    <Container id="chat-tool-activity-card" Type="Vertical Stack" CellGap="4" Padding="10 12" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" AccessibleName="{Binding activity.AccessibleLabel}">
+                      <Container Type="Wrap" CellGap="8">
+                        <Text Text="{Binding activity.Status}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                        <Text Text="{Binding activity.Title}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <If Condition="{Binding activity.HasMeta}">
+                          <Text Text="{Binding activity.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                        </If>
+                      </Container>
+                      <If Condition="{Binding activity.HasPermission}">
+                        <Text Text="{Binding activity.Permission}" AccessibleName="Permission basis" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      </If>
+                      <If Condition="{Binding activity.HasArguments}">
+                        <Text Text="{Binding activity.Arguments}" AccessibleName="Tool arguments" FontSize="12" TextWrapping="Wrap" />
+                      </If>
+                      <If Condition="{Binding activity.HasOutput}">
+                        <Button Action="transcript.toggle-output" Content="{Binding activity.OutputLabel}" MinHeight="34" Padding="8 4"
+                                CornerRadius="9" HorizontalAlignment="Left" AccessibleName="{Binding activity.OutputLabel}" />
+                        <If Condition="{Binding activity.OutputExpanded}">
+                          <Container Type="Vertical Stack" CellGap="5" Padding="9" CornerRadius="9" Background="{Resource CuiWorkspaceBrush}">
+                            <Text Text="{Binding activity.Output}" FontSize="12" TextWrapping="Wrap" AccessibleName="Tool output" />
+                            <If Condition="{Binding activity.HasArtifact}">
+                              <Text Text="{Binding activity.Artifact}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Session log" />
+                            </If>
+                          </Container>
+                        </If>
+                      </If>
+                      <If Condition="{Binding activity.HasDetail}">
+                        <Text Text="{Binding activity.Detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      </If>
+                    </Container>
+                  </Repeat>
+                </Container>
               </If>
 
               <If Condition="{Binding message.HasStandaloneLiveStage}">
@@ -149,55 +190,6 @@
                 </Container>
               </If>
 
-              <If Condition="{Binding message.HasTools}">
-                <Container id="chat-message-activity-group" Margin="0 8 0 0" Type="Vertical Stack" CellGap="8">
-                  <Container id="chat-message-activity-summary" Type="Wrap" CellGap="8">
-                    <Button id="chat-message-activity-toggle" Action="transcript.toggle-activity" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" MinHeight="{Binding ActionHeight}" Padding="8 4" CornerRadius="10" AccessibleName="{Binding message.ActivityAccessibleName}" Tooltip="Show or hide recorded tool results">
-                      <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False">
-                        <Image Source="{Binding message.ActivityIcon}" Width="14" Height="14" VerticalAlignment="Center" />
-                        <Text Text="{Binding message.ActivityToggleLabel}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                      </Container>
-                    </Button>
-                    <Text id="chat-message-activity-outcome" Text="{Binding message.ActivityOutcome}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                  </Container>
-                  <If Condition="{Binding message.ActivityExpanded}">
-                    <Container id="chat-message-activity-list" Type="Vertical Stack" CellGap="8" AccessibleName="Tool activity">
-                      <Repeat Source="{Binding message.ToolActivities}" As="activity" Key="{Binding activity.Id}">
-                        <Container id="chat-tool-activity-card" Type="Vertical Stack" CellGap="4" Padding="10 12" CornerRadius="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" AccessibleName="{Binding activity.AccessibleLabel}">
-                          <Container Type="Wrap" CellGap="8">
-                            <Text Text="{Binding activity.Status}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                            <Text Text="{Binding activity.Title}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            <If Condition="{Binding activity.HasMeta}">
-                              <Text Text="{Binding activity.Meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                            </If>
-                          </Container>
-                          <If Condition="{Binding activity.HasPermission}">
-                            <Text Text="{Binding activity.Permission}" AccessibleName="Permission basis" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                          </If>
-                          <If Condition="{Binding activity.HasArguments}">
-                            <Text Text="{Binding activity.Arguments}" AccessibleName="Tool arguments" FontSize="12" TextWrapping="Wrap" />
-                          </If>
-                          <If Condition="{Binding activity.HasOutput}">
-                            <Button Action="transcript.toggle-output" Content="{Binding activity.OutputLabel}" MinHeight="34" Padding="8 4"
-                                    CornerRadius="9" HorizontalAlignment="Left" AccessibleName="{Binding activity.OutputLabel}" />
-                            <If Condition="{Binding activity.OutputExpanded}">
-                              <Container Type="Vertical Stack" CellGap="5" Padding="9" CornerRadius="9" Background="{Resource CuiWorkspaceBrush}">
-                                <Text Text="{Binding activity.Output}" FontSize="12" TextWrapping="Wrap" AccessibleName="Tool output" />
-                                <If Condition="{Binding activity.HasArtifact}">
-                                  <Text Text="{Binding activity.Artifact}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Session log" />
-                                </If>
-                              </Container>
-                            </If>
-                          </If>
-                          <If Condition="{Binding activity.HasDetail}">
-                            <Text Text="{Binding activity.Detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                          </If>
-                        </Container>
-                      </Repeat>
-                    </Container>
-                  </If>
-                </Container>
-              </If>
             </Container>
 
             <Container id="chat-message-actions" Type="Wrap" CellGap="4" HorizontalAlignment="{Binding message.ActionAlignment}" AccessibleName="{Binding message.ActionsAccessibleName}">

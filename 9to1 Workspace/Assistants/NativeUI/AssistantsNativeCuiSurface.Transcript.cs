@@ -9,6 +9,7 @@ namespace HavenOS.Apps.Assistants.NativeUI;
 public sealed partial class AssistantsNativeCuiSurface
 {
     private ConversationTranscriptView? _transcript;
+    public void ShowTranscriptDiagnostics(bool enabled) => _transcript?.ShowDiagnostics(enabled);
     private IReadOnlyList<AssistantMessagePresentation>? _lastRows;
     private bool _lastCanBranch;
     private long _lastGeneration = -1;

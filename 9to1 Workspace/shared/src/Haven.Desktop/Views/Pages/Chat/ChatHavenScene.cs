@@ -349,6 +349,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         _onDiagnostics = notify;
         if (preferences is null) return;
         preferences.Committed += DiagnosticsChanged;
+        TranscriptView?.ShowDiagnostics(DebugEnabled);
         notify?.Invoke(DebugEnabled);
         RefreshLegacyStatusPresentation();
     }
@@ -357,6 +358,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         if (_disposed || !ReferenceEquals(_diagnostics?.Current, snapshot)) return;
         RefreshLegacyStatusPresentation();
+        TranscriptView?.ShowDiagnostics(snapshot.Value.Enabled);
         _onDiagnostics?.Invoke(snapshot.Value.Enabled);
     }
 

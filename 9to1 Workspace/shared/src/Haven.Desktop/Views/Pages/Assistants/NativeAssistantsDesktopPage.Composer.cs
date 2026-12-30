@@ -86,7 +86,11 @@ internal sealed partial class NativeAssistantsDesktopPage
             source.BindInline(scene);
             var display = _provider.GetService<ConversationLayoutService>();
             scene.BindContentWidth(display?.For(_den.Actor));
-            scene.BindDiagnostics(display?.DiagnosticsFor(_den.Actor), binding.ShowComposerDiagnostics);
+            scene.BindDiagnostics(display?.DiagnosticsFor(_den.Actor), enabled =>
+            {
+                binding.ShowComposerDiagnostics(enabled);
+                surface.ShowTranscriptDiagnostics(enabled);
+            });
             scene.ComposerView.BindFileDrop(paths => surface.AttachDroppedFileAsync(paths.Single(), _window.Token), single: true);
             scene.BindScopedTaskSummary(() => binding.CurrentTask);
             scene.BindTaskWorkspaceNavigation(_ => binding.DispatchAsync("assistants.workspace.toggle",

@@ -34,6 +34,7 @@ public class ConversationTranscriptView : ContentControl, IDisposable
     private bool _generatedReconcileRequested;
     private readonly object _gate = new();
     private ScrollViewer? _scroll;
+    private int _viewportPending;
     private Task<CuiSceneAvailability>? _show;
     private Task? _close;
     private volatile bool _closing;
@@ -48,6 +49,7 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _isCurrent = isCurrent;
         _bindings = new ChatTranscriptBindings(dispatchAction, embedded);
+        if (!embedded) _bindings.PropertyChanged += OnTimelineChanged;
         _theme = theme;
         _generatedContentFactory = generatedContentFactory;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
@@ -119,6 +121,11 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         }
     }
 
+    public void ShowDiagnostics(bool enabled)
+    {
+        if (!_closing) _bindings.SetDiagnostics(enabled);
+    }
+
     public void SetContentMaxWidth(double maxWidth)
     {
         if (_closing) return;
@@ -169,6 +176,7 @@ public class ConversationTranscriptView : ContentControl, IDisposable
             if (_close is not null) return _close;
             _closing = true;
             SizeChanged -= OnEmbeddedSizeChanged;
+            _bindings.PropertyChanged -= OnTimelineChanged;
             _bindings.Retire();
             if (_scroll is not null) _scroll.ScrollChanged -= OnScrollChanged;
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -210,6 +218,23 @@ public class ConversationTranscriptView : ContentControl, IDisposable
             _scroll = found;
             _scroll.ScrollChanged += OnScrollChanged;
             ScrollPositionChanged?.Invoke(this, EventArgs.Empty);
+        }, DispatcherPriority.Loaded);
+    }
+
+    // A conditional or keyed row can acquire a different height after
+    // the ScrollViewer measured it. Reconcile once after the binding pass,
+    // without moving the reader or turning follow-at-end back on.
+    private void OnTimelineChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
+    {
+        if (_closing || !string.IsNullOrEmpty(change.PropertyName) ||
+            Interlocked.Exchange(ref _viewportPending, 1) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _viewportPending, 0);
+            if (_closing || _isCurrent?.Invoke() == false || _scroll?.Presenter is not { } presenter) return;
+            presenter.Child?.InvalidateMeasure();
+            presenter.InvalidateArrange();
+            presenter.InvalidateVisual();
         }, DispatcherPriority.Loaded);
     }
 

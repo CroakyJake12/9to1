@@ -21,7 +21,6 @@ internal sealed class ChatTranscriptBindings :
         _outputChoices.GetValueOrDefault(activity.Id, activity.IsRunning);
     private const string ToggleHistory = "chat.transcript.toggle-history";
     private readonly HashSet<(Guid Message, string? Scope)> _history = [];
-    private const string ToggleActivityCommand = "chat.transcript.toggle-activity";
     private const string ReviewDelete = "chat.transcript.delete";
     private const string CancelDelete = "chat.transcript.cancel-delete";
     private const string ConfirmDelete = "chat.transcript.confirm-delete";
@@ -48,11 +47,23 @@ internal sealed class ChatTranscriptBindings :
             ["chat.transcript.forget"] = ChatTranscriptAction.Forget
         };
 
-    private sealed class DisclosureState
+    private bool _diagnostics;
+
+    internal void SetDiagnostics(bool enabled)
     {
-        internal bool? UserExpanded;
-        internal bool DefaultExpanded;
-        internal bool Expanded(int count) => count > 0 && (UserExpanded ?? DefaultExpanded);
+        if (_retired || _diagnostics == enabled) return;
+        _diagnostics = enabled;
+        NotifyAll();
+    }
+
+    // Keep the full public record. Filter only the presentation of short,
+    // successful internal steps, never failures or active questions.
+    private sealed class Timeline(ProgressStepItem[] all)
+    {
+        internal ProgressStepItem[] All { get; } = all;
+        internal ProgressStepItem[] Standard { get; } = all.Where(item =>
+            item.Step.IsActive || !item.Step.Succeeded || item.Step.Stage is null ||
+            item.Step.Milliseconds is null or >= 1000).ToArray();
     }
 
     private sealed class ProgressStepItem(string toggleKey, bool canToggle, ChatTranscriptProgressStep step)
@@ -64,9 +75,8 @@ internal sealed class ChatTranscriptBindings :
 
     private readonly Func<ChatTranscriptActionRequest, ValueTask> _dispatch;
     private readonly Dictionary<Guid, ChatTranscriptMessage> _byId = [];
-    private readonly Dictionary<Guid, ProgressStepItem[]> _stepsByMessage = [];
+    private readonly Dictionary<Guid, Timeline> _stepsByMessage = [];
     private readonly Dictionary<string, ProgressStepItem> _stepsByToggleKey = new(StringComparer.Ordinal);
-    private readonly Dictionary<Guid, DisclosureState> _activityDisclosures = [];
     private readonly HashSet<string> _expandedProgressSteps = new(StringComparer.Ordinal);
     private Dictionary<IChatTranscriptRow, ChatTranscriptMessage> _messages = new(ReferenceEqualityComparer.Instance);
     private HashSet<ProgressStepItem> _stepItems = new(ReferenceEqualityComparer.Instance);
@@ -105,13 +115,11 @@ internal sealed class ChatTranscriptBindings :
         var nextAttachments = new HashSet<ChatTranscriptAttachment>(ReferenceEqualityComparer.Instance);
         var nextCitations = new HashSet<ChatTranscriptCitation>(ReferenceEqualityComparer.Instance);
         var nextActivities = new HashSet<ChatTranscriptToolActivity>(ReferenceEqualityComparer.Instance);
-        var nextIds = new HashSet<Guid>();
         _byId.Clear();
         _stepsByMessage.Clear();
         _stepsByToggleKey.Clear();
         foreach (var message in messages)
         {
-            nextIds.Add(message.Id);
             _byId[message.Id] = message;
             nextAttachments.UnionWith(message.Attachments);
             nextCitations.UnionWith(message.Citations);
@@ -132,20 +140,10 @@ internal sealed class ChatTranscriptBindings :
                     nextStepItems.Add(item);
                     if (canToggle) _stepsByToggleKey[itemKey] = item;
                 }
-                _stepsByMessage[message.Id] = items;
-            }
-            if (message.ToolActivities.Count > 0)
-            {
-                if (!_activityDisclosures.TryGetValue(message.Id, out var state))
-                    _activityDisclosures[message.Id] = state = new DisclosureState();
-                var failed = message.ToolActivities.Any(item => !item.IsRunning && !item.Succeeded);
-                var deferred = message.ToolActivities.Any(item => item.HasDeferredInvocations);
-                state.DefaultExpanded = message.IsStreaming || failed || deferred || message.ToolActivities.Any(t => t.IsRunning);
+                _stepsByMessage[message.Id] = new Timeline(items);
             }
         }
         _history.RemoveWhere(key => !_byId.TryGetValue(key.Message, out var row) || row.ScopeKey != key.Scope);
-        foreach (var stale in _activityDisclosures.Keys.Where(id => !nextIds.Contains(id)).ToArray())
-            _activityDisclosures.Remove(stale);
         // Prune only keys that are no longer in the live published set; surviving steps retain
         // their exact monotonic OccurrenceKey even across repeated titles and 128-entry rollover.
         _expandedProgressSteps.RemoveWhere(key => !_stepsByToggleKey.ContainsKey(key));
@@ -200,7 +198,6 @@ internal sealed class ChatTranscriptBindings :
         _citations.Clear();
         _activities.Clear();
         _outputChoices.Clear();
-        _activityDisclosures.Clear();
         _expandedProgressSteps.Clear();
         _history.Clear();
         NotifyAll();
@@ -228,20 +225,15 @@ internal sealed class ChatTranscriptBindings :
         {
             var isUser = message.Role == MessageRole.User;
             var layout = new global::Haven.UI.ConversationMessageLayout(isUser);
-            var progressSteps = _stepsByMessage.TryGetValue(message.Id, out var steps) ? steps : [];
-            // Keep the live step and public updates visible. The earlier
-            // execution stages are a disclosure for this exact message and branch.
-            var hasProgressSteps = progressSteps.Length > 0;
+            var timeline = _stepsByMessage.GetValueOrDefault(message.Id);
+            var progressSteps = (_diagnostics ? timeline?.All : timeline?.Standard) ?? [];
             var history = _history.Contains((message.Id, message.ScopeKey));
-            var completed = progressSteps.Count(item => !item.Step.IsActive);
-            var hasActiveProgressStep = hasProgressSteps && progressSteps.Any(step => step.Step.IsActive);
-            var hasLegacyProgressHistory = !hasProgressSteps && !string.IsNullOrWhiteSpace(message.ProgressHistory);
+            var legacyHistory = timeline is null && !string.IsNullOrWhiteSpace(message.ProgressHistory);
             var hasLiveStage = !string.IsNullOrWhiteSpace(message.StageText);
-            var hasStandaloneLiveStage = hasLiveStage && !hasActiveProgressStep;
+            var hasStandaloneLiveStage = hasLiveStage && !progressSteps.Any(item => item.Step.IsActive);
             var liveStageIconSource = StageIconSource(message.ActiveStage);
             var hasTools = message.ToolActivities.Count > 0;
-            var activityExpanded = hasTools && _activityDisclosures.TryGetValue(message.Id, out var state) && state.Expanded(message.ToolActivities.Count);
-            var activityOutcome = hasTools ? FormatActivityOutcome(message.ToolActivities) : string.Empty;
+            var hasHistory = progressSteps.Length > 0 || legacyHistory || hasTools;
 
             value = path switch
             {
@@ -274,14 +266,13 @@ internal sealed class ChatTranscriptBindings :
                 "AssistantUpdates" => message.AssistantUpdates ?? string.Empty,
                 "HasActivityStatus" => !string.IsNullOrWhiteSpace(message.ActivityStatus),
                 "ActivityStatus" => message.ActivityStatus ?? string.Empty,
-                "HasProgressHistory" => completed > 0,
+                "HasProgressHistory" => hasHistory,
                 "HistoryExpanded" => history,
-                "HistoryLabel" => history ? "Hide steps" :
-                    (progressSteps.Any(item => !item.Step.IsActive && !item.Step.Succeeded)
-                        ? "Review failed steps" : completed == 1 ? "Show 1 step" : $"Show {completed} steps"),
-                "HasProgressSteps" => hasProgressSteps && (history || hasActiveProgressStep),
-                "ProgressSteps" => history ? progressSteps : progressSteps.Where(item => item.Step.IsActive).ToArray(),
-                "HasLegacyProgressHistory" => hasLegacyProgressHistory,
+                "HistoryIcon" => history ? "icon:chevron-down" : "icon:chevron-right",
+                "HistoryLabel" => HistoryLabel(progressSteps, message.ToolActivities),
+                "HasProgressSteps" => history && progressSteps.Length > 0,
+                "ProgressSteps" => history ? progressSteps : Array.Empty<ProgressStepItem>(),
+                "HasLegacyProgressHistory" => history && legacyHistory,
                 "ProgressHistory" => message.ProgressHistory ?? string.Empty,
                 "HasLiveStage" => hasLiveStage,
                 "HasStandaloneLiveStage" => hasStandaloneLiveStage,
@@ -295,13 +286,8 @@ internal sealed class ChatTranscriptBindings :
                 "Attachments" => OtherAttachments(message),
                 "HasCitations" => message.Citations.Count > 0,
                 "Citations" => message.Citations,
-                "HasTools" => hasTools,
+                "ActivityExpanded" => history && hasTools,
                 "ToolActivities" => message.ToolActivities,
-                "ActivityExpanded" => activityExpanded,
-                "ActivityToggleLabel" => activityExpanded ? "Hide activity" : "Show activity",
-                "ActivityIcon" => activityExpanded ? "icon:chevron-up" : "icon:chevron-down",
-                "ActivityOutcome" => activityOutcome,
-                "ActivityAccessibleName" => (activityExpanded ? "Hide activity: " : "Show activity: ") + activityOutcome,
                 "ShowCopy" => message.ShowCopy,
                 "CanCopy" => message.CanCopy,
                 "ShowEdit" => message.ShowEdit,
@@ -350,13 +336,13 @@ internal sealed class ChatTranscriptBindings :
                 "Icon" => step.Icon,
                 "HasIconSource" => iconSource.Length > 0,
                 "IconSource" => iconSource,
-                "Title" => step.Title,
+                "Title" => StepTitle(step),
                 "HasDetail" => hasDetail,
                 "CanToggle" => canToggle,
                 "Detail" => step.Detail,
                 "Expanded" => expanded,
                 "ChevronIcon" => expanded ? "icon:chevron-down" : "icon:chevron-right",
-                "AccessibleName" => (expanded ? "Collapse " : "Expand ") + step.Title,
+                "AccessibleName" => (expanded ? "Collapse " : "Expand ") + StepTitle(step),
                 _ => null
             };
             return value is not null;
@@ -421,7 +407,7 @@ internal sealed class ChatTranscriptBindings :
     public bool? IsActionAvailable(string command)
     {
         if (command is CancelDelete or ConfirmDelete) return !_retired && _deleteReview is not null;
-        if (command is ToggleHistory or ToggleProgressStepCommand or ToggleOutputCommand or ToggleActivityCommand or ReviewDelete || ActionCommands.ContainsKey(command))
+        if (command is ToggleHistory or ToggleProgressStepCommand or ToggleOutputCommand or ReviewDelete || ActionCommands.ContainsKey(command))
             return !_retired;
         return null;
     }
@@ -442,7 +428,8 @@ internal sealed class ChatTranscriptBindings :
         if (command == ToggleHistory)
         {
             if (parameter is not IChatTranscriptRow source || !_messages.TryGetValue(source, out var current) ||
-                current.ProgressSteps.Count == 0) return ValueTask.CompletedTask;
+                current.ProgressSteps.Count == 0 && current.ToolActivities.Count == 0 &&
+                string.IsNullOrWhiteSpace(current.ProgressHistory)) return ValueTask.CompletedTask;
             var key = (current.Id, current.ScopeKey);
             if (!_history.Add(key)) _history.Remove(key);
             NotifyAll();
@@ -497,16 +484,6 @@ internal sealed class ChatTranscriptBindings :
         if (parameter is not Guid messageId || !_byId.TryGetValue(messageId, out var message))
             return ValueTask.CompletedTask;
 
-        if (command == ToggleActivityCommand)
-        {
-            if (message.ToolActivities.Count == 0) return ValueTask.CompletedTask;
-            if (!_activityDisclosures.TryGetValue(messageId, out var state))
-                _activityDisclosures[messageId] = state = new DisclosureState();
-            state.UserExpanded = !state.Expanded(message.ToolActivities.Count);
-            NotifyAll();
-            return ValueTask.CompletedTask;
-        }
-
         if (!ActionCommands.TryGetValue(command, out var action) || !IsAllowed(message, action))
             return ValueTask.CompletedTask;
 
@@ -533,6 +510,20 @@ internal sealed class ChatTranscriptBindings :
             return message.Attachments;
         return message.Attachments.Where(file => !message.InlineChips.Any(item =>
             item.Position.Kind == "attachment" && item.Position.Id == file.Id)).ToArray();
+    }
+
+    private string StepTitle(ChatTranscriptProgressStep step) =>
+        !_diagnostics && step.Milliseconds is < 1000 && step.Title.EndsWith(" · 0s", StringComparison.Ordinal)
+            ? step.Title[..^5] : step.Title;
+
+    private string HistoryLabel(ProgressStepItem[] steps, IReadOnlyList<ChatTranscriptToolActivity> tools)
+    {
+        var active = Array.FindLast(steps, row => row.Step.IsActive);
+        var result = active is not null ? StepTitle(active.Step) :
+            steps.Any(row => !row.Step.Succeeded) ? "Review failed activity" : "Activity";
+        if (tools.Count != 0) return result + " · " + FormatActivityOutcome(tools);
+        if (active is not null || steps.Length == 0) return result;
+        return result + (steps.Length == 1 ? " · 1 step" : $" · {steps.Length} steps");
     }
 
     private static string FormatActivityOutcome(IReadOnlyList<ChatTranscriptToolActivity> activities)
