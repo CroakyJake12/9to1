@@ -524,10 +524,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-group" or "composer.emoji-insert" => _source.HasFormatting,
             "composer.settings" or "composer.permissions" => _source.HasSettings,
             "composer.toggle-permissions" => HasCurrentOptions,
-            "composer.tool-scope" => HasCurrentOptions && HasApprovalMenu,
-            "composer.review-grants" => CanManageGrants,
-            "composer.forget-chat-grants" or "composer.forget-profile-grants" => CanManageGrants && _reviewGrants,
-            "composer.set-approval-policy" => CanSetApproval,
+            "composer.tool-scope" => HasCurrentOptions && HasApprovalMenu && !_reviewGrants,
+            "composer.review-grants" => CanManageGrants && !_reviewGrants,
+            "composer.back-to-permissions" => HasApprovalMenu && _reviewGrants,
+            "composer.forget-chat-grants" or "composer.forget-profile-grants" =>
+                CanManageGrants && _reviewGrants && _approvalCounts is not null && _confirmation is null,
+            "composer.cancel-clear" or "composer.confirm-clear" => CanManageGrants && _reviewGrants && _confirmation.HasValue,
+            "composer.set-approval-policy" => CanSetApproval && !_reviewGrants,
             "composer.temporary" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true,
             "composer.compact-context" => CanCompactNow,
             "composer.compaction-settings" => CanOpenCompactionSettings,
@@ -605,21 +608,27 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return _settingsOpen ? CancelOptions() : OpenOptionsAsync(token: cancellationToken);
             case "composer.permissions" when _source.HasSettings:
                 return OpenPermissionsAsync();
-            case "composer.tool-scope" when HasCurrentOptions && HasApprovalMenu:
+            case "composer.tool-scope" when HasCurrentOptions && HasApprovalMenu && !_reviewGrants:
                 ResetGrantReview();
                 OptionsOpenedFromPermissions = false;
                 _permissionsExpanded = true;
                 Refresh();
                 return ValueTask.CompletedTask;
-            case "composer.review-grants" when CanManageGrants:
-                if (_reviewGrants) ResetGrantReview();
-                else _reviewGrants = true;
-                Refresh();
+            case "composer.review-grants":
+                return ReviewGrantsAsync(SavedApprovalAction.Inspect);
+            case "composer.back-to-permissions" when HasApprovalMenu && _reviewGrants:
+                ResetGrantReview();
+                RefreshOptionsPage();
                 return ValueTask.CompletedTask;
-            case "composer.forget-chat-grants":
-                return ForgetApprovalsAsync(false);
-            case "composer.forget-profile-grants":
-                return ForgetApprovalsAsync(true);
+            case "composer.forget-chat-grants" or "composer.forget-profile-grants":
+                if (_confirmation is null) PrepareGrantClear(command == "composer.forget-chat-grants"
+                    ? SavedApprovalAction.ClearChat : SavedApprovalAction.ClearProfile);
+                return ValueTask.CompletedTask;
+            case "composer.cancel-clear":
+                if (_confirmation.HasValue) PrepareGrantClear(null);
+                return ValueTask.CompletedTask;
+            case "composer.confirm-clear":
+                return _confirmation is { } requested ? ReviewGrantsAsync(requested) : ValueTask.CompletedTask;
             case "composer.register-open":
                 return InspectRegisterAsync(cancellationToken);
             case "composer.register-select":
@@ -630,7 +639,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 _permissionsExpanded = !_permissionsExpanded;
                 Refresh();
                 return ValueTask.CompletedTask;
-            case "composer.set-approval-policy" when CanSetApproval && parameter is string approvalLevel &&
+            case "composer.set-approval-policy" when CanSetApproval && !_reviewGrants && parameter is string approvalLevel &&
                 Enum.TryParse<ConversationApprovalLevel>(approvalLevel, out var selectedApproval) && Enum.IsDefined(selectedApproval) &&
                 approvalLevel == selectedApproval.ToString():
                 return SetApprovalPolicyAsync(selectedApproval);
@@ -1527,16 +1536,16 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             e.Handled = true;
             _bindings.DismissOptions(restoreFocus: true);
         }
-        // The clicked row is removed when the register changes pages. Keep Escape,
+        // The clicked row may be removed when options change pages. Keep Escape,
         // Tab and typing in the retained popup instead of falling back to the draft.
-        long registerFocus = 0;
-        void OnRegisterPageChanged()
+        long optionsFocus = 0;
+        void OnOptionsPageChanged()
         {
-            var version = ++registerFocus;
+            var version = ++optionsFocus;
             var focused = TopLevel.GetTopLevel(panel)?.FocusManager?.GetFocusedElement();
             Dispatcher.UIThread.Post(() =>
             {
-                if (version != registerFocus || _closing || !ReferenceEquals(_optionsPopup, popup) || !popup.IsOpen ||
+                if (version != optionsFocus || _closing || !ReferenceEquals(_optionsPopup, popup) || !popup.IsOpen ||
                     _bindings.OptionsGeneration != openingGeneration || owner is Window { IsActive: false } ||
                     !Equals(_bindings.Source.ActionIdentity, openingContext)) return;
                 var now = TopLevel.GetTopLevel(panel)?.FocusManager?.GetFocusedElement();
@@ -1546,8 +1555,8 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
                     .Where(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
                 Control? next = controls.OfType<TextBox>().FirstOrDefault(c =>
                     AutomationProperties.GetAutomationId(c) == "register-filter");
-                next ??= controls.OfType<Button>().FirstOrDefault(c =>
-                    AutomationProperties.GetAutomationId(c) == "options-permissions-toggle");
+                foreach (var target in new[] { "approval-cancel-clear", "approval-back", "approval-manage", "options-permissions-toggle" })
+                    next ??= controls.OfType<Button>().FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == target);
                 next?.Focus(NavigationMethod.Unspecified);
             }, DispatcherPriority.Input);
         }
@@ -1601,7 +1610,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             popup.Closed -= OnClosed;
             owner.SizeChanged -= OnOwnerSizeChanged;
             panel.KeyDown -= OnKeyDown;
-            _bindings.RegisterPageChanged -= OnRegisterPageChanged;
+            _bindings.OptionsPageChanged -= OnOptionsPageChanged;
             foreach (var choice in presentationChoices) choice.Click -= OnPresentationChoiceClick;
             if (presentationMenu is not null) presentationMenu.Closed -= OnPresentationMenuClosed;
             if (presentation is not null) presentation.PropertyChanged -= OnPresentationMenuTransition;
@@ -1655,7 +1664,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             popup.Child = panel;
             popup.Closed += OnClosed;
             panel.KeyDown += OnKeyDown;
-            _bindings.RegisterPageChanged += OnRegisterPageChanged;
+            _bindings.OptionsPageChanged += OnOptionsPageChanged;
             owner.SizeChanged += OnOwnerSizeChanged;
             popup.Open();
             panel.UpdateLayout();

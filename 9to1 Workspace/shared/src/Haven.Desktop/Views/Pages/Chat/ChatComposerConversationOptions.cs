@@ -23,8 +23,8 @@ public interface IChatComposerConversationActions
     /// <summary>Observe the existing context owner before a new popup session; never starts inference.</summary>
     ValueTask RefreshAsync() => ValueTask.CompletedTask;
     bool SupportsSavedApprovals => false;
-    ValueTask ForgetApprovals(ConversationApprovalSnapshot expected, bool profile) =>
-        ValueTask.FromException(new NotSupportedException("This conversation cannot manage stored approvals."));
+    ValueTask<SavedApprovalCounts?> ManageApprovals(ConversationApprovalSnapshot expected, SavedApprovalAction action) =>
+        ValueTask.FromResult<SavedApprovalCounts?>(null);
     ValueTask SetTemporary(bool temporary);
     ValueTask CompactContext();
     ValueTask SetApprovalPolicy(ConversationApprovalSnapshot expected, ConversationApprovalLevel level) =>
@@ -51,46 +51,77 @@ public sealed partial class ChatComposerBindings
         _optionsConversationOwner?.Current is { CanChangeApprovalPolicy: true, ApprovalPolicy: { } current } &&
         _openingApproval is not null && current == _openingApproval;
 
+    internal event Action? OptionsPageChanged;
+    private void RefreshOptionsPage()
+    {
+        Refresh();
+        if (_settingsOpen) OptionsPageChanged?.Invoke();
+    }
+
     private bool _reviewGrants;
-    private bool? _confirmProfile;
-    private string _grantNotice = string.Empty;
+    private SavedApprovalAction? _confirmation;
+    private SavedApprovalCounts? _approvalCounts;
+    private string _grantNotice = "";
     private bool CanManageGrants => HasApprovalMenu && CanSetApproval && !_source.IsSending &&
         _openingApproval is { SessionOnly: false } && _optionsConversationOwner?.SupportsSavedApprovals == true;
 
     private void ResetGrantReview()
     {
         _reviewGrants = false;
-        _confirmProfile = null;
-        _grantNotice = string.Empty;
+        _confirmation = null;
+        _approvalCounts = null;
+        _grantNotice = "";
     }
 
-    private async ValueTask ForgetApprovalsAsync(bool profile)
+    private async ValueTask ReviewGrantsAsync(SavedApprovalAction action)
     {
-        if (!CanManageGrants || !_reviewGrants || _optionsConversationOwner is not { } owner ||
-            _openingApproval is not { } expected) return;
-        if (_confirmProfile != profile)
-        {
-            _confirmProfile = profile;
-            _grantNotice = profile ? "This clears Always Allow choices across this profile. Press again to confirm." :
-                "This clears thread approvals on all branches of this chat. Press again to confirm.";
-            Refresh();
-            return;
-        }
+        if (!CanManageGrants || _optionsConversationOwner is not { } owner || _openingApproval is not { } expected ||
+            (action == SavedApprovalAction.Inspect ? _reviewGrants :
+                !_reviewGrants || _confirmation != action || _approvalCounts is null)) return;
         var generation = _optionsGeneration;
         var operation = Interlocked.Increment(ref _conversationOptionGeneration);
         if (Interlocked.CompareExchange(ref _activeConversationOption, operation, 0) != 0) return;
+        _reviewGrants = true;
+        _confirmation = null;
+        _approvalCounts = null;
+        _grantNotice = action == SavedApprovalAction.Inspect ? "Checking saved approvals…" : "Clearing saved approvals…";
         try
         {
-            _confirmProfile = null;
-            await owner.ForgetApprovals(expected, profile);
-            if (generation == _optionsGeneration && ReferenceEquals(owner, _optionsConversationOwner))
-                _grantNotice = profile ? "Profile-wide approvals cleared." : "Chat approvals cleared.";
+            Refresh();
+            var result = await owner.ManageApprovals(expected, action);
+            if (generation != _optionsGeneration || !ReferenceEquals(owner, _optionsConversationOwner) ||
+                !_reviewGrants || _openingApproval != expected) return;
+            _approvalCounts = result;
+            _grantNotice = result is null ? "The chat changed. Reopen permissions to check the current choices." :
+                action switch
+                {
+                    SavedApprovalAction.ClearProfile => "Profile-wide approvals cleared.",
+                    SavedApprovalAction.ClearChat => "Chat approvals cleared.",
+                    _ => "Clearing choices leaves your permission mode unchanged."
+                };
         }
         finally
         {
             Interlocked.CompareExchange(ref _activeConversationOption, 0, operation);
-            if (generation == _optionsGeneration) RefreshSource();
+            if (generation == _optionsGeneration)
+            {
+                RefreshSource();
+                if (_reviewGrants && _settingsOpen) OptionsPageChanged?.Invoke();
+            }
         }
+    }
+
+    private void PrepareGrantClear(SavedApprovalAction? action)
+    {
+        if (!CanManageGrants || !_reviewGrants || _approvalCounts is null) return;
+        _confirmation = action;
+        _grantNotice = action switch
+        {
+            SavedApprovalAction.ClearChat => "Clear thread approvals on all branches of this chat? Profile-wide choices will stay.",
+            SavedApprovalAction.ClearProfile => "Clear Always Allow choices across this profile? Thread approvals will stay.",
+            _ => "Clearing choices leaves your permission mode unchanged."
+        };
+        RefreshOptionsPage();
     }
 
     private static readonly ConversationApprovalLevel[] ApprovalLevels = Enum.GetValues<ConversationApprovalLevel>();
@@ -127,10 +158,16 @@ public sealed partial class ChatComposerBindings
         switch (path)
         {
             case "Composer.CanManageGrants": value = CanManageGrants; return true;
-            case "Composer.ReviewingGrants": value = _reviewGrants; return true;
-            case "Composer.ReviewGrantsLabel": value = _reviewGrants ? "Hide saved approval controls" : "Manage saved approvals"; return true;
-            case "Composer.ForgetChatLabel": value = _confirmProfile == false ? "Confirm clear for this chat" : "Clear thread approvals in this chat"; return true;
-            case "Composer.ForgetProfileLabel": value = _confirmProfile == true ? "Confirm clear for this profile" : "Clear Always Allow choices"; return true;
+            case "Composer.ReviewingGrants": value = HasApprovalMenu && _reviewGrants; return true;
+            case "Composer.GrantSummary":
+                value = _approvalCounts is { } counts
+                    ? $"Thread approvals in this chat · {counts.Chat:N0}{Environment.NewLine}Always Allow in this profile · {counts.Profile:N0}" : "";
+                return true;
+            case "Composer.GrantChoices": value = _confirmation is null && _approvalCounts is not null; return true;
+            case "Composer.GrantConfirming": value = _confirmation.HasValue; return true;
+            case "Composer.GrantConfirmLabel":
+                value = _confirmation == SavedApprovalAction.ClearProfile ? "Clear for this profile" : "Clear for this chat";
+                return true;
             case "Composer.GrantNotice": value = _grantNotice; return true;
             case "Composer.PermissionsExpanded": value = _permissionsExpanded; return true;
             case "Composer.ScopeFieldsVisible": value = _permissionsExpanded && !RegisterVisible; return true;
@@ -151,14 +188,14 @@ public sealed partial class ChatComposerBindings
                         : "Visual replies are available in Single Model."
                     : "Applies to future responses in this chat.";
                 return true;
-            case "Composer.ShowApprovalMenu": value = HasApprovalMenu; return true;
+            case "Composer.ShowApprovalMenu": value = HasApprovalMenu && !_reviewGrants; return true;
             case "Composer.ShowConversationOptions": value = !HasApprovalMenu; return true;
             // Both views share the original staged choices and save action.
             // Back only changes what is shown, never the opening receipt.
             case "Composer.ShowPermissionFooter":
                 value = !HasApprovalMenu && !RegisterVisible && (_permissionsExpanded || PendingOptions || _optionsSaveProblem is not null); return true;
             case "Composer.OptionsTitle":
-                value = HasApprovalMenu ? "Permissions" : RegisterVisible ? "9to1 Tool Register" :
+                value = HasApprovalMenu ? (_reviewGrants ? "Saved approvals" : "Permissions") : RegisterVisible ? "9to1 Tool Register" :
                     _permissionsExpanded ? "Tool availability" : "Options";
                 return true;
             case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 390d : 400d; return true;

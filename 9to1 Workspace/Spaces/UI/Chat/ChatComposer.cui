@@ -499,14 +499,28 @@
             </Button>
           </Repeat>
           <Text Text="{Binding Composer.ApprovalStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="8 6" />
-          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Composer.CanManageGrants}">
-            <Button action="composer.review-grants" Content="{Binding Composer.ReviewGrantsLabel}" MinHeight="36" Padding="8 4"
-                    accessible-name="Manage saved approvals" />
-            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Composer.ReviewingGrants}">
-              <Text Text="Clear past choices for future calls. The permission mode stays the same." FontSize="12" TextWrapping="Wrap" />
-              <Button action="composer.forget-chat-grants" Content="{Binding Composer.ForgetChatLabel}" MinHeight="38" Padding="8 4" />
-              <Button action="composer.forget-profile-grants" Content="{Binding Composer.ForgetProfileLabel}" MinHeight="38" Padding="8 4" />
-              <Text Text="{Binding Composer.GrantNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Button id="approval-manage" Action="composer.review-grants" Content="Manage saved approvals"
+                  IsVisible="{Binding Composer.CanManageGrants}" MinHeight="36" Padding="8 4" />
+        </Container>
+        <Container id="approval-saved" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"
+                   IsVisible="{Binding Composer.ReviewingGrants}" VerticalScrolling="True" HorizontalScrolling="False">
+          <Button id="approval-back" Action="composer.back-to-permissions" Content="‹ Permissions"
+                  HorizontalContentAlignment="Left" AccessibleName="Back to permissions" MinHeight="40" />
+          <Text Text="{Binding Composer.GrantSummary}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+          <Container Type="Vertical Stack" IsVisible="{Binding Composer.GrantChoices}" CellGap="8">
+            <Button Action="composer.forget-chat-grants" Content="Clear thread approvals in this chat" MinHeight="40" />
+            <Button Action="composer.forget-profile-grants" Content="Clear Always Allow choices" MinHeight="40" />
+            <!-- Keep both choices away from the final confirmation's pointer position. -->
+            <Text Text="You can also clear pending saves, even when there are no stored approvals."
+                  FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+          <Text Text="{Binding Composer.GrantNotice}" FontSize="13" TextWrapping="Wrap" Role="status" />
+          <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Composer.GrantConfirming}">
+            <Text Text="Tools already running can finish. Their earlier approvals won’t be saved for future calls."
+                  FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Container Type="Wrap" CellGap="8" HorizontalAlignment="Right">
+              <Button id="approval-cancel-clear" Action="composer.cancel-clear" Content="Cancel" MinHeight="42" />
+              <Button Action="composer.confirm-clear" Content="{Binding Composer.GrantConfirmLabel}" MinHeight="42" />
             </Container>
           </Container>
         </Container>

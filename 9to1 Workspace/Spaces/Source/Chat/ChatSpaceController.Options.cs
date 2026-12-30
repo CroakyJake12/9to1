@@ -30,6 +30,12 @@ public sealed class ChatBranchOptionsOwner(IConversationRepository conversations
         return actor;
     }
 
+    public async Task<ConversationOptionsOwner> ReadApprovalOwnerAsync(ChatBranchOptions original, CancellationToken token)
+    {
+        await DemandCurrentAsync(original, token).ConfigureAwait(false);
+        return ConversationOptionsOwner.From(actor);
+    }
+
     public async Task DemandCurrentAsync(ChatBranchOptions original, CancellationToken token)
     {
         await DemandActorAsync(original, token).ConfigureAwait(false);

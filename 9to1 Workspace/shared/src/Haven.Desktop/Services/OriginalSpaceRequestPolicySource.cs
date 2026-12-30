@@ -15,7 +15,10 @@ internal sealed partial class OriginalSpaceRequestPolicySource(IServiceProvider 
     private sealed record Authority(AuthenticatedResourceActor Actor, SettingsStoreIdentity Store,
         VerifiedResourceStoreOwnership Ownership, long ServicesRevision);
     private sealed record Input(OriginalSpaceRequestPolicySource Owner, Owners Owners, Authority Authority,
-        Guid ConversationId, Guid SpaceId, OriginalSpacePolicySnapshot Snapshot, ContextCustody? Context) : IOriginalSpaceRequestPolicyInput;
+        Guid ConversationId, Guid SpaceId, OriginalSpacePolicySnapshot Snapshot, ContextCustody? Context) : IOriginalSpaceRequestPolicyInput
+    {
+        public ConversationOptionsOwner ApprovalOwner => ConversationOptionsOwner.From(Authority.Actor);
+    }
 
     private Owners CurrentOwners()
     {

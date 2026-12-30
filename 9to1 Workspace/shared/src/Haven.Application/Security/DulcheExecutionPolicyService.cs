@@ -12,14 +12,50 @@ public enum DulchePolicyVerdictKind { Allow, RequireUserGate, Deny }
 public sealed record DulcheExecutionPolicyDecision(DulchePolicyVerdictKind Verdict, DulcheCommandRiskLevel Risk,
     DulcheExecutionProviderKind Provider, string Reason, string Scope, string Operation, bool CanRemember)
 {
-    internal bool FromSavedGrant { get; init; }
+    internal DulcheGrantScope? PrincipalScope { get; init; }
+    internal DulcheGrantObservation? Observed { get; init; }
+    internal bool FromSavedGrant => Verdict == DulchePolicyVerdictKind.Allow && Observed?.Granted == true;
 }
+
+/// <summary>The authenticated Home principal is stable across restarts. Raw identity,
+/// arguments and per-session authentication revisions never enter the grant key.</summary>
+public sealed class DulcheGrantScope
+{
+    internal DulcheGrantScope(ConversationOptionsOwner owner, ConversationApprovalSnapshot policy, Guid branch)
+    {
+        owner.Validate();
+        if (policy.SessionOnly || policy.ConversationId == Guid.Empty || policy.Revision < 0)
+            throw new InvalidOperationException("A saved approval needs the original conversation.");
+        var digest = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(owner)));
+        Profile = $"v2/{digest}/profile";
+        Conversation = $"v2/{digest}/chat/{policy.ConversationId:N}";
+        Thread = branch == Guid.Empty ? null : FormattableString.Invariant($"{Conversation}/{branch:N}/{policy.Revision}");
+        Policy = policy;
+    }
+
+    public string Profile { get; }
+    public string Conversation { get; }
+    public string? Thread { get; }
+    public ConversationApprovalSnapshot Policy { get; }
+}
+
+public sealed record DulcheGrantObservation(bool Profile, bool Thread, long ProfileRevision, long ChatRevision)
+{
+    public bool Granted => Profile || Thread;
+    internal bool StillGranted(DulcheGrantObservation current) =>
+        Profile && current.Profile && ProfileRevision == current.ProfileRevision ||
+        Thread && current.Thread && ChatRevision == current.ChatRevision;
+}
+
+public enum SavedApprovalAction { Inspect, ClearChat, ClearProfile }
+public sealed record SavedApprovalCounts(long Chat, long Profile);
 
 public interface IDulcheGrantStore
 {
-    Task<bool> ContainsAsync(string scope, string operation, CancellationToken token);
-    Task RememberAsync(string scope, string operation, string tool, ConversationApprovalSnapshot expected, CancellationToken token);
-    Task RevokeAsync(Guid conversation, bool profile, CancellationToken token);
+    Task<SavedApprovalCounts> ReadCountsAsync(DulcheGrantScope scope, CancellationToken token);
+    Task<DulcheGrantObservation> ObserveAsync(DulcheGrantScope scope, string operation, CancellationToken token);
+    Task RememberAsync(DulcheGrantScope scope, bool profile, long revision, string operation, string tool, CancellationToken token);
+    Task RevokeAsync(DulcheGrantScope scope, bool profile, CancellationToken token);
 }
 
 /// <summary>One policy owner for native and nested requests. A grant changes the frequency
@@ -31,8 +67,9 @@ public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStor
 
     internal async Task ValidateSavedGrantAsync(DulcheExecutionPolicyDecision decision, CancellationToken token)
     {
-        if (decision.FromSavedGrant && (_grants is null ||
-            !await _grants.ContainsAsync(decision.Scope, decision.Operation, token).ConfigureAwait(false)))
+        if (decision.FromSavedGrant && (_grants is null || decision.PrincipalScope is not { } scope ||
+            decision.Observed is not { } before ||
+            !before.StillGranted(await _grants.ObserveAsync(scope, decision.Operation, token).ConfigureAwait(false))))
             throw new InvalidOperationException("The saved approval was cleared. Request permission again.");
     }
 
@@ -89,29 +126,38 @@ public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStor
     }
 
     public async Task<DulcheExecutionPolicyDecision> EvaluateAsync(ConversationApprovalSnapshot policy,
-        Guid branch, ToolRuntimeKind runtime, OllamaToolCall call, bool requireOnce, CancellationToken token)
+        Guid branch, ToolRuntimeKind runtime, OllamaToolCall call, bool requireOnce, CancellationToken token,
+        ConversationOptionsOwner? owner = null)
     {
         token.ThrowIfCancellationRequested();
         var provider = Provider(runtime, call.Name);
         var risk = Classify(runtime, call);
-        var scope = $"{policy.ConversationId:N}/{branch:N}/{policy.Revision}";
+        var principal = owner is not null && !policy.SessionOnly && branch != Guid.Empty
+            ? new DulcheGrantScope(owner, policy, branch) : null;
+        var scope = principal?.Thread ?? "one-time";
         // Do not persist raw arguments or include a transient provider call ID in a future grant.
         var operation = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             provider, runtime, call.Name, args = call.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
         })));
-        var reusable = _grants is not null && !policy.SessionOnly && branch != Guid.Empty &&
-            !requireOnce && risk != DulcheCommandRiskLevel.Dangerous && provider != DulcheExecutionProviderKind.ExternalMcp;
+        DulcheGrantObservation? observed = null;
         DulcheExecutionPolicyDecision Allow(string basis) => new(DulchePolicyVerdictKind.Allow, risk, provider, basis, scope, operation, false);
-        DulcheExecutionPolicyDecision Ask(string basis) => new(DulchePolicyVerdictKind.RequireUserGate, risk, provider, basis, scope, operation, reusable);
+        DulcheExecutionPolicyDecision Ask(string basis) =>
+            new(DulchePolicyVerdictKind.RequireUserGate, risk, provider, basis, scope, operation, observed is not null)
+            { PrincipalScope = principal, Observed = observed };
         if (policy.Level == ConversationApprovalLevel.BlockAllActions || !Enum.IsDefined(policy.Level) || RuntimeSafetyState.IsSafeMode)
             return new(DulchePolicyVerdictKind.Deny, risk, provider, "This conversation blocks actions.", scope, operation, false);
         if (requireOnce) return Ask("This action requires a separate, one-time decision.");
         if (!NeedsReview(policy.Level, risk, call.Name))
             return Allow(ConversationApprovalPolicyService.Label(policy.Level));
         if (risk == DulcheCommandRiskLevel.Dangerous) return Ask("This action may be destructive.");
-        if (reusable && await _grants!.ContainsAsync(scope, operation, token).ConfigureAwait(false))
-            return Allow("Saved approval for this exact tool and arguments") with { FromSavedGrant = true };
+        if (principal is not null && _grants is not null && provider != DulcheExecutionProviderKind.ExternalMcp)
+        {
+            observed = await _grants.ObserveAsync(principal, operation, token).ConfigureAwait(false);
+            if (observed.Granted)
+                return Allow("Saved approval for this exact tool and arguments") with
+                    { PrincipalScope = principal, Observed = observed };
+        }
         return Ask(policy.Level switch
         {
             ConversationApprovalLevel.AlwaysAsk => "Always Ask",
@@ -120,13 +166,23 @@ public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStor
         });
     }
 
-    public Task RememberAsync(DulcheExecutionPolicyDecision decision, ConversationApprovalSnapshot snapshot,
+    internal Task RememberAsync(DulcheExecutionPolicyDecision decision, ConversationApprovalSnapshot snapshot,
         string tool, bool profile, CancellationToken token) =>
-        decision.CanRemember && _grants is not null
-            ? _grants.RememberAsync(profile ? "profile" : decision.Scope, decision.Operation, tool, snapshot, token)
+        decision is { Verdict: DulchePolicyVerdictKind.RequireUserGate, CanRemember: true,
+            PrincipalScope: { Thread: not null } scope, Observed: { Granted: false } observed } &&
+        scope.Policy == snapshot && _grants is not null
+            ? _grants.RememberAsync(scope, profile, profile ? observed.ProfileRevision : observed.ChatRevision,
+                decision.Operation, tool, token)
             : throw new InvalidOperationException("This approval cannot be reused.");
 
-    public Task RevokeAsync(Guid conversation, bool profile, CancellationToken token) =>
-        _grants?.RevokeAsync(conversation, profile, token)
-            ?? throw new InvalidOperationException("This profile cannot manage saved approvals.");
+    internal async Task<SavedApprovalCounts> ManageAsync(ConversationOptionsOwner owner, ConversationApprovalSnapshot expected,
+        SavedApprovalAction action, CancellationToken token)
+    {
+        if (_grants is null || !Enum.IsDefined(action))
+            throw new InvalidOperationException("This profile cannot manage saved approvals.");
+        var scope = new DulcheGrantScope(owner, expected, Guid.Empty);
+        if (action is SavedApprovalAction.ClearChat or SavedApprovalAction.ClearProfile)
+            await _grants.RevokeAsync(scope, action == SavedApprovalAction.ClearProfile, token).ConfigureAwait(false);
+        return await _grants.ReadCountsAsync(scope, token).ConfigureAwait(false);
+    }
 }

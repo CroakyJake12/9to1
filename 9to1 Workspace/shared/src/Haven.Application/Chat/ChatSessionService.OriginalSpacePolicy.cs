@@ -20,6 +20,7 @@ public sealed partial class ChatSessionService
         ChatOrdinaryOriginalInvocation? ordinary, TaskRunInvocationCustody? canonical, Action<Action> acquire, Action<Task> retain)
     {
         internal OriginalSpacePolicySnapshot Snapshot { get; } = snapshot;
+        internal ConversationOptionsOwner? ApprovalOwner { get; } = input.ApprovalOwner;
         internal Action<Action> Acquire => acquire;
         internal async Task ValidateAsync(CancellationToken token)
         {

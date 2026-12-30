@@ -177,7 +177,12 @@ public sealed class OriginalSpaceCapturedContext
     private static SpaceRequestPolicyBlockedException Refuse(string code, string message) => new(code, message);
 }
 
-public interface IOriginalSpaceRequestPolicyInput { }
+public interface IOriginalSpaceRequestPolicyInput
+{
+    // Only the actual bound Space source can identify a durable approval owner.
+    // Other hosts can still ask for the pending call without saving a grant.
+    ConversationOptionsOwner? ApprovalOwner => null;
+}
 
 /// <summary>The actual trusted Home/Spaces source issues its own live input. Callbacks are
 /// original lifetime custody, not authority supplied by a model or serialized request.</summary>

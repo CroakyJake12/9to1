@@ -199,7 +199,7 @@ public sealed partial class ChatSessionService
             execution.Update(ChatExecutionStage.WaitingForApproval);
             Turn.Progress.Report(ChatStreamEvent.PermissionRequired(replyId, prompt));
             return true;
-        }, Branch, Turn.Coordination.BranchId, Input, validate, ApprovalGate, deadline);
+        }, Branch, Turn.Coordination.BranchId, Input, validate, policy?.ApprovalOwner, ApprovalGate, deadline);
 
         // A participant can answer the user and separately execute an approved
         // assignment. A coordinator message ID is only unique within this turn.

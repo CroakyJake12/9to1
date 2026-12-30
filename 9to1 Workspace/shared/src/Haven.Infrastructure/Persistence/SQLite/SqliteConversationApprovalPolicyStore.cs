@@ -66,37 +66,81 @@ public sealed class SqliteConversationApprovalPolicyStore(ISqliteConnectionFacto
                 scope TEXT NOT NULL, operation TEXT NOT NULL, tool TEXT NOT NULL, granted_at TEXT NOT NULL,
                 PRIMARY KEY (scope, operation)
             ) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS dulche_grant_revisions (
+                scope TEXT PRIMARY KEY NOT NULL,
+                revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision > 0)
+            ) WITHOUT ROWID;
             """;
         await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
     }
 
-    public async Task<bool> ContainsAsync(string scope, string operation, CancellationToken token)
+    // The management view reads counts only. Do not create a table on
+    // inspection or disclose the names or arguments of earlier actions.
+    public async Task<SavedApprovalCounts> ReadCountsAsync(DulcheGrantScope scope, CancellationToken token)
     {
+        await using var db = await factory.OpenAsync(token).ConfigureAwait(false);
+        await using var check = db.CreateCommand();
+        check.CommandText = "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='dulche_tool_grants'";
+        if (await check.ExecuteScalarAsync(token).ConfigureAwait(false) is null) return new(0, 0);
+        check.CommandText = """
+            SELECT (SELECT COUNT(*) FROM dulche_tool_grants WHERE substr(scope,1,length($prefix))=$prefix),
+                   (SELECT COUNT(*) FROM dulche_tool_grants WHERE scope=$profile);
+            """;
+        check.Parameters.AddWithValue("$prefix", scope.Conversation + "/");
+        check.Parameters.AddWithValue("$profile", scope.Profile);
+        await using var counts = await check.ExecuteReaderAsync(token).ConfigureAwait(false);
+        if (!await counts.ReadAsync(token).ConfigureAwait(false))
+            throw new InvalidOperationException("The saved approvals could not be counted.");
+        return new(counts.GetInt64(0), counts.GetInt64(1));
+    }
+
+    // Pre-v2 grants have no authenticated principal. Keep them intact for
+    // recovery, but never reinterpret them as belonging to the current user.
+    public async Task<DulcheGrantObservation> ObserveAsync(DulcheGrantScope scope, string operation, CancellationToken token)
+    {
+        if (scope.Thread is not { } thread) throw new InvalidOperationException("The original branch is required.");
         await using var db = await factory.OpenAsync(token).ConfigureAwait(false);
         await EnsureGrantsAsync(db, token).ConfigureAwait(false);
         await using var check = db.CreateCommand();
-        check.CommandText = "SELECT 1 FROM dulche_tool_grants WHERE scope IN ('profile',$scope) AND operation=$op LIMIT 1";
-        check.Parameters.AddWithValue("$scope", scope);
+        check.CommandText = """
+            SELECT EXISTS(SELECT 1 FROM dulche_tool_grants WHERE scope=$profile AND operation=$op),
+                   EXISTS(SELECT 1 FROM dulche_tool_grants WHERE scope=$thread AND operation=$op),
+                   COALESCE((SELECT revision FROM dulche_grant_revisions WHERE scope=$profile),0),
+                   COALESCE((SELECT revision FROM dulche_grant_revisions WHERE scope=$chat),0);
+            """;
+        check.Parameters.AddWithValue("$profile", scope.Profile);
+        check.Parameters.AddWithValue("$thread", thread);
+        check.Parameters.AddWithValue("$chat", scope.Conversation);
         check.Parameters.AddWithValue("$op", operation);
-        return await check.ExecuteScalarAsync(token).ConfigureAwait(false) is not null;
+        await using var reader = await check.ExecuteReaderAsync(token).ConfigureAwait(false);
+        if (!await reader.ReadAsync(token).ConfigureAwait(false))
+            throw new InvalidOperationException("Reopen this chat to check saved approvals.");
+        return new(reader.GetBoolean(0), reader.GetBoolean(1), reader.GetInt64(2), reader.GetInt64(3));
     }
 
-    public async Task RememberAsync(string scope, string operation, string tool, ConversationApprovalSnapshot expected, CancellationToken token)
+    public async Task RememberAsync(DulcheGrantScope scope, bool profile, long revision, string operation, string tool,
+        CancellationToken token)
     {
+        if (scope.Thread is not { } thread || revision < 0)
+            throw new InvalidOperationException("A saved approval needs the original branch and revision.");
         await using var db = await factory.OpenAsync(token).ConfigureAwait(false);
         await EnsureGrantsAsync(db, token).ConfigureAwait(false);
         await using var write = db.CreateCommand();
-        // Refuse a stale grant even if a different window changed the policy
-        // between finishing the approved call and storing the decision.
+        // A long-running approved action can finish after a different window
+        // clears approvals. Never re-create the grant from that earlier card.
         write.CommandText = """
             INSERT INTO dulche_tool_grants(scope,operation,tool,granted_at)
             SELECT $scope,$op,$tool,$now WHERE
               COALESCE((SELECT revision FROM conversation_approval_policy WHERE conversation_id=$id),0)=$revision
+              AND COALESCE((SELECT revision FROM dulche_grant_revisions WHERE scope=$group),0)=$observed
+              AND EXISTS(SELECT 1 FROM conversations WHERE id=$id AND is_temporary=0)
             ON CONFLICT(scope,operation) DO UPDATE SET granted_at=excluded.granted_at;
             """;
-        write.Parameters.AddWithValue("$id", expected.ConversationId.ToString("D"));
-        write.Parameters.AddWithValue("$revision", expected.Revision);
-        write.Parameters.AddWithValue("$scope", scope);
+        write.Parameters.AddWithValue("$id", scope.Policy.ConversationId.ToString("D"));
+        write.Parameters.AddWithValue("$revision", scope.Policy.Revision);
+        write.Parameters.AddWithValue("$group", profile ? scope.Profile : scope.Conversation);
+        write.Parameters.AddWithValue("$observed", revision);
+        write.Parameters.AddWithValue("$scope", profile ? scope.Profile : thread);
         write.Parameters.AddWithValue("$op", operation);
         write.Parameters.AddWithValue("$tool", tool);
         write.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
@@ -104,15 +148,32 @@ public sealed class SqliteConversationApprovalPolicyStore(ISqliteConnectionFacto
             throw new InvalidOperationException("The permission changed. The future grant was not saved.");
     }
 
-    public async Task RevokeAsync(Guid conversation, bool profile, CancellationToken token)
+    public async Task RevokeAsync(DulcheGrantScope scope, bool profile, CancellationToken token)
     {
         await using var db = await factory.OpenAsync(token).ConfigureAwait(false);
         await EnsureGrantsAsync(db, token).ConfigureAwait(false);
+        await using var tx = db.BeginTransaction(deferred: false);
+        await using var advance = db.CreateCommand();
+        advance.Transaction = tx;
+        advance.CommandText = """
+            INSERT INTO dulche_grant_revisions(scope,revision)
+            SELECT $group,1 WHERE
+                COALESCE((SELECT revision FROM conversation_approval_policy WHERE conversation_id=$id),0)=$revision
+                AND EXISTS(SELECT 1 FROM conversations WHERE id=$id AND is_temporary=0)
+            ON CONFLICT(scope) DO UPDATE SET revision=revision+1;
+            """;
+        advance.Parameters.AddWithValue("$group", profile ? scope.Profile : scope.Conversation);
+        advance.Parameters.AddWithValue("$id", scope.Policy.ConversationId.ToString("D"));
+        advance.Parameters.AddWithValue("$revision", scope.Policy.Revision);
+        if (await advance.ExecuteNonQueryAsync(token).ConfigureAwait(false) != 1)
+            throw new ConversationComposerOptionsConflictException();
         await using var revoke = db.CreateCommand();
-        revoke.CommandText = profile ? "DELETE FROM dulche_tool_grants WHERE scope='profile'" :
-            "DELETE FROM dulche_tool_grants WHERE scope LIKE $prefix";
-        if (!profile) revoke.Parameters.AddWithValue("$prefix", conversation.ToString("N") + "/%");
+        revoke.Transaction = tx;
+        revoke.CommandText = profile ? "DELETE FROM dulche_tool_grants WHERE scope=$key" :
+            "DELETE FROM dulche_tool_grants WHERE substr(scope,1,length($key))=$key";
+        revoke.Parameters.AddWithValue("$key", profile ? scope.Profile : scope.Conversation + "/");
         await revoke.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        await tx.CommitAsync(token).ConfigureAwait(false);
     }
 
     public async Task<ConversationApprovalSnapshot> ReadAsync(Guid conversationId, CancellationToken cancellationToken)

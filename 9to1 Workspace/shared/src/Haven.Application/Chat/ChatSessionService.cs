@@ -2068,7 +2068,7 @@ public sealed partial class ChatSessionService(
                             if (originalSpacePolicy is not null)
                                 await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
                             await DemandCurrentModelAsync(currentToken).ConfigureAwait(false);
-                        }, decisionGate)
+                        }, originalSpacePolicy?.ApprovalOwner, decisionGate)
                         : null;
                     if (spaceAsk && deviceCommand && liveChat is null)
                         throw new UnauthorizedAccessException("This Space requires an exact, visible device-command approval.");

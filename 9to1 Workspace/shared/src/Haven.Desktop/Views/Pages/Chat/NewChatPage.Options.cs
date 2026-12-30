@@ -59,17 +59,25 @@ public sealed partial class NewChatPage
                 page.RefreshResponseControls();
             }));
 
-        public bool SupportsSavedApprovals =>
+        public bool SupportsSavedApprovals => page._chatOptionsOwner is not null && page.CurrentHostedOptions() is not null &&
             page._sessions.ConversationApprovalPolicies?.DulchePolicy.CanManageSavedApprovals == true;
 
-        public ValueTask ForgetApprovals(ConversationApprovalSnapshot expected, bool profile) =>
-            new(page.RunChatOriginalAsync(async () =>
+        public ValueTask<SavedApprovalCounts?> ManageApprovals(ConversationApprovalSnapshot expected, SavedApprovalAction action) =>
+            new(page.RunChatOriginalAsync<SavedApprovalCounts?>(async () =>
             {
                 if (IsBusy || Current is not { CanChangeApprovalPolicy: true } || ObservedApproval != expected ||
-                    page._sessions.ConversationApprovalPolicies is not { } policies)
-                    throw new InvalidOperationException("The original chat is no longer available.");
-                await page.AwaitChatOriginalAsync(policies.ForgetApprovalsAsync(
-                    page._conversation, expected, profile, page.RequireChatOriginal().Token));
+                    page._sessions.ConversationApprovalPolicies is not { } policies ||
+                    page._chatOptionsOwner is not { } owner || page.CurrentHostedOptions() is not { } target) return null;
+                var original = page.RequireChatOriginal();
+                SavedApprovalCounts? result = null;
+                await page.AwaitChatOriginalAsync(HostedOptionsPort.AttemptAsync(async () =>
+                {
+                    var principal = await owner.ReadApprovalOwnerAsync(target, original.Token);
+                    original.DemandPublication();
+                    if (!page.OwnsHostedOptions(target) || IsBusy || ObservedApproval != expected) return;
+                    result = await policies.SavedApprovalsAsync(target.Conversation, expected, principal, action, original.Token);
+                }));
+                return page.OwnsHostedOptions(target) && ObservedApproval == expected ? result : null;
             }));
 
         private bool IsBusy => page.IsSending || page.HasAdmittedOriginalSend() ||

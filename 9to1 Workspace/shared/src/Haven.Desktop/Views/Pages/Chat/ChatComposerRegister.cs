@@ -22,13 +22,6 @@ public sealed partial class ChatComposerBindings
     private string _parameters = "";
     private long _registerVisit;
 
-    internal event Action? RegisterPageChanged;
-    private void RefreshRegisterPage()
-    {
-        Refresh();
-        if (_settingsOpen) RegisterPageChanged?.Invoke();
-    }
-
     private bool RegisterVisible => _register is not null;
     private bool HasRegisterSource => HostedOptions?.Inspect is not null &&
         _openingBranchOptions?.Conversation.SpaceId == SpaceRegistry.ChatSpaceId &&
@@ -62,12 +55,12 @@ public sealed partial class ChatComposerBindings
         var visit = _registerVisit;
         _inspectedModel = port.ToolModel?.Invoke(target);
         _register = ChatToolRegisterPreview.Unavailable("Checking the current tool set…");
-        RefreshRegisterPage();
+        RefreshOptionsPage();
         ChatToolRegisterPreview result;
         try { result = await read(target, _source.ActionMode, policy, token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (visit == _registerVisit) { ClearRegister(); RefreshRegisterPage(); }
+            if (visit == _registerVisit) { ClearRegister(); RefreshOptionsPage(); }
             return;
         }
         catch (Exception error) when (UnavailableRegister(error))
@@ -78,7 +71,7 @@ public sealed partial class ChatComposerBindings
         if (visit != _registerVisit || !RegisterCurrent) return;
         _register = result;
         SetRegisterRows();
-        RefreshRegisterPage();
+        RefreshOptionsPage();
     }
 
     private static bool UnavailableRegister(Exception error) =>
@@ -119,7 +112,7 @@ public sealed partial class ChatComposerBindings
             _parameters = DescribeParameters(schema.Parameters);
         }
         SetRegisterRows();
-        RefreshRegisterPage();
+        RefreshOptionsPage();
     }
 
     private void RegisterBack()
@@ -128,7 +121,7 @@ public sealed partial class ChatComposerBindings
         else if (_section is not null || _filter.Length > 0) { _section = null; _filter = ""; }
         else ClearRegister();
         SetRegisterRows();
-        RefreshRegisterPage();
+        RefreshOptionsPage();
     }
 
     private static string PlainDescription(string text) => text.Replace("`", "", StringComparison.Ordinal);

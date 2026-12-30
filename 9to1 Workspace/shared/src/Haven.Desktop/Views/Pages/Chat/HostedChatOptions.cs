@@ -141,18 +141,23 @@ public sealed partial class ChatSpacePage
 
         public bool SupportsSavedApprovals => policies.DulchePolicy.CanManageSavedApprovals;
 
-        public ValueTask ForgetApprovals(ConversationApprovalSnapshot expected, bool profile)
+        public async ValueTask<SavedApprovalCounts?> ManageApprovals(ConversationApprovalSnapshot expected, SavedApprovalAction action)
         {
             if (Target is not { } target || Current is not { CanChangeApprovalPolicy: true } || expected != _policy ||
-                page._hostedNavigation is not { IsCurrent: true } navigation)
-                return ValueTask.FromException(new ConversationComposerOptionsConflictException());
-            return new(page.RunHostedNavigationAsync(navigation, async (original, ct) =>
+                page._hostedNavigation is not { IsCurrent: true } navigation) return null;
+            SavedApprovalCounts? result = null;
+            await page.RunHostedNavigationAsync(navigation, async (original, ct) =>
             {
-                await original.AwaitAsync(page.InvokeOriginalSource(() => owner.DemandCurrentAsync(target, ct)));
-                original.DemandPublication();
-                await original.AwaitAsync(page.InvokeOriginalSource(() =>
-                    policies.ForgetApprovalsAsync(target.Conversation, expected, profile, ct)));
-            }, CancellationToken.None));
+                await original.AwaitAsync(HostedOptionsPort.AttemptAsync(async () =>
+                {
+                    var principal = await page.InvokeOriginalSource(() => owner.ReadApprovalOwnerAsync(target, ct));
+                    original.DemandPublication();
+                    if (!ReferenceEquals(Target, target) || Current is not { CanChangeApprovalPolicy: true } || expected != _policy) return;
+                    result = await page.InvokeOriginalSource(() =>
+                        policies.SavedApprovalsAsync(target.Conversation, expected, principal, action, ct));
+                }));
+            }, CancellationToken.None);
+            return ReferenceEquals(Target, target) && expected == _policy && navigation.IsCurrent ? result : null;
         }
 
         public ValueTask RefreshAsync() => UpdateAsync(null, default);

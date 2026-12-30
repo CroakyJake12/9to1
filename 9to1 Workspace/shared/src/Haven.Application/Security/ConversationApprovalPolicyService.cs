@@ -68,8 +68,9 @@ public interface IConversationApprovalPolicyStore
 /// Chat call. A saved blocker or a delegate alone cannot recreate this source.</summary>
 internal sealed class OriginalChatApprovalSource(Func<RemediationRequest, bool> publish,
     IConversationAdmittedChatInputInvocation branch, Guid branchId, ChatMessage input, Func<CancellationToken, Task> check,
-    SemaphoreSlim? gate = null, TeamParticipantDeadline? deadline = null)
+    ConversationOptionsOwner? owner, SemaphoreSlim? gate = null, TeamParticipantDeadline? deadline = null)
 {
+    internal ConversationOptionsOwner? Owner => owner;
     internal SemaphoreSlim? Gate => gate;
     internal TimeSpan RemainingApprovalTime(TimeSpan maximum) => deadline?.Remaining(maximum) ?? maximum;
     internal Guid BranchId => branchId;
@@ -213,13 +214,13 @@ public sealed class ConversationApprovalPolicyService(
         }
     }
 
-    public async Task ForgetApprovalsAsync(Conversation conversation, ConversationApprovalSnapshot expected,
-        bool profile, CancellationToken token)
+    public async Task<SavedApprovalCounts> SavedApprovalsAsync(Conversation conversation, ConversationApprovalSnapshot expected,
+        ConversationOptionsOwner principal, SavedApprovalAction action, CancellationToken token)
     {
         if (conversation.IsTemporary || expected.SessionOnly || expected.ConversationId != conversation.Id ||
             expected != await ReadAsync(conversation, token).ConfigureAwait(false))
-            throw new InvalidOperationException("The original permission selection changed. Reopen this chat.");
-        await DulchePolicy.RevokeAsync(conversation.Id, profile, token).ConfigureAwait(false);
+            throw new ConversationComposerOptionsConflictException();
+        return await DulchePolicy.ManageAsync(principal, expected, action, token).ConfigureAwait(false);
     }
 
     // Conservative, maintained runtime/name pairs only. A model's description or an MCP
@@ -294,7 +295,7 @@ public sealed class ConversationApprovalPolicyService(
         try
         {
             var decision = await DulchePolicy.EvaluateAsync(permit.Snapshot, liveChat?.BranchId ?? Guid.Empty,
-                runtime, call, requireOnce, permit.Token).ConfigureAwait(false);
+                runtime, call, requireOnce, permit.Token, liveChat?.Owner).ConfigureAwait(false);
             permit.Basis = decision.Reason;
             if (decision.FromSavedGrant) permit.SavedGrant = decision;
             if (decision.Verdict == DulchePolicyVerdictKind.Deny)
