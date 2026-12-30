@@ -460,6 +460,10 @@ public sealed record OllamaToolTurn(
     /// live observation in a generic tool checkpoint or reconstruct it on recovery.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? OriginalResultCallId { get; internal init; }
+
+    /// <summary>Provider correlation for a regular result in a possibly multi-call batch.
+    /// The separate live question receipt remains reserved for an admitted user choice.</summary>
+    public string? ToolCallId { get; init; }
 }
 
 /// <summary>

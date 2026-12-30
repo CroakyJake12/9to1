@@ -522,7 +522,7 @@ public sealed class RemediationCoordinator(
         if (request.Type is not (RemediationType.PermissionRequest or RemediationType.Confirmation) ||
             !request.AllowedActions.Any(candidate => candidate.Equals(action, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("This remediation does not expose the requested permission action.");
-        if (action.Equals("Cancel", StringComparison.OrdinalIgnoreCase))
+        if (action.Equals("Cancel", StringComparison.OrdinalIgnoreCase) || IsConversationApprovalNamespace(request) && action == "Deny")
             return await CancelAsync(remediationId, cancellationToken).ConfigureAwait(false);
         return await CompletePermissionAsync(remediationId, action, cancellationToken, request).ConfigureAwait(false);
     }
@@ -717,17 +717,18 @@ public sealed class RemediationCoordinator(
             request.ActionId == Guid.Empty || request.RequestingComponentName != "Conversation approval" ||
             request.ProviderName is not null || request.RequiredInputs.Count != 0 ||
             request.Sensitivity != RemediationSensitivity.Normal || request.CanRetry || !request.CanResume ||
-            !(request.AllowedActions.SequenceEqual(new[] { "Approve once", "Cancel" }, StringComparer.Ordinal) ||
-              request.AllowedActions.SequenceEqual(new[] { "Approve once", "Allow for this conversation", "Always allow", "Cancel" },
+            !(request.AllowedActions.SequenceEqual(new[] { "Deny", "Allow Once" }, StringComparer.Ordinal) ||
+              request.AllowedActions.SequenceEqual(new[] { "Deny", "Allow Once", "Allow in this Thread", "Always Allow" },
                   StringComparer.Ordinal)))
             throw new InvalidOperationException("The original conversation approval request no longer matches its declared actions.");
 
         // The legacy ApproveAndResolve entry is an explicit one-action
         // decision, not a broader policy selection. Resolve its exact declared
         // label only on this maintained conversation request.
+        var intent = requestedAction is null or "Approve once" ? "Allow Once" : requestedAction;
         var chosen = request.AllowedActions.SingleOrDefault(candidate =>
-            candidate.Equals(requestedAction ?? "Approve once", StringComparison.OrdinalIgnoreCase));
-        return chosen is "Approve once" or "Allow for this conversation" or "Always allow"
+            candidate.Equals(intent, StringComparison.OrdinalIgnoreCase));
+        return chosen is "Allow Once" or "Allow in this Thread" or "Always Allow"
             ? chosen : throw new InvalidOperationException("This original conversation approval does not expose that positive action.");
     }
 
@@ -825,7 +826,7 @@ public sealed class RemediationCoordinator(
                     }
                 }
                 StopWaiter(remediationId);
-                var once = selectedAction is null or "Approve once";
+                var once = selectedAction is null or "Approve once" or "Allow Once";
                 events.TryPublish(new ExecutionEvent(
                     Guid.NewGuid(), request.ExecutionId, Guid.NewGuid(), request.ActionId, ExecutionOrigin.Haven,
                     ExecutionActionType.UserActionRequired, ExecutionActionStatus.Completed,
@@ -861,7 +862,8 @@ public sealed class RemediationCoordinator(
     public static bool CanCancel(RemediationRequest request) =>
         request.Type is RemediationType.PermissionRequest or RemediationType.Confirmation &&
         request.State is RemediationState.Waiting or RemediationState.InProgress or RemediationState.Suspended &&
-        request.AllowedActions.Any(action => action.Equals("Cancel", StringComparison.OrdinalIgnoreCase));
+        request.AllowedActions.Any(action => action.Equals("Cancel", StringComparison.OrdinalIgnoreCase) ||
+            IsConversationApprovalNamespace(request) && action == "Deny");
 
     /// <summary>
     /// The blocked connection-setup card cannot save or resume a provider credential. Its

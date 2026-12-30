@@ -372,19 +372,24 @@ public sealed partial class ChatSessionService
                     team.Turn.Progress!.Report(ChatStreamEvent.Update(updates));
                     turnToken.ThrowIfCancellationRequested();
                 }
-                foreach (var call in response.ToolCalls)
+                var batch = response.ToolCalls.Take(toolCallLimit - callsUsed).ToArray();
+                callsUsed += batch.Length;
+                var results = await ChatToolRound.RunAsync(batch, call =>
                 {
-                    if (callsUsed >= toolCallLimit) break;
-                    callsUsed++;
                     team?.ConsumeAction(route!, call.Name == DelegateTaskName);
                     execution?.Update(ChatExecutionStage.RunningTool);
-                    var result = call.Name == DelegateTaskName && team is not null && request.TaskId is null
-                        ? await DelegateAsync(team, parentContext, route!, request, response.EffectiveModel!, call,
-                            participantOperationId, replyId, execution!, turnToken).ConfigureAwait(false)
-                        : await ExecuteToolAsync(call, offeredTools, response.EffectiveModel, participantOperationId, turnToken).ConfigureAwait(false);
-                    activities.Add(result.Activity);
-                    if (visible) team!.Turn.Progress?.Report(ChatStreamEvent.Activity(replyId, result.Activity));
-                    turns.Add(new OllamaToolTurn("tool", result.Output, ToolName: call.Name));
+                    return call.Name == DelegateTaskName && team is not null && request.TaskId is null
+                        ? DelegateAsync(team, parentContext, route!, request, response.EffectiveModel!, call,
+                            participantOperationId, replyId, execution!, turnToken)
+                        : ExecuteToolAsync(call, offeredTools, response.EffectiveModel, participantOperationId, turnToken);
+                }, item =>
+                {
+                    if (visible) team!.Turn.Progress?.Report(ChatStreamEvent.Activity(replyId, item.Result.Activity));
+                }, team is not null, turnToken).ConfigureAwait(false);
+                foreach (var item in results)
+                {
+                    activities.Add(item.Result.Activity);
+                    turns.Add(item.ToTurn());
                 }
             }
             if (team is not null && string.IsNullOrWhiteSpace(finalText))
@@ -423,7 +428,6 @@ public sealed partial class ChatSessionService
             var invocationId = Guid.NewGuid();
             ConversationToolApproval? approval = null;
             var execToken = turnToken;
-            var approvalGateHeld = false;
             try
             {
                 if (team is not null)
@@ -432,8 +436,6 @@ public sealed partial class ChatSessionService
                         _conversationApprovalPolicies is null || conversation.Mode != HavenMode.Chat ||
                         conversation.Kind != ConversationKind.Chat || team.Turn.Progress is null)
                         return Fail("No verified team approval route exists for this action.");
-                    await team.ApprovalGate.WaitAsync(turnToken).ConfigureAwait(false);
-                    approvalGateHeld = true;
                     await ValidateActorAsync(turnToken).ConfigureAwait(false);
                 }
                 if (_conversationApprovalPolicies is { } policies &&
@@ -446,20 +448,20 @@ public sealed partial class ChatSessionService
                     {
                         var ownerId = team.ReplyId(request.TaskId is null ? participant.ParticipantId :
                             collaboration.LeaderParticipantId!);
+                        if (route!.Profile.Approval == ConversationApprovalLevel.BlockAllActions)
+                            return Fail("This participant blocks tool actions.");
                         var ask = request.TaskId is not null ||
-                            route!.Profile.Approval == ConversationApprovalLevel.AskForApproval ||
+                            DulcheExecutionPolicyService.Provider(runtime, call.Name) == DulcheExecutionProviderKind.DulcheRitz &&
+                                toolContext.CommandPermission != PermissionMode.FullAccess ||
+                            route!.Profile.Approval == ConversationApprovalLevel.AlwaysAsk ||
                             runtime is ToolRuntimeKind.Plugin or ToolRuntimeKind.Calendar or ToolRuntimeKind.Mcp ||
                             runtime == ToolRuntimeKind.Browser && toolContext.BrowserPermission == PermissionMode.Ask ||
-                            route.Profile.Approval == ConversationApprovalLevel.ApproveForMe &&
+                            route.Profile.Approval == ConversationApprovalLevel.AllowBasicCommands &&
                                 ConversationApprovalPolicyService.Risk(runtime, call.Name) >= CapabilityRiskClass.Consequential ||
                             team.Policy is { } space && SpaceRequestPolicyConstraints.RequiresWebApproval(space.Snapshot, runtime, call.Name);
                         approval = await policies.AcquireForDispatchAsync(conversation, call, runtime, participantOperationId,
                             invocationId, $"{participant.DisplayName} — {DescribeTool(call)}", turnToken,
-                            prompt =>
-                            {
-                                execution!.Update(ChatExecutionStage.WaitingForApproval);
-                                team.Turn.Progress!.Report(ChatStreamEvent.PermissionRequired(ownerId, prompt));
-                            }, ask)
+                            null, ask, team.ApprovalSource(ownerId, execution!, ValidateActorAsync))
                             .ConfigureAwait(false);
                     }
                     if (!approval.Allowed)
@@ -491,16 +493,26 @@ public sealed partial class ChatSessionService
                     ToolRuntimeKind.Mcp when toolContext.Mcp is not null => await toolContext.Mcp.ExecuteAsync(call, toolContext.Capabilities, Approvable(toolContext.CommandPermission), execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Calendar when calendarTools is not null => await calendarTools.ExecuteAsync(call, toolContext.Capabilities, Approvable(toolContext.CommandPermission), execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Boards when _boardsTools is not null => await _boardsTools.ExecuteAsync(call, execToken).ConfigureAwait(false),
+                    ToolRuntimeKind.Platform when _platformTools is not null && team is not null && approval is not null =>
+                        await _platformTools.ExecuteAsync(call, new PlatformToolInvocation(conversation.Id,
+                            team.Turn.Coordination.BranchId, offeredTools, async (nested, ct) =>
+                            {
+                                team.ConsumeAction(route!, false);
+                                var inner = await ExecuteToolAsync(nested, offeredTools, actual, participantOperationId, ct)
+                                    .ConfigureAwait(false);
+                                team.Turn.Progress?.Report(ChatStreamEvent.Activity(replyId, inner.Activity));
+                                return inner;
+                            }, output => execution?.Update(ChatExecutionStage.RunningCommand, "Running command", output)),
+                            execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Plugin when pluginTools is not null => await ExecutePluginAsync(),
                     _ => Fail(toolContext.Plan?.GetUnavailableReason(call.Name) ?? "Tool unavailable."),
                 };
                 approval?.Complete(result);
-                return result;
+                return ChatToolRound.Trace(call, result, approval?.Basis ?? "Role policy");
             }
             finally
             {
                 approval?.Dispose();
-                if (approvalGateHeld) team!.ApprovalGate.Release();
             }
 
             async Task ValidateActorAsync(CancellationToken current)

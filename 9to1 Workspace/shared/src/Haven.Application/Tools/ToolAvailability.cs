@@ -14,7 +14,7 @@ namespace Haven.Application;
 /// <summary>
 /// Lists the supported tool runtime kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin, NativeClock, Boards, Assignment }
+public enum ToolRuntimeKind { Workspace, Computer, Browser, Automation, Mcp, Calendar, Plugin, NativeClock, Boards, Assignment, Platform }
 
 /// <summary>
 /// Represents tool availability context and keeps its related state and behavior together.
@@ -66,7 +66,8 @@ public sealed record ToolDefinitionSources(
     IReadOnlyList<OllamaToolDefinition>? Mcp = null,
     IReadOnlyList<OllamaToolDefinition>? Calendar = null,
     IReadOnlyList<PluginToolBinding>? Plugins = null,
-    IReadOnlyList<OllamaToolDefinition>? Boards = null);
+    IReadOnlyList<OllamaToolDefinition>? Boards = null,
+    IReadOnlyList<OllamaToolDefinition>? Platform = null);
 
 /// <summary>
 /// Represents tool availability plan and keeps its related state and behavior together.
@@ -249,6 +250,15 @@ public sealed class ToolAvailabilityPlanner
         if (context.BoardsAvailable && !RuntimeSafetyState.IsSafeMode)
             foreach (var definition in sources.Boards ?? BoardsToolRuntime.Definitions)
                 Add(definition, ToolRuntimeKind.Boards, definitions, routes);
+        if (context.Mode == HavenMode.Chat && !RuntimeSafetyState.IsSafeMode)
+            foreach (var definition in sources.Platform ?? [])
+            {
+                var key = PlatformToolRuntime.CapabilityFor(definition.Name);
+                if (key is null || !context.IsCapabilityActive(key) ||
+                    definition.Name == "blitz_invoke_ritz" && !context.IsCapabilityActive("dulche-ritz")) continue;
+                Add(definition, ToolRuntimeKind.Platform, definitions, routes);
+                capabilities.Add(key);
+            }
         PlanMcp(sources.Mcp ?? [], definitions, routes);
         PlanCalendar(sources.Calendar ?? [], definitions, routes);
         PlanPlugins(sources.Plugins ?? [], definitions, routes);

@@ -66,6 +66,17 @@ internal static class ProviderToolTurnCorrelation
             // The optional exact live correlation must never enter the legacy
             // name-matching path, including when the original provider omitted an
             // ID and a deterministic request-local fallback was generated.
+            if (turn.ToolCallId is { } explicitId)
+            {
+                if (turn.OriginalResultCallId is not null || turn.Role != "tool" || string.IsNullOrWhiteSpace(turn.ToolName) ||
+                    turn.ToolCalls is { Count: > 0 } || turn.Images is { Count: > 0 })
+                    throw new InvalidDataException("The result is not an identified tool response.");
+                var match = pending.FindIndex(p => p.Call.Id == explicitId && p.Id == explicitId && p.Call.Name == turn.ToolName);
+                if (match < 0) throw new InvalidDataException("Tool result does not match an outstanding provider call.");
+                pending.RemoveAt(match);
+                result.Add(new CorrelatedTurn(turn, [], explicitId));
+                continue;
+            }
             if (turn.OriginalResultCallId is { } exact)
             {
                 if (turn.Role != "tool" || turn.ToolCalls is { Count: > 0 } || turn.Images is { Count: > 0 } ||
@@ -99,6 +110,8 @@ internal static class ProviderToolTurnCorrelation
                     var id = string.IsNullOrWhiteSpace(call.Id)
                         ? $"{idPrefix}_{turnIndex:D4}_{callIndex:D4}"
                         : call.Id.Trim();
+                    if (call.Id is { } supplied && (supplied != id || supplied.Any(char.IsControl)))
+                        throw new InvalidDataException("Malformed provider tool-call identifier.");
                     if (id.Length > MaximumCallIdLength)
                         throw new InvalidDataException(
                             $"Tool call {callIndex} in turn {turnIndex} has an identifier longer than {MaximumCallIdLength} characters.");

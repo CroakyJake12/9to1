@@ -22,9 +22,12 @@
     <Action name="composer.format.Quote" command="composer.format" parameter="Quote" />
     <Action name="composer.format.Bullet" command="composer.format" parameter="Bullet" />
     <Action name="composer.emoji-insert.Text" command="composer.emoji-insert" parameter="{Binding emoji.Text}" />
-    <Action name="composer.set-approval-policy.AskForApproval" command="composer.set-approval-policy" parameter="AskForApproval" />
-    <Action name="composer.set-approval-policy.ApproveForMe" command="composer.set-approval-policy" parameter="ApproveForMe" />
-    <Action name="composer.set-approval-policy.RunAutomatically" command="composer.set-approval-policy" parameter="RunAutomatically" />
+    <Action name="composer.set-approval-policy.BlockAllActions" command="composer.set-approval-policy" parameter="BlockAllActions" />
+    <Action name="composer.set-approval-policy.AlwaysAsk" command="composer.set-approval-policy" parameter="AlwaysAsk" />
+    <Action name="composer.set-approval-policy.AllowBasicCommands" command="composer.set-approval-policy" parameter="AllowBasicCommands" />
+    <Action name="composer.set-approval-policy.AutoReview" command="composer.set-approval-policy" parameter="AutoReview" />
+    <Action name="composer.set-approval-policy.TrustedAccess" command="composer.set-approval-policy" parameter="TrustedAccess" />
+    <Action name="composer.set-approval-policy.AllowAllActions" command="composer.set-approval-policy" parameter="AllowAllActions" />
     <Action name="composer.set-action-mode.AllowAllActions" command="composer.set-action-mode" parameter="AllowAllActions" />
     <Action name="composer.set-action-mode.AllowBasicActions" command="composer.set-action-mode" parameter="AllowBasicActions" />
     <Action name="composer.set-action-mode.JustChat" command="composer.set-action-mode" parameter="JustChat" />
@@ -400,45 +403,79 @@
         </Container>
         <Container id="approval-menu" Row="1" Type="Vertical Stack" CellGap="4" MinHeight="0"
                    IsVisible="{Binding Composer.ShowApprovalMenu}" VerticalScrolling="True" HorizontalScrolling="False">
-          <Button id="approval-AskForApproval" action="composer.set-approval-policy.AskForApproval" IsEnabled="{Binding Composer.CanSetApproval}"
-                  MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
-                  HorizontalContentAlignment="Stretch" accessible-name="Ask for approval: Ask before using tools or the internet">
-            <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
-              <Image Source="avares://Haven/Assets/approval-ask.svg" Width="20" Height="20" VerticalAlignment="Center" />
-              <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                <Text Text="Ask for approval" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-                <Text Text="Ask before using tools or the internet" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Button id="approval-BlockAllActions" action="composer.set-approval-policy.BlockAllActions" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="52" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Block All Actions">
+            <Container id="approval-row-BlockAllActions" Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image id="approval-icon-BlockAllActions" Source="avares://Haven/Assets/approval-ask.svg" Width="18" Height="18" VerticalAlignment="Center" />
+              <Container id="approval-copy-BlockAllActions" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                <Text Text="Block All Actions" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="The model cannot take any actions." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
-              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.AskForApproval}" FontSize="16" VerticalAlignment="Center" />
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.BlockAllActions}" FontSize="15" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="approval-ApproveForMe" action="composer.set-approval-policy.ApproveForMe" IsEnabled="{Binding Composer.CanSetApproval}"
-                  MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
-                  HorizontalContentAlignment="Stretch" accessible-name="Approve for me: Ask before higher-risk actions">
-            <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
-              <Image Source="avares://Haven/Assets/approval-review.svg" Width="20" Height="20" VerticalAlignment="Center" />
-              <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                <Text Text="Approve for me" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-                <Text Text="Ask before higher-risk actions" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Button id="approval-AlwaysAsk" action="composer.set-approval-policy.AlwaysAsk" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="52" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Always Ask">
+            <Container id="approval-row-AlwaysAsk" Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image id="approval-icon-AlwaysAsk" Source="avares://Haven/Assets/approval-ask.svg" Width="18" Height="18" VerticalAlignment="Center" />
+              <Container id="approval-copy-AlwaysAsk" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                <Text Text="Always Ask" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Ask before each action unless you saved an exact approval." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
-              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.ApproveForMe}" FontSize="16" VerticalAlignment="Center" />
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.AlwaysAsk}" FontSize="15" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button id="approval-RunAutomatically" action="composer.set-approval-policy.RunAutomatically" IsEnabled="{Binding Composer.CanSetApproval}"
-                  MinHeight="56" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
-                  HorizontalContentAlignment="Stretch" accessible-name="Run automatically: Skip optional prompts. Required approvals still apply.">
-            <Container Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
-              <Image Source="avares://Haven/Assets/approval-auto.svg" Width="20" Height="20" VerticalAlignment="Center" />
-              <Container Column="1" Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
-                <Text Text="Run automatically" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
-                <Text Text="Skip optional prompts. Required approvals still apply." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Button id="approval-AllowBasicCommands" action="composer.set-approval-policy.AllowBasicCommands" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="52" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Allow Basic Commands (Default)">
+            <Container id="approval-row-AllowBasicCommands" Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image id="approval-icon-AllowBasicCommands" Source="avares://Haven/Assets/approval-review.svg" Width="18" Height="18" VerticalAlignment="Center" />
+              <Container id="approval-copy-AllowBasicCommands" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                <Text Text="Allow Basic Commands (Default)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Allow reads and isolated work. Ask before changes and device commands." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
-              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.RunAutomatically}" FontSize="16" VerticalAlignment="Center" />
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.AllowBasicCommands}" FontSize="15" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="approval-AutoReview" action="composer.set-approval-policy.AutoReview" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="52" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Auto-Review">
+            <Container id="approval-row-AutoReview" Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image id="approval-icon-AutoReview" Source="avares://Haven/Assets/approval-review.svg" Width="18" Height="18" VerticalAlignment="Center" />
+              <Container id="approval-copy-AutoReview" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                <Text Text="Auto-Review" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Check the risk of each action. Ask when it needs review." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.AutoReview}" FontSize="15" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="approval-TrustedAccess" action="composer.set-approval-policy.TrustedAccess" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="52" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Trusted Access">
+            <Container id="approval-row-TrustedAccess" Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image id="approval-icon-TrustedAccess" Source="avares://Haven/Assets/approval-auto.svg" Width="18" Height="18" VerticalAlignment="Center" />
+              <Container id="approval-copy-TrustedAccess" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                <Text Text="Trusted Access" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Allow permitted actions. Ask before potentially destructive operations." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.TrustedAccess}" FontSize="15" VerticalAlignment="Center" />
+            </Container>
+          </Button>
+          <Button id="approval-AllowAllActions" action="composer.set-approval-policy.AllowAllActions" IsEnabled="{Binding Composer.CanSetApproval}"
+                  MinHeight="52" Padding="8 6" CornerRadius="11" BorderWidth="0" Chromeless="True"
+                  HorizontalContentAlignment="Stretch" accessible-name="Allow All Actions (Not Recommended)">
+            <Container id="approval-row-AllowAllActions" Type="Grid" ColumnSizes="24 1fr 18" CellGap="8">
+              <Image id="approval-icon-AllowAllActions" Source="avares://Haven/Assets/approval-auto.svg" Width="18" Height="18" VerticalAlignment="Center" />
+              <Container id="approval-copy-AllowAllActions" Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+                <Text Text="Allow All Actions (Not Recommended)" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                <Text Text="Skip optional prompts. Source and device restrictions still apply." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Text Column="2" Text="{Binding Composer.ApprovalIndicator.AllowAllActions}" FontSize="15" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Text Text="{Binding Composer.ApprovalStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="8 6" />
-          <Text Text="Approval never grants new source access or changes the inherited sandbox."
-                FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="8 0" />
         </Container>
         <Container id="options-footer" Row="2" Type="Vertical Stack" CellGap="8" IsVisible="{Binding Composer.ShowPermissionFooter}">
           <Text Text="{Binding Composer.OptionsSaveNote}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

@@ -1358,7 +1358,8 @@ public sealed partial class ChatSessionService(
             images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } &&
             generationOptions?.OriginalPersistentMemoryInput is null && generationOptions?.OriginalAttachmentInput is null &&
             originalSpacePolicy?.Snapshot.CapturedContext is null &&
-            availableCapabilities?.Any(item => item.Key is "current-time" or "web-search") == true;
+            availableCapabilities?.Any(item => item.Key is "current-time" or "web-search" or "tool-register" or "dulche-sandbox"
+                or "blitz-surface" or "dulche-ritz") == true;
         ChatToolSelection? chatTools = null;
         if ((needsTools || offerBuiltIns) && generationOptions?.ActionLimit != 0 &&
             ordinaryOriginal?.ChatCapabilityRegistry is { } registry &&
@@ -1767,6 +1768,7 @@ public sealed partial class ChatSessionService(
             var turns = goalTurns ?? requestMessages.Select(message => new OllamaToolTurn(message.Role, message.Content, Images: message.Images)).ToList();
             if (goalExecution) goalTurns = turns;
             var issuedCalls = new HashSet<string>(StringComparer.Ordinal);
+            using var decisionGate = new SemaphoreSlim(1, 1);
             WorkspaceToolResult? lastToolResult = null;
             OllamaToolCall? lastToolCall = null;
             (TaskRunOriginalResponseOperation Response, OllamaToolCall Call,
@@ -1868,7 +1870,8 @@ public sealed partial class ChatSessionService(
 
             async Task<WorkspaceToolResult> ExecuteToolAsync(OllamaToolCall call,
                 TaskRunOriginalResponseOperation? sourceResponse = null,
-                TaskCompletionSource<RemediationRequest>? permissionSignal = null,
+                Func<RemediationRequest, bool>? permissionSignal = null,
+                Action<ToolActivity>? nestedActivity = null,
                 CancellationToken? approvalLifetime = null, ObservedChatApproval? observedApproval = null)
             {
                 if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
@@ -1907,6 +1910,8 @@ public sealed partial class ChatSessionService(
                         ToolRuntimeKind.Plugin => pluginTools is not null && pluginBindings.Any(item => item.Definition.Name.Equals(call.Name, StringComparison.Ordinal)),
                         ToolRuntimeKind.Calendar => calendarTools is not null,
                         ToolRuntimeKind.Boards => _boardsTools is not null && !RuntimeSafetyState.IsSafeMode,
+                        ToolRuntimeKind.Platform => _platformTools is not null && chatTools is not null &&
+                            !RuntimeSafetyState.IsSafeMode && !canonicalIntent,
                         ToolRuntimeKind.Workspace => workspaceRoot is not null,
                         _ => false
                     };
@@ -1948,7 +1953,9 @@ public sealed partial class ChatSessionService(
                     if (chatTools is not null && (approvalOwner is null || permissionSignal is null ||
                         !chatTools.Offers(selectedRuntime, call.Name)))
                         throw new InvalidOperationException("This action has no current Chat approval route.");
-                    var requireOnce = ordinaryOriginal?.ConfiguredChatReads is not null || spaceAsk || chatTools is not null &&
+                    var deviceCommand = DulcheExecutionPolicyService.Provider(selectedRuntime, call.Name) == DulcheExecutionProviderKind.DulcheRitz;
+                    var requireOnce = ordinaryOriginal?.ConfiguredChatReads is not null || spaceAsk ||
+                        deviceCommand && commandPermission != PermissionMode.FullAccess || chatTools is not null &&
                         selectedRuntime is ToolRuntimeKind.Mcp or ToolRuntimeKind.Calendar or ToolRuntimeKind.Plugin;
                     // A non-null callback alone proves nothing. The bootstrap path
                     // has no signal, and a Task can have a different approval owner.
@@ -1963,13 +1970,13 @@ public sealed partial class ChatSessionService(
                                 currentToken), currentToken).ConfigureAwait(false);
                             if (originalSpacePolicy is not null)
                                 await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
-                        })
+                        }, decisionGate)
                         : null;
                     if (liveChat is not null) observedApproval?.Bind(invocationId);
                     using var approval = available && approvalOwner is not null
                         ? await approvalOwner.AcquireForDispatchAsync(conversation, call, selectedRuntime, execution.OperationId,
                             invocationId, DescribeTool(call), approvalLifetime ?? token,
-                            request => permissionSignal?.TrySetResult(request), requireOnce, liveChat).ConfigureAwait(false) : null;
+                            request => permissionSignal?.Invoke(request), requireOnce, liveChat).ConfigureAwait(false) : null;
                     observedApproval?.Settle();
                     if (approval is { Allowed: false })
                     {
@@ -2065,6 +2072,31 @@ public sealed partial class ChatSessionService(
                         originalCustody!.RetainOriginalToolOutcome(coordinator.CaptureOriginalToolOutcomeCustody(
                             preparation, ownedResult, canonicalTask));
                     }
+                    else if (selectedRuntime == ToolRuntimeKind.Platform)
+                    {
+                        if (!available || _platformTools is null || approval is null || ordinaryOriginal is null ||
+                            originalBranch is null || permissionSignal is null || chatTools is null)
+                            throw new UnauthorizedAccessException("This turn has no live platform tool owner.");
+                        if (call.Name == "blitz_invoke_ritz")
+                        {
+                            var check = await modelPermissions!.EvaluateAsync(effectivePermissionModel ?? DescriptorForPermission(turnModel),
+                                RestrictedModelCapability.ComputerUse, acrossMesh: false, token).ConfigureAwait(false);
+                            if (!check.Allowed) throw new UnauthorizedAccessException("This model cannot use Blitz.");
+                        }
+                        var context = new PlatformToolInvocation(conversation.Id, originalBranch.BranchId, toolDefinitions,
+                            async (nested, ct) =>
+                            {
+                                if (Interlocked.Increment(ref callsUsed) > toolCallLimit)
+                                    throw new InvalidOperationException("The turn has reached its tool-call limit.");
+                                ct.ThrowIfCancellationRequested();
+                                var inner = await ExecuteToolAsync(nested, sourceResponse, permissionSignal, nestedActivity, ct)
+                                    .ConfigureAwait(false);
+                                nestedActivity?.Invoke(inner.Activity);
+                                return inner;
+                            }, text => execution.Update(ChatExecutionStage.RunningCommand, "Running command", text));
+                        observed = await ordinaryOriginal.WriteResult(() => _platformTools.ExecuteAsync(call, context, token))
+                            .ConfigureAwait(false);
+                    }
                     else
                     {
                         // A runtime can have effects. Never classify its cancellation as a harmless read.
@@ -2074,6 +2106,8 @@ public sealed partial class ChatSessionService(
                             .ConfigureAwait(false);
                     }
                     approval?.Complete(observed);
+                    if (chatTools is not null && approval is not null)
+                        observed = ChatToolRound.Trace(call, observed, approval.Basis);
                     invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
                         available ? ToolInvocationObservationStatus.RuntimeReturned : ToolInvocationObservationStatus.UnavailableBeforeDispatch,
                         available ? observed.Activity.Succeeded : null, startedAt, DateTimeOffset.UtcNow, retryOf, observed.Failure?.Code));
@@ -2169,7 +2203,7 @@ public sealed partial class ChatSessionService(
                           conversation.Mode == HavenMode.Chat && conversation.Kind == ConversationKind.Chat &&
                           _conversationApprovalPolicies is { } currentApprovalOwner &&
                           (await currentApprovalOwner.ReadAsync(conversation, cancellationToken).ConfigureAwait(false)).Level ==
-                              ConversationApprovalLevel.RunAutomatically))
+                              ConversationApprovalLevel.AllowAllActions))
                     {
                         // Automatic cadence does not resolve a missing underlying grant.
                         // Its protected failure remains visible without issuing a new approval prompt.
@@ -2551,52 +2585,69 @@ public sealed partial class ChatSessionService(
                     execution.Update(ChatExecutionStage.Preparing, "Continuing with your answer");
                     continue;
                 }
-                foreach (var call in response.ToolCalls)
+                var batch = response.ToolCalls.Take(toolCallLimit - callsUsed).ToArray();
+                callsUsed += batch.Length;
+                using var pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var events = System.Threading.Channels.Channel.CreateUnbounded<ChatStreamEvent>(
+                    new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
+                var extended = chatTools is not null && ordinaryOriginal is not null && !canonicalIntent &&
+                    !translating && !conversation.IsTemporary && resumedInput is null && admittedInput is not null &&
+                    originalBranch is IConversationAdmittedChatInputInvocation &&
+                    originalBranch.BranchId == admittedInput.BranchId && originalBranch.ConversationId == conversation.Id;
+                bool PublishPermission(RemediationRequest request)
                 {
-                    if (callsUsed >= toolCallLimit) break;
-                    callsUsed++;
-                    lastToolCall = call;
-                    var permissionSignal = new TaskCompletionSource<RemediationRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    using var pending = chatTools is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    var progressWait = pending is not null && ordinaryOriginal is not null &&
-                        !canonicalIntent && !translating && !conversation.IsTemporary && resumedInput is null &&
-                        admittedInput is not null && originalBranch is IConversationAdmittedChatInputInvocation &&
-                        originalBranch.BranchId == admittedInput.BranchId && originalBranch.ConversationId == conversation.Id
-                        ? new ObservedChatApproval() : null;
-                    var executionTask = ordinaryOriginal is null
-                        ? ExecuteToolAsync(call, originalResponse, permissionSignal)
-                        : ordinaryOriginal.Read(() => ExecuteToolAsync(call, originalResponse, permissionSignal, pending!.Token,
-                            progressWait), cancellationToken);
-                    WorkspaceToolResult result;
+                    if (pending.IsCancellationRequested || request.ExecutionId != execution.OperationId ||
+                        request.ActionId == Guid.Empty || remediations?.CanResume(request.Id) != true) return false;
+                    execution.Update(ChatExecutionStage.WaitingForApproval);
+                    return events.Writer.TryWrite(ChatStreamEvent.PermissionRequired(assistantId, request) with
+                        { ProgressOperation = extended ? execution.OperationId : null });
+                }
+                void PublishActivity(ToolActivity activity) => events.Writer.TryWrite(ChatStreamEvent.Activity(assistantId, activity));
+                Task<WorkspaceToolResult> Dispatch(OllamaToolCall call)
+                {
+                    var wait = extended ? new ObservedChatApproval() : null;
+                    return ordinaryOriginal is null
+                        ? ExecuteToolAsync(call, originalResponse, PublishPermission)
+                        : ordinaryOriginal.Read(() => ExecuteToolAsync(call, originalResponse, PublishPermission,
+                            PublishActivity, pending.Token, wait), cancellationToken);
+                }
+                async Task<ChatToolRound.Completed[]> RunBatchAsync()
+                {
                     try
                     {
-                        var completed = await Task.WhenAny(executionTask, permissionSignal.Task).ConfigureAwait(false);
-                        if (completed == permissionSignal.Task && !executionTask.IsCompleted)
+                        return await ChatToolRound.RunAsync(batch, Dispatch, item =>
                         {
-                            var request = permissionSignal.Task.Result;
-                            if (progressWait is null)
-                                yield return ChatStreamEvent.PermissionRequired(assistantId, request);
-                            else if (progressWait.TryShow(request, execution, remediations, cancellationToken))
-                                yield return ChatStreamEvent.PermissionRequired(assistantId, request) with
-                                    { ProgressOperation = execution.OperationId };
-                        }
-                        result = await executionTask.ConfigureAwait(false);
+                            if (!HasOriginalWriteWithdrawal(item.Call, item.Result)) PublishActivity(item.Result.Activity);
+                        }, extended, pending.Token).ConfigureAwait(false);
                     }
-                    finally
+                    finally { events.Writer.TryComplete(); }
+                }
+                var work = RunBatchAsync();
+                ChatToolRound.Completed[] results;
+                try
+                {
+                    await foreach (var signal in events.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        // Consumer disposal at the approval yield retires this exact wait
-                        // before releasing its branch. Never leave a runnable continuation.
-                        if (pending is not null && !executionTask.IsCompleted)
-                        {
-                            try { await pending.CancelAsync().ConfigureAwait(false); }
-                            finally { await executionTask.ConfigureAwait(false); }
-                        }
+                        if (signal.PermissionRequest is { } gate && remediations?.CanResume(gate.Id) != true) continue;
+                        if (signal.ToolActivity is { } activity) toolActivities.Add(activity);
+                        yield return signal;
                     }
-                    if (HasOriginalWriteWithdrawal(call, result)) yield break;
-                    lastToolResult = result;
-                    toolActivities.Add(result.Activity);
-                    yield return ChatStreamEvent.Activity(assistantId, result.Activity);
-                    turns.Add(new OllamaToolTurn("tool", result.Output, ToolName: call.Name));
+                    results = await work.ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (!work.IsCompleted)
+                    {
+                        try { await pending.CancelAsync().ConfigureAwait(false); }
+                        finally { await work.ConfigureAwait(false); }
+                    }
+                }
+                foreach (var item in results)
+                {
+                    if (HasOriginalWriteWithdrawal(item.Call, item.Result)) yield break;
+                    lastToolCall = item.Call;
+                    lastToolResult = item.Result;
+                    turns.Add(item.ToTurn());
                 }
             }
             }
@@ -3241,6 +3292,10 @@ public sealed partial class ChatSessionService(
                 case "computer-device-use":
                     result.Add(ToolCapability.ComputerUse);
                     break;
+                case "tool-register":
+                case "dulche-sandbox":
+                case "blitz-surface":
+                case "dulche-ritz":
                 case "create-automation":
                 case "run-task":
                 case "edit-task":
@@ -3280,6 +3335,7 @@ public sealed partial class ChatSessionService(
                 "browser-use" => required.Contains(ToolCapability.Browser)
                                  && !required.Contains(ToolCapability.WebSearch),
                 "computer-device-use" or "open-control-app" => required.Contains(ToolCapability.ComputerUse),
+                "tool-register" or "dulche-sandbox" or "blitz-surface" or "dulche-ritz" or
                 "create-automation" or "run-task" or "edit-task" or
                 "run-command" or "run-script" or "powershell" or
                 "read-file" or "write-file" or "run-tests" => required.Contains(ToolCapability.Tools),
@@ -3375,6 +3431,8 @@ public sealed partial class ChatSessionService(
 
     private static string DescribeTool(OllamaToolCall call)
     {
+        if (PlatformToolRuntime.CapabilityFor(call.Name) is not null)
+            return SensitiveTextRedactor.Redact($"{call.Name} {JsonSerializer.Serialize(call.Arguments)}", 1200);
         if (call.Name.Contains("command", StringComparison.OrdinalIgnoreCase) &&
             call.Arguments.TryGetValue("command", out var command) &&
             command.ValueKind == JsonValueKind.String &&
@@ -3436,7 +3494,16 @@ public sealed partial class ChatSessionService(
                 automationTools?.GetDefinitions(false, true) ?? [],
                 mcpDefinitions ?? [],
                 calendarDefinitions ?? [],
-                pluginBindings ?? []));
+                pluginBindings ?? [], Platform: _platformTools?.Definitions));
+
+    private PlatformToolRuntime? _platformTools;
+
+    public void BindPlatformTools(PlatformToolRuntime runtime)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        if (Interlocked.CompareExchange(ref _platformTools, runtime, null) is { } current && !ReferenceEquals(current, runtime))
+            throw new InvalidOperationException("The 9to1 Tool Register cannot be replaced.");
+    }
 
     /// <summary>
     /// Performs the approvable step owned by this component.

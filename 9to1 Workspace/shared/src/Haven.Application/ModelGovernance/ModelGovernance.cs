@@ -240,9 +240,13 @@ public static class ModelToolPermissionMap
 {
     public static RestrictedModelCapability? Map(string? toolName) => toolName?.Trim() switch
     {
-        "write_file" or "replace_in_file" or "apply_change_set" => RestrictedModelCapability.EditFiles,
-        "run_command" or "run_tests" => RestrictedModelCapability.RunCommands,
         null or "" => null,
+        "write_file" or "replace_in_file" or "apply_change_set" => RestrictedModelCapability.EditFiles,
+        "run_command" or "run_tests" or "build_project" or "code_mode_execute" or "sandbox_exec" or "sandbox_run_python"
+            or "blitz_invoke_ritz" => RestrictedModelCapability.RunCommands,
+        var name when name.StartsWith("ritz_", StringComparison.Ordinal) => RestrictedModelCapability.RunCommands,
+        "annotate_surface" => RestrictedModelCapability.ComputerUse,
+        var name when name.StartsWith("blitz_", StringComparison.Ordinal) => RestrictedModelCapability.ComputerUse,
         var name when name.StartsWith("computer_", StringComparison.Ordinal) => RestrictedModelCapability.ComputerUse,
         var name when name.StartsWith("browser_", StringComparison.Ordinal) => RestrictedModelCapability.BrowserAutomation,
         _ => null

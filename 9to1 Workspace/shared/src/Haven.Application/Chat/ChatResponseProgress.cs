@@ -64,11 +64,14 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
 
         if (streaming)
         {
-            var title = Label("Working", Math.Max(0, elapsed ?? 0));
-            return new(null, "💻", title)
+            var reading = !string.IsNullOrEmpty(message.Content);
+            var title = Label(reading ? "Reading Response" : "Working", Math.Max(0, elapsed ?? 0));
+            var stage = reading ? ChatExecutionStage.Generating : ChatExecutionStage.Preparing;
+            var icon = reading ? "📖" : "💻";
+            return new(null, icon, title)
             {
-                Steps = [new ChatProgressStep($"msg:{message.Id:N}:live", ChatExecutionStage.Preparing, "💻", title, null, true, true, Math.Max(0, elapsed ?? 0) * 1000)],
-                ActiveStage = ChatExecutionStage.Preparing
+                Steps = [new ChatProgressStep($"msg:{message.Id:N}:live", stage, icon, title, null, true, true, Math.Max(0, elapsed ?? 0) * 1000)],
+                ActiveStage = stage
             };
         }
 
@@ -134,7 +137,7 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
                 ChatExecutionStage.EditingFiles => ("⌨️", "Writing Code", "Edited files"),
                 ChatExecutionStage.Testing => ("🍳", "Cooking up a Response", "Checked"),
                 ChatExecutionStage.Generating when InsideCode(content) => ("⌨️", "Writing Code", "Wrote code"),
-                ChatExecutionStage.Generating => ("✍️", "Writing", "Wrote"),
+                ChatExecutionStage.Generating => ("📖", "Reading Response", "Read Response"),
                 ChatExecutionStage.WaitingForApproval => ("⏸️", "Waiting for approval", "Waited"),
                 ChatExecutionStage.WaitingForAnswer => ("⏸️", "Waiting for answer", "Waited for answer"),
                 ChatExecutionStage.Speaking => ("🔊", "Speaking", "Spoke"),

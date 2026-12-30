@@ -39,20 +39,14 @@ public sealed partial class ChatSessionService
             $"with this task and its eligible chat context. {description}";
         await team.ValidateAsync(token).ConfigureAwait(false);
         await safety.EnsureMayActAsync(source.Conversation.Id, "chat.team.assign", token).ConfigureAwait(false);
-        ConversationToolApproval permit;
-        await team.ApprovalGate.WaitAsync(token).ConfigureAwait(false);
-        try
-        {
-            permit = await policies.AcquireForDispatchAsync(source.Conversation, call, ToolRuntimeKind.Assignment,
+        var permit = await policies.AcquireForDispatchAsync(source.Conversation, call, ToolRuntimeKind.Assignment,
                 operationId, id, disclosure, token,
-                permission =>
+                null, true, team.ApprovalSource(replyId, execution, async ct =>
                 {
-                    execution.Update(ChatExecutionStage.WaitingForApproval);
-                    team.Turn.Progress!.Report(ChatStreamEvent.PermissionRequired(replyId, permission));
-                }, true)
+                    await team.ValidateAsync(ct).ConfigureAwait(false);
+                    await safety.EnsureMayActAsync(source.Conversation.Id, "chat.team.assign", ct).ConfigureAwait(false);
+                }))
                 .ConfigureAwait(false);
-        }
-        finally { team.ApprovalGate.Release(); }
         using (permit)
         {
             if (!permit.Allowed || permit.RequestId is not { } approvalId)

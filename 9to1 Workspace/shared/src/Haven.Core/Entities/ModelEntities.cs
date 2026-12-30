@@ -115,6 +115,12 @@ public sealed record ToolActivity(
     int LinesAdded = 0,
     int LinesRemoved = 0)
 {
+    public int? ExitCode { get; init; }
+    public string? OutputExcerpt { get; init; }
+    public string? ArtifactPath { get; init; }
+    public string? PermissionBasis { get; init; }
+    public string? ArgumentSummary { get; init; }
+
     /// <summary>Exact owning-dispatch facts. Null denotes an unsupported legacy observation.</summary>
     public IReadOnlyList<ToolInvocationEvidence>? InvocationEvidence { get; init; }
     /// <summary>Registered continuations may invoke again after the enclosing chat stream finishes.</summary>

@@ -308,22 +308,10 @@ internal sealed partial class HomeSettingsDestinationPage
             : snapshot.AuditChainValid ? "Audit chain verified for " + snapshot.AuditTotal + " recorded event(s)."
             : "Audit chain integrity could not be verified. Do not treat the review history as intact.");
 
-        // The canonical shared approval levels used by the composer. New conversations start at
-        // Ask for approval (ConversationApprovalPolicyService.ReadLockedAsync); choosing another
-        // level narrows only that conversation and never widens authority.
-        var currentDefault = Haven.Application.ConversationApprovalLevel.AskForApproval;
-        _bindings.Set("SettingsV10ApprovalLevels", new[]
-        {
-            ApprovalLevelRow(currentDefault, Haven.Application.ConversationApprovalLevel.AskForApproval,
-                "Consequential actions ask before they run; read-only inspection proceeds.",
-                "New conversations start here · each conversation can narrow in the composer"),
-            ApprovalLevelRow(currentDefault, Haven.Application.ConversationApprovalLevel.ApproveForMe,
-                "Read-only inspection and approved low-risk work proceed; consequential actions still ask.",
-                "One conversation · protected actions remain separately reviewed"),
-            ApprovalLevelRow(currentDefault, Haven.Application.ConversationApprovalLevel.RunAutomatically,
-                "Permitted tool actions run without a conversation prompt; protected actions still ask.",
-                "One conversation · never widens file, app, internet, device or sandbox authority")
-        });
+        const Haven.Application.ConversationApprovalLevel currentDefault = Haven.Application.ConversationApprovalLevel.AllowBasicCommands;
+        _bindings.Set("SettingsV10ApprovalLevels", Enum.GetValues<Haven.Application.ConversationApprovalLevel>()
+            .Select(level => ApprovalLevelRow(currentDefault, level, Haven.Application.ConversationApprovalPolicyService.Description(level),
+                level == currentDefault ? "Default for new conversations" : "Choose in the conversation composer")).ToArray());
 
         var rows = new List<Dictionary<string, object?>>();
         var list = blockedTab ? snapshot?.BlockedCallers ?? [] : snapshot?.Grants ?? [];

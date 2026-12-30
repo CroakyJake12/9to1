@@ -43,7 +43,7 @@ internal sealed partial class NativeAssistantsDesktopPage
             surface.Bindings.TryGetValue("OriginalChatStopInput", out var ticket) &&
             ticket is AssistantOriginalConversationObservation reply && surface.IsCurrentReply(reply))
         {
-            var choices = request.AllowedActions.Where(action => action is "Approve once" or "Cancel").ToArray();
+            var choices = request.AllowedActions.Where(action => action is "Allow Once" or "Deny" or "Approve once" or "Cancel").ToArray();
             if (choices.Length != 0)
                 _replyPermission = new(request.Id, request.Title, request.Explanation, choices, true, reply);
         }

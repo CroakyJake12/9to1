@@ -34,9 +34,9 @@ public sealed partial class NewChatPage
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync(failedTurnRetry ? "chat.send" : "chat.regenerate"))) return;
         if (!CanUseSelectedModel)
         {
-            SetModelGateStatus(failedTurnRetry
+            await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() => SetModelGateStatus(failedTurnRetry
                 ? "Choose an available model before retrying this response."
-                : "Choose an available model before regenerating this response.");
+                : "Choose an available model before regenerating this response.")));
             return; // Never queue the old input as a new composer submission.
         }
         var admittedModel = _selectedModel!;
@@ -68,7 +68,8 @@ public sealed partial class NewChatPage
             var mode = isLatest ? requestedMode : ResponseRegenerationMode.NewBranch;
             if (mode == ResponseRegenerationMode.NewBranch && _scene.HasQueuedComposerMessages)
             {
-                SetProjectionStatus("Send the queued messages on this branch before regenerating into a new branch. Your draft and queued messages have been retained.");
+                await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+                    SetProjectionStatus("Send the queued messages on this branch before regenerating into a new branch. Your draft and queued messages have been retained.")));
                 return;
             }
             if (mode == ResponseRegenerationMode.Here && _chatOptionsOwner is { } owner &&
@@ -118,7 +119,7 @@ public sealed partial class NewChatPage
         catch (Exception exception) when (exception is InvalidOperationException or IOException)
         {
             RetainHandledOriginalChatCause(exception);
-            SetProjectionStatus(exception.Message);
+            Dispatcher.UIThread.Post(() => SetProjectionStatus(exception.Message));
         }
     }
 

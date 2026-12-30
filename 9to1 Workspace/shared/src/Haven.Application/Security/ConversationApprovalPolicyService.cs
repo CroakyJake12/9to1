@@ -6,9 +6,46 @@ using Haven.Core;
 
 namespace Haven.Application;
 
-/// <summary>Conversation approval cadence only. These values never grant source, capability,
-/// device or sandbox authority; each actual runtime retains its existing admission owner.</summary>
-public enum ConversationApprovalLevel { AskForApproval = 0, ApproveForMe = 1, RunAutomatically = 2 }
+/// <summary>Conversation permission modes controlling tool &amp; command approval gates.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(ApprovalModeJsonConverter))]
+public enum ConversationApprovalLevel
+{
+    BlockAllActions = 0,
+    AlwaysAsk = 1,
+    AllowBasicCommands = 2,
+    AutoReview = 3,
+    TrustedAccess = 4,
+    AllowAllActions = 5
+}
+
+// Old Assistant profiles used numbers 0, 1 and 2. Write the new unambiguous
+// mode names so a profile never reinterprets a previous permission as a different grant.
+public sealed class ApprovalModeJsonConverter : System.Text.Json.Serialization.JsonConverter<ConversationApprovalLevel>
+{
+    public override ConversationApprovalLevel Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var old))
+            return old switch
+            {
+                0 => ConversationApprovalLevel.AlwaysAsk, 1 => ConversationApprovalLevel.AllowBasicCommands,
+                2 => ConversationApprovalLevel.TrustedAccess, _ => throw new JsonException("Unknown legacy permission.")
+            };
+        if (reader.TokenType != JsonTokenType.String) throw new JsonException("Invalid permission.");
+        var name = reader.GetString();
+        return name switch
+        {
+            "AskForApproval" => ConversationApprovalLevel.AlwaysAsk,
+            "ApproveForMe" => ConversationApprovalLevel.AllowBasicCommands,
+            "RunAutomatically" => ConversationApprovalLevel.TrustedAccess,
+            _ when Enum.TryParse<ConversationApprovalLevel>(name, true, out var mode) && Enum.IsDefined(mode)
+                && mode.ToString().Equals(name, StringComparison.OrdinalIgnoreCase) => mode,
+            _ => throw new JsonException("Unknown permission.")
+        };
+    }
+
+    public override void Write(Utf8JsonWriter writer, ConversationApprovalLevel value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Enum.IsDefined(value) ? value.ToString() : throw new JsonException("Unknown permission."));
+}
 
 public sealed record ConversationApprovalSnapshot(
     Guid ConversationId, ConversationApprovalLevel Level, long Revision, bool SessionOnly = false);
@@ -22,10 +59,12 @@ public interface IConversationApprovalPolicyStore
 
 /// <summary>The admitted input and the real inline signal of a single pending
 /// Chat call. A saved blocker or a delegate alone cannot recreate this source.</summary>
-internal sealed class OriginalChatApprovalSource(TaskCompletionSource<RemediationRequest> signal,
-    IConversationAdmittedChatInputInvocation branch, Guid branchId, ChatMessage input, Func<CancellationToken, Task> check)
+internal sealed class OriginalChatApprovalSource(Func<RemediationRequest, bool> publish,
+    IConversationAdmittedChatInputInvocation branch, Guid branchId, ChatMessage input, Func<CancellationToken, Task> check, SemaphoreSlim? gate = null)
 {
-    internal bool Publish(RemediationRequest request) => signal.TrySetResult(request);
+    internal SemaphoreSlim? Gate => gate;
+    internal Guid BranchId => branchId;
+    internal bool Publish(RemediationRequest request) => publish(request);
 
     internal Task RevalidateAsync(Conversation conversation, CancellationToken token)
     {
@@ -39,13 +78,15 @@ internal sealed class OriginalChatApprovalSource(TaskCompletionSource<Remediatio
     }
 }
 
-/// <summary>One scoped approval writer and the real tool-loop reader. Legacy conversations
-/// start at Ask; a temporary conversation never writes a durable policy until it is saved.</summary>
+/// <summary>One scoped approval writer and the real tool-loop reader. A temporary conversation never writes a durable policy until it is saved.</summary>
 public sealed class ConversationApprovalPolicyService(
     IConversationApprovalPolicyStore store,
     RemediationCoordinator remediations,
-    RemediationContinuationRegistry continuations)
+    RemediationContinuationRegistry continuations,
+    DulcheExecutionPolicyService? dulchePolicy = null)
 {
+    public DulcheExecutionPolicyService DulchePolicy { get; } = dulchePolicy ?? new DulcheExecutionPolicyService(store);
+
     private sealed class Entry
     {
         internal readonly SemaphoreSlim Gate = new(1, 1);
@@ -56,10 +97,24 @@ public sealed class ConversationApprovalPolicyService(
 
     public static string Label(ConversationApprovalLevel level) => level switch
     {
-        ConversationApprovalLevel.AskForApproval => "Ask for approval",
-        ConversationApprovalLevel.ApproveForMe => "Approve for me",
-        ConversationApprovalLevel.RunAutomatically => "Run automatically",
+        ConversationApprovalLevel.BlockAllActions => "Block All Actions",
+        ConversationApprovalLevel.AlwaysAsk => "Always Ask",
+        ConversationApprovalLevel.AllowBasicCommands => "Allow Basic Commands",
+        ConversationApprovalLevel.AutoReview => "Auto-Review",
+        ConversationApprovalLevel.TrustedAccess => "Trusted Access",
+        ConversationApprovalLevel.AllowAllActions => "Allow All Actions",
         _ => throw new ArgumentOutOfRangeException(nameof(level))
+    };
+
+    public static string Description(ConversationApprovalLevel level) => level switch
+    {
+        ConversationApprovalLevel.BlockAllActions => "The model cannot take any actions.",
+        ConversationApprovalLevel.AlwaysAsk => "Ask before each action unless you saved an exact approval.",
+        ConversationApprovalLevel.AllowBasicCommands => "Allow reads and isolated work. Ask before changes and device commands.",
+        ConversationApprovalLevel.AutoReview => "Check the risk of each action. Ask when it needs review.",
+        ConversationApprovalLevel.TrustedAccess => "Allow permitted actions. Ask before potentially destructive operations.",
+        ConversationApprovalLevel.AllowAllActions => "Skip optional prompts. Source and device restrictions still apply.",
+        _ => string.Empty
     };
 
     private static void Validate(Conversation conversation)
@@ -92,7 +147,7 @@ public sealed class ConversationApprovalPolicyService(
         if (conversation.IsTemporary)
         {
             value = entry.Current is { SessionOnly: true } temporary ? temporary :
-                new(conversation.Id, ConversationApprovalLevel.AskForApproval, 0, SessionOnly: true);
+                new(conversation.Id, ConversationApprovalLevel.AllowBasicCommands, 0, SessionOnly: true);
         }
         else
         {
@@ -164,11 +219,13 @@ public sealed class ConversationApprovalPolicyService(
     // tool's claim of being read-only is not authority to lower the approval threshold.
     public static CapabilityRiskClass Risk(ToolRuntimeKind runtime, string tool) => (runtime, tool) switch
     {
-        (ToolRuntimeKind.Workspace, "list_files" or "read_file" or "search_files" or "preview_change_set") => CapabilityRiskClass.ReadOnly,
         (ToolRuntimeKind.Computer, "computer_snapshot" or "computer_list_windows") => CapabilityRiskClass.ReadOnly,
         (ToolRuntimeKind.Browser, "browser_snapshot" or "browser_read_page" or "web_search" or "web_fetch") => CapabilityRiskClass.ReadOnly,
         (ToolRuntimeKind.NativeClock, NativeClock.ToolName) => CapabilityRiskClass.ReadOnly,
+        (ToolRuntimeKind.Workspace, "list_files" or "read_file" or "search_files" or "preview_change_set" or "git_status" or "git_diff") => CapabilityRiskClass.ReadOnly,
         (ToolRuntimeKind.Boards, BoardsToolRuntime.ListNotebooksTool or BoardsToolRuntime.ReadNotebookTool) => CapabilityRiskClass.ReadOnly,
+        (ToolRuntimeKind.Platform, "tool_register_overview" or "tool_register_search" or "tool_register_schema" or
+            "sandbox_list_files" or "sandbox_read_file" or "blitz_status") => CapabilityRiskClass.ReadOnly,
         _ => CapabilityRiskClass.Consequential
     };
 
@@ -216,45 +273,44 @@ public sealed class ConversationApprovalPolicyService(
         }
         try
         {
-            var ask = requireOnce || permit.Snapshot.Level == ConversationApprovalLevel.AskForApproval ||
-                (permit.Snapshot.Level == ConversationApprovalLevel.ApproveForMe && Risk(runtime, call.Name) >= CapabilityRiskClass.Consequential);
-            if (!ask) return permit;
+            var decision = await DulchePolicy.EvaluateAsync(permit.Snapshot, liveChat?.BranchId ?? Guid.Empty,
+                runtime, call, requireOnce, permit.Token).ConfigureAwait(false);
+            permit.Basis = decision.Reason;
+            if (decision.Verdict == DulchePolicyVerdictKind.Deny)
+            {
+                permit.Refuse(decision.Reason);
+                return permit;
+            }
+            if (decision.Verdict == DulchePolicyVerdictKind.Allow) return permit;
             var now = DateTimeOffset.UtcNow;
             var id = Guid.NewGuid();
             permit.RequestId = id;
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.PermissionRequest,
-                "Approve " + call.Name.Replace('_', ' ') + "?",
-                SensitiveTextRedactor.Redact(description, 1200) + (requireOnce
-                    ? "\nOnly this request will be approved."
-                    : "\nApprove once allows only this call. Allow for this conversation changes this chat's approval policy. Always allow sets this chat to Run automatically. Source, device, model and sandbox restrictions still apply."),
+                "Allow " + call.Name.Replace('_', ' ') + "?",
+                SensitiveTextRedactor.Redact(description, 1200) + $"\n{decision.Provider} · {decision.Reason}" +
+                    (decision.CanRemember ? "\nSaved choices apply to this exact tool and arguments. Always Allow applies across this profile." : ""),
                 "conversation-approval:" + conversation.Id.ToString("N"), "Conversation approval", null,
-                [], requireOnce ? ["Approve once", "Cancel"] : ["Approve once", "Allow for this conversation", "Always allow", "Cancel"],
-                RemediationSensitivity.Normal,
-                CanRetry: false, CanResume: true, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60),
-                RemediationState.Waiting, now, now);
+                [], decision.CanRemember ? ["Deny", "Allow Once", "Allow in this Thread", "Always Allow"] : ["Deny", "Allow Once"],
+                RemediationSensitivity.Normal, CanRetry: false, CanResume: true,
+                TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), RemediationState.Waiting, now, now);
             async Task<RemediationContinuationResult> ResumeAsync(RemediationResolution resolution, CancellationToken token)
             {
-                if (!resolution.Approved || requireOnce && resolution.Action != "Approve once")
+                var action = resolution.Action;
+                if (!resolution.Approved || action is not ("Allow Once" or "Allow in this Thread" or "Always Allow") ||
+                    action != "Allow Once" && !decision.CanRemember)
                 {
-                    permit.Refuse("The pending tool approval was cancelled. The tool was not dispatched.");
+                    permit.Refuse("The command was denied. No tool ran.");
                     return new(false, permit.Refusal!);
                 }
+                permit.Basis = action;
                 if (!permit.TryApprove())
                     return new(false, "The original pending action is no longer available.");
                 // The continuation never dispatches a tool. The retained original tool
                 // producer resumes and acknowledges its actual result through this permit.
                 var result = await permit.Completion.WaitAsync(token).ConfigureAwait(false);
-                if (resolution.Action is "Allow for this conversation" or "Always allow")
-                {
-                    // Apply the broader policy only after the exact pending action has completed,
-                    // so changing the snapshot cannot withdraw the call that was just approved.
-                    var level = resolution.Action == "Always allow"
-                        ? ConversationApprovalLevel.RunAutomatically
-                        : ConversationApprovalLevel.ApproveForMe;
-                    var current = await ReadAsync(conversation, token).ConfigureAwait(false);
-                    if (current == permit.Snapshot)
-                        await SetAsync(conversation, current, level, token).ConfigureAwait(false);
-                }
+                if (result.Succeeded && action != "Allow Once" && !permit.Token.IsCancellationRequested)
+                    await DulchePolicy.RememberAsync(decision, permit.Snapshot, call.Name, action == "Always Allow", token)
+                        .ConfigureAwait(false);
                 return result;
             }
             void Cancel() => permit.Refuse("The pending tool approval was cancelled. The tool was not dispatched.");
@@ -274,8 +330,14 @@ public sealed class ConversationApprovalPolicyService(
             {
                 if (liveChat is not null)
                 {
-                    await remediations.WaitForOriginalChatApprovalAsync(request, continuations, permit, liveChat,
-                        CheckOriginalAsync, ResumeAsync, Cancel).ConfigureAwait(false);
+                    // Serialize visible decisions, never previously authorised tools.
+                    if (liveChat.Gate is { } gate) await gate.WaitAsync(permit.Token).ConfigureAwait(false);
+                    try
+                    {
+                        await remediations.WaitForOriginalChatApprovalAsync(request, continuations, permit, liveChat,
+                            CheckOriginalAsync, ResumeAsync, Cancel).ConfigureAwait(false);
+                    }
+                    finally { liveChat.Gate?.Release(); }
                     if (!permit.ExplicitlyApproved)
                     {
                         if (permit.Allowed) permit.Refuse("The original Chat received no approval. The tool did not run.");
@@ -342,6 +404,7 @@ public sealed class ConversationToolApproval : IDisposable
     internal Task<RemediationContinuationResult> Completion => _completion.Task;
     public CancellationToken Token => _cancellation;
     public string? Refusal { get; private set; }
+    public string Basis { get; internal set; } = string.Empty;
     public bool Allowed => Refusal is null;
     internal bool TryApprove() => Volatile.Read(ref _disposed) == 0 && !Token.IsCancellationRequested && _approved.TrySetResult(true);
     internal void Refuse(string reason)

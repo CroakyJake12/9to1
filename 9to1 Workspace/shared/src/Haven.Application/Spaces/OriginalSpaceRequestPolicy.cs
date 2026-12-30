@@ -320,6 +320,14 @@ public static class SpaceRequestPolicyConstraints
                     (binding.RequiredPermissions & (ExtensionPermission.NetworkAccess | ExtensionPermission.ProcessExecution | ExtensionPermission.ConnectorAccess)) != 0) return false;
                 return true;
             }
+            if (runtime == ToolRuntimeKind.Platform)
+            {
+                // Native discovery and network-isolated execution cannot widen web access.
+                // Shell access on the device needs an unrestricted network policy.
+                var key = PlatformToolRuntime.CapabilityFor(definition.Name);
+                return !deniedConnections && key is not null && configured.Any(item => item.Key == key) &&
+                    (key is "tool-register" or "dulche-sandbox" || policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed);
+            }
             if (policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed) return true;
             // Only an owning, inline approval producer can offer public reads under Ask.
             // Interactive, authenticated and unrelated tools remain withheld.

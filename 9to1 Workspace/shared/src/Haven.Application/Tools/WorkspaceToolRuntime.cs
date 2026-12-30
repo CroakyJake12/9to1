@@ -38,7 +38,8 @@ public sealed record WorkspaceToolResult(ToolActivity Activity, string Output, T
 public sealed class WorkspaceToolRuntime(
     IWorkspaceToolService tools,
     IWorkspaceStateRepository? history = null,
-    TerminalCommandActivityHub? commandActivity = null)
+    TerminalCommandActivityHub? commandActivity = null,
+    ToolOutputArchive? outputs = null)
 {
     // Composition identity only; callers still need the actual issued preparation,
     // native review, original action fence and runtime admission before any write.
@@ -111,7 +112,7 @@ public sealed class WorkspaceToolRuntime(
         // SAME executor body and change-set engine; only the native service is per-invocation fenced.
         // The external action owner, not this runtime, owns physical invocation Complete/Close.
         var owning = original.OriginalInvocation is { } physical
-            ? new WorkspaceToolRuntime(physical.Tools, history, commandActivity) : this;
+            ? new WorkspaceToolRuntime(physical.Tools, history, commandActivity, outputs) : this;
         return original.RunOriginalRuntimeAsync(tools, workspaceRoot, call,
             ct => owning.RecordOriginalRuntimeAsync(original, workspaceRoot, call, ct, conversationId, containerId), cancellationToken);
     }
@@ -185,7 +186,9 @@ public sealed class WorkspaceToolRuntime(
                 }
             }
 
-            output = Truncate(output, MaxToolOutputCharacters);
+            output = originalProcess.Result is not null && outputs is not null && conversationId is { } owner
+                ? await outputs.LimitAsync(output, owner, Guid.Empty, cancellationToken).ConfigureAwait(false)
+                : Truncate(output, MaxToolOutputCharacters);
             var added = mutations.Sum(item => item.LinesAdded);
             var removed = mutations.Sum(item => item.LinesRemoved);
             return new WorkspaceToolResult(

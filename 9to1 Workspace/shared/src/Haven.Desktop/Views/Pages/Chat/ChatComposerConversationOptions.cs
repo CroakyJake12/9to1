@@ -80,23 +80,26 @@ public sealed partial class ChatComposerBindings
             case "Composer.OptionsTitle":
                 value = HasApprovalMenu ? "Permissions" : _permissionsExpanded ? "Allowed actions" : "Options";
                 return true;
-            case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 348d : 400d; return true;
+            case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 390d : 400d; return true;
             case "Composer.CanSetApproval": value = CanSetApproval; return true;
             case "Composer.ApprovalStatus":
                 value = _optionsConversationOwner?.Current?.ApprovalPolicy is { SessionOnly: true }
                     ? "This temporary conversation · session only" : "This conversation · saved locally";
                 return true;
-            case "Composer.ApprovalIndicator.AskForApproval":
-            case "Composer.ApprovalIndicator.ApproveForMe":
-            case "Composer.ApprovalIndicator.RunAutomatically":
+            case "Composer.ApprovalIndicator.BlockAllActions":
+            case "Composer.ApprovalIndicator.AlwaysAsk":
+            case "Composer.ApprovalIndicator.AllowBasicCommands":
+            case "Composer.ApprovalIndicator.AutoReview":
+            case "Composer.ApprovalIndicator.TrustedAccess":
+            case "Composer.ApprovalIndicator.AllowAllActions":
                 value = _optionsConversationOwner?.Current?.ApprovalPolicy?.Level.ToString() == path[(path.LastIndexOf('.') + 1)..] ? "✓" : "";
                 return true;
             case "Composer.PermissionIcon":
                 value = _source.ConversationActions?.Current is { SupportsApprovalPolicy: true, ApprovalPolicy: { } approval }
                     ? approval.Level switch
                     {
-                        ConversationApprovalLevel.AskForApproval => "avares://Haven/Assets/approval-ask.svg",
-                        ConversationApprovalLevel.ApproveForMe => "avares://Haven/Assets/approval-review.svg",
+                        ConversationApprovalLevel.BlockAllActions or ConversationApprovalLevel.AlwaysAsk => "avares://Haven/Assets/approval-ask.svg",
+                        ConversationApprovalLevel.AllowBasicCommands or ConversationApprovalLevel.AutoReview => "avares://Haven/Assets/approval-review.svg",
                         _ => "avares://Haven/Assets/approval-auto.svg"
                     }
                     : "avares://Haven/Assets/composer-permissions.svg";

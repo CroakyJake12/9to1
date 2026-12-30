@@ -112,16 +112,14 @@ internal sealed class ChatTranscriptBindings :
             nextActivities.UnionWith(message.ToolActivities);
             if (message.ProgressSteps.Count > 0)
             {
-                var hasScope = !string.IsNullOrWhiteSpace(message.ScopeKey);
+                var scope = !string.IsNullOrWhiteSpace(message.ScopeKey) ? message.ScopeKey : $"msg:{message.Id:N}";
                 var items = new ProgressStepItem[message.ProgressSteps.Count];
                 for (var i = 0; i < message.ProgressSteps.Count; i++)
                 {
                     var step = message.ProgressSteps[i];
-                    var canToggle = hasScope && step.CanExpand && !string.IsNullOrWhiteSpace(step.Detail);
-                    // Unscoped rows render read-only with a repeat-local key and are never
-                    // registered in _stepsByToggleKey or stored in _expandedProgressSteps.
-                    var itemKey = hasScope && step.CanExpand
-                        ? $"{message.ScopeKey}|{step.Id}"
+                    var canToggle = step.CanExpand && !string.IsNullOrWhiteSpace(step.Detail);
+                    var itemKey = canToggle
+                        ? $"{scope}|{step.Id}"
                         : $"readonly:{message.Id:N}:{i}:{step.Id}";
                     var item = new ProgressStepItem(itemKey, canToggle, step);
                     items[i] = item;

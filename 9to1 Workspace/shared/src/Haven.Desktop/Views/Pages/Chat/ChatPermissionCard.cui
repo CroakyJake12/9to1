@@ -14,15 +14,16 @@
                IsVisible="{Binding InlineCardVisible}">
       <!-- The exact issued row is retired, not repurposed, when the request/owner changes. -->
       <Repeat id="permission-publication" Source="{Binding PermissionCard.Rows}" As="permission" Key="{Binding permission.Key}">
-        <Container id="permission-card" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="12"
-                   Background="{Resource CuiPanelBrush}" accessible-name="Inline permission card">
-          <Text Text="{Binding permission.Title}" FontWeight="650" TextWrapping="Wrap" />
+        <Container id="permission-card" Type="Vertical Stack" CellGap="8" Padding="14" CornerRadius="14" MaxWidth="620"
+                   Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderBrush="{Resource CuiLineBrush}"
+                   accessible-name="Permission gate">
+          <Text Text="{Binding permission.Title}" FontWeight="650" FontSize="14" TextWrapping="Wrap" />
           <Text Text="{Binding permission.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Container Type="Wrap" CellGap="8">
-            <Button id="permission-approve-once" action="ApproveOnce" IsVisible="{Binding permission.ApproveOnceVisible}" Content="Approve once" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-            <Button id="permission-allow-conversation" action="AllowConversation" IsVisible="{Binding permission.AllowConversationVisible}" Content="Allow for this conversation" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-            <Button id="permission-always-allow" action="AlwaysAllow" IsVisible="{Binding permission.AlwaysAllowVisible}" Content="Always allow" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
-            <Button id="permission-cancel" action="Cancel" IsVisible="{Binding permission.CancelVisible}" Content="Cancel" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="8 4" CornerRadius="12" />
+            <Button id="permission-cancel" action="Cancel" IsVisible="{Binding permission.CancelVisible}" Content="Deny" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
+            <Button id="permission-approve-once" action="ApproveOnce" IsVisible="{Binding permission.ApproveOnceVisible}" Content="Allow Once" AccentRole="Primary" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
+            <Button id="permission-allow-conversation" action="AllowConversation" IsVisible="{Binding permission.AllowConversationVisible}" Content="Allow in this Thread" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
+            <Button id="permission-always-allow" action="AlwaysAllow" IsVisible="{Binding permission.AlwaysAllowVisible}" Content="Always Allow" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
           </Container>
         </Container>
       </Repeat>

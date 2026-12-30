@@ -19,7 +19,7 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
     internal static string DescribeOffer(IReadOnlyList<OllamaToolDefinition> offered) =>
         offered.Count == 0
             ? "\nNo functions were supplied for this turn. If asked, distinguish this turn from the tools 9to1 may support in other modes or profiles."
-            : "\nThis turn has callable functions " +
+            : ToolRegister.Prefix(offered) + "\nThis turn has callable functions " +
                 System.Text.Json.JsonSerializer.Serialize(offered.Select(item => item.Name)) +
                 ". For a list of available tools, describe these functions. Listing alone needs no action. " +
                 "Request an action only when it helps the user. Wait for the tool result before reporting success.";
@@ -49,6 +49,8 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         {
             "web-search" => offerBuiltIns || requested.Contains(ToolCapability.WebSearch),
             "current-time" => offerBuiltIns || clock,
+            "tool-register" or "dulche-sandbox" or "dulche-ritz" or "blitz-surface" =>
+                offerBuiltIns || selected.Contains(item),
             "browser-use" => selected.Contains(item) && requested.Contains(ToolCapability.Browser),
             _ when selected.Contains(item) && mayUseConnections => item.ImplementationKey switch
             {
@@ -81,6 +83,8 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
     {
         ToolRuntimeKind.NativeClock => name == NativeClock.ToolName && Has("current-time"),
         ToolRuntimeKind.Browser => name is "web_search" or "web_fetch" ? Has("web-search") : Has("browser-use"),
+        ToolRuntimeKind.Platform => PlatformToolRuntime.CapabilityFor(name) is { } key && Has(key) &&
+            (name != "blitz_invoke_ritz" || Has("dulche-ritz")),
         ToolRuntimeKind.Mcp => sources.Any(row => row.ImplementationKey == "connection.mcp"),
         ToolRuntimeKind.Calendar => sources.Any(row => row.ImplementationKey == "connection.calendar"),
         ToolRuntimeKind.Plugin => sources.Any(row => row.ImplementationKey.StartsWith(
@@ -103,7 +107,7 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         {
             if (call is null || call.Arguments is null || string.IsNullOrWhiteSpace(call.Name) ||
                 !offered.Any(definition => definition.Name == call.Name) ||
-                call.Id is { } id && (string.IsNullOrWhiteSpace(id) || !issued.Add(id)))
+                call.Id is { } id && (string.IsNullOrWhiteSpace(id) || id.Length > 512 || id.Trim() != id || id.Any(char.IsControl) || !issued.Add(id)))
                 throw new InvalidDataException("The model returned a repeated or unrequested tool call.");
             var arguments = call.Arguments.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
             verified.Add(call with { Arguments = new System.Collections.ObjectModel.ReadOnlyDictionary<string,

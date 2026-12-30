@@ -1,0 +1,104 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Haven.Core;
+
+namespace Haven.Application;
+
+public enum DulcheExecutionProviderKind { Native9to1, Blitz, DulcheSandbox, DulcheRitz, ExternalMcp }
+public enum DulcheCommandRiskLevel { ReadOnly, BasicSandbox, NativeWrite, DeviceCommand, Dangerous }
+public enum DulchePolicyVerdictKind { Allow, RequireUserGate, Deny }
+
+public sealed record DulcheExecutionPolicyDecision(DulchePolicyVerdictKind Verdict, DulcheCommandRiskLevel Risk,
+    DulcheExecutionProviderKind Provider, string Reason, string Scope, string Operation, bool CanRemember);
+
+public interface IDulcheGrantStore
+{
+    Task<bool> ContainsAsync(string scope, string operation, CancellationToken token);
+    Task RememberAsync(string scope, string operation, string tool, ConversationApprovalSnapshot expected, CancellationToken token);
+    Task RevokeAsync(Guid conversation, bool profile, CancellationToken token);
+}
+
+/// <summary>One policy owner for native and nested requests. A grant changes the frequency
+/// of prompts only. Source, model, branch, workspace and resource checks remain mandatory.</summary>
+public sealed class DulcheExecutionPolicyService(IConversationApprovalPolicyStore? store = null)
+{
+    private readonly IDulcheGrantStore? _grants = store as IDulcheGrantStore;
+    private static readonly Regex Destructive = new(
+        @"\b(rm|rmdir|mkfs|wipefs|shred|diskpart|format|fdisk|shutdown|reboot|poweroff|halt|sudo|chown|chmod|drop|truncate|delete|erase|del|remove-item)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    public static DulcheExecutionProviderKind Provider(ToolRuntimeKind runtime, string name) => runtime switch
+    {
+        ToolRuntimeKind.Mcp or ToolRuntimeKind.Calendar or ToolRuntimeKind.Plugin => DulcheExecutionProviderKind.ExternalMcp,
+        ToolRuntimeKind.Computer => DulcheExecutionProviderKind.Blitz,
+        ToolRuntimeKind.Platform when name == "blitz_invoke_ritz" || name.StartsWith("ritz_", StringComparison.Ordinal)
+            => DulcheExecutionProviderKind.DulcheRitz,
+        ToolRuntimeKind.Platform when name.StartsWith("blitz_", StringComparison.Ordinal) || name == "annotate_surface"
+            => DulcheExecutionProviderKind.Blitz,
+        ToolRuntimeKind.Platform when name.StartsWith("sandbox_", StringComparison.Ordinal) || name.StartsWith("code_mode_", StringComparison.Ordinal)
+            => DulcheExecutionProviderKind.DulcheSandbox,
+        ToolRuntimeKind.Workspace when name is "run_command" or "run_tests" or "build_project" => DulcheExecutionProviderKind.DulcheRitz,
+        _ => DulcheExecutionProviderKind.Native9to1
+    };
+
+    public static DulcheCommandRiskLevel Classify(ToolRuntimeKind runtime, OllamaToolCall call)
+    {
+        var provider = Provider(runtime, call.Name);
+        if (ConversationApprovalPolicyService.Risk(runtime, call.Name) == CapabilityRiskClass.ReadOnly)
+            return DulcheCommandRiskLevel.ReadOnly;
+        if (provider == DulcheExecutionProviderKind.DulcheSandbox)
+            return DulcheCommandRiskLevel.BasicSandbox;
+        if (call.Name.Contains("delete", StringComparison.OrdinalIgnoreCase) ||
+            call.Arguments.Values.Any(value => value.ValueKind == JsonValueKind.String && Destructive.IsMatch(value.GetString()!)))
+            return DulcheCommandRiskLevel.Dangerous;
+        return provider == DulcheExecutionProviderKind.Native9to1
+            ? DulcheCommandRiskLevel.NativeWrite : DulcheCommandRiskLevel.DeviceCommand;
+    }
+
+    public async Task<DulcheExecutionPolicyDecision> EvaluateAsync(ConversationApprovalSnapshot policy,
+        Guid branch, ToolRuntimeKind runtime, OllamaToolCall call, bool requireOnce, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var provider = Provider(runtime, call.Name);
+        var risk = Classify(runtime, call);
+        var scope = $"{policy.ConversationId:N}/{branch:N}/{policy.Revision}";
+        // Do not persist raw arguments or include a transient provider call ID in a future grant.
+        var operation = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            provider, runtime, call.Name, args = call.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+        })));
+        var reusable = _grants is not null && !policy.SessionOnly && branch != Guid.Empty &&
+            !requireOnce && risk != DulcheCommandRiskLevel.Dangerous && provider != DulcheExecutionProviderKind.ExternalMcp;
+        DulcheExecutionPolicyDecision Allow(string basis) => new(DulchePolicyVerdictKind.Allow, risk, provider, basis, scope, operation, false);
+        DulcheExecutionPolicyDecision Ask(string basis) => new(DulchePolicyVerdictKind.RequireUserGate, risk, provider, basis, scope, operation, reusable);
+        if (policy.Level == ConversationApprovalLevel.BlockAllActions || !Enum.IsDefined(policy.Level) || RuntimeSafetyState.IsSafeMode)
+            return new(DulchePolicyVerdictKind.Deny, risk, provider, "This conversation blocks actions.", scope, operation, false);
+        if (requireOnce) return Ask("This action requires a separate, one-time decision.");
+        if (policy.Level == ConversationApprovalLevel.AllowAllActions) return Allow("Allow All Actions");
+        if (risk == DulcheCommandRiskLevel.Dangerous) return Ask("This action may be destructive.");
+        if (reusable && await _grants!.ContainsAsync(scope, operation, token).ConfigureAwait(false))
+            return Allow("Saved approval for this exact tool and arguments");
+        return policy.Level switch
+        {
+            ConversationApprovalLevel.AlwaysAsk => Ask("Always Ask"),
+            ConversationApprovalLevel.AllowBasicCommands when risk is DulcheCommandRiskLevel.ReadOnly or DulcheCommandRiskLevel.BasicSandbox
+                => Allow("Allow Basic Commands"),
+            ConversationApprovalLevel.AutoReview when risk == DulcheCommandRiskLevel.ReadOnly ||
+                risk == DulcheCommandRiskLevel.BasicSandbox && call.Name is "sandbox_write_file" or "sandbox_session_start"
+                => Allow("Auto-Review accepted a scoped, low-risk operation"),
+            ConversationApprovalLevel.AutoReview => Ask("Auto-Review could not verify this operation as low risk."),
+            ConversationApprovalLevel.TrustedAccess => Allow("Trusted Access"),
+            _ => Ask("This operation goes beyond basic commands.")
+        };
+    }
+
+    public Task RememberAsync(DulcheExecutionPolicyDecision decision, ConversationApprovalSnapshot snapshot,
+        string tool, bool profile, CancellationToken token) =>
+        decision.CanRemember && _grants is not null
+            ? _grants.RememberAsync(profile ? "profile" : decision.Scope, decision.Operation, tool, snapshot, token)
+            : throw new InvalidOperationException("This approval cannot be reused.");
+
+    public Task RevokeAsync(Guid conversation, bool profile, CancellationToken token) =>
+        _grants?.RevokeAsync(conversation, profile, token) ?? Task.CompletedTask;
+}

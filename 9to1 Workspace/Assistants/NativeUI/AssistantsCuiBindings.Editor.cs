@@ -7,19 +7,27 @@ public sealed partial class AssistantsCuiBindings
 {
     private static readonly string[] SetupModes = ["Basic", "Advanced"];
     private static readonly string[] ConnectorModes = ["Allowlist", "Blocklist"];
-    private static readonly string[] ApprovalModes = ["Ask for approval", "Approve for me", "Run automatically"];
+    private static readonly string[] ApprovalModes = Enum.GetValues<ConversationApprovalLevel>().Select(ConversationApprovalPolicyService.Label).ToArray();
 
     private bool SelectEditorOption(string field, int index)
     {
+        if (field == "ApprovalModeIndex")
+        {
+            if (!ShowingConfiguration || Busy || _configurationCapabilities.Busy || _draft is null ||
+                index < 0 || index >= ApprovalModes.Length) return false;
+            if (_draft.Settings.Approval != (ConversationApprovalLevel)index)
+            {
+                _draft.SetSetup(_draft.Settings with { Approval = (ConversationApprovalLevel)index });
+                Refresh();
+            }
+            return true;
+        }
         var command = (field, index) switch
         {
             ("SetupModeIndex", 0) => "assistant.setup.basic",
             ("SetupModeIndex", 1) => "assistant.setup.advanced",
             ("ConnectorModeIndex", 0) => "assistant.setup.allow",
             ("ConnectorModeIndex", 1) => "assistant.setup.block",
-            ("ApprovalModeIndex", 0) => "assistant.setup.ask",
-            ("ApprovalModeIndex", 1) => "assistant.setup.safe",
-            ("ApprovalModeIndex", 2) => "assistant.setup.auto",
             _ => null
         };
         if (command is null || !EditorCommand(command) || _draft is null ||
@@ -76,8 +84,7 @@ public sealed partial class AssistantsCuiBindings
                 _draft?.Revision == _setupRevision,
             "assistant.setup.dismiss" => !_guideBusy,
             "assistant.setup.basic" or "assistant.setup.advanced" or
-            "assistant.setup.allow" or "assistant.setup.block" or "assistant.setup.clear" or
-            "assistant.setup.ask" or "assistant.setup.safe" or "assistant.setup.auto" => true,
+            "assistant.setup.allow" or "assistant.setup.block" or "assistant.setup.clear" => true,
             _ => command.StartsWith("assistant.setup.section.", StringComparison.Ordinal) &&
                 EditorSections.Contains(command["assistant.setup.section.".Length..], StringComparer.Ordinal)
         });
@@ -90,9 +97,6 @@ public sealed partial class AssistantsCuiBindings
         {
             case "assistant.setup.basic": draft.ShowAdvanced(false); break;
             case "assistant.setup.advanced": draft.ShowAdvanced(true); break;
-            case "assistant.setup.ask": draft.SetSetup(setup with { Approval = ConversationApprovalLevel.AskForApproval }); break;
-            case "assistant.setup.safe": draft.SetSetup(setup with { Approval = ConversationApprovalLevel.ApproveForMe }); break;
-            case "assistant.setup.auto": draft.SetSetup(setup with { Approval = ConversationApprovalLevel.RunAutomatically }); break;
             case "assistant.setup.allow": draft.SetSetup(setup with { Integrations = AssistantIntegrationMode.Allowlist }); break;
             case "assistant.setup.block": draft.SetSetup(setup with { Integrations = AssistantIntegrationMode.Blocklist }); break;
             case "assistant.setup.clear": draft.ClearOverrides(); break;
@@ -124,12 +128,7 @@ public sealed partial class AssistantsCuiBindings
         Set("ConnectorModes", ConnectorModes);
         Set("ConnectorModeIndex", blacklist ? 1 : 0);
         Set("ApprovalModes", ApprovalModes);
-        Set("ApprovalModeIndex", setup?.Approval switch
-        {
-            ConversationApprovalLevel.ApproveForMe => 1,
-            ConversationApprovalLevel.RunAutomatically => 2,
-            _ => 0
-        });
+        Set("ApprovalModeIndex", (int)(setup?.Approval ?? ConversationApprovalLevel.AllowBasicCommands));
         Set("BasicSetup", !advanced);
         Set("AdvancedSetup", advanced);
         Set("ResetAdvanced", edit?.ResettingAdvanced == true);
@@ -145,15 +144,7 @@ public sealed partial class AssistantsCuiBindings
         Set("OverrideHint", !custom ? "Use the integrations available to you. Existing permissions still apply."
             : blacklist ? count == 0 ? "Nothing excluded." : $"{count} excluded."
             : count == 0 ? "Only selected integrations can be used. None selected." : $"{count} allowed by this list.");
-        Set("ApprovalAsk", setup?.Approval == ConversationApprovalLevel.AskForApproval);
-        Set("ApprovalSafe", setup?.Approval == ConversationApprovalLevel.ApproveForMe);
-        Set("ApprovalAuto", setup?.Approval == ConversationApprovalLevel.RunAutomatically);
-        Set("ApprovalHint", setup?.Approval switch
-        {
-            ConversationApprovalLevel.ApproveForMe => "Ask before consequential actions.",
-            ConversationApprovalLevel.RunAutomatically => "Use permitted actions automatically. Sandbox and required reviews stay on.",
-            _ => "Ask before using tools or the internet."
-        });
+        Set("ApprovalHint", ConversationApprovalPolicyService.Description(setup?.Approval ?? ConversationApprovalLevel.AllowBasicCommands));
         foreach (var name in EditorSections)
         {
             Set("Open" + name, _sections.Contains(name));

@@ -26,12 +26,12 @@ internal sealed record ChatPermissionIntent(ChatPermissionPresentation Presentat
 internal sealed class ChatPermissionCardBindings : ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
-    private static readonly (string Command, string Key, string Label)[] Known =
+    private static readonly (string Command, string Key, string[] Aliases)[] Known =
     [
-        ("permission.approve-once", "ApproveOnce", "Approve once"),
-        ("permission.allow-conversation", "AllowConversation", "Allow for this conversation"),
-        ("permission.always-allow", "AlwaysAllow", "Always allow"),
-        ("permission.cancel", "Cancel", "Cancel")
+        ("permission.cancel", "Cancel", ["Deny", "Cancel"]),
+        ("permission.approve-once", "ApproveOnce", ["Allow Once", "Approve once"]),
+        ("permission.allow-conversation", "AllowConversation", ["Allow in this Thread", "Allow for this conversation"]),
+        ("permission.always-allow", "AlwaysAllow", ["Always Allow", "Always allow"])
     ];
 
     // Each rendered publication gets a fresh stable Repeat key. The runtime's
@@ -68,7 +68,7 @@ internal sealed class ChatPermissionCardBindings : ICuiWritableBindingContext, I
         {
             var issued = new Dictionary<string, ChatPermissionIntent>(StringComparer.Ordinal);
             foreach (var known in Known)
-                if (next.Actions.FirstOrDefault(action => action.Equals(known.Label, StringComparison.OrdinalIgnoreCase)) is { } declared)
+                if (next.Actions.FirstOrDefault(action => known.Aliases.Any(alias => action.Equals(alias, StringComparison.OrdinalIgnoreCase))) is { } declared)
                     issued.Add(known.Command, new(next, declared));
             _published = new(Guid.NewGuid().ToString("N"), next,
                 new System.Collections.ObjectModel.ReadOnlyDictionary<string, ChatPermissionIntent>(issued));

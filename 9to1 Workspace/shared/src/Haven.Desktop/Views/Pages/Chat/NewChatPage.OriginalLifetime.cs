@@ -269,7 +269,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
                 return Task.FromException(new InvalidOperationException("Wait for the saved conversation action to finish before sending."));
             var conversation = _conversation;
             var generation = _originalPresentationGeneration;
-            var instruction = _composerInput.Text.Trim();
+            var instruction = regenerationTarget is null ? _composerInput.Text.Trim() : string.Empty;
             var outcome = _readOutcome?.Invoke(conversation.Id);
             var returned = _originalWork.RunAsync(
                 original => regenerationTarget is null

@@ -88,8 +88,20 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
         services.AddSingleton<AutomationToolRuntime>();
         services.AddSingleton<CapabilityPreflightService>();
         services.AddSingleton<TerminalCommandActivityHub>();
+        services.AddSingleton<ToolOutputArchive>();
         services.AddSingleton<WorkspaceToolRuntime>();
         services.AddSingleton<IComputerUseAdmission, HomeComputerUseAdmission>();
+        services.AddSingleton<DulcheExecutionPolicyService>();
+#if !ANDROID
+        if (OperatingSystem.IsLinux())
+        {
+            services.AddSingleton<IPlatformToolProvider, DulcheSandboxProvider>();
+            services.AddSingleton<DulcheRitzProvider>();
+            services.AddSingleton<IPlatformToolProvider>(provider => provider.GetRequiredService<DulcheRitzProvider>());
+            services.AddSingleton<IPlatformToolProvider, BlitzLiveEngine>();
+        }
+        services.AddSingleton<PlatformToolRuntime>();
+#endif
         services.AddSingleton<ComputerToolRuntime>(provider => new(
             provider.GetRequiredService<IComputerToolService>(),
             provider.GetRequiredService<IComputerUseSessionController>(),
@@ -133,6 +145,9 @@ public static class OriginalTaskExecutionServiceCollectionExtensions
             actualChat.BindChatCapabilityRegistry(provider.GetRequiredService<CapabilityRegistryService>());
             actualChat.BindConversationApprovalPolicies(provider.GetRequiredService<ConversationApprovalPolicyService>());
             actualChat.BindBoardsToolRuntime(provider.GetRequiredService<BoardsToolRuntime>());
+#if !ANDROID
+            actualChat.BindPlatformTools(provider.GetRequiredService<PlatformToolRuntime>());
+#endif
             return actualChat;
         });
         services.AddSingleton<AgentTaskRuntimeService>();
