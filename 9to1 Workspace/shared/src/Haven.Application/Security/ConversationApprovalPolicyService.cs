@@ -35,17 +35,23 @@ public sealed class ApprovalModeJsonConverter : System.Text.Json.Serialization.J
         var name = reader.GetString();
         return name switch
         {
-            "AskForApproval" => ConversationApprovalLevel.AlwaysAsk,
-            "ApproveForMe" => ConversationApprovalLevel.AllowBasicCommands,
-            "RunAutomatically" => ConversationApprovalLevel.TrustedAccess,
+            "AskForApproval" or "askForApproval" => ConversationApprovalLevel.AlwaysAsk,
+            "ApproveForMe" or "approveForMe" => ConversationApprovalLevel.AllowBasicCommands,
+            "RunAutomatically" or "runAutomatically" => ConversationApprovalLevel.TrustedAccess,
             _ when Enum.TryParse<ConversationApprovalLevel>(name, true, out var mode) && Enum.IsDefined(mode)
                 && mode.ToString().Equals(name, StringComparison.OrdinalIgnoreCase) => mode,
             _ => throw new JsonException("Unknown permission.")
         };
     }
 
-    public override void Write(Utf8JsonWriter writer, ConversationApprovalLevel value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Enum.IsDefined(value) ? value.ToString() : throw new JsonException("Unknown permission."));
+    public override void Write(Utf8JsonWriter writer, ConversationApprovalLevel value, JsonSerializerOptions options)
+    {
+        if (!Enum.IsDefined(value)) throw new JsonException("Unknown permission.");
+        var name = value.ToString();
+        // Keep Den's existing wire casing and the default serializer's names.
+        writer.WriteStringValue(options.PropertyNamingPolicy == JsonNamingPolicy.CamelCase
+            ? JsonNamingPolicy.CamelCase.ConvertName(name) : name);
+    }
 }
 
 public sealed record ConversationApprovalSnapshot(

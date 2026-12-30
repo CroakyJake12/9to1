@@ -12,6 +12,9 @@ public sealed record AssistantSetup
 {
     public bool Advanced { get; init; }
     public AssistantIntegrationMode Integrations { get; init; }
+    // Den registers a general string-enum converter ahead of type-level
+    // attributes. This field owns the migration of the earlier three modes.
+    [System.Text.Json.Serialization.JsonConverter(typeof(ApprovalModeJsonConverter))]
     public ConversationApprovalLevel Approval { get; init; } = ConversationApprovalPolicyService.DefaultLevel;
     public bool AllowMesh { get; init; }
     public ImmutableArray<Guid> Exclusions { get; init; } = [];
