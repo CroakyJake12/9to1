@@ -839,6 +839,16 @@ public sealed partial class ChatSessionService(
         if (ordinaryOriginal is not null && conversation.SpaceId is not null &&
             generationOptions?.RequestedRoutingConstraints is null)
             throw new InvalidOperationException("This original source requires explicit constrained routing before provider discovery.");
+        var document = generationOptions?.ReviewedDocument;
+        string? reviewedInput = null;
+        if (document is not null || generationOptions?.RequireReviewedDocument == true)
+        {
+            if (document is null || ordinaryOriginal is null || canonicalIntent || duoMode != DuoMode.Solo ||
+                originalSpacePolicy?.Snapshot.CapturedContext is not null || originalSpacePolicy?.Snapshot.UserMessageGraph is not null ||
+                images is { Count: > 0 } || conversation.Mode != HavenMode.Chat)
+                throw new UnauthorizedAccessException("This context cannot be shared with a cloud model.");
+            reviewedInput = document.ForInput(conversation.Id, prompt, model, generationOptions!);
+        }
         var localFiles = generationOptions?.OriginalPrivateContext as ChatBranchAttachmentGuard;
         if (localFiles is not null)
         {
@@ -1594,6 +1604,7 @@ public sealed partial class ChatSessionService(
         // The saved message is the user's question. Live document text is
         // attached only to this user turn, never to instructions or history.
         if (appReferences is not null) originalWirePrompt = appReferences.WithUserContent(originalWirePrompt);
+        if (reviewedInput is not null) originalWirePrompt = reviewedInput;
         var contextMessages = ChatContextWindow.Build(selectedContext.Messages, selectedContext.MessageBudget);
         var requestMessages = contextMessages
             .Where(message => message.Role is MessageRole.User or MessageRole.Assistant)
@@ -1608,7 +1619,7 @@ public sealed partial class ChatSessionService(
         {
             requestMessages.Add(new OllamaMessage("user", originalWirePrompt, images));
         }
-        else if (images is { Count: > 0 } || originalAttachmentContext is not null || appReferences is not null || userMessageDerivation is not null)
+        else if (reviewedInput is not null || images is { Count: > 0 } || originalAttachmentContext is not null || appReferences is not null || userMessageDerivation is not null)
         {
             requestMessages[^1] = new OllamaMessage("user", originalWirePrompt, images);
         }
@@ -1821,7 +1832,7 @@ public sealed partial class ChatSessionService(
             return approved;
         }
         var budget = new ChatPromptBudget(turnModel, generationOptions, originalWirePrompt, generationRate, compaction, ReviewContextAsync);
-        var compact = !canonicalIntent && !translating && userMessageDerivation is null &&
+        var compact = reviewedInput is null && !canonicalIntent && !translating && userMessageDerivation is null &&
             originalAttachmentContext is null && appReferences is null &&
             chatMemory is null && generationOptions?.OriginalPrivateContext is null && originalSpacePolicy?.Snapshot.CapturedContext is null;
         await budget.FitHistoryAsync(requestMessages, system, toolDefinitions,
@@ -1843,7 +1854,7 @@ public sealed partial class ChatSessionService(
         // A route edit while tools run must not rebind this invocation's
         // effort. Provider dispatch still checks the exact model identity.
         var reasoning = await ResolveSelectedReasoningAsync(turnModel, conversation, requestedOutcome, cancellationToken).ConfigureAwait(false);
-        var reviewPasses = goalExecution || reasoning is { Adjustable: true } ? 0 :
+        var reviewPasses = reviewedInput is not null || goalExecution || reasoning is { Adjustable: true } ? 0 :
             requestedOutcome?.SoftwareReviewPasses() ?? 0;
         // The saved preference requests a review, never a second action
         // pass. An already scheduled review satisfies it within the same turn.

@@ -42,6 +42,7 @@ public static class OriginalPrivateContextDispatch
     public static void ValidateProviderRoute(GenerationOptions? options, IModelProvider? actualProvider)
     {
         OriginalSpacePolicyDispatch.ValidateRoute(options);
+        ReviewedDocumentTurn.DemandRoute(options, actualProvider);
         if (!RequiresGuard(options)) return;
         if (options?.RequestedRoutingConstraints?.AllowCloud != false ||
             actualProvider is not IOriginalPrivateContextModelProvider { IsLocal: true } ||
@@ -51,12 +52,14 @@ public static class OriginalPrivateContextDispatch
 
     public static async Task ValidateProviderAsync(GenerationOptions? options, IModelProvider? actualProvider, CancellationToken token)
     {
+        ReviewedDocumentTurn.DemandRoute(options, actualProvider);
         await ValidatePrivateContextAsync(options, actualProvider is IOriginalPrivateContextModelProvider { IsLocal: true }, token).ConfigureAwait(false);
         await OriginalSpacePolicyDispatch.ValidateAsync(options, actualProvider, token).ConfigureAwait(false);
     }
 
     public static async Task ValidateAsync(GenerationOptions? options, bool actualProviderIsLocal, CancellationToken token)
     {
+        ReviewedDocumentTurn.DemandRoute(options, null);
         await ValidatePrivateContextAsync(options, actualProviderIsLocal, token).ConfigureAwait(false);
         await OriginalSpacePolicyDispatch.ValidateAsync(options, null, token).ConfigureAwait(false);
     }

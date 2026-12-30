@@ -362,6 +362,10 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IOriginalPrivateContextDispatchGuard? OriginalPrivateContext { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ReviewedDocumentTurn? ReviewedDocument { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireReviewedDocument { get; init; }
     /// <summary>Cold serialized requests cannot silently lose their private context guard.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireOriginalPrivateContext { get; init; }

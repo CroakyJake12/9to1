@@ -330,11 +330,16 @@ public abstract class OpenAiCompatibleModelProviderBase(
     public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         request.GenerationRate?.Start();
-        using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
+        var configuration = await ProviderHttp.RequireEnabledAsync(configurations, Id, DefaultEndpoint, cancellationToken).ConfigureAwait(false);
+        using var client = await CreateClientAsync(configuration, cancellationToken).ConfigureAwait(false);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
         {
             Content = JsonContent.Create(BuildChatPayload(request, true), options: ProviderHttp.Json)
         };
+        if (request.Options?.ReviewedDocument is { } documentTurn)
+            await documentTurn.AdmitTransportAsync(this, configuration, request, cancellationToken).ConfigureAwait(false);
+        else if (request.Options?.RequireReviewedDocument == true)
+            throw new UnauthorizedAccessException("Review the document again before sending.");
         using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         await EnsureModelResponseAsync(client, response, request.Model, cancellationToken).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -362,6 +367,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// </summary>
     public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken)
     {
+        if (request.Options is { RequireReviewedDocument: true } or { ReviewedDocument: not null })
+            throw new UnauthorizedAccessException("A document approval is for one streamed answer only.");
         request.GenerationRate?.Start();
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync("chat/completions", BuildChatPayload(request, false), ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
@@ -378,6 +385,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// </summary>
     public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
     {
+        if (request.Options is { RequireReviewedDocument: true } or { ReviewedDocument: not null })
+            throw new UnauthorizedAccessException("A document approval is for one streamed answer only.");
         request.GenerationRate?.Start();
         var configuration = await ProviderHttp.RequireEnabledAsync(configurations, Id, DefaultEndpoint, cancellationToken).ConfigureAwait(false);
         using var client = await CreateClientAsync(configuration, cancellationToken).ConfigureAwait(false);
