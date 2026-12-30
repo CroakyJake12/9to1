@@ -1,128 +1,107 @@
-using Avalonia.Threading;
+using Haven.Application;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
-/// <summary>
-/// Nonvisual owner of the in-memory FIFO composer send queue. The HUI/CUI surface only
-/// supplies a typed text port and semantic callbacks; queue limits, empty-composer Stop,
-/// no-clobber of later typing and pump shutdown live here instead of in presentation markup.
-/// </summary>
-internal sealed class ChatComposerQueue : IDisposable
+/// <summary>Conversation-owned pending text. Only the originating Chat can
+/// commit a move, removal or enqueue. Task follow-ups have their own owner.</summary>
+internal interface IChatQueueActions
 {
-    private const int QueuedComposerMessageLimit = 8;
-    private readonly Func<string> _getText;
-    private readonly Action<string> _setText;
-    private readonly Func<bool> _isSending;
-    private readonly Func<bool> _isSafetyLocked;
-    private readonly Action<string> _setStatus;
-    private readonly Func<ValueTask> _sendRequested;
-    private readonly Action _stopRequested;
-    private readonly Queue<string> _queuedComposerMessages = new();
-    private DispatcherTimer? _queuedSendPump;
-    private bool _disposed;
+    bool Busy { get; }
+    bool Invalid { get; }
+    bool CanQueue { get; }
+    bool CanRecover { get; }
+    bool WillContinue { get; }
+    IReadOnlyList<ChatQueuedText> Entries { get; }
+    ValueTask Queue();
+    ValueTask Change(string command, ChatQueuedText entry);
+}
 
-    public ChatComposerQueue(
-        Func<string> getText,
-        Action<string> setText,
-        Func<bool> isSending,
-        Func<bool> isSafetyLocked,
-        Action<string> setStatus,
-        Func<ValueTask> sendRequested,
-        Action stopRequested)
+public sealed partial class ChatComposerBindings
+{
+    private IChatQueueActions? QueueOwner => (_source as ChatHavenScene.HavenComposerSource)?.PendingQueue;
+    private Guid? _expandedFollowUp;
+    private Guid? _confirmRemoveFollowUp;
+
+    private static bool QueueCommand(string command) => command is "composer.followup-toggle" or
+        "composer.followup-earlier" or "composer.followup-later" or "composer.followup-remove" or
+        "composer.followup-cancel" or "composer.followup-edit";
+
+    private bool TryReadQueue(string path, out object? value)
     {
-        _getText = getText ?? throw new ArgumentNullException(nameof(getText));
-        _setText = setText ?? throw new ArgumentNullException(nameof(setText));
-        _isSending = isSending ?? throw new ArgumentNullException(nameof(isSending));
-        _isSafetyLocked = isSafetyLocked ?? throw new ArgumentNullException(nameof(isSafetyLocked));
-        _setStatus = setStatus ?? throw new ArgumentNullException(nameof(setStatus));
-        _sendRequested = sendRequested ?? throw new ArgumentNullException(nameof(sendRequested));
-        _stopRequested = stopRequested ?? throw new ArgumentNullException(nameof(stopRequested));
+        value = null;
+        if (!path.StartsWith("Composer.FollowUps", StringComparison.Ordinal)) return false;
+        var owner = QueueOwner;
+        var entries = owner?.Entries ?? [];
+        value = path switch
+        {
+            "Composer.FollowUps" => entries,
+            "Composer.FollowUpsVisible" => entries.Count > 0 || owner?.Invalid == true,
+            "Composer.FollowUpsHeading" => owner?.Invalid == true ? "Saved follow-ups unavailable" : owner?.WillContinue == true
+                ? $"Queued for this chat ({entries.Count})" : $"Saved for later ({entries.Count})",
+            "Composer.FollowUpsHint" => owner?.Invalid == true ? "The queue could not be read. Its contents have been preserved." :
+                owner?.Busy == true ? "Saving…" : owner?.WillContinue == true
+                    ? "Continues after a successful reply if the composer stays empty." :
+                entries.Count == ChatDraftQueueChange.Capacity ? "Queue full. Move or remove a follow-up to make room." :
+                owner?.CanRecover == true ? "Choose a message to review it in the composer." :
+                    "A follow-up can move to an empty draft when the chat is idle.",
+            _ => null
+        };
+        return value is not null;
     }
 
-    public bool HasQueuedComposerMessages => _queuedComposerMessages.Count > 0;
-    internal int QueuedComposerMessageCount => _queuedComposerMessages.Count;
-
-    public IReadOnlyList<string> QueuedComposerMessages => _queuedComposerMessages.ToArray();
-
-    /// <summary>Admits one composer send. A direct (not-yet-sending) send returns the SAME
-    /// admitted send task the owner runs; an empty-composer Stop or a queued admission resolves
-    /// synchronously with the queue/dispatch state fully applied. No send task is swallowed.</summary>
-    public ValueTask HandleSendInvokedAsync()
+    private bool ReadQueueItem(ChatQueuedText item, string path, out object? value)
     {
-        if (_disposed) return ValueTask.CompletedTask;
-        if (!_isSending())
-            return _sendRequested();
-
-        var draft = _getText().Trim();
-        if (string.IsNullOrWhiteSpace(draft))
+        var owner = QueueOwner;
+        var entries = owner?.Entries ?? [];
+        var index = -1;
+        for (var i = 0; i < entries.Count; i++)
+            if (ReferenceEquals(entries[i], item)) { index = i; break; }
+        var canEdit = index >= 0 && owner is { Busy: false } && !_source.IsSafetyLocked;
+        var preview = item.Text.AsSpan().Trim();
+        var snippet = preview.Length <= 96 ? preview.ToString() :
+            preview[..(char.IsHighSurrogate(preview[95]) ? 95 : 96)].ToString() + "…";
+        value = path switch
         {
-            _stopRequested();
+            "Id" => item.Id.ToString("N"),
+            "Label" => $"{index + 1}. {snippet.ReplaceLineEndings(" ")}",
+            "Text" => item.Text,
+            "Expanded" => item.Id == _expandedFollowUp,
+            "Indicator" => item.Id == _expandedFollowUp ? "▴" : "▾",
+            "Earlier" => canEdit && index > 0,
+            "Later" => canEdit && index + 1 < entries.Count,
+            "CanRecover" => canEdit && owner!.CanRecover,
+            "Remove" => item.Id == _confirmRemoveFollowUp ? "Confirm removal" : "Remove",
+            "Confirming" => item.Id == _confirmRemoveFollowUp,
+            _ => null
+        };
+        return value is not null;
+    }
+
+    private ValueTask DispatchQueueAction(string command, object? parameter)
+    {
+        if (QueueOwner is not { Busy: false } owner || _source.IsSafetyLocked ||
+            parameter is not string key || !Guid.TryParseExact(key, "N", out var id) ||
+            owner.Entries.FirstOrDefault(entry => entry.Id == id) is not { } item) return ValueTask.CompletedTask;
+        if (command == "composer.followup-toggle")
+        {
+            _expandedFollowUp = _expandedFollowUp == id ? null : id;
+            _confirmRemoveFollowUp = null;
+            Refresh();
             return ValueTask.CompletedTask;
         }
-
-        if (_queuedComposerMessages.Count >= QueuedComposerMessageLimit)
+        if (_expandedFollowUp != id) return ValueTask.CompletedTask;
+        if (command == "composer.followup-remove" && _confirmRemoveFollowUp != id)
         {
-            _setStatus($"Message queue is full ({QueuedComposerMessageLimit}). Wait for a queued message to send or stop the current response.");
+            _confirmRemoveFollowUp = id;
+            Refresh();
             return ValueTask.CompletedTask;
         }
-
-        _queuedComposerMessages.Enqueue(draft);
-        _setText(string.Empty);
-        _setStatus(_queuedComposerMessages.Count == 1
-            ? "Message queued. Clear the composer and press Stop to cancel the active response."
-            : $"{_queuedComposerMessages.Count} messages queued.");
-        StartQueuedSendPump();
-        return ValueTask.CompletedTask;
-    }
-
-    private void StartQueuedSendPump()
-    {
-        if (_disposed) return;
-        if (_queuedSendPump is not null)
+        _confirmRemoveFollowUp = null;
+        if (command == "composer.followup-cancel")
         {
-            if (!_queuedSendPump.IsEnabled) _queuedSendPump.Start();
-            return;
+            Refresh();
+            return ValueTask.CompletedTask;
         }
-
-        _queuedSendPump = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        _queuedSendPump.Tick += OnQueuedSendPumpTick;
-        _queuedSendPump.Start();
-    }
-
-    private void OnQueuedSendPumpTick(object? sender, EventArgs e)
-    {
-        if (_disposed)
-        {
-            _queuedSendPump?.Stop();
-            return;
-        }
-        if (_isSending() || _isSafetyLocked()) return;
-        if (_queuedComposerMessages.Count == 0)
-        {
-            _queuedSendPump?.Stop();
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(_getText())) return;
-        if (_disposed) { _queuedSendPump?.Stop(); return; }
-
-        var next = _queuedComposerMessages.Dequeue();
-        _setText(next);
-        _setStatus(_queuedComposerMessages.Count == 0
-            ? "Sending queued message…"
-            : $"Sending queued message… {_queuedComposerMessages.Count} still queued.");
-        if (_disposed) { _queuedSendPump?.Stop(); return; }
-        // Timer-generated sends remain parent-owned; the pump does not wait for their settlement.
-        _ = _sendRequested();
-
-        if (_disposed) { _queuedSendPump?.Stop(); return; }
-        if (_queuedComposerMessages.Count == 0) _queuedSendPump?.Stop();
-    }
-
-    public void Dispose()
-    {
-        _disposed = true;
-        _queuedSendPump?.Stop();
-        _queuedSendPump = null;
+        return owner.Change(command, item);
     }
 }

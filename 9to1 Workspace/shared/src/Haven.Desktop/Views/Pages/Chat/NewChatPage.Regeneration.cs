@@ -166,7 +166,8 @@ public sealed partial class NewChatPage
         if (await AwaitChatOriginalAsync(TryFlushOriginalConversationDraftAsync(captured)) is not null) return;
         var displayed = await AwaitChatOriginalAsync(reader.ReadCurrentPresentationSnapshotAsync(
             conversation, expected.Branch, token));
-        var desired = new ConversationDraftWriteValue(draft.Content, draft.AttachmentIds, draft.CatalogueReferences);
+        var desired = new ConversationDraftWriteValue(draft.Content, draft.AttachmentIds, draft.CatalogueReferences)
+            { QueuedMessagesJson = draft.WriteOwner?.QueuedMessagesJson };
         if (!draft.WriteAcknowledged || draft.DraftCommitted != (displayed.Draft is not null) ||
             !ConversationDraftWriteValue.From(displayed.Draft).SameContent(desired) ||
             displayed.ComposerOptions != expected.Saved || !await StillDisplayedAsync())

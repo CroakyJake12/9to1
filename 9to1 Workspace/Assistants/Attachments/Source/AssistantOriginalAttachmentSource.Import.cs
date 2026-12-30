@@ -121,7 +121,10 @@ public sealed partial class AssistantOriginalAttachmentSource
                     }
                     var candidate = new ConversationDraft(original.OriginalConversation.Id, branchId,
                         snapshot.Draft?.Content ?? string.Empty, JsonSerializer.Serialize(ids), now)
-                    { CatalogueReferencesJson = snapshot.Draft?.CatalogueReferencesJson };
+                    {
+                        CatalogueReferencesJson = snapshot.Draft?.CatalogueReferencesJson,
+                        QueuedMessagesJson = snapshot.Draft?.QueuedMessagesJson
+                    };
                     await source.ReadCleanup(() => sql.CloseAndDrainAsync()).ConfigureAwait(false); sql = null;
                     var intent = new WriteIntent(this, original, snapshot, attachment, candidate, selected, processed, content,
                         detachedId is null ? CanonicalAttachmentDraftMutation.Import : CanonicalAttachmentDraftMutation.Detach, Guid.NewGuid());

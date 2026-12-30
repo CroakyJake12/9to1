@@ -16,6 +16,14 @@ public sealed partial class ConversationProductionRepository
         var expected = request.Expected;
         var desired = request.Desired;
         var branchId = request.BranchId;
+        var changingQueue = desired.QueuedMessagesJson != expected?.QueuedMessagesJson;
+        if (changingQueue)
+        {
+            if (admitted.Mode != HavenMode.Chat || admitted.Kind != ConversationKind.Chat ||
+                admitted.SpaceId != SpaceRegistry.ChatSpaceId || admitted.IsTemporary || admitted.IsArchived)
+                throw new InvalidOperationException("Pending Chat messages require a saved Chat branch.");
+            _ = ChatDraftQueueChange.Read(desired.QueuedMessagesJson);
+        }
         var ids = desired.AttachmentIds.ToArray();
         var remove = request.RemovePendingAttachmentIds.ToArray();
         if (admitted.Id == Guid.Empty || admitted.IsTemporary || admitted.IsArchived ||
@@ -41,7 +49,7 @@ public sealed partial class ConversationProductionRepository
         ConversationPresentationReader.DemandSameScope(admitted, actual);
         var branches = await ReadConversationBranchesAsync(connection, transaction, actual.Id, cancellationToken).ConfigureAwait(false);
         var branch = branches.SingleOrDefault(item => item.Id == branchId);
-        if (branch is null || branch.ConversationId != actual.Id || remove.Length != 0 && !branch.IsCurrent)
+        if (branch is null || branch.ConversationId != actual.Id || (changingQueue || remove.Length != 0) && !branch.IsCurrent)
             throw new InvalidOperationException("The original draft branch or pending attachment changed.");
         var current = await ReadConversationDraftAsync(connection, transaction, actual.Id, branchId, cancellationToken).ConfigureAwait(false);
         // An untouched stale view may leave without overwriting a newer draft, but
@@ -78,7 +86,7 @@ public sealed partial class ConversationProductionRepository
             var now = DateTimeOffset.UtcNow;
             if (expected is not null && now <= expected.UpdatedAt) now = expected.UpdatedAt.AddTicks(1);
             next = new(actual.Id, branchId, desired.Content, JsonSerializer.Serialize(ids), now)
-            { CatalogueReferencesJson = desired.CatalogueReferencesJson };
+            { CatalogueReferencesJson = desired.CatalogueReferencesJson, QueuedMessagesJson = desired.QueuedMessagesJson };
         }
         await DeleteDraftCoreAsync(connection, transaction, actual.Id, branchId, cancellationToken).ConfigureAwait(false);
         if (next is not null)

@@ -165,8 +165,12 @@ public sealed partial class ConversationRepository
                 reader.String("attachment_ids_json"), reader.DateTimeOffset("updated_at"))
             {
                 CatalogueReferencesJson = reader.IsDBNull(reader.GetOrdinal("catalogue_references_json"))
-                    ? null : reader.String("catalogue_references_json")
+                    ? null : reader.String("catalogue_references_json"),
+                QueuedMessagesJson = reader.IsDBNull(reader.GetOrdinal("queued_messages_json"))
+                    ? null : reader.String("queued_messages_json")
             };
+            if (actual.QueuedMessagesJson is not null)
+                throw new InvalidOperationException("Review the saved follow-ups before replacing this draft.");
             if (actual.BranchId is { } actualBranch && actualBranch != branchId ||
                 await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 throw new InvalidOperationException("The local chat already has a separate draft.");

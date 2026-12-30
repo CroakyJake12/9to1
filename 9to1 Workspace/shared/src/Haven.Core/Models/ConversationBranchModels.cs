@@ -164,6 +164,10 @@ public sealed record ConversationDraft(
     // Omit the empty value so historical attachment receipts round-trip unchanged.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CatalogueReferencesJson { get; init; }
+    // Pending text belongs to this draft's branch. It is never part of the
+    // prompt, a user-message receipt, or permission to send after restart.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? QueuedMessagesJson { get; init; }
 }
 
 /// <summary>

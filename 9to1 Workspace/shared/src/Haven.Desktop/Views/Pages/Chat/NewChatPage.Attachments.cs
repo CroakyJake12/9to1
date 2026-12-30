@@ -75,7 +75,7 @@ public sealed partial class NewChatPage
                     if (!_pendingAttachmentIds.Remove(attachmentId))
                         throw new InvalidOperationException("Only an attached pending source of this composer can be removed.");
                     var detached = CaptureOriginalDraftMutation(owner,
-                        CaptureUnsentDraftText(_composerInput.Text, _scene.QueuedComposerMessages), _pendingAttachmentIds)
+                        _composerInput.Text, _pendingAttachmentIds)
                         with { RemovePendingAttachmentIds = [attachmentId] };
                     Interlocked.Increment(ref _originalDraftDetachInFlight);
                     try
@@ -358,6 +358,7 @@ public sealed partial class NewChatPage
     {
         // This is the destination of THIS mutation's actual canonical write, never a live
         // alias for whichever branch becomes current later. Access is under _originalDraftGate.
+        public QueueTransfer? QueueEdit { get; init; }
         public bool PublishRegularOnDeparture { get; set; }
         public bool DraftCommitted { get; set; }
         public bool WriteAcknowledged { get; set; }
@@ -370,7 +371,8 @@ public sealed partial class NewChatPage
         public void BindResolvedBranch(Guid branchId) => ResolvedBranchId = branchId;
 
         public bool HasSameInputAs(OriginalDraftMutation other) =>
-            Target.Id == other.Target.Id && string.Equals(Content, other.Content, StringComparison.Ordinal) &&
+            Target.Id == other.Target.Id && QueueEdit == other.QueueEdit &&
+            string.Equals(Content, other.Content, StringComparison.Ordinal) &&
             AttachmentIds.SequenceEqual(other.AttachmentIds) &&
             string.Equals(CatalogueReferences, other.CatalogueReferences, StringComparison.Ordinal) &&
             RemovePendingAttachmentIds.SequenceEqual(other.RemovePendingAttachmentIds) &&
@@ -388,7 +390,8 @@ public sealed partial class NewChatPage
             ResolvedBranchId is { } branchId && other.ResolvedBranchId == branchId;
     }
 
-    private sealed record OriginalDraftTransition(OriginalDraftMutation Outgoing, string ComposerText, long Revision);
+    private sealed record OriginalDraftTransition(OriginalDraftMutation Outgoing, string ComposerText, long Revision,
+        Task? QueueSettlement = null);
 
     // Committed receipt IDs are never pending again, including when the owning
     // UI retires before its local chip-removal callback can be shown.
@@ -493,27 +496,37 @@ public sealed partial class NewChatPage
         lock (_originalDraftGate) _originalDraftBranches[conversationId] = branchId;
     }
 
-    /// <summary>The exact unsent text this page still owns: the composer text plus every input
-    /// parked in the in-memory send queue. A queued input has NOT been sent, so it must be kept
-    /// in the canonical draft instead of being deleted along with the empty composer.</summary>
-    private static string CaptureUnsentDraftText(string? composerText, IReadOnlyList<string> queuedMessages)
-    {
-        if (queuedMessages.Count == 0) return composerText ?? string.Empty;
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(composerText)) parts.Add(composerText);
-        foreach (var queued in queuedMessages)
-            if (!string.IsNullOrWhiteSpace(queued)) parts.Add(queued);
-        return string.Join("\n", parts);
-    }
-
     /// <summary>The outgoing owner's exact unsent snapshot plus the composer revision it was
     /// captured at: the revision decides whether newer typing has since arrived.</summary>
     private OriginalDraftTransition CaptureOriginalDraftTransition()
     {
         var owner = OriginalDraftInputOwner;
         var composerText = _composerInput.Text ?? string.Empty;
-        var mutation = CaptureOriginalDraftMutation(owner, CaptureUnsentDraftText(composerText, _scene.QueuedComposerMessages), _pendingAttachmentIds);
-        return new(mutation, composerText, Volatile.Read(ref _originalComposerRevision));
+        var revision = Volatile.Read(ref _originalComposerRevision);
+        lock (_originalDraftGate)
+        {
+            // A departure cannot put the previous composer text back after an
+            // acknowledged move. Join the already admitted transaction, even if
+            // navigation withdraws the edit's optional UI publication.
+            if (_queueBusy && _originalDraftChain is { } settlement &&
+                _originalDraftQueued is { QueueEdit: { } edit } pending &&
+                edit.Target == CaptureOriginalConversationTarget() && pending.Target.Id == owner.Id &&
+                edit.Revision == revision && edit.Text == composerText &&
+                _originalDraftBranches.GetValueOrDefault(owner.Id) == pending.ResolvedBranchId &&
+                pending.AttachmentIds.SequenceEqual(_pendingAttachmentIds.Order()))
+                return new(pending, composerText, revision, settlement);
+            var mutation = CaptureOriginalDraftMutation(owner, composerText, _pendingAttachmentIds);
+            return new(mutation, composerText, revision);
+        }
+    }
+
+    private bool AcknowledgesDisplayedDraft(OriginalDraftTransition outgoing)
+    {
+        var revision = Volatile.Read(ref _originalComposerRevision);
+        if (revision == outgoing.Revision && _composerInput.Text == outgoing.ComposerText) return true;
+        return outgoing.QueueSettlement is { IsCompletedSuccessfully: true } &&
+            outgoing.Outgoing is { WriteAcknowledged: true, QueueEdit: not null, Conflict: null } mutation &&
+            revision == outgoing.Revision + 1 && _composerInput.Text == mutation.Content;
     }
 
     /// <summary>Commits draft-input ownership after a genuine transition acknowledgement. Only
@@ -522,7 +535,7 @@ public sealed partial class NewChatPage
     private void CommitOriginalDraftTransitionOwnership(Conversation incoming, OriginalDraftTransition transition)
     {
         if (_conversation.Id != incoming.Id) return; // A newer selection already committed its own.
-        _originalDraftInputOwner = string.IsNullOrEmpty(_composerInput.Text) && !_scene.HasQueuedComposerMessages
+        _originalDraftInputOwner = string.IsNullOrEmpty(_composerInput.Text)
             ? incoming
             : transition.Outgoing.Target;
     }
@@ -533,6 +546,12 @@ public sealed partial class NewChatPage
     /// still have to restore.</summary>
     private async Task<ConversationDraftConflictException?> TryFlushOriginalConversationDraftAsync(OriginalDraftTransition transition)
     {
+        if (transition.QueueSettlement is { } settlement)
+        {
+            await settlement.ConfigureAwait(false);
+            return transition.Outgoing.Conflict ?? (transition.Outgoing.WriteAcknowledged
+                ? null : new ConversationDraftConflictException());
+        }
         if (_originalSendInFlight) return null;
         transition.Outgoing.PublishRegularOnDeparture = true;
         await EnqueueOriginalDraftMutationAsync(transition.Outgoing).ConfigureAwait(false);
@@ -686,7 +705,7 @@ public sealed partial class NewChatPage
         // live TextBox may already be detached/closed, and the mirror survives teardown and is
         // kept current by every real edit and every programmatic publication.
         var final = CaptureOriginalDraftMutation(
-            OriginalDraftInputOwner, CaptureUnsentDraftText(CaptureNativeTaskRetirementDraftText(), _scene.QueuedComposerMessages),
+            OriginalDraftInputOwner, CaptureNativeTaskRetirementDraftText(),
             _pendingAttachmentIds);
         final.PublishRegularOnDeparture = true;
         await WriteOriginalDraftAsync(final).ConfigureAwait(false);
@@ -788,7 +807,15 @@ public sealed partial class NewChatPage
                     stillPending = mutation.AttachmentIds.Where(id => !_acceptedOriginalPersistedAttachmentIds.Contains(id)).ToArray();
                 var receipt = await owner.CommitAsync(exact, mutation.Content, stillPending,
                     mutation.CatalogueReferences, preserveCatalogueReferences: false, mutation.RemovePendingAttachmentIds,
-                    _ => Task.CompletedTask, _ => Task.CompletedTask, CancellationToken.None).ConfigureAwait(false);
+                    _ => Task.CompletedTask, _ => Task.CompletedTask, CancellationToken.None, mutation.QueueEdit?.Change)
+                    .ConfigureAwait(false);
+                if (mutation.QueueEdit is { } transfer)
+                {
+                    if (receipt.Disposition == ConversationDraftWriteDisposition.UnchangedSuperseded)
+                        throw new ConversationDraftConflictException();
+                    await Dispatcher.UIThread.InvokeAsync(() => AcknowledgeQueueEdit(mutation, transfer)).GetTask()
+                        .ConfigureAwait(false);
+                }
                 mutation.WriteAcknowledged = true;
                 mutation.DraftCommitted = receipt.Disposition != ConversationDraftWriteDisposition.UnchangedSuperseded &&
                     receipt.Draft is not null;

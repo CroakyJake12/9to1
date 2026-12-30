@@ -771,8 +771,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // real write failure aborts the transition, and a new conversation starts empty.
         var outgoing = CaptureOriginalDraftTransition();
         await FlushOriginalConversationDraftAsync(outgoing);
-        if (Volatile.Read(ref _originalComposerRevision) == outgoing.Revision &&
-            string.Equals(_composerInput.Text, outgoing.ComposerText, StringComparison.Ordinal))
+        if (AcknowledgesDisplayedDraft(outgoing))
             ClearOriginalComposerDraft();
         ResetToFreshConversation(_modeDefinition?.BaseMode ?? HavenMode.Chat, chatGroupId, null);
         CommitOriginalDraftTransitionOwnership(_conversation, outgoing);
@@ -800,8 +799,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         var outgoing = CaptureOriginalDraftTransition();
         await FlushOriginalConversationDraftAsync(outgoing);
-        if (Volatile.Read(ref _originalComposerRevision) == outgoing.Revision &&
-            string.Equals(_composerInput.Text, outgoing.ComposerText, StringComparison.Ordinal))
+        if (AcknowledgesDisplayedDraft(outgoing))
             ClearOriginalComposerDraft();
         ResetToFreshConversation(mode, containerId, lessonId, spaceId, title);
         CommitOriginalDraftTransitionOwnership(_conversation, outgoing);
@@ -872,8 +870,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // to the incoming conversation when the composer really is empty: newer typing (or a
             // failed send's restored text) keeps its own outgoing owner.
             if ((outbound.Outgoing.Target.Id != conversation.Id || UsesExactOriginalDraftWrite(conversation)) &&
-                Volatile.Read(ref _originalComposerRevision) == outbound.Revision &&
-                string.Equals(_composerInput.Text, outbound.ComposerText, StringComparison.Ordinal))
+                AcknowledgesDisplayedDraft(outbound))
                 // An explicit same-id reopen must also restore its newly admitted
                 // durable value. Never replace the baseline while retaining a stale
                 // nonempty composer from the superseded owner.
@@ -1503,7 +1500,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     return;
                 }
                 request = new(_conversation, _messages.ToArray(),
-                    CaptureUnsentDraftText(_composerInput.Text, _scene.QueuedComposerMessages), [])
+                    _composerInput.Text, [])
                 {
                     Compactions = CurrentTemporaryCompactions().ToArray()
                 };
@@ -1543,7 +1540,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 if (OriginalDraftInputOwner.Id == id)
                 {
                     _originalDraftInputOwner = receipt.Conversation;
-                    var latestDraft = CaptureUnsentDraftText(_composerInput.Text, _scene.QueuedComposerMessages);
+                    var latestDraft = _composerInput.Text;
                     if (!string.Equals(latestDraft, request.DraftText, StringComparison.Ordinal))
                         _ = EnqueueOriginalDraftMutationAsync(CaptureOriginalDraftMutation(_conversation, latestDraft, _pendingAttachmentIds));
                 }
@@ -1630,6 +1627,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // instead of discarding SubmitCurrentInstructionAsync through the legacy event.
         _scene.ComposerDirectSend = _ => new ValueTask(SubmitCurrentInstructionAsync());
         _scene.ComposerSource.TaskActions = new NativeTaskComposerActions(this);
+        _scene.ComposerSource.OrdinaryQueue = new OrdinaryFollowUps(this);
         _scene.ComposerSource.HasOrdinarySteer = CanOfferSteering;
         _scene.ComposerSource.CanOrdinarySteer = CanSendSteering;
         _scene.ComposerSource.SteerOrdinary = SteerOrdinaryAsync;
@@ -1778,10 +1776,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 if (!_originalWork.IsRetiring)
                 {
                     Interlocked.Increment(ref _originalComposerRevision);
-                    // The legacy ordinary-chat FIFO still owns its unsent queued inputs.
-                    var clearingForQueuedSend = string.IsNullOrWhiteSpace(text) && _scene.HasQueuedComposerMessages;
-                    if (!clearingForQueuedSend)
-                        observedMutation = CaptureOriginalDraftMutation(OriginalDraftInputOwner, text, _pendingAttachmentIds);
+                    // Queue transfers publish their own acknowledged clear.
+                    // Ordinary edits never concatenate or discard pending items.
+                    observedMutation = CaptureOriginalDraftMutation(OriginalDraftInputOwner, text, _pendingAttachmentIds);
                 }
             }
         }
@@ -2098,6 +2095,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
 
         CancellationTokenSource? originalSendCancellation = null;
+        var advanceQueue = false;
         NewChatOriginalInitialTaskObservation? initialTaskObservation = null;
         // The GENUINELY COMMITTED canonical user message. The real owning session acknowledges
         // this only after its actual conversation write and user-message write both succeeded;
@@ -2367,6 +2365,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
 
             var sendReportedFailure = false;
+            var completedReply = false;
             var questionEndedWithoutAnswer = false;
             var firstUserPublished = false;
             ChatStreamEvent? preflightFailure = null;
@@ -2410,6 +2409,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     else
                     {
                         ApplyStreamEvent(actual);
+                        if (actual.Kind == ChatStreamEventKind.AssistantCompleted &&
+                            actual.Message is { Role: MessageRole.Assistant } reply && reply.ConversationId == originalConversation.Id)
+                            completedReply = true;
                         if (firstChatInput is not null && actual.Kind == ChatStreamEventKind.UserMessage &&
                             actual.Message is { Role: MessageRole.User } user && user.Id == committedUserMessageId &&
                             user.ConversationId == firstChatInput.Intent.Conversation.Id)
@@ -2592,6 +2594,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 }
                 else if (!questionEndedWithoutAnswer)
                     await AwaitChatOriginalAsync(SetStatusAsync(string.Empty));
+                advanceQueue = completedReply && committedUserMessageId is not null && !sendReportedFailure &&
+                    !questionEndedWithoutAnswer && !originalSendToken.IsCancellationRequested && initialTaskObservation is null;
                 // Keep the actual original question's terminal no-answer status.
                 // Do not imply completion or persist a fabricated assistant row.
             }
@@ -2640,7 +2644,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 try { await original.AwaitAsync(FinishOriginalInitialTaskObservationAsync(initialTaskObservation)); }
                 catch (Exception cause) { original.Retain(cause); }
             }
-            await original.AwaitAsync(FinishOriginalSendAsync(originalSendCancellation));
+            await original.AwaitAsync(FinishOriginalSendAsync(originalSendCancellation, advanceQueue));
         }
     }
 

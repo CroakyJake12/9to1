@@ -40,6 +40,13 @@ internal static class ConversationProductionSchema
                 await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            command.CommandText = "SELECT 1 FROM pragma_table_info('conversation_drafts') WHERE name='queued_messages_json';";
+            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
+            {
+                command.CommandText = "ALTER TABLE conversation_drafts ADD COLUMN queued_messages_json TEXT NULL;";
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             await using var migration = connection.CreateCommand();
             migration.Transaction = transaction;
             migration.CommandText = "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(9, $appliedAt);";
@@ -189,6 +196,7 @@ internal static class ConversationProductionSchema
             content TEXT NOT NULL,
             attachment_ids_json TEXT NOT NULL DEFAULT '[]',
             catalogue_references_json TEXT NULL,
+            queued_messages_json TEXT NULL,
             updated_at TEXT NOT NULL
         );
         CREATE UNIQUE INDEX IF NOT EXISTS ix_conversation_drafts_scope

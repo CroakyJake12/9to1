@@ -265,6 +265,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         {
             _originalWork.DemandAdmission();
             if (_originalSend is { IsCompleted: false }) return _originalSend;
+            if (_queueBusy) return Task.CompletedTask;
             if (SavedOrganisationPending)
                 return Task.FromException(new InvalidOperationException("Wait for the saved conversation action to finish before sending."));
             var conversation = _conversation;
@@ -299,11 +300,15 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         // The completed send owns its result irrespective of whether this optional
         // retry notification can still publish. Retirement may win while it is queued.
         var publication = Dispatcher.UIThread.InvokeAsync(() =>
-            observation.RunAcceptedPublicationCallback(TrySubmitPendingInstruction)).GetTask();
+            observation.RunAcceptedPublicationCallback(() =>
+            {
+                TrySubmitPendingInstruction();
+                ContinueQueuedMessage(actualSend);
+            })).GetTask();
         await observation.AwaitAsync(publication).ConfigureAwait(false);
     }
 
-    private async Task FinishOriginalSendAsync(CancellationTokenSource? actualCancellation)
+    private async Task FinishOriginalSendAsync(CancellationTokenSource? actualCancellation, bool advanceQueue = false)
     {
         var original = RequireChatOriginal();
         var failures = new List<Exception>();
@@ -318,6 +323,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
                 try { ReleaseOriginalQuestionSend(actualCancellation); } catch (Exception error) { failures.Add(error); }
                 if (ReferenceEquals(_sendCancellation, actualCancellation))
                 {
+                    ObserveQueueOutcome(advanceQueue && actualCancellation is { IsCancellationRequested: false });
                     EndSteering(actualCancellation);
                     FinishInterruptedResponses(actualCancellation?.IsCancellationRequested == true);
                     _sendCancellation = null;

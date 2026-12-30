@@ -22,17 +22,21 @@ public sealed record ChatDraftCatalogue(Guid? Specialist, Guid[] Instructions, G
 /// <summary>One frozen composer value, not model/input/attachment authority.</summary>
 public sealed record ConversationDraftWriteValue(string Content, IReadOnlyList<Guid> AttachmentIds, string? CatalogueReferencesJson)
 {
+    public string? QueuedMessagesJson { get; init; }
+
     public static ConversationDraftWriteValue From(ConversationDraft? draft) => new(
         draft?.Content ?? string.Empty,
         draft is null ? [] : JsonSerializer.Deserialize<Guid[]>(draft.AttachmentIdsJson) ?? [],
-        draft?.CatalogueReferencesJson);
+        draft?.CatalogueReferencesJson) { QueuedMessagesJson = draft?.QueuedMessagesJson };
 
-    public bool IsEmpty => string.IsNullOrWhiteSpace(Content) && AttachmentIds.Count == 0 && CatalogueReferencesJson is null;
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Content) && AttachmentIds.Count == 0 &&
+        CatalogueReferencesJson is null && QueuedMessagesJson is null;
 
     public bool SameContent(ConversationDraftWriteValue other) =>
         (IsEmpty && other.IsEmpty) || (string.Equals(Content, other.Content, StringComparison.Ordinal) &&
         AttachmentIds.Order().SequenceEqual(other.AttachmentIds.Order()) &&
-        string.Equals(CatalogueReferencesJson, other.CatalogueReferencesJson, StringComparison.Ordinal));
+        string.Equals(CatalogueReferencesJson, other.CatalogueReferencesJson, StringComparison.Ordinal) &&
+        string.Equals(QueuedMessagesJson, other.QueuedMessagesJson, StringComparison.Ordinal));
 }
 
 public sealed record ConversationDraftWriteRequest(Conversation Conversation, Guid BranchId, ConversationDraft? Expected,
@@ -73,6 +77,9 @@ public sealed class ConversationDraftWriteOwner
     public Conversation Conversation { get; }
     public Guid BranchId { get; }
 
+    // This is the last acknowledged value, not a fresh read or pending edit.
+    public string? QueuedMessagesJson => Volatile.Read(ref _expected)?.QueuedMessagesJson;
+
     public ConversationDraftWriteOwner(Conversation conversation, Guid branchId, ConversationDraft? expected)
     {
         ArgumentNullException.ThrowIfNull(conversation);
@@ -99,7 +106,7 @@ public sealed class ConversationDraftWriteOwner
         string content, IReadOnlyList<Guid> attachmentIds, string? catalogueReferencesJson,
         bool preserveCatalogueReferences, IReadOnlyList<Guid> removePendingAttachmentIds,
         Func<CancellationToken, Task> admit, Func<CancellationToken, Task> demandExternalAdmission,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ChatDraftQueueChange? queue = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(admit);
@@ -107,9 +114,19 @@ public sealed class ConversationDraftWriteOwner
         // Copy at admission, not after awaiting another write or changing the composer.
         var ids = attachmentIds.ToArray();
         var removed = removePendingAttachmentIds.ToArray();
-        return CommitCoreAsync(repository, expected => new(content ?? string.Empty, ids,
-            preserveCatalogueReferences ? expected?.CatalogueReferencesJson : catalogueReferencesJson),
-            removed, admit, demandExternalAdmission, cancellationToken);
+        return CommitCoreAsync(repository, expected =>
+        {
+            // Ordinary autosave, attachment operations and secondary editors
+            // preserve follow-ups they do not own. Only a reviewed change can
+            // consume the observed list, including removing its final item.
+            if (queue is not null && expected?.QueuedMessagesJson != queue.Before)
+                throw new ConversationDraftConflictException();
+            return new(content ?? string.Empty, ids,
+                preserveCatalogueReferences ? expected?.CatalogueReferencesJson : catalogueReferencesJson)
+            {
+                QueuedMessagesJson = queue is null ? expected?.QueuedMessagesJson : queue.After
+            };
+        }, removed, admit, demandExternalAdmission, cancellationToken);
     }
 
     public Task<ConversationDraftWriteReceipt> RemoveSelectedToolAsync(IConversationDraftCompareExchangeRepository repository,
@@ -139,7 +156,7 @@ public sealed class ConversationDraftWriteOwner
             var result = await repository.CompareExchangeDraftAsync(new(Conversation, BranchId, expected, desired, removed),
                 demandExternalAdmission, cancellationToken).ConfigureAwait(false);
             if (result.Disposition != ConversationDraftWriteDisposition.UnchangedSuperseded)
-                _expected = result.Draft;
+                Volatile.Write(ref _expected, result.Draft);
             return result;
         }
         finally { _writes.Release(); }

@@ -38,9 +38,9 @@ public sealed partial class NewChatPage
 
     private bool CanOfferSteering() => _steering is { } scope && scope.Turn.Available && OwnsSteering(scope);
 
-    private bool CanSendSteering() => CanOfferSteering() && _pendingSteering is null && _steering!.Turn.CanAccept &&
+    private bool CanSendSteering() => !_queueBusy && CanOfferSteering() && _pendingSteering is null && _steering!.Turn.CanAccept &&
         _pendingAttachmentIds.Count == 0 && _attachedImages.Count == 0 && _appReferences.Count == 0 &&
-        !_scene.HasQueuedComposerMessages && !string.IsNullOrWhiteSpace(_composerInput.Text);
+        _attachedContext.Count == 0 && !_taskAttachments.Files.Any() && !string.IsNullOrWhiteSpace(_composerInput.Text);
 
     private ValueTask SteerOrdinaryAsync() => new(RunChatOriginalAsync(() =>
     {
@@ -71,7 +71,8 @@ public sealed partial class NewChatPage
         _pendingSteering = null;
         // Use the regular draft writer. A later edit, attachment or queued item
         // belongs to its author and must never be consumed by this receipt.
-        if (consumed && _pendingAttachmentIds.Count == 0 && !_scene.HasQueuedComposerMessages)
+        if (consumed && _pendingAttachmentIds.Count == 0 && _attachedImages.Count == 0 && _appReferences.Count == 0 &&
+            _attachedContext.Count == 0 && !_taskAttachments.Files.Any())
             _composerInput.Text = string.Empty;
         SetProjectionStatus("The model received your steering message.");
         _scene.ComposerView.RefreshSurface();

@@ -78,7 +78,7 @@ public sealed partial class ConversationProductionRepository
             command = lease.CreateOriginalCommand();
             lease.InvokeOriginalSource(() =>
             {
-                command.CommandText = "SELECT content,attachment_ids_json,updated_at,catalogue_references_json FROM conversation_drafts WHERE conversation_id=$conversation AND branch_id IS $branch;";
+                command.CommandText = "SELECT content,attachment_ids_json,updated_at,catalogue_references_json,queued_messages_json FROM conversation_drafts WHERE conversation_id=$conversation AND branch_id IS $branch;";
                 command.Parameters.AddWithValue("$conversation", read.OriginalConversation.Id.ToString());
                 command.Parameters.AddWithValue("$branch", (object?)read.BranchId?.ToString() ?? DBNull.Value);
             });
@@ -90,7 +90,10 @@ public sealed partial class ConversationProductionRepository
                     rawTime = reader.GetString(2);
                     return new ConversationDraft(read.OriginalConversation.Id, read.BranchId, reader.GetString(0), reader.GetString(1),
                         DateTimeOffset.Parse(rawTime, System.Globalization.CultureInfo.InvariantCulture))
-                    { CatalogueReferencesJson = reader.IsDBNull(3) ? null : reader.GetString(3) };
+                    {
+                        CatalogueReferencesJson = reader.IsDBNull(3) ? null : reader.GetString(3),
+                        QueuedMessagesJson = reader.IsDBNull(4) ? null : reader.GetString(4)
+                    };
                 });
                 if (await lease.ReadOriginalSourceAsync(() => reader.ReadAsync(token)).ConfigureAwait(false))
                     throw new InvalidDataException("The conversation has ambiguous draft rows; preserve them for recovery.");
@@ -200,6 +203,7 @@ public sealed partial class ConversationProductionRepository
             intent.CandidateDraft.ConversationId != read.OriginalConversation.Id || !Enum.IsDefined(intent.Mutation) ||
             intent.OriginalDraft != originalDraft.Draft || intent.Attachment.ConversationId != read.OriginalConversation.Id ||
             intent.CandidateDraft.CatalogueReferencesJson != originalDraft.Draft?.CatalogueReferencesJson ||
+            intent.CandidateDraft.QueuedMessagesJson != originalDraft.Draft?.QueuedMessagesJson ||
             intent.Attachment.BranchId != read.BranchId || intent.Attachment.MessageId is not null)
             throw new UnauthorizedAccessException("The exact source-issued attachment and draft snapshot are required.");
         void Demand() { _attachmentProducer.DemandOriginalImportCommit(intent); DemandOriginalAttachmentWriter(lease); }

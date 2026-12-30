@@ -557,7 +557,9 @@ public sealed partial class ConversationProductionRepository(
                 DateTimeOffset.Parse(reader.GetString(reader.GetOrdinal("updated_at")), System.Globalization.CultureInfo.InvariantCulture))
             {
                 CatalogueReferencesJson = reader.IsDBNull(reader.GetOrdinal("catalogue_references_json"))
-                    ? null : reader.GetString(reader.GetOrdinal("catalogue_references_json"))
+                    ? null : reader.GetString(reader.GetOrdinal("catalogue_references_json")),
+                QueuedMessagesJson = reader.IsDBNull(reader.GetOrdinal("queued_messages_json"))
+                    ? null : reader.GetString(reader.GetOrdinal("queued_messages_json"))
             } : null;
     }
 
@@ -569,8 +571,13 @@ public sealed partial class ConversationProductionRepository(
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var before = await ReadConversationDraftAsync(connection, transaction, draft.ConversationId, draft.BranchId, cancellationToken)
+            .ConfigureAwait(false);
+        if (draft.QueuedMessagesJson is not null && draft.QueuedMessagesJson != before?.QueuedMessagesJson)
+            throw new ConversationDraftConflictException();
         await DeleteDraftCoreAsync(connection, transaction, draft.ConversationId, draft.BranchId, cancellationToken).ConfigureAwait(false);
-        await InsertDraftAsync(connection, transaction, draft, cancellationToken).ConfigureAwait(false);
+        await InsertDraftAsync(connection, transaction, draft with { QueuedMessagesJson = before?.QueuedMessagesJson },
+            cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -614,12 +621,13 @@ public sealed partial class ConversationProductionRepository(
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "INSERT INTO conversation_drafts(conversation_id,branch_id,content,attachment_ids_json,catalogue_references_json,updated_at) VALUES($conversationId,$branchId,$content,$attachments,$references,$updatedAt);";
+        command.CommandText = "INSERT INTO conversation_drafts(conversation_id,branch_id,content,attachment_ids_json,catalogue_references_json,queued_messages_json,updated_at) VALUES($conversationId,$branchId,$content,$attachments,$references,$queue,$updatedAt);";
         command.Parameters.AddWithValue("$conversationId", draft.ConversationId.ToString());
         command.Parameters.AddWithValue("$branchId", (object?)draft.BranchId?.ToString() ?? DBNull.Value);
         command.Parameters.AddWithValue("$content", draft.Content);
         command.Parameters.AddWithValue("$attachments", draft.AttachmentIdsJson);
         command.Parameters.AddWithValue("$references", (object?)draft.CatalogueReferencesJson ?? DBNull.Value);
+        command.Parameters.AddWithValue("$queue", (object?)draft.QueuedMessagesJson ?? DBNull.Value);
         command.Parameters.AddWithValue("$updatedAt", draft.UpdatedAt.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -631,7 +639,20 @@ public sealed partial class ConversationProductionRepository(
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await DeleteDraftCoreAsync(connection, null, conversationId, branchId, cancellationToken).ConfigureAwait(false);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        var original = await ReadConversationDraftAsync(connection, transaction, conversationId, branchId, cancellationToken)
+            .ConfigureAwait(false);
+        await DeleteDraftCoreAsync(connection, transaction, conversationId, branchId, cancellationToken).ConfigureAwait(false);
+        if (original?.QueuedMessagesJson is not null)
+        {
+            var now = DateTimeOffset.UtcNow;
+            await InsertDraftAsync(connection, transaction, original with
+            {
+                Content = "", AttachmentIdsJson = "[]", CatalogueReferencesJson = null,
+                UpdatedAt = now > original.UpdatedAt ? now : original.UpdatedAt.AddTicks(1)
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

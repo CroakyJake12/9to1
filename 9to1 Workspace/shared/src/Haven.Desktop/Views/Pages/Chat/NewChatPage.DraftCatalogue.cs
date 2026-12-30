@@ -40,7 +40,7 @@ public sealed partial class NewChatPage
         }
         if (!owner.IsTemporary)
             _ = EnqueueOriginalDraftMutationAsync(CaptureOriginalDraftMutation(owner,
-                CaptureUnsentDraftText(_composerInput.Text, _scene.QueuedComposerMessages), _pendingAttachmentIds));
+                _composerInput.Text, _pendingAttachmentIds));
     }
 
     private void ResetDraftCatalogue()

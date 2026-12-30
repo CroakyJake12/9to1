@@ -5,6 +5,12 @@
     <Action name="shelf.next" command="shelf.next" />
     <Action name="shelf.previous" command="shelf.previous" />
     <Action name="composer.submit" command="composer.submit" parameter="{Binding Event}" />
+    <Action name="composer.followup-toggle.Id" command="composer.followup-toggle" parameter="{Binding followup.Id}" />
+    <Action name="composer.followup-earlier.Id" command="composer.followup-earlier" parameter="{Binding followup.Id}" />
+    <Action name="composer.followup-later.Id" command="composer.followup-later" parameter="{Binding followup.Id}" />
+    <Action name="composer.followup-edit.Id" command="composer.followup-edit" parameter="{Binding followup.Id}" />
+    <Action name="composer.followup-cancel.Id" command="composer.followup-cancel" parameter="{Binding followup.Id}" />
+    <Action name="composer.followup-remove.Id" command="composer.followup-remove" parameter="{Binding followup.Id}" />
     <Action name="composer.toggle-send-mode"><Toggle Target="SendModeOpen" /></Action>
     <Action name="composer.emoji-group.Label" command="composer.emoji-group" parameter="{Binding category.Label}" />
     <Action name="composer.invoke-chip.Id" command="composer.invoke-chip" parameter="{Binding chip.Id}" />
@@ -63,6 +69,39 @@
         BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="0">
+      <If Condition="{Binding Composer.FollowUpsVisible}">
+        <Container id="composer-pending" Type="Vertical Stack" CellGap="5" Margin="10 6" MaxHeight="225"
+                   VerticalScrolling="True" HorizontalScrolling="False" AccessibleName="Pending follow-ups">
+          <Text Text="{Binding Composer.FollowUpsHeading}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+          <Text Text="{Binding Composer.FollowUpsHint}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Repeat Source="{Binding Composer.FollowUps}" As="followup" Key="{Binding followup.Id}">
+            <Container Type="Vertical Stack" CellGap="4" CornerRadius="10" Background="{Resource CuiInputSurfaceBrush}">
+              <Button Action="composer.followup-toggle.Id" AccessibleName="{Binding followup.Label}"
+                      HorizontalContentAlignment="Stretch" MinHeight="36" Padding="9 5" BorderWidth="0" Chromeless="True">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                  <Text Text="{Binding followup.Label}" FontSize="13" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                  <Text Column="1" Text="{Binding followup.Indicator}" FontSize="13" />
+                </Container>
+              </Button>
+              <If Condition="{Binding followup.Expanded}">
+                <Container Type="Vertical Stack" CellGap="5" Margin="10 0 10 8">
+                  <Container Type="Vertical Stack" MaxHeight="94" VerticalScrolling="True" HorizontalScrolling="False">
+                    <Text Text="{Binding followup.Text}" FontSize="13" TextWrapping="Wrap" />
+                  </Container>
+                  <Container Type="Wrap" CellGap="5">
+                    <Button Action="composer.followup-edit.Id" Content="Move to draft" MinHeight="36" IsEnabled="{Binding followup.CanRecover}"
+                            ToolTip="Move this message into an empty composer for editing" />
+                    <Button Action="composer.followup-earlier.Id" Content="Move up" MinHeight="36" IsEnabled="{Binding followup.Earlier}" />
+                    <Button Action="composer.followup-later.Id" Content="Move down" MinHeight="36" IsEnabled="{Binding followup.Later}" />
+                    <Button Action="composer.followup-remove.Id" Content="{Binding followup.Remove}" MinHeight="36" />
+                    <Button Action="composer.followup-cancel.Id" Content="Cancel" IsVisible="{Binding followup.Confirming}" MinHeight="36" />
+                  </Container>
+                </Container>
+              </If>
+            </Container>
+          </Repeat>
+        </Container>
+      </If>
       <Text id="composer-file-notice" Text="{Binding Composer.FileDropNotice}" IsVisible="{Binding Composer.HasFileDropNotice}" Role="status" FontSize="13" TextWrapping="Wrap" Margin="10 6" />
     <If Condition="{Binding Translate.Visible}">
       <Container id="translation-targets" Type="Vertical Stack" CellGap="7" Margin="9 6 9 5" AccessibleName="Target languages">

@@ -232,7 +232,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         var stopFirst = canStop && !canQueue && !canSteer;
         var preferQueue = canQueue && (!canSteer || _source.PreferredSendMode == TaskFollowUpMode.Queue);
         if (stopFirst) actions.Add(Item("stop", "composer.stop", _source.StopAccessibleName, "stop", _source.StopTooltip));
-        var queued = Item("queue", "composer.queue", "Queue", "queue", "Keep this message for the next turn");
+        var queued = Item("queue", "composer.queue", _source.IsSending ? "Queue" : "Save for later", "queue",
+            _source.IsSending ? "Queue for the next turn" : "Save this text as a follow-up without sending it");
         if (preferQueue) actions.Add(queued);
         if (steer) actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Use this instruction at the next tool boundary"));
         if (queue && !preferQueue) actions.Add(queued);
@@ -297,7 +298,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool TryGetValue(string path, out object? value)
     {
         if (path.StartsWith("Translate.", StringComparison.Ordinal)) return TranslationValue(path, out value);
-        if (TryGetConversationOptionValue(path, out value)) return true;
+        if (TryGetConversationOptionValue(path, out value) || TryReadQueue(path, out value)) return true;
         if (TryGetHavenContextValue(path, out value)) return true;
         value = null;
         const string actionChoice = "Composer.ActionChoice.";
@@ -349,7 +350,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 value = _source.Placeholder;
                 return true;
             case "Composer.DismissFormatting": value = _source.IsSending || _source.IsSafetyLocked; return true;
-            case "Composer.CanEditDraft": value = !_source.IsSafetyLocked; return true;
+            case "Composer.CanEditDraft": value = !_source.IsSafetyLocked && QueueOwner?.Busy != true; return true;
             case "Composer.CanAdd": value = !_source.IsSafetyLocked && _source.HasAdd; return true;
             case "Composer.HasChips":
                 value = _source.Chips.Count > 0;
@@ -497,6 +498,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool? IsActionAvailable(string command)
     {
         if (IsBlockedBySafetyLock(command)) return false;
+        if (QueueCommand(command)) return !_source.IsSafetyLocked && QueueOwner is { Busy: false };
         if (command.StartsWith("composer.translate-", StringComparison.Ordinal)) return TranslationAvailable(command);
         if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
             return IsHavenContextActionAvailable(command);
@@ -543,6 +545,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (QueueCommand(command)) return DispatchQueueAction(command, parameter);
         if (IsBlockedBySafetyLock(command) || command == "composer.add" && !_source.HasAdd)
             return ValueTask.FromException(new InvalidOperationException("This conversation action is no longer available. The draft was retained."));
         if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
@@ -920,6 +923,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             };
             return value != null;
         }
+        if (item is ChatQueuedText queued) return ReadQueueItem(queued, path, out value);
         if (item is ConversationApprovalLevel level) return TryGetApprovalItem(level, path, out value);
         if (TryGetHavenContextItemValue(item, path, out value)) return true;
         value = null;

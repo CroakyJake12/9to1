@@ -163,8 +163,6 @@ internal sealed partial class ChatHavenScene : IDisposable
         ToolsView.LayoutObserved += OnMessageActionLayoutObserved;
         EmptyState = Root.DescendantsAndSelf().Single(element => element.Name == "EmptyState");
         Status = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "Status");
-        QueuedMessagesPill = Root.DescendantsAndSelf().OfType<Container>().Single(element => element.Name == "QueuedMessagesPill");
-        QueuedMessagesLabel = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "QueuedMessagesLabel");
         TemporaryToggle = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "TemporaryToggle");
         TemporaryToggle.Invoked += (_, _) => TemporaryToggleRequested?.Invoke(this, EventArgs.Empty);
         AttachmentStatus = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "AttachmentStatus");
@@ -227,8 +225,6 @@ internal sealed partial class ChatHavenScene : IDisposable
         .Single(element => element.Name == name);
 
     public Page Root { get; }
-    internal Container QueuedMessagesPill { get; }
-    internal HavenText QueuedMessagesLabel { get; }
 
     /// <summary>The narrow native transport host that carries the shared CUI composer into this scene.</summary>
     public global::Haven.UI.Components.NativeHost ComposerHost { get; }
@@ -306,6 +302,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     {
         _isSending = sending;
         _modelAvailable = modelAvailable;
+        RefreshEmptyState();
         RefreshMessageActionAvailability();
         RefreshRecoveryActionAvailability();
         ComposerView.RefreshSurface();
@@ -549,13 +546,24 @@ internal sealed partial class ChatHavenScene : IDisposable
         SetHasMessages(false);
     }
 
+    private bool _hasMessages;
+    internal void RefreshEmptyState()
+    {
+        // The welcome heading floats inside the transcript slot. The follow-up
+        // list is meaningful content and needs the space on smaller displays.
+        EmptyState.SetValue(HavenProperties.Visibility,
+            _hasMessages || _floatingWork || _content is not null || HasQueuedComposerMessages
+                ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+    }
+
     public void SetHasMessages(bool hasMessages)
     {
+        _hasMessages = hasMessages;
         // Move the same editor when the first turn appears. The draft, native
         // caret and action shelf survive without mounting an empty-state copy.
         var footer = ComposerHost.Parent!;
         footer.SetValue(HavenProperties.VerticalAlignment, hasMessages ? HavenVerticalAlignment.End : HavenVerticalAlignment.Center);
-        EmptyState.SetValue(HavenProperties.Visibility, hasMessages || _floatingWork ? HavenVisibility.Collapsed : HavenVisibility.Visible);
+        RefreshEmptyState();
         ConversationViewport.SetValue(HavenProperties.Visibility, _content is null && hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         ResolveProblems.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         _headerBindings.SetToolsClearance(hasMessages ? 176d : 132d);
@@ -1135,9 +1143,6 @@ internal sealed partial class ChatHavenScene : IDisposable
                   <NativeHost Name="RecoveryHost" Width="100%" MinHeight="32px" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <Text Name="AttachmentStatus" Content="" FontSize="12" Foreground="TextSecondary" HorizontalAlignment="Center" Visibility="Collapsed" />
                   <Button Name="ManageAttachments" Variant="Ghost" Content="Manage attachments" MinHeight="32px" HorizontalAlignment="Center" Visibility="Collapsed" />
-                  <Container Name="QueuedMessagesPill" Layout="Horizontal" HorizontalAlignment="Start" Background="SurfaceRaised" Padding="6px 12px" Radius="16px" Visibility="Collapsed">
-                    <Text Name="QueuedMessagesLabel" Content="" FontSize="12" FontWeight="600" Foreground="TextPrimary" />
-                  </Container>
                   <NativeHost Name="ComposerHost" Width="100%" MinHeight="44px" />
                   </Container>
                 </Container>
@@ -1148,29 +1153,14 @@ internal sealed partial class ChatHavenScene : IDisposable
         return (Page)new HavenMarkupParser(_prefabs).Parse(markup, "ChatPage.hui");
     }
 
-    /// <summary>Typed entry point for the same queue-aware composer send operation used by the
-    /// legacy Send button. Preserves empty-composer Stop and FIFO queue semantics.</summary>
-    public void HandleComposerSend()
-    {
-        if (ActiveTaskComposer is { } task) { _ = SubmitTaskComposerAsync(task); return; }
-        EnsureQueuedSendingEnabled();
-        if (_composerQueue is not null)
-            _composerQueue.HandleSendInvokedAsync();
-        else if (!_isSending)
-            SendRequested?.Invoke(this, EventArgs.Empty);
-    }
+    public void HandleComposerSend() => _ = HandleComposerSendAsync();
 
-    /// <summary>Queue-aware composer send returning the SAME admitted send task through the typed
-    /// async owner path (see <c>ChatHavenScene.SendQueue.ComposerDirectSend</c>). Empty
-    /// -composer Stop and FIFO queued drafts keep their exact existing behavior.</summary>
     public ValueTask HandleComposerSendAsync()
     {
         if (ActiveTaskComposer is { } task) return SubmitTaskComposerAsync(task);
-        EnsureQueuedSendingEnabled();
-        if (_composerQueue is not null)
-            return _composerQueue.HandleSendInvokedAsync();
-        if (_isSending) return ValueTask.CompletedTask;
-        return RaiseSendRequestedAsync();
+        if (!_isSending) return RaiseSendRequestedAsync();
+        if (string.IsNullOrWhiteSpace(Input.Text)) return _composerSource.Stop();
+        return _composerSource.Queue();
     }
 
     /// <summary>The shared composer's guarded initialization task. The owning page/factory joins
@@ -1315,7 +1305,6 @@ internal sealed partial class ChatHavenScene : IDisposable
         _addMenu.AddActionSelected -= OnSharedAddActionSelected;
         _addMenu.CatalogItemSelected -= OnSharedCatalogItemSelected;
         _addMenu.AssistantCatalogueRequested -= OnSharedAssistantCatalogueRequested;
-        _composerQueue?.Dispose();
         RetireAddMenuPopup();
         _addMenu.Dispose();
         // Retire the authored recovery surface's command admission and start its child close. The

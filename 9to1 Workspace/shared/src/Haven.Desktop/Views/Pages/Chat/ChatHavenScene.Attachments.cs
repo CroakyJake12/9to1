@@ -13,14 +13,7 @@ internal sealed partial class ChatHavenScene
 
     public event EventHandler<string>? AttachmentRemoveRequested
     {
-        add
-        {
-            // NewChatPage subscribes while wiring the canonical Chat scene. Use that guaranteed
-            // initialization point to install the composer QoL hooks without weakening or
-            // duplicating the current ChatSessionService send pipeline.
-            EnsureQueuedSendingEnabled();
-            _attachmentRemoveRequested += value;
-        }
+        add => _attachmentRemoveRequested += value;
         remove => _attachmentRemoveRequested -= value;
     }
 
