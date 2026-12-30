@@ -269,6 +269,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         UpdatePageCommand();
     }
 
+    private bool SettingsTabSelected => _pageCommands is null || _pageCommands is { IsHosted: true, IsSelected: true };
+
     private void OnCommandHostChanged(object? sender, EventArgs args)
     {
         _creator.SetShellHosted(_pageCommands!.IsHosted, _pageCommands.IsSelected);
@@ -277,8 +279,15 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (_category == "context-compaction")
         {
             InvalidateCompactionView();
-            if (CompactionTabSelected) MaybeScheduleV10CompactionLoad();
+            if (SettingsTabSelected) MaybeScheduleV10CompactionLoad();
         }
+#if !ANDROID
+        if (_category == "security-permissions" && ToolLibrary is not null)
+        {
+            if (!SettingsTabSelected) InvalidateLibraryReview();
+            PresentToolLibrary();
+        }
+#endif
         if (ShowingModelRules && _category == "security-permissions")
         {
             ++_modelRuleVisit;
@@ -340,6 +349,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
         _connectionOverviewReady = false;
         _v10GuardianLoaded = false;
+#if !ANDROID
+        InvalidateLibraryReview();
+#endif
         InvalidateCompactionView();
         _modelRemoval = null;
         _modelPolicy = null;
@@ -570,6 +582,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsReviewPermissions" => _category == "security-permissions" && OpenPermissionReviewAsync is not null,
         "SettingsConnectionsCompatibility" => _category == "ai-providers" && _connectionOverviewReady &&
             _legacyFactory is not null && _connectionsEditor?.IsBusy != true,
+#if !ANDROID
+        "ToolLibrary.Check" => CanInspectLibrary,
+        "ToolLibrary.Advance" => CanInspectLibrary && _libraryKey is not null,
+#endif
         _ when IsSpacesStoreCommand(command) => SpacesStoreActionAvailable(command),
         _ when IsV10GuardianCommand(command) => V10GuardianActionAvailable(command),
         _ when IsV10CompactionCommand(command) => V10CompactionActionAvailable(command),
@@ -593,6 +609,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             return ValueTask.CompletedTask;
         if (command.StartsWith("Shortcut.", StringComparison.Ordinal))
             return IsActionAvailable(command) == true ? new(HandleShortcutAsync(command, cancellationToken)) : ValueTask.CompletedTask;
+#if !ANDROID
+        if (command is "ToolLibrary.Check" or "ToolLibrary.Advance")
+            return new(ReviewToolLibraryAsync(command == "ToolLibrary.Advance", parameter, cancellationToken));
+#endif
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
         if (command.StartsWith("Fonts.", StringComparison.Ordinal)) return DispatchFonts(command, parameter, cancellationToken);
         if (command.StartsWith("Sidebar.", StringComparison.Ordinal)) return DispatchSidebar(command, parameter, cancellationToken);
@@ -1055,8 +1075,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsVoiceProfilesStatus", voiceProfiles is null ? "" : voiceProfiles.Count == 0
             ? "No custom voice profiles are stored. Built-in profiles remain available to 9to1 Voice."
             : $"{voiceProfiles.Count} custom voice profile{(voiceProfiles.Count == 1 ? string.Empty : "s")} stored locally.");
+        _bindings.Set("SettingsPermissionActionsVisible", _category == "security-permissions");
         _bindings.Set("SettingsPermissionReviewAvailable", _category == "security-permissions" && OpenPermissionReviewAsync is not null);
         RefreshSpacesStoreBindings();
+#if !ANDROID
+        PresentToolLibrary();
+#endif
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
         SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
@@ -1192,6 +1216,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private void SelectCategory(string category, ThemePage page = ThemePage.Current, bool scroll = true, bool notify = true)
     {
         var changed = _category != category || _themePage != page;
+#if !ANDROID
+        if (changed) InvalidateLibraryReview();
+#endif
         _category = category;
         _themePage = page;
         _narrowNavOpen = false;
@@ -1453,6 +1480,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RefreshInterfaceScale();
         RefreshAccessibilitySwitches();
         RefreshSpacesStoreBindings();
+#if !ANDROID
+        PresentToolLibrary();
+#endif
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
         SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);

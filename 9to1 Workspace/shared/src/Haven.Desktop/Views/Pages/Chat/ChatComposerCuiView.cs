@@ -532,6 +532,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.compact-context" => CanCompactNow,
             "composer.compaction-settings" => CanOpenCompactionSettings,
             "composer.register-open" => CanInspectRegister && !RegisterVisible,
+            "composer.register-permissions" => CanOpenRegisterPermissions,
             "composer.register-select" => RegisterCurrent,
             "composer.cancel-options" => _settingsOpen && _savingOptionsGeneration != _optionsGeneration,
             "composer.save-options" => CanSaveOptions,
@@ -546,7 +547,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         "composer.submit" or "composer.send" or "composer.queue" or "composer.steer" or "composer.resume" or
         "composer.voice" or "composer.add" or "composer.remove-chip" or "composer.format" or
         "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-group" or "composer.emoji-insert" or "composer.cancel-edit" or
-        "composer.temporary" or "composer.compact-context" or "composer.compaction-settings" or "composer.set-approval-policy";
+        "composer.temporary" or "composer.compact-context" or "composer.compaction-settings" or
+        "composer.register-permissions" or "composer.set-approval-policy";
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
@@ -639,7 +641,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "composer.compact-context":
                 return RunConversationOptionAsync(compact: true);
             case "composer.compaction-settings":
-                return OpenCompactionSettingsAsync(cancellationToken);
+                return OpenChatSettingsAsync(ChatOptionsDestination.Compaction, cancellationToken);
+            case "composer.register-permissions":
+                return OpenChatSettingsAsync(ChatOptionsDestination.Permissions, cancellationToken);
             case "composer.cancel-options":
                 return CancelOptions();
             case "composer.set-action-mode" when CanEditOptions && parameter is string mode &&
@@ -817,25 +821,33 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     private bool CanSaveOptions => CanEditOptions && PendingOptions;
     private bool HasCompactionSettings => _openingBranchOptions?.Conversation.SpaceId == SpaceRegistry.ChatSpaceId &&
-        HostedOptions?.OpenCompaction is not null;
+        HostedOptions?.OpenSettings is not null;
     private bool CanOpenCompactionSettings => HasCompactionSettings && CanEditOptions && !PendingOptions;
     private bool CanCompactNow => HasCurrentConversationOptions &&
         (!HasCompactionSettings || _contextPreview?.Strategy is ChatCompactionStrategy.Cumulative or ChatCompactionStrategy.Summary) &&
         _optionsConversationOwner?.Current?.CanCompactContext == true;
 
-    private async ValueTask OpenCompactionSettingsAsync(CancellationToken token)
+    private async ValueTask OpenChatSettingsAsync(ChatOptionsDestination destination, CancellationToken token)
     {
-        if (!CanOpenCompactionSettings || HostedOptions?.OpenCompaction is not { } open ||
-            _openingBranchOptions is not { } target) return;
+        var permissions = destination == ChatOptionsDestination.Permissions;
+        if (!(permissions ? CanOpenRegisterPermissions : CanOpenCompactionSettings && !RegisterVisible) ||
+            HostedOptions?.OpenSettings is not { } open || _openingBranchOptions is not { } target) return;
+        var preview = _register;
         var generation = _optionsGeneration;
         _savingOptionsGeneration = generation;
         bool Current() => generation == _optionsGeneration && HasCurrentOptions && !HasApprovalMenu &&
-            !_source.IsSafetyLocked && !_source.IsSending && ReferenceEquals(_openingBranchOptions, target);
+            !_source.IsSafetyLocked && !_source.IsSending && ReferenceEquals(_openingBranchOptions, target) &&
+            ReferenceEquals(preview, _register);
         try
         {
-            var problem = await open(target, Current, token);
+            var problem = await open(destination, target, Current, token);
             if (!Current()) return;
-            if (problem is not null) { _optionsSaveProblem = problem; return; }
+            if (problem is not null)
+            {
+                if (permissions) _register = ChatToolRegisterPreview.Unavailable(problem);
+                else _optionsSaveProblem = problem;
+                return;
+            }
             DismissOptions();
             await _source.CloseSettings();
         }

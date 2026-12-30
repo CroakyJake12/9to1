@@ -13,6 +13,7 @@
     <Action name="SettingsV10GuardianTabGranted" command="SettingsV10GuardianTab" parameter="granted" />
     <Action name="SettingsV10GuardianTabBlocked" command="SettingsV10GuardianTab" parameter="blocked" />
     <Action name="SettingsV10GuardianTabDefaults" command="SettingsV10GuardianTab" parameter="defaults" />
+    <Action name="AdvanceLibraryReview" command="ToolLibrary.Advance" parameter="{Binding libraryStep.Key}" />
     <Action name="SettingsModelRules" command="SettingsV10GuardianTab" parameter="models" />
     <Action name="ToggleBlockedAction" command="ModelRule.Toggle" parameter="{Binding capability.Key}" />
     <Action name="RemoveModelRule" command="ModelRule.Remove" parameter="{Binding restriction.Key}" />
@@ -200,9 +201,22 @@
               </Container>
               <Text id="personal-status" Text="{Binding PersonalStatus}" FontSize="13" TextWrapping="Wrap" IsVisible="{Binding PersonalHasStatus, fallback=false}" />
             </Container>
-            <Button id="home-settings-review-permissions" Action="SettingsReviewPermissions"
-                    Content="Review pending requests" HorizontalAlignment="Left"
-                    IsVisible="{Binding SettingsPermissionReviewAvailable, fallback=false}" />
+            <Container Type="Wrap" CellGap="8" IsVisible="{Binding SettingsPermissionActionsVisible, fallback=false}">
+              <Button id="home-settings-review-permissions" Action="SettingsReviewPermissions"
+                      Content="Review pending requests" HorizontalAlignment="Left"
+                      IsVisible="{Binding SettingsPermissionReviewAvailable, fallback=false}" />
+              <Button id="home-settings-check-tool-library" Action="ToolLibrary.Check" Content="Check tool library"
+                      IsVisible="{Binding ToolLibraryVisible, fallback=false}" IsEnabled="{Binding ToolLibraryCanCheck, fallback=false}" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="8" Padding="16" CornerRadius="14" Background="{Resource CuiSurfaceMaterial}"
+                       IsVisible="{Binding ToolLibraryHasStatus, fallback=false}">
+              <Text Text="Local tool library" FontSize="16" FontRole="SectionTitle" />
+              <Text Text="{Binding ToolLibraryStatus}" TextWrapping="Wrap" Role="status" />
+              <Repeat Source="{Binding ToolLibrarySteps}" As="libraryStep" Key="{Binding libraryStep.Key}">
+                <Button Action="AdvanceLibraryReview" Content="{Binding libraryStep.Label}" HorizontalAlignment="Left"
+                        AccessibleName="{Binding libraryStep.Label}" MinHeight="40" />
+              </Repeat>
+            </Container>
             <Container id="home-settings-v10-sandbox" Type="Vertical Stack" CellGap="8" Padding="16"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
                        IsVisible="{Binding SettingsV10SandboxVisible, fallback=false}">

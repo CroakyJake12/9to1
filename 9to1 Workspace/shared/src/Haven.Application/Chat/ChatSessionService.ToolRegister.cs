@@ -4,7 +4,7 @@ namespace Haven.Application;
 
 /// <summary>An observation for a person inspecting the global tool set.
 /// It contains no dispatch handle, permissions or external connection data.</summary>
-public sealed record ChatToolRegisterPreview(ToolRegister? Register, string Notice)
+public sealed record ChatToolRegisterPreview(ToolRegister? Register, string Notice, bool ReviewPermissions = false)
 {
     public static IReadOnlyList<ActiveCapability> VisibleCapabilities(IEnumerable<CapabilityDefinition> catalogue,
         ChatActionMode mode) => catalogue.Where(row => mode switch
@@ -45,8 +45,9 @@ public sealed partial class ChatSessionService
             return ChatToolRegisterPreview.Unavailable("This Space does not allow a global tool preview for the selected model.");
         SpaceRequestPolicyConstraints.ValidateModel(space, model);
         if (catalogue.State == CapabilityOriginalCatalogueState.SetupRequired)
-            return ChatToolRegisterPreview.Unavailable(
-                "Home needs to verify the local tool library for this profile. Review library access in Assistants before inspecting tools.");
+            return new(null,
+                "Home needs to verify this profile’s local library. In Permissions, choose Check tool library, then return here to inspect the tools.",
+                ReviewPermissions: true);
         var visible = ChatToolRegisterPreview.VisibleCapabilities(catalogue.Definitions.Where(row => row.IsBuiltIn), mode);
         var selection = await ChatToolSelection.CaptureAsync(registry, visible, [], new HashSet<ToolCapability>(),
             false, space, token, catalogue, offerBuiltIns: true).ConfigureAwait(false);
@@ -67,8 +68,8 @@ public sealed partial class ChatSessionService
         if (RuntimeSafetyState.IsSafeMode || await policies.ReadAsync(chat, token).ConfigureAwait(false) != expected)
             return ChatToolRegisterPreview.Unavailable("Tool settings changed. Reopen the register.");
         var register = new ToolRegister(offered);
-        return new(register, register.Count == 0
-            ? "The active model rules exclude these global functions. Review Model rules under Settings → Permissions."
-            : $"{register.Count} global functions for {model.Label}. Roles and messages may narrow this list. Permissions still apply.");
+        if (register.Count == 0)
+            return new(null, "The model rules exclude these functions. Check Model rules in Permissions.", ReviewPermissions: true);
+        return new(register, $"{register.Count} global functions for {model.Label}. Roles and messages may narrow this list. Permissions still apply.");
     }
 }

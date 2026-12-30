@@ -17,7 +17,6 @@ internal sealed partial class HomeSettingsDestinationPage
     private string? _v10CompactionMessage;
     private long _v10CompactionVisit;
     private Guid? _compactionConversation;
-    private bool CompactionTabSelected => _pageCommands is null || _pageCommands is { IsHosted: true, IsSelected: true };
 
     private void InvalidateCompactionView()
     {
@@ -33,7 +32,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool V10CompactionActionAvailable(string command)
     {
         if (_category != "context-compaction" || V10Compaction is null || !_active || _work.IsRetiring ||
-            _unavailable || !CompactionTabSelected || IsBusy || _v10CompactionBusy) return false;
+            _unavailable || !SettingsTabSelected || IsBusy || _v10CompactionBusy) return false;
         return command switch
         {
             "SettingsV10CompactionRefresh" => true,
@@ -52,7 +51,7 @@ internal sealed partial class HomeSettingsDestinationPage
             var visit = _v10CompactionVisit;
             var displayed = _v10CompactionView;
             var target = _compactionConversation;
-            original.BindPublicationGuard(() => _active && IsAlive && CompactionTabSelected && generation == _generation &&
+            original.BindPublicationGuard(() => _active && IsAlive && SettingsTabSelected && generation == _generation &&
                 category == _category && visit == _v10CompactionVisit && target == _compactionConversation);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, caller);
             var token = linked.Token;
@@ -185,7 +184,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void MaybeScheduleV10CompactionLoad()
     {
-        if (_category != "context-compaction" || V10Compaction is null || !_active || _work.IsRetiring || !CompactionTabSelected)
+        if (_category != "context-compaction" || V10Compaction is null || !_active || _work.IsRetiring || !SettingsTabSelected)
         {
             if (_v10CompactionLoaded || _v10CompactionView is not null) InvalidateCompactionView();
             return;
@@ -196,7 +195,7 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             _v10CompactionScheduled = false;
             if (!_active || _work.IsRetiring || _category != "context-compaction" ||
-                V10Compaction is null || _v10CompactionLoaded || _v10CompactionBusy || !CompactionTabSelected) return;
+                V10Compaction is null || _v10CompactionLoaded || _v10CompactionBusy || !SettingsTabSelected) return;
             _v10CompactionLoaded = true;
             _ = RunV10CompactionActionAsync("SettingsV10CompactionRefresh", null, CancellationToken.None);
         }, DispatcherPriority.Background);

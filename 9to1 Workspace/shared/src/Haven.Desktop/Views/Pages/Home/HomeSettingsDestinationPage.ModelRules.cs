@@ -19,7 +19,6 @@ internal sealed partial class HomeSettingsDestinationPage
     private ModelPermissionPolicy? _modelPolicy;
     private Guid? _modelRemoval;
     private long _modelRuleVisit;
-    private bool RuleTabSelected => _pageCommands is null || _pageCommands is { IsHosted: true, IsSelected: true };
     private string _modelRuleNotice = "";
     private bool ShowingModelRules => _v10GuardianTab == "models" && ModelPermissions is not null;
 
@@ -47,7 +46,7 @@ internal sealed partial class HomeSettingsDestinationPage
         });
     }
 
-    private bool CanEditModelRules => RuleTabSelected && ShowingModelRules && _category == "security-permissions" &&
+    private bool CanEditModelRules => SettingsTabSelected && ShowingModelRules && _category == "security-permissions" &&
         _active && IsAlive && !IsBusy && !_unavailable && !_v10GuardianBusy && _modelPolicy is not null;
 
     private void ResetModelDecision(string notice = "")

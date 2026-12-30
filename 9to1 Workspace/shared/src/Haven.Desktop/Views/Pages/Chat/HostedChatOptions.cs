@@ -9,7 +9,9 @@ namespace Haven.Desktop.Views.Pages.Chat;
 internal delegate Task<ChatToolRegisterPreview> InspectChatRegister(Conversation chat,
     ModelDescriptor model, ChatActionMode mode, ConversationApprovalSnapshot policy, CancellationToken token);
 
-internal sealed record ChatOptionsLinks(Func<Guid, Task, bool> OpenCompaction,
+internal enum ChatOptionsDestination { Compaction, Permissions }
+
+internal sealed record ChatOptionsLinks(Func<ChatOptionsDestination, Guid, Task, bool> OpenSettings,
     Func<Conversation, CancellationToken, Task<ChatCompactionPolicy>> ReadCompaction, InspectChatRegister? Inspect);
 
 internal interface IHostedOptionsSource
@@ -23,7 +25,7 @@ internal sealed record HostedOptionsPort(
     Func<ChatBranchOptions?> Observe,
     Func<ChatBranchOptions, ChatActionMode, GenerativeUiResponseMode, CancellationToken, Task<string?>> Save)
 {
-    internal Func<ChatBranchOptions, Func<bool>, CancellationToken, Task<string?>>? OpenCompaction { get; init; }
+    internal Func<ChatOptionsDestination, ChatBranchOptions, Func<bool>, CancellationToken, Task<string?>>? OpenSettings { get; init; }
     internal Func<ChatBranchOptions, CancellationToken, Task<ChatCompactionPolicy?>>? ReadCompaction { get; init; }
 
     internal Func<ChatBranchOptions, ModelDescriptor?>? ToolModel { get; init; }
@@ -60,7 +62,8 @@ internal sealed record HostedOptionsPort(
             return ReferenceEquals(target, observe()) ? saved : null;
         }
 
-        async Task<string?> OpenAsync(ChatBranchOptions target, Func<bool> current, CancellationToken token)
+        async Task<string?> OpenAsync(ChatOptionsDestination destination, ChatBranchOptions target,
+            Func<bool> current, CancellationToken token)
         {
             Dispatcher.UIThread.VerifyAccess();
             if (!current() || !ReferenceEquals(target, observe())) return "Reopen the original conversation.";
@@ -69,12 +72,12 @@ internal sealed record HostedOptionsPort(
             if (issue is not null) return issue;
             token.ThrowIfCancellationRequested();
             if (!current() || !ReferenceEquals(target, observe()) || link is null ||
-                !link.OpenCompaction(target.Conversation.Id, settlement)) return "Reopen the original chat before changing context settings.";
+                !link.OpenSettings(destination, target.Conversation.Id, settlement)) return "Reopen the original chat before changing settings.";
             return null;
         }
         return new(observe, save)
         {
-            OpenCompaction = link is null ? null : OpenAsync,
+            OpenSettings = link is null ? null : OpenAsync,
             ReadCompaction = link is null ? null : ReadAsync,
             ToolModel = selected,
             Inspect = link?.Inspect is null ? null : InspectAsync

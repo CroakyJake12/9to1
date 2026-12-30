@@ -707,6 +707,13 @@ public sealed partial class App
                     V10Sandbox = _services.GetRequiredService<V10SandboxSettingsService>(),
                     NativeAppAvailable = apps.HasImplementation,
                     SpacesStoreSetup = _services.GetRequiredService<SpacesOriginalStoreSetupBackend>(),
+                    ToolLibrary = _actor is { AccountId: null, OrganisationId: null } local &&
+                        local.ProfileId == request.ProfileId && request.Privacy == BrowserTabPrivacy.Standard
+                        ? () => _actor == local && IsCurrent
+                            ? new OriginalToolLibraryHost(_services.GetRequiredService<ToolLibrarySource>(), _home,
+                                _services.GetRequiredService<HomeNativeApprovalWindowOwner>(), _actualWindow, local, actualTheme.Context)
+                            : null
+                        : null,
                     V10Guardian = _services.GetRequiredService<V10GuardianService>(),
                     ModelPermissions = _services.GetService<IModelPermissionStore>(),
                     ReadRuleModelAsync = _actor is { } ruleActor && ruleActor.ProfileId == request.ProfileId &&

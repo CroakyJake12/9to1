@@ -63,8 +63,9 @@ public sealed class HomeOriginalLocalStoreImportSession : IAsyncDisposable
         internal readonly AuthenticatedResourceActor Actor = actor;
         internal Task<HomeLocalStoreBinding>? Retry;
     }
-    private sealed class Invocation(Action<Action> scope, Action<Task> retain)
+    private sealed class Invocation(Action<Action> scope, Action<Task> retain, Snapshot? expected)
     {
+        internal readonly Snapshot? Expected = expected;
         internal readonly Action<Action> Scope = scope;
         internal readonly Action<Task> BorrowerRetain = retain;
         internal readonly List<Task> Sources = [];
@@ -100,7 +101,21 @@ public sealed class HomeOriginalLocalStoreImportSession : IAsyncDisposable
     public Task<Snapshot> CompleteImportWithinOriginalSourceAsync(Action<Action> scope, Action<Task> retain, CancellationToken token) => Admit(Operation.Complete, scope, retain, token);
     public Task<Snapshot> RetryAuditWithinOriginalSourceAsync(Action<Action> scope, Action<Task> retain, CancellationToken token) => Admit(Operation.RetryAudit, scope, retain, token);
 
-    private Task<Snapshot> Admit(Operation operation, Action<Action> scope, Action<Task> retain, CancellationToken token)
+    // Review controls may be held in several tabs. Derive the one permitted
+    // transition from the issued observation, then compare again under _serial.
+    // A changed Home decision is displayed, never accepted on the older click.
+    public Task<Snapshot> AdvanceReviewedWithinOriginalSourceAsync(Snapshot expected,
+        Action<Action> scope, Action<Task> retain, CancellationToken token)
+    {
+        if (!IsIssuedOriginalSnapshot(expected) || expected.StoreId is null)
+            throw new UnauthorizedAccessException("Review the original library before continuing.");
+        var operation = expected.CanRequest ? Operation.Request :
+            expected.CanComplete ? Operation.Complete : expected.CanRetryAudit ? Operation.RetryAudit : Operation.Refresh;
+        return Admit(operation, scope, retain, token, expected);
+    }
+
+    private Task<Snapshot> Admit(Operation operation, Action<Action> scope, Action<Task> retain, CancellationToken token,
+        Snapshot? expected = null)
     {
         ArgumentNullException.ThrowIfNull(scope); ArgumentNullException.ThrowIfNull(retain);
         lock (_gate)
@@ -109,7 +124,7 @@ public sealed class HomeOriginalLocalStoreImportSession : IAsyncDisposable
             _commands.RemoveAll(value => value.Command.IsCompletedSuccessfully && value.Errors.Count == 0 &&
                 value.Sources.All(source => source.IsCompletedSuccessfully || IsAcknowledgedOriginalSourceCore(source)));
             if (_commands.Count >= 128) throw new InvalidOperationException("Original import commands remain unresolved; preserve them for recovery.");
-            var invocation = new Invocation(scope, retain);
+            var invocation = new Invocation(scope, retain, expected);
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             invocation.Command = DriveAsync(start.Task, invocation, operation, token);
             _commands.Add(invocation); start.SetResult(); return invocation.Command;
@@ -138,6 +153,8 @@ public sealed class HomeOriginalLocalStoreImportSession : IAsyncDisposable
     {
         var current = await InspectCoreAsync(token).ConfigureAwait(false);
         if (operation is Operation.Inspect or Operation.Refresh || _unknown) return current;
+        if (Current().Expected is { } expected && (current.State != expected.State ||
+            current.StoreId != expected.StoreId || current.RequestId != expected.RequestId)) return current;
         if (operation == Operation.Request)
         {
             if (!current.CanRequest) return current;

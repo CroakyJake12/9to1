@@ -1240,12 +1240,17 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     // The authenticated options owner rechecks the exact branch on both
     // Single and Team surfaces before handing this navigation to the host.
     private ChatOptionsLinks? OptionsLinks => _hostQueueNavigation is null ||
-        _services.GetService<IChatCompactionPolicyReader>() is null ? null : new((chat, settlement) =>
+        _services.GetService<IChatCompactionPolicyReader>() is null ? null : new((destination, chat, settlement) =>
         {
             Dispatcher.UIThread.VerifyAccess();
             if (!IsPublicationCurrent || _spacesPage?.Controller.State.Selection?.Id != SpaceRegistry.ChatSpaceId ||
                 chat == Guid.Empty) return false;
-            var address = global::Haven.Desktop.Views.Pages.Home.HomeSettingsCatalog.CompactionAddress(chat);
+            var address = destination switch
+            {
+                ChatOptionsDestination.Compaction => global::Haven.Desktop.Views.Pages.Home.HomeSettingsCatalog.CompactionAddress(chat),
+                ChatOptionsDestination.Permissions => AppContentAddress.Parse("browse://home/settings/settings-permissions"),
+                _ => throw new ArgumentOutOfRangeException(nameof(destination))
+            };
             return _hostQueueNavigation(new BrowseNavigationIntent(_request.TabId, address, OpenInNewTab: true), settlement);
         }, (chat, token) => _services.GetRequiredService<ChatSessionService>()
             .ReadCompactionPolicyAsync(chat, _request.ProfileId, token),

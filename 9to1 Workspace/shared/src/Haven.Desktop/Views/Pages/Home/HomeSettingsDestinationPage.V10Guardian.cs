@@ -188,7 +188,7 @@ internal sealed partial class HomeSettingsDestinationPage
         var modelRules = command is "ModelRule.Load" or "ModelRule.Save" or "ModelRule.UseSaved";
         var visit = _modelRuleVisit;
         original.BindPublicationGuard(() => _active && IsAlive && generation == _generation && category == _category &&
-            (!modelRules || ShowingModelRules && RuleTabSelected && visit == _modelRuleVisit));
+            (!modelRules || ShowingModelRules && SettingsTabSelected && visit == _modelRuleVisit));
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, caller);
         var token = linked.Token;
         _v10GuardianBusy = true;
@@ -298,7 +298,7 @@ internal sealed partial class HomeSettingsDestinationPage
         finally
         {
             _v10GuardianBusy = false;
-            if (_active && IsAlive && ShowingModelRules && RuleTabSelected && !_v10GuardianLoaded)
+            if (_active && IsAlive && ShowingModelRules && SettingsTabSelected && !_v10GuardianLoaded)
                 MaybeScheduleV10GuardianLoad();
             if (_active && IsAlive)
             {
@@ -581,13 +581,13 @@ internal sealed partial class HomeSettingsDestinationPage
             _v10GuardianLoaded = false;
             return;
         }
-        if (_v10GuardianLoaded || _v10GuardianScheduled || _v10GuardianBusy || ShowingModelRules && !RuleTabSelected) return;
+        if (_v10GuardianLoaded || _v10GuardianScheduled || _v10GuardianBusy || ShowingModelRules && !SettingsTabSelected) return;
         _v10GuardianScheduled = true;
         Dispatcher.UIThread.Post(() =>
         {
             _v10GuardianScheduled = false;
             if (!_active || _work.IsRetiring || _category != "security-permissions" ||
-                V10Guardian is null || _v10GuardianLoaded || _v10GuardianBusy || ShowingModelRules && !RuleTabSelected) return;
+                V10Guardian is null || _v10GuardianLoaded || _v10GuardianBusy || ShowingModelRules && !SettingsTabSelected) return;
             _v10GuardianLoaded = true;
             ObserveNotification(RunV10GuardianActionAsync("SettingsV10GuardianRefresh", null, CancellationToken.None));
         }, DispatcherPriority.Background);

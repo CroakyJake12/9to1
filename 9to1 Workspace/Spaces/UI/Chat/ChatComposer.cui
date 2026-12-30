@@ -407,6 +407,9 @@
           <Container id="options-tool-register" Row="1" Type="Grid" RowSizes="Auto Auto 1fr" MinHeight="0" MaxHeight="416"
                      CellGap="8" IsVisible="{Binding Composer.RegisterOpen}">
             <Text Text="{Binding Composer.RegisterNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+            <Button Row="1" Action="composer.register-permissions" Content="Open Permissions ↗" MinHeight="40"
+                    HorizontalContentAlignment="Left" IsVisible="{Binding Composer.RegisterPermissions}"
+                    AccessibleName="Open Permissions in Settings" />
             <Input Row="1" Type="Text" id="register-filter" Value="{Binding Composer.RegisterFilter, mode=TwoWay}"
                    PlaceholderText="Find a function or category" AccessibleName="Find a registered function"
                    IsVisible="{Binding Composer.RegisterList}" MinHeight="36" />

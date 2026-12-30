@@ -39,6 +39,9 @@ public sealed partial class ChatComposerBindings
         (!RuntimeSafetyState.IsSafeMode || _register?.Register is null) &&
         _openingBranchOptions is { } original && ReferenceEquals(_inspectedModel, HostedOptions?.ToolModel?.Invoke(original));
 
+    private bool CanOpenRegisterPermissions => RegisterCurrent && _register?.ReviewPermissions == true &&
+        HostedOptions?.OpenSettings is not null;
+
     private void ClearRegister()
     {
         _registerVisit++;
@@ -159,6 +162,7 @@ public sealed partial class ChatComposerBindings
         value = path switch
         {
             "Composer.RegisterAvailable" => HasRegisterSource,
+            "Composer.RegisterPermissions" => CanOpenRegisterPermissions,
             "Composer.RegisterCanOpen" => CanInspectRegister && !RegisterVisible,
             "Composer.RegisterOpen" => RegisterVisible,
             "Composer.RegisterNotice" => !current ? "The chat changed. Reopen the register." : _register!.Notice,
