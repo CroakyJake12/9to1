@@ -8,7 +8,7 @@ public sealed partial class ChatSessionService
 {
     private async Task<WorkspaceToolResult> DelegateAsync(TeamExecution team, CollaborativeToolContext context,
         MemberRoute lead, CollaborativeRunRequest request, ProviderModelDescriptor actual, OllamaToolCall call,
-        Guid operationId, Guid replyId, ChatExecutionTracker execution, TeamParticipantDeadline leadDeadline,
+        Guid operationId, Guid replyId, ChatExecutionTracker execution, ChatActionDeadline leadDeadline,
         CancellationToken token)
     {
         var watch = Stopwatch.StartNew();

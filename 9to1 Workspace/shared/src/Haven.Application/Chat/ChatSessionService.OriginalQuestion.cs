@@ -126,7 +126,7 @@ public sealed partial class ChatSessionService
 
     private async Task<OriginalChatQuestion?> CaptureTeamQuestionAsync(TeamExecution team, ChatToolSelection selection,
         Guid operation, Guid reply, IReadOnlyList<OllamaToolDefinition> offered, GenerationOptions options,
-        TeamParticipantDeadline deadline, CancellationToken token)
+        ChatActionDeadline deadline, CancellationToken token)
     {
         if (team.Turn.QuestionSurface is not { } surface || team.Policy is not { } policy ||
             team.Receipt is not { AttachmentIds.Count: 0 } receipt || receipt.Conversation.SpaceId != SpaceRegistry.ChatSpaceId ||

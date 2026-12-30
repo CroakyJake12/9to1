@@ -1953,7 +1953,8 @@ public sealed partial class ChatSessionService(
                 TaskRunOriginalResponseOperation? sourceResponse = null,
                 Func<RemediationRequest, bool>? permissionSignal = null,
                 Action<ToolActivity>? nestedActivity = null,
-                CancellationToken? approvalLifetime = null, bool deferStageUntilApproved = false)
+                CancellationToken? approvalLifetime = null, bool deferStageUntilApproved = false,
+                ChatActionDeadline? parentDeadline = null)
             {
                 if (originalSpacePolicy is not null) await originalSpacePolicy.ValidateAsync(cancellationToken).ConfigureAwait(false);
                 // A constrained request offers only its fresh maintained intersection.
@@ -2067,7 +2068,7 @@ public sealed partial class ChatSessionService(
                             if (originalSpacePolicy is not null)
                                 await originalSpacePolicy.ValidateAsync(currentToken).ConfigureAwait(false);
                             await DemandCurrentModelAsync(currentToken).ConfigureAwait(false);
-                        }, originalSpacePolicy?.ApprovalOwner, decisionGate)
+                        }, originalSpacePolicy?.ApprovalOwner, decisionGate, parentDeadline)
                         : null;
                     if (spaceAsk && deviceCommand && liveChat is null)
                         throw new UnauthorizedAccessException("This Space requires an exact, visible device-command approval.");
@@ -2178,18 +2179,18 @@ public sealed partial class ChatSessionService(
                             originalBranch is null || permissionSignal is null || chatTools is null)
                             throw new UnauthorizedAccessException("This turn has no live platform tool owner.");
                         var context = new PlatformToolInvocation(conversation.Id, originalBranch.BranchId, toolDefinitions,
-                            async (nested, ct) =>
+                            async (nested, ct, cutoff) =>
                             {
                                 callBudget.Charge();
                                 ct.ThrowIfCancellationRequested();
-                                var inner = await ExecuteToolAsync(nested, sourceResponse, permissionSignal, nestedActivity, ct, true)
+                                var inner = await ExecuteToolAsync(nested, sourceResponse, permissionSignal, nestedActivity, ct, true, cutoff)
                                     .ConfigureAwait(false);
                                 await ChatToolRound.CheckpointAsync(originalBranch, userMessage, execution.OperationId,
                                     assistantId, nested, inner).ConfigureAwait(false);
                                 nestedActivity?.Invoke(inner.Activity);
                                 return inner;
                             }, ChatToolRound.Preview(call, invocationId, approval.Basis, nestedActivity),
-                            cancellationToken, commandGroup);
+                            cancellationToken, commandGroup, parentDeadline);
                         observed = await ordinaryOriginal.WriteResult(() => _platformTools.ExecuteAsync(call, context, token))
                             .ConfigureAwait(false);
                     }

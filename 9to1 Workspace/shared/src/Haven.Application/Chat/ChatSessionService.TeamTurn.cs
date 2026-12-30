@@ -193,7 +193,7 @@ public sealed partial class ChatSessionService
         internal SemaphoreSlim ApprovalGate { get; } = new(1, 1);
 
         internal OriginalChatApprovalSource ApprovalSource(Guid replyId, ChatExecutionTracker execution,
-            TeamParticipantDeadline deadline, Func<CancellationToken, Task> validate) => new(prompt =>
+            ChatActionDeadline deadline, Func<CancellationToken, Task> validate) => new(prompt =>
         {
             if (Turn.Progress is null) return false;
             execution.Update(ChatExecutionStage.WaitingForApproval);

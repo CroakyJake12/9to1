@@ -199,7 +199,7 @@ public sealed partial class ChatSessionService
         Conversation conversation, CollaborativeConversation collaboration,
         ModelDescriptor model, EffortLevel effort, GenerationOptions? generationOptions,
         CollaborativeToolContext toolContext, CollaborativeRunRequest request,
-        List<ToolActivity> activities, CancellationToken token, TeamParticipantDeadline? leadDeadline = null)
+        List<ToolActivity> activities, CancellationToken token, ChatActionDeadline? leadDeadline = null)
     {
         var participant = collaboration.Participants.Single(
             item => item.ParticipantId == request.ParticipantId);
@@ -214,7 +214,7 @@ public sealed partial class ChatSessionService
         var visible = team is not null && request.TaskId is null;
         var replyId = visible ? team!.ReplyId(request.ParticipantId) : Guid.Empty;
         var system = new StringBuilder(participant.Instructions);
-        TeamParticipantDeadline? participantDeadline = null;
+        ChatActionDeadline? participantDeadline = null;
         using var timeout = route is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token);
         if (route is not null)
         {
@@ -425,7 +425,7 @@ public sealed partial class ChatSessionService
             ProviderModelDescriptor? actual,
             Guid participantOperationId,
             Action<ToolActivity> publish,
-            CancellationToken turnToken)
+            CancellationToken turnToken, ChatActionDeadline? parentDeadline = null)
         {
             WorkspaceToolResult Fail(string detail) => new(
                 new ToolActivity(Guid.NewGuid(), call.Name.Replace('_', ' '), detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
@@ -472,7 +472,7 @@ public sealed partial class ChatSessionService
                             team.Policy is { } space && SpaceRequestPolicyConstraints.RequiresWebApproval(space.Snapshot, runtime, call.Name);
                         approval = await policies.AcquireForDispatchAsync(conversation, call, runtime, participantOperationId,
                             invocationId, $"{participant.DisplayName} — {DescribeTool(call)}", turnToken,
-                            null, ask, team.ApprovalSource(ownerId, execution!, participantDeadline!, ValidateActorAsync))
+                            null, ask, team.ApprovalSource(ownerId, execution!, parentDeadline ?? participantDeadline!, ValidateActorAsync))
                             .ConfigureAwait(false);
                     }
                     if (!approval.Allowed)
@@ -509,18 +509,18 @@ public sealed partial class ChatSessionService
                     ToolRuntimeKind.Boards when _boardsTools is not null => await _boardsTools.ExecuteAsync(call, execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Platform when _platformTools is not null && team is not null && approval is not null =>
                         await _platformTools.ExecuteAsync(call, new PlatformToolInvocation(conversation.Id,
-                            team.Turn.Coordination.BranchId, offeredTools, async (nested, ct) =>
+                            team.Turn.Coordination.BranchId, offeredTools, async (nested, ct, cutoff) =>
                             {
                                 callBudget.Charge();
                                 team.ConsumeAction(route!, false);
-                                var inner = await ExecuteToolAsync(nested, offeredTools, actual, participantOperationId, publish, ct)
+                                var inner = await ExecuteToolAsync(nested, offeredTools, actual, participantOperationId, publish, ct, cutoff)
                                     .ConfigureAwait(false);
                                 await ChatToolRound.CheckpointAsync(team.Branch, team.Input, participantOperationId,
                                     visible ? replyId : participantOperationId, nested, inner, visible).ConfigureAwait(false);
                                 publish(inner.Activity);
                                 return inner;
                             }, ChatToolRound.Preview(call, invocationId, approval.Basis,
-                                visible ? publish : null), token, team.Commands),
+                                visible ? publish : null), token, team.Commands, parentDeadline ?? participantDeadline),
                             execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Plugin when pluginTools is not null => await ExecutePluginAsync(),
                     _ => Fail(toolContext.Plan?.GetUnavailableReason(call.Name) ?? "Tool unavailable."),
@@ -704,7 +704,7 @@ public sealed partial class ChatSessionService
         Conversation conversation, CollaborativeConversation collaboration, string taskId, string participantId,
         ModelDescriptor model, EffortLevel effort, IReadOnlySet<string>? conversationToolGrant,
         GenerationOptions? generationOptions, CollaborativeToolContext toolContext, CancellationToken cancellationToken,
-        ChatAssignment? authorization, TeamParticipantDeadline? leadDeadline = null)
+        ChatAssignment? authorization, ChatActionDeadline? leadDeadline = null)
     {
         var team = toolContext.Team;
         if ((team is null) != (authorization is null) || authorization is not null &&

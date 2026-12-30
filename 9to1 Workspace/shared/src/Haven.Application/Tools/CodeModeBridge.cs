@@ -9,21 +9,24 @@ namespace Haven.Application;
 internal sealed class CodeModeBridge : IAsyncDisposable
 {
     private readonly PlatformToolInvocation _invocation;
+    private readonly ChatActionDeadline _cutoff;
     private readonly CancellationTokenSource _stop;
     private readonly Socket _listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
     private Task _loop = Task.CompletedTask;
     internal string DirectoryPath { get; } = Path.Combine("/tmp", "9to1-mcp-" + Guid.NewGuid().ToString("N"));
 
-    private CodeModeBridge(PlatformToolInvocation invocation, CancellationToken cancellation)
+    private CodeModeBridge(PlatformToolInvocation invocation, TimeSpan timeout, CancellationToken cancellation)
     {
         _invocation = invocation;
+        _cutoff = new(timeout, invocation.Deadline);
         _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
     }
 
-    internal static async Task<CodeModeBridge> OpenAsync(PlatformToolInvocation invocation, string script, CancellationToken token)
+    internal static async Task<CodeModeBridge> OpenAsync(PlatformToolInvocation invocation, string script,
+        TimeSpan timeout, CancellationToken token)
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Code Mode requires an isolated Linux runtime.");
-        var bridge = new CodeModeBridge(invocation, token);
+        var bridge = new CodeModeBridge(invocation, timeout, token);
         try
         {
             var root = bridge.DirectoryPath;
@@ -150,7 +153,9 @@ internal sealed class CodeModeBridge : IAsyncDisposable
             .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal);
         var call = new OllamaToolCall(name, args, "nested-" + Guid.NewGuid().ToString("N"));
         if (!register.AcceptsNested(call)) return new { ok = false, error = "Check the tool schema and argument types." };
-        var result = await _invocation.InvokeNestedAsync(call, token).ConfigureAwait(false);
+        if (_cutoff.Remaining(TimeSpan.MaxValue) <= TimeSpan.Zero)
+            return new { ok = false, error = "This Code Mode command has no remaining time." };
+        var result = await _invocation.Nested(call, token, _cutoff).ConfigureAwait(false);
         return new { ok = result.Activity.Succeeded,
             summary = SensitiveTextRedactor.Redact(result.Activity.Detail, 1200),
             output = SensitiveTextRedactor.Redact(result.Output, 65_536) };

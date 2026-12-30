@@ -593,7 +593,7 @@ public sealed class RemediationCoordinator(
         var remaining = source.RemainingApprovalTime(maximum);
         if (remaining <= TimeSpan.Zero)
         {
-            permit.Refuse("The assistant's time limit was reached. The tool did not run.");
+            permit.Refuse("The action ran out of time before approval. The tool did not run.");
             return;
         }
         var expires = now + remaining;
@@ -603,7 +603,7 @@ public sealed class RemediationCoordinator(
         {
             CreatedAt = now, LastActivityAt = now, MaximumWait = maximum, ExpiresAt = expires,
             Explanation = request.Explanation + (remaining < maximum
-                ? $" Respond by {expires.ToLocalTime():HH:mm:ss} before the assistant's time runs out."
+                ? $" Respond by {expires.ToLocalTime():HH:mm:ss} before this action times out."
                 : $" You have up to {maximum.TotalMinutes:0} minutes to respond."),
             AllowedActions = Array.AsReadOnly(request.AllowedActions.ToArray())
         };

@@ -68,7 +68,7 @@ public interface IConversationApprovalPolicyStore
 /// Chat call. A saved blocker or a delegate alone cannot recreate this source.</summary>
 internal sealed class OriginalChatApprovalSource(Func<RemediationRequest, bool> publish,
     IConversationAdmittedChatInputInvocation branch, Guid branchId, ChatMessage input, Func<CancellationToken, Task> check,
-    ConversationOptionsOwner? owner, SemaphoreSlim? gate = null, TeamParticipantDeadline? deadline = null)
+    ConversationOptionsOwner? owner, SemaphoreSlim? gate = null, ChatActionDeadline? deadline = null)
 {
     internal ConversationOptionsOwner? Owner => owner;
     internal SemaphoreSlim? Gate => gate;

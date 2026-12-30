@@ -155,7 +155,7 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
             if (token.IsCancellationRequested) return PlatformToolRuntime.StoppedBeforeStart(call.Name, start);
             background = new Job(session);
             scoped = new PlatformToolInvocation(invocation.ConversationId, invocation.BranchId, [],
-                invocation.InvokeNestedAsync, line => background.Tail = line, invocation.TurnLifetime, invocation.Commands);
+                invocation.Nested, line => background.Tail = line, invocation.TurnLifetime, invocation.Commands, invocation.Deadline);
             background.Completion = StartBackgroundAsync();
             invocation.Commands?.Track(background.Completion);
             _jobs[(scope, jobId)] = background;

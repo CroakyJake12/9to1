@@ -84,7 +84,7 @@ internal interface IQuestionTurnOwner
 }
 
 internal sealed class TeamQuestionOwner(CloudflareOriginalTaskLedger ledger, CancellationToken turn,
-    TeamParticipantDeadline deadline) : IQuestionTurnOwner
+    ChatActionDeadline deadline) : IQuestionTurnOwner
 {
     public TimeSpan RemainingQuestionTime(TimeSpan maximum) => deadline.Remaining(maximum);
     public bool OwnsOriginalQuestionToken(CancellationToken token) => turn.CanBeCanceled && turn == token;

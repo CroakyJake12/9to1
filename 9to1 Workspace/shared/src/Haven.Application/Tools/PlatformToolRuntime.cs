@@ -45,14 +45,17 @@ internal sealed class ChatCommandGroup(CancellationToken lifetime) : IAsyncDispo
 public sealed class PlatformToolInvocation
 {
     internal PlatformToolInvocation(Guid conversation, Guid branch, IReadOnlyList<OllamaToolDefinition> offered,
-        Func<OllamaToolCall, CancellationToken, Task<WorkspaceToolResult>> nested, Action<string>? progress = null,
-        CancellationToken turnLifetime = default, ChatCommandGroup? commands = null)
+        Func<OllamaToolCall, CancellationToken, ChatActionDeadline?, Task<WorkspaceToolResult>> nested,
+        Action<string>? progress = null, CancellationToken turnLifetime = default,
+        ChatCommandGroup? commands = null, ChatActionDeadline? deadline = null)
     {
         if (conversation == Guid.Empty || branch == Guid.Empty) throw new InvalidOperationException("No selected chat branch.");
         ConversationId = conversation;
         BranchId = branch;
         Register = new ToolRegister(offered);
-        InvokeNestedAsync = nested;
+        Deadline = deadline;
+        Nested = nested;
+        InvokeNestedAsync = (call, token) => nested(call, token, deadline);
         Progress = progress;
         TurnLifetime = turnLifetime;
         Commands = commands;
@@ -62,6 +65,8 @@ public sealed class PlatformToolInvocation
     public ToolRegister Register { get; }
     internal string Scope => $"{ConversationId:N}-{BranchId:N}";
     public Func<OllamaToolCall, CancellationToken, Task<WorkspaceToolResult>> InvokeNestedAsync { get; }
+    internal ChatActionDeadline? Deadline { get; }
+    internal Func<OllamaToolCall, CancellationToken, ChatActionDeadline?, Task<WorkspaceToolResult>> Nested { get; }
     internal Action<string>? Progress { get; }
     internal CancellationToken TurnLifetime { get; }
     internal ChatCommandGroup? Commands { get; }

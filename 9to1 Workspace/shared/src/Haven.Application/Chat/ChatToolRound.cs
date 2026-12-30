@@ -14,8 +14,24 @@ internal static class ChatToolRound
             { ToolCallId = Call.Id, SessionArtifact = Result.Activity.ArtifactPath };
     }
 
-    internal static bool IsIndependent(string name) => name is NativeClock.ToolName or
+    internal static bool IsIndependent(string name) => name is NativeClock.ToolName or "ritz_system_info" or
         "tool_register_overview" or "tool_register_schema" or "tool_register_search";
+
+    // Only a batch of isolated sandbox work and stateless observations has
+    // provably separate file trees. Code Mode can invoke host tools, so it
+    // never counts as an isolated sibling. No admission check is skipped.
+    private static HashSet<string>? MutatingSessions(IReadOnlyList<OllamaToolCall> calls)
+    {
+        HashSet<string> writes = new(StringComparer.Ordinal);
+        foreach (var call in calls)
+        {
+            if (IsIndependent(call.Name) || call.Name is "sandbox_read_file" or "sandbox_list_files") continue;
+            if (call.Name == "code_mode_execute" || PlatformToolRuntime.CapabilityFor(call.Name) != "dulche-sandbox")
+                return null;
+            writes.Add(DulcheSandboxProvider.SessionName(call));
+        }
+        return writes;
+    }
 
     internal static async Task<Completed[]> RunAsync(IReadOnlyList<OllamaToolCall> calls,
         Func<OllamaToolCall, Task<WorkspaceToolResult>> dispatch, Func<Completed, Task> completed,
@@ -25,10 +41,13 @@ internal static class ChatToolRound
         using var reads = new SemaphoreSlim(3, 3);
         var pending = new List<Task>();
         var previous = Task.CompletedTask;
+        var writes = allowParallel ? MutatingSessions(calls) : null;
         for (var i = 0; i < calls.Count; i++)
         {
             var call = calls[i];
-            var independent = allowParallel && IsIndependent(call.Name);
+            var independent = allowParallel && (IsIndependent(call.Name) || writes is not null &&
+                call.Name is ("sandbox_read_file" or "sandbox_list_files") &&
+                !writes.Contains(DulcheSandboxProvider.SessionName(call)));
             var work = RunOneAsync(i, independent ? Task.CompletedTask : previous, independent);
             pending.Add(work);
             if (!independent) previous = work;

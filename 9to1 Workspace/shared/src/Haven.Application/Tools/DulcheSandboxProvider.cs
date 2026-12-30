@@ -16,6 +16,7 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
         public bool Closed;
     }
     private readonly ConcurrentDictionary<(string Scope, string Name), Lazy<Session>> _sessions = new();
+    private readonly object _admission = new();
     private readonly DulcheCommandRunner _runner = new(outputs);
 
     public string Domain => "dulche-sandbox";
@@ -75,17 +76,26 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
             }, "script"), IsMutating: true, RestrictedModelCapability.RunCommands)
     ];
 
+    internal static string SessionName(OllamaToolCall call) =>
+        PlatformToolRuntime.TextArg(call, "session_id", call.Name == "code_mode_execute" ? "codemode" : "default");
+
     public async Task<WorkspaceToolResult> ExecuteAsync(OllamaToolCall call, PlatformToolInvocation invocation,
         CancellationToken token)
     {
         var start = Stopwatch.GetTimestamp();
-        var name = PlatformToolRuntime.TextArg(call, "session_id", call.Name == "code_mode_execute" ? "codemode" : "default");
+        var name = SessionName(call);
         if (name.Length is 0 or > 64 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
             throw new ArgumentException("Use a short session name containing only letters, numbers, - or _.");
         var key = (invocation.Scope, name);
-        if (_sessions.Count >= 64 && !_sessions.ContainsKey(key))
-            throw new InvalidOperationException("Close an unused sandbox session before starting another.");
-        var session = _sessions.GetOrAdd(key, static _ => new Lazy<Session>()).Value;
+        // Parallel observations in separate sessions must share the same
+        // admission bound. Retain the per-session gate for real execution.
+        Session session;
+        lock (_admission)
+        {
+            if (_sessions.Count >= 64 && !_sessions.ContainsKey(key))
+                throw new InvalidOperationException("Close an unused sandbox session before starting another.");
+            session = _sessions.GetOrAdd(key, static _ => new Lazy<Session>()).Value;
+        }
         var admission = session.Gate.WaitAsync(token);
         try { await admission.ConfigureAwait(false); }
         catch (OperationCanceledException stopped) when (admission.IsCanceled &&
@@ -122,7 +132,8 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
             };
             var timeout = Math.Clamp(PlatformToolRuntime.IntArg(call, "timeout_seconds") ?? usual, 1, maximum);
             await using var bridge = call.Name == "code_mode_execute"
-                ? await CodeModeBridge.OpenAsync(invocation, PlatformToolRuntime.RequiredTextArg(call, "script"), deadline.Token)
+                ? await CodeModeBridge.OpenAsync(invocation, PlatformToolRuntime.RequiredTextArg(call, "script"),
+                    TimeSpan.FromSeconds(timeout), deadline.Token)
                     .ConfigureAwait(false) : null;
             if (bridge is not null)
             {
