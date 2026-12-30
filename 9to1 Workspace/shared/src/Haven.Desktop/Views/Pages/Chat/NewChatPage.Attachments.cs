@@ -654,6 +654,8 @@ public sealed partial class NewChatPage
             {
                 if (_conversation.Id != mutation.Target.Id || !HasSavedConversationRoute ||
                     OriginalDraftInputOwner.Id != mutation.Target.Id) return;
+                if (mutation.CreatedBranch is not null && !HasStarted && mutation.Target == _conversation)
+                    _firstDraftVisit = CaptureOriginalConversationTarget();
                 if (mutation.CreatedBranch is { } branch && _chatOptionsOwner is not null && _chatOptions is null)
                     _chatOptions = new(_conversation, branch, ConversationComposerOptions.Initial(_conversation.Id, branch.Id));
                 ConversationStateChanged?.Invoke(this, EventArgs.Empty);

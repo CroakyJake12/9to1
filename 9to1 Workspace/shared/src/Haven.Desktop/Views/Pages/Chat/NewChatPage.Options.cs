@@ -151,12 +151,13 @@ public sealed partial class NewChatPage
                 var temporary = page._conversation.IsTemporary;
                 var fresh = page._unpublishedFreshChat.ContainsKey(page._conversation.Id) &&
                     !page._startedTemporaryLifecycle.ContainsKey(page._conversation.Id) && page._messages.Count == 0;
+                var showTemporary = temporary || page.CanStartTemporary();
                 var history = IncludedHistoryCount(temporary);
                 var supportsCompaction = temporary || page._conversations is IConversationCompactionRepository and IConversationPromptContextRepository;
-                return new(temporary, available && !busy && (temporary || fresh),
+                return new(temporary, available && !busy && showTemporary,
                     busy ? "Wait for the current response, save or compaction to finish." :
-                    !temporary && !fresh ? "Start a new chat to turn this on." :
-                    temporary && !fresh ? "Turn off to review saving this chat locally." :
+                    temporary ? "Turn off to save locally. This choice is final." :
+                    !fresh ? "Your draft is already saved. Later messages stay in this session." :
                     "Keep messages in this session only.",
                     available && !busy && page.CanUseSelectedModel && supportsCompaction && history is >= 10,
                     busy ? "Wait for the current operation before compacting context." :
@@ -171,7 +172,7 @@ public sealed partial class NewChatPage
                     SupportsApprovalPolicy: page._sessions.ConversationApprovalPolicies is not null,
                     ApprovalPolicy: ObservedApproval,
                     CanChangeApprovalPolicy: available && page._sessions.ConversationApprovalPolicies is not null)
-                    { IsUnpublished = fresh && !temporary };
+                    { IsUnpublished = fresh && !temporary, ShowTemporary = showTemporary };
             }
         }
 

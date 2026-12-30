@@ -899,6 +899,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (outbound.Outgoing.Target.IsTemporary && outbound.Outgoing.Target.Id != conversation.Id)
                 _temporaryCompactions.Remove(outbound.Outgoing.Target.Id);
         }
+        _temporaryCheckpoint = null;
         _activeAgent = null;
         _activeInstructions.Clear();
         _chatOptions = null;
@@ -1429,6 +1430,38 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private readonly ConcurrentDictionary<Guid, byte> _startedTemporaryLifecycle = new();
     private readonly ConcurrentDictionary<Guid, byte> _temporaryAttachmentUse = new();
     private int _temporarySaveInProgress;
+    private OriginalConversationTarget? _firstDraftVisit;
+    private Guid? _choseRegular;
+    private ConversationPresentationSnapshot? _temporaryCheckpoint;
+
+    private bool CanStartTemporary()
+    {
+        if (!_enableFreshChatTemporaryLifecycle || _choseRegular == _conversation.Id || HasStarted ||
+            _safetyLocked || _conversation.IsArchived || _conversation.IsTemporary ||
+            _pendingAttachmentIds.Count != 0 || _scene.HasQueuedComposerMessages) return false;
+        return _unpublishedFreshChat.ContainsKey(_conversation.Id) ||
+            _firstDraftVisit == CaptureOriginalConversationTarget() && UsesExactOriginalDraftWrite(_conversation);
+    }
+
+    // A debounce can commit the first draft before the user reaches Options.
+    // Only the exact unsent root created on this visit can be a placeholder.
+    // It remains unchanged until an explicit Save replaces it by comparison.
+    private async Task<ConversationPresentationSnapshot?> ObserveFirstDraftAsync(Conversation chat)
+    {
+        if (!CanStartTemporary() || _firstDraftVisit != CaptureOriginalConversationTarget()) return null;
+        var current = await ReadOriginalPersistedChatSnapshotAsync(chat, waitForDraftWrites: true);
+        var draft = current.Draft;
+        var original = CaptureOriginalDraftTransition().Outgoing;
+        if (current.Conversation != chat || current.Messages.Count != 0 || current.Attachments.Count != 0 ||
+            current.Branches.Count != 1 || current.CurrentBranch.Reason != ConversationBranchReason.Root ||
+            draft is not { QueuedMessagesJson: null, AttachmentIdsJson: "[]" } ||
+            original.Target != chat || original.WriteOwner is not { } writer || !original.LocallyMinted ||
+            original.Content != draft.Content || original.CatalogueReferences != draft.CatalogueReferencesJson ||
+            writer.BranchId != current.CurrentBranch.Id ||
+            !await AwaitChatOriginalAsync(writer.MatchesExpectedAsync(draft, RequireChatOriginal().Token))) return null;
+        await DemandOriginalPersistedSnapshotCurrentAsync(current, chat);
+        return current;
+    }
 
     public Task SetTemporaryAsync(bool isTemporary) =>
         RunChatOriginalAsync(() => SetTemporaryOriginalBodyAsync(isTemporary));
@@ -1453,30 +1486,31 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.temporary-toggle"))) return;
         var id = _conversation.Id;
         var generation = _originalPresentationGeneration;
+        if (isTemporary && _firstDraftWrite is { IsCompleted: false } saving)
+            await AwaitChatOriginalAsync(saving);
+        if (_conversation.Id != id || _originalPresentationGeneration != generation) return;
         var unpublished = _unpublishedFreshChat.ContainsKey(id);
-        var started = _startedTemporaryLifecycle.ContainsKey(id) || _messages.Count != 0;
-        if (isTemporary && unpublished && !started)
+        var started = HasStarted;
+        var revision = Volatile.Read(ref _originalComposerRevision);
+        ConversationPresentationSnapshot? checkpoint = null;
+        if (isTemporary)
         {
-            // Capture even the unset regular policy before the first Temporary
-            // observation, including a switch made before Options ever opened.
+            if (!CanStartTemporary()) return;
             await RefreshLifecycleApprovalAsync(id, generation, false);
-        }
-        // An existing regular record might have had all visible messages undone,
-        // branched away or removed on a previous page instance. Unknown history
-        // is not evidence that retroactive Temporary conversion is safe.
-        if (isTemporary && (started || await AwaitChatOriginalAsync(
-                _conversations.GetAsync(id, RequireChatOriginal().Token)) is not null))
-        {
-            await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+            if (!unpublished) checkpoint = await ObserveFirstDraftAsync(_conversation);
+            if (unpublished ? await AwaitChatOriginalAsync(_conversations.GetAsync(id, RequireChatOriginal().Token)) is not null :
+                checkpoint is null)
             {
-                SetProjectionStatus("A saved chat cannot become Temporary. Start a separate new chat to use Temporary.");
-            }));
-            return;
+                SetProjectionStatus("The original draft changed. Reopen Options or start a new chat.");
+                return;
+            }
         }
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             if (_conversation.Id != id || _originalPresentationGeneration != generation || IsSending ||
                 HasAdmittedOriginalSend() || Volatile.Read(ref _temporarySaveInProgress) != 0) return;
+            if (isTemporary && (!CanStartTemporary() || revision != Volatile.Read(ref _originalComposerRevision) ||
+                unpublished != _unpublishedFreshChat.ContainsKey(id))) return;
             if (!isTemporary && (started || _startedTemporaryLifecycle.ContainsKey(id)))
             {
                 _scene.ShowChoicePrompt("Save this Temporary Chat?",
@@ -1491,20 +1525,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 SetProjectionStatus("The ordinary draft is being saved. Start a separate new chat to use Temporary.");
                 return;
             }
-            // The new unsent chat retains its identity, draft and attachments.
-            // Only its in-memory lifecycle changes, not storage or navigation.
-            // An unsent lifecycle switch is not a history edit. Keep the
-            // original timestamp so switching back preserves eligibility for
-            // the atomic first-input path, without normalising any earlier edit.
-            _conversation = _conversation with
-            {
-                IsTemporary = isTemporary,
-                UpdatedAt = unpublished && !started ? _conversation.UpdatedAt : DateTimeOffset.UtcNow
-            };
+            _temporaryCheckpoint = checkpoint;
+            if (!isTemporary) _choseRegular = id;
+            _conversation = _conversation with { IsTemporary = isTemporary };
             if (OriginalDraftInputOwner.Id == id) _originalDraftInputOwner = _conversation;
             if (isTemporary) CancelFirstDraftCheckpoint();
-            else if (unpublished) ObserveDraftChange(CaptureOriginalDraftTransition().Outgoing);
-            SetProjectionStatus(isTemporary ? "Temporary chat · this session only" : "Temporary chat is off.");
+            else ObserveDraftChange(CaptureOriginalDraftTransition().Outgoing);
+            SetProjectionStatus(isTemporary ? checkpoint is null ? "Temporary chat · this session only" :
+                "Temporary chat · your earlier draft remains on this device." : null);
             ConversationStateChanged?.Invoke(this, EventArgs.Empty);
         }));
         await RefreshLifecycleApprovalAsync(id, generation, isTemporary);
@@ -1519,6 +1547,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             return;
         await options.ObserveApprovalOriginalAsync();
     }
+
+    // Tool IDs are passive catalogue references. Files and app context
+    // still require a supported, independent transfer before saving.
+    private bool HasTransientFileOrApp() => _taskAttachments.Files.Count > 0 ||
+        _taskAttachments.Snapshot().ExplicitAppIds.Count > 0 || _appReferences.Count > 0;
 
     private async Task SaveTemporaryOriginalAsync(Guid id, long generation)
     {
@@ -1540,7 +1573,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 if (_conversation.Id != id || _originalPresentationGeneration != generation || !_conversation.IsTemporary || IsSending) return;
                 if (_temporaryAttachmentUse.ContainsKey(id) || _pendingAttachmentIds.Count != 0 ||
                     _persistedAttachments.Count != 0 || _attachedImages.Count != 0 ||
-                    _attachedContext.Count != 0 || !_taskAttachments.IsEmpty)
+                    _attachedContext.Count != 0 || HasTransientFileOrApp())
                 {
                     SetProjectionStatus("This chat has attachments that cannot yet be safely converted. Your Temporary Chat is unchanged.");
                     return;
@@ -1555,9 +1588,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     SetProjectionStatus("Return to this chat's own draft before retrying Save.");
                     return;
                 }
-                request = new(_conversation, _messages.ToArray(),
-                    _composerInput.Text, [])
+                var checkpoint = _temporaryCheckpoint;
+                var pending = CaptureOriginalDraftTransition().Outgoing;
+                request = new(_conversation, _messages.ToArray(), _composerInput.Text, [],
+                    checkpoint?.Conversation, checkpoint?.Draft, checkpoint?.CurrentBranch.Id)
                 {
+                    DraftCatalogueReferences = pending.CatalogueReferences,
                     Compactions = CurrentTemporaryCompactions().ToArray()
                 };
                 SetProjectionStatus("Saving this Temporary Chat locally…");
@@ -1585,20 +1621,24 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             {
                 if (_conversation.Id != id || _originalPresentationGeneration != generation) return;
                 _conversation = receipt.Conversation;
+                _temporaryCheckpoint = null;
+                _choseRegular = id;
                 _temporaryCompactions.Remove(id);
                 _unpublishedFreshChat.TryRemove(id, out _);
                 RememberOriginalDraftBranch(id, receipt.BranchId);
                 // The temporary conversion transaction issued this exact saved
                 // row with its own timestamp; do not adopt another view's later value.
                 RememberOriginalDraftWriteOwner(receipt.Conversation, receipt.BranchId,
-                    request.DraftText.Length == 0 ? null : new ConversationDraft(id, receipt.BranchId,
-                        request.DraftText, "[]", receipt.Conversation.UpdatedAt));
+                    request.DraftText.Length == 0 && request.DraftCatalogueReferences is null ? null :
+                        new ConversationDraft(id, receipt.BranchId, request.DraftText, "[]", receipt.Conversation.UpdatedAt)
+                        { CatalogueReferencesJson = request.DraftCatalogueReferences });
                 if (OriginalDraftInputOwner.Id == id)
                 {
                     _originalDraftInputOwner = receipt.Conversation;
                     var latestDraft = _composerInput.Text;
-                    if (!string.Equals(latestDraft, request.DraftText, StringComparison.Ordinal))
-                        _ = EnqueueOriginalDraftMutationAsync(CaptureOriginalDraftMutation(_conversation, latestDraft, _pendingAttachmentIds));
+                    var latest = CaptureOriginalDraftMutation(_conversation, latestDraft, _pendingAttachmentIds);
+                    if (latestDraft != request.DraftText || latest.CatalogueReferences != request.DraftCatalogueReferences)
+                        _ = EnqueueOriginalDraftMutationAsync(latest);
                 }
                 SetProjectionStatus("This chat is saved locally.");
                 ConversationStateChanged?.Invoke(this, EventArgs.Empty);
@@ -2238,7 +2278,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (exact is not null) questionRegistration?.RecordCommitted(exact);
         }
         if (originalConversation.IsTemporary && (_appReferences.Count != 0 || _attachedImages.Count != 0 || _attachedContext.Count != 0 ||
-            _pendingAttachmentIds.Count != 0 || !_taskAttachments.IsEmpty))
+            _pendingAttachmentIds.Count != 0 || HasTransientFileOrApp()))
             _temporaryAttachmentUse.TryAdd(originalConversation.Id, 0);
         void RestoreUnsentOriginalInstructionIfUnchanged()
         {
@@ -4005,6 +4045,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // outgoing snapshot commits the real outgoing/incoming ownership explicitly afterwards.
         _originalDraftInputOwner = null;
         RecordOriginalConversationTransition();
+        _temporaryCheckpoint = null;
         _activeAgent = null;
         _activeInstructions.Clear();
         _chatOptions = null;

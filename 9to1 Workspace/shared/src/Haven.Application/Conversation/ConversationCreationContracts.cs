@@ -29,6 +29,7 @@ public sealed record TemporaryChatSaveRequest(Conversation Original, IReadOnlyLi
     ConversationDraft? ExpectedDraft = null, Guid? ExpectedBranchId = null)
 {
     public IReadOnlyList<ConversationCompaction> Compactions { get; init; } = [];
+    public string? DraftCatalogueReferences { get; init; }
 }
 
 /// <summary>Acknowledges the single committed local transaction.</summary>

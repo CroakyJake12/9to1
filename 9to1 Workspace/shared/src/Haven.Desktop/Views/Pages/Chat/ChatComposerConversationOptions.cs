@@ -16,6 +16,7 @@ public sealed record ChatComposerConversationOptions(
     bool CanChangeApprovalPolicy = false)
 {
     public bool IsUnpublished { get; init; }
+    public bool ShowTemporary { get; init; }
 }
 
 /// <summary>Optional operations supplied by the actual conversation. A shared composer without
@@ -229,6 +230,7 @@ public sealed partial class ChatComposerBindings
                 };
                 return true;
             case "Composer.HasConversationOptions": value = _source is not ChatSpaceComposerSource && _source.ConversationActions?.Current is not null; return true;
+            case "Composer.ShowTemporary": value = _source.ConversationActions?.Current?.ShowTemporary == true; return true;
             case "Composer.IsTemporary": value = _source.ConversationActions?.Current?.IsTemporary == true; return true;
             case "Composer.CanChangeTemporary": value = HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true; return true;
             case "Composer.TemporaryStatus": value = _source.ConversationActions?.Current?.TemporaryStatus ?? string.Empty; return true;

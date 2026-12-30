@@ -29,6 +29,10 @@ public sealed partial class ConversationRepository
             history.Select(message => message.Id).Distinct().Count() != history.Length)
             throw new ArgumentException("The started chat must supply its original, uniquely identified history.", nameof(request));
         var compactions = SnapshotTemporaryCompactions(id, history, request.Compactions);
+        if (request.DraftCatalogueReferences is { } refs &&
+            (ChatDraftCatalogue.Read(refs) is not { } catalogue ||
+             catalogue.Encode(request.DraftText, attachments, catalogue.Inline ?? []) != refs))
+            throw new ArgumentException("The current draft references cannot be saved.", nameof(request));
         if (attachments.Any(attachment => attachment == Guid.Empty) || attachments.Distinct().Count() != attachments.Length)
             throw new ArgumentException("Pending attachments must supply their original, unique identities.", nameof(request));
         if (request.ExpectedPlaceholder is { } expected &&
@@ -95,9 +99,10 @@ public sealed partial class ConversationRepository
                 throw new InvalidOperationException("The local draft changed before Save.");
         }
 
-        if (request.DraftText.Length != 0 || attachments.Length != 0)
+        if (request.DraftText.Length != 0 || attachments.Length != 0 || request.DraftCatalogueReferences is not null)
         {
-            var savedDraft = new ConversationDraft(id, savedBranchId, request.DraftText, JsonSerializer.Serialize(attachments), saved.UpdatedAt);
+            var savedDraft = new ConversationDraft(id, savedBranchId, request.DraftText, JsonSerializer.Serialize(attachments), saved.UpdatedAt)
+            { CatalogueReferencesJson = request.DraftCatalogueReferences };
             await ConversationProductionRepository.InsertDraftAsync(connection, transaction, savedDraft, cancellationToken).ConfigureAwait(false);
         }
 

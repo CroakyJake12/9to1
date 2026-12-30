@@ -362,7 +362,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 value = _optionsConversationOwner?.Current switch
                 {
                     { IsTemporary: true } => "Temporary · this session",
-                    { IsUnpublished: true } => "New draft · in memory",
+                    { IsUnpublished: true } => "New draft",
                     _ => _openingBranchOptions is not null ? "This branch" : "This session"
                 };
                 return true;

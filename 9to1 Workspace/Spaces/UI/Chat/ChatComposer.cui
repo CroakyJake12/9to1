@@ -454,13 +454,14 @@
               </Container>
             </Container>
             <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Composer.HasConversationOptions}">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="10 4" MinHeight="42">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="10 4" MinHeight="42"
+                         IsVisible="{Binding Composer.ShowTemporary}">
                 <Text Text="Temporary chat" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
                 <Input id="options-temporary" Type="Switch" Column="1" Action="composer.temporary" Checked="{Binding Composer.IsTemporary}"
                        Interactive="{Binding Composer.CanChangeTemporary}" AccessibleName="Temporary chat" Tooltip="{Binding Composer.TemporaryStatus}"
                        VerticalAlignment="Center" />
               </Container>
-              <Text Text="{Binding Composer.TemporaryStatus}" FontSize="12" Margin="10 0 10 6" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text IsVisible="{Binding Composer.ShowTemporary}" Text="{Binding Composer.TemporaryStatus}" FontSize="12" Margin="10 0 10 6" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Button id="options-policy" action="composer.toggle-options-policy" MinHeight="40" Padding="10 6" BorderWidth="0"
                       Background="Transparent" HorizontalContentAlignment="Stretch" AccessibleName="Storage details">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="False">
