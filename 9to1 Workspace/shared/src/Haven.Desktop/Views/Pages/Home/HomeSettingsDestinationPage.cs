@@ -137,6 +137,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _loader.SetThemePreferenceContext(source.Context);
         _loader.SetBindingContext(_bindings); _loader.SetActionDispatcher(this);
         _loader.BindAuthoredControl("home-settings-search", _ => _search);
+        _loader.BindAuthoredControl("home-settings-assistant-dock", _ => _assistantDock);
         RegisterV10GuardianControls();
         RegisterV10ScheduledWorkControls();
         RegisterInterfaceScale();

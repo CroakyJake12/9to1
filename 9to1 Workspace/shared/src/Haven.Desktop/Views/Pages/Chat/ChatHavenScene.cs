@@ -594,7 +594,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         RefreshEmptyState();
         ConversationViewport.SetValue(HavenProperties.Visibility, _content is null && hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         ResolveProblems.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
-        _headerBindings.SetToolsClearance(hasMessages ? 196d : 132d);
+        _headerBindings.SetToolsClearance(_headerBindings.ToolsWidth + (hasMessages ? 72 : 8));
     }
 
     public void SetAddEnabled(bool enabled)

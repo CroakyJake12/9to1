@@ -21,11 +21,17 @@
   </Actions>
   <Container id="conversation-tools" Type="Overlay" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}">
     <Container id="conversation-tool-bubbles" Type="Grid" ColumnSizes="{Binding Tools.Columns}" RowSizes="{Binding Tools.Rows}" CellGap="8">
-      <Button id="chat-tools-pinned" SelectionRole="Navigation" Action="Pinned" Selected="{Binding Tools.PinnedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Pinned summary" Tooltip="View the pinned summary and plan">
-        <Image id="conversation-tools-image-001" Source="icon:bulleted-list" Width="18" Height="18" IsHitTestVisible="False" />
+      <Button id="chat-tools-pinned" SelectionRole="Navigation" Action="Pinned" Selected="{Binding Tools.PinnedSelected}" Width="{Binding Tools.SummaryWidth}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Pinned summary" Tooltip="View the pinned summary and plan">
+        <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False" VerticalAlignment="Center">
+          <Image id="conversation-tools-image-001" Source="icon:bulleted-list" Width="17" Height="17" VerticalAlignment="Center" />
+          <Text id="chat-tools-pinned-label" Text="Summary" IsVisible="{Binding Tools.ShowLabels}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+        </Container>
       </Button>
-      <Button id="chat-tools-options" SelectionRole="Navigation" Column="{Binding Tools.OptionsColumn}" Row="{Binding Tools.OptionsRow}" Action="Options" Selected="{Binding Tools.OptionsSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation options" Tooltip="Chat options, tools and privacy">
-        <Image id="conversation-tools-image-002" Source="icon:settings" Width="18" Height="18" IsHitTestVisible="False" />
+      <Button id="chat-tools-options" SelectionRole="Navigation" Column="{Binding Tools.OptionsColumn}" Row="{Binding Tools.OptionsRow}" Action="Options" Selected="{Binding Tools.OptionsSelected}" Width="{Binding Tools.OptionsWidth}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation options" Tooltip="Chat options, tools and privacy">
+        <Container Type="Horizontal Stack" CellGap="6" IsHitTestVisible="False" VerticalAlignment="Center">
+          <Image id="conversation-tools-image-002" Source="icon:settings" Width="17" Height="17" VerticalAlignment="Center" />
+          <Text id="chat-tools-options-label" Text="Options" IsVisible="{Binding Tools.ShowLabels}" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
+        </Container>
       </Button>
       <Button id="chat-tools-advanced" SelectionRole="Navigation" Column="{Binding Tools.AdvancedColumn}" Row="{Binding Tools.AdvancedRow}" Action="Advanced" Selected="{Binding Tools.AdvancedSelected}" Width="{Binding Tools.BubbleSize}" Height="{Binding Tools.BubbleSize}" MinHeight="36" MinWidth="36" Padding="0" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="More options" Tooltip="More conversation actions">
         <Image id="conversation-tools-image-003" Source="icon:more" Width="18" Height="18" IsHitTestVisible="False" />

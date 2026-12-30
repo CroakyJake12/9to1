@@ -119,7 +119,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     internal void SetWidth(double width)
     {
         var narrow = width < 335;
-        var compactMode = width < 780;
+        var compactMode = width < 960;
         if (_narrow == narrow && _compactModeWidth == compactMode) return;
         _narrow = narrow;
         _compactModeWidth = compactMode;

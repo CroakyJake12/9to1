@@ -15,6 +15,7 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal IAppAiCoordinatorFactory? LocalAssistant { get; init; }
+    private readonly Border _assistantDock = new();
     private readonly Border _assistantSlot = new() { IsVisible = false };
     private readonly CancellationTokenSource _assistantLifetime = new();
     private Task? _assistantStart;
@@ -73,12 +74,24 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void UpdateSettingsAssistant()
     {
-        if (_assistantHost is not { } host || !ReferenceEquals(_assistantSlot.Child, host)) return;
-        _assistantSlot.IsVisible = CanAskSettings && !_narrowNavOpen;
+        if (_assistantHost is not { } host ||
+            !ReferenceEquals(_assistantSlot.Child, host) && !ReferenceEquals(_assistantDock.Child, host)) return;
+        var show = CanAskSettings && !_narrowNavOpen;
+        var expanded = _assistantState?.Mode != FloatingAiBarMode.Collapsed;
+        // The closed launcher gets its own measured row. Only the explicitly
+        // opened assistant uses the page overlay. Keep the same host and draft.
+        var target = expanded ? _assistantSlot : _assistantDock;
+        if (!ReferenceEquals(target.Child, host))
+        {
+            if (expanded) _assistantDock.Child = null;
+            else _assistantSlot.Child = null;
+            target.Child = host;
+        }
+        _bindings.Set("SettingsAssistantDocked", show && !expanded);
+        _assistantSlot.IsVisible = show && expanded;
         _assistantSlot.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         _assistantSlot.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
-        if (!_assistantSlot.IsVisible) return;
-        var expanded = _assistantState?.Mode != FloatingAiBarMode.Collapsed;
+        if (!show) return;
         host.Width = expanded ? Math.Clamp(Bounds.Width - 48, 208, 464) : 112;
         host.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         host.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
@@ -104,6 +117,7 @@ internal sealed partial class HomeSettingsDestinationPage
         try { if (_assistantHost is not null) await _assistantHost.CloseOriginalAsync(); }
         catch (Exception error) { failures.Add(error); }
         _assistantSlot.Child = null;
+        _assistantDock.Child = null;
         _assistantBridge?.Dispose();
         _assistantState?.Dispose();
         _assistantLifetime.Dispose();

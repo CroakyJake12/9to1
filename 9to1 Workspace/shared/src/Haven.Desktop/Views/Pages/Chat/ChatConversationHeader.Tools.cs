@@ -109,6 +109,17 @@ internal sealed partial class ChatConversationHeaderBindings
         if (restoreFocus) RestoreFocusRequested?.Invoke(this, previous);
     }
 
+    private bool _showToolLabels;
+    internal double ToolsWidth => _showToolLabels ? 260 : 124;
+
+    internal void FitToolLabels(double width)
+    {
+        var show = width >= 600;
+        if (show == _showToolLabels) return;
+        _showToolLabels = show;
+        Refresh();
+    }
+
     private object? ToolValue(string path) => path switch
     {
         "Tools.Columns" => "Auto Auto Auto",
@@ -118,6 +129,9 @@ internal sealed partial class ChatConversationHeaderBindings
         "Tools.OptionsRow" => 0,
         "Tools.AdvancedRow" => 0,
         "Tools.BubbleSize" => 36,
+        "Tools.ShowLabels" => _showToolLabels,
+        "Tools.SummaryWidth" => _showToolLabels ? 110 : 36,
+        "Tools.OptionsWidth" => _showToolLabels ? 98 : 36,
         "Tools.PinnedSelected" => _panel == "pinned",
         "Tools.OptionsSelected" => _panel == "options",
         "Tools.AdvancedSelected" => _panel is "advanced" or "graph" or "work" or "summary" or "delegated" or "outputs",
