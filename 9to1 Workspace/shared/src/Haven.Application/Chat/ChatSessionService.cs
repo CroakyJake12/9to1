@@ -1369,28 +1369,42 @@ public sealed partial class ChatSessionService(
         var chatMemory = memoryEligible && !needsTools
             ? await originalSpacePolicy!.OpenMemoryAsync(userMessage, cancellationToken).ConfigureAwait(false)
             : null;
-        // Optional built-ins never change the model or select an external
-        // account. Explicit requests keep their narrower tool set.
-        var offerBuiltIns = !needsTools && !translating && !canonicalIntent && chatMemory is null &&
+        // Intent classification may require a tool for preflight. It never
+        // shrinks the live register to just the user's explicit attachments.
+        // Block before resolving connector schemas, including for a direct request.
+        var eligibleChat = !translating && !canonicalIntent && chatMemory is null &&
             ordinaryOriginal?.ChatCapabilityRegistry is not null && !RuntimeSafetyState.IsSafeMode &&
             turnModel.Supports(ToolCapability.Tools) && generationOptions?.ActionLimit != 0 &&
             conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } &&
-            generationOptions?.SpecialistId is null && existingUserInput is null &&
-            !ChatCapabilityIntentClassifier.IsGenericConversation(prompt) &&
-            images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } &&
-            generationOptions?.OriginalPersistentMemoryInput is null && generationOptions?.OriginalAttachmentInput is null &&
-            originalSpacePolicy?.Snapshot.CapturedContext is null &&
-            availableCapabilities?.Any(item => item.Key is "current-time" or "web-search" or "tool-register" or "dulche-sandbox"
-                or "blitz-surface" or "dulche-ritz") == true;
-        ChatToolSelection? chatTools = null;
-        if ((needsTools || offerBuiltIns) && generationOptions?.ActionLimit != 0 &&
-            ordinaryOriginal?.ChatCapabilityRegistry is { } registry &&
+            generationOptions?.ChatToolScope != ChatActionMode.JustChat &&
             (conversation.IsTemporary || originalBranch is IConversationPendingInput) &&
-            generationOptions?.OriginalPrivateContext is null && generationOptions?.RequireOriginalPrivateContext != true)
-            chatTools = await ordinaryOriginal.Read(() => ChatToolSelection.CaptureAsync(registry,
-                availableCapabilities ?? [], capabilities, requiredCapabilities, requestClock, originalSpacePolicy?.Snapshot,
-                cancellationToken, offerBuiltIns: offerBuiltIns,
-                revalidate: ordinaryOriginal.ConfiguredChatReads?.RevalidateAsync), cancellationToken).ConfigureAwait(false);
+            generationOptions?.OriginalPrivateContext is null && generationOptions?.RequireOriginalPrivateContext != true &&
+            generationOptions?.OriginalPersistentMemoryInput is null && generationOptions?.OriginalAttachmentInput is null &&
+            originalSpacePolicy?.Snapshot.CapturedContext is null;
+        var blockActions = false;
+        ChatToolSelection? chatTools = null;
+        if (eligibleChat && ordinaryOriginal?.ChatCapabilityRegistry is { } registry &&
+            _conversationApprovalPolicies is { } policyOwner)
+        {
+            var approval = await ordinaryOriginal.Read(() => policyOwner.ReadAsync(conversation, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+            blockActions = !Enum.IsDefined(approval.Level) || approval.Level == ConversationApprovalLevel.BlockAllActions;
+            if (!blockActions)
+            {
+                // Space-scoped Chat re-reads the same actor-bound library as the
+                // preview. Assistants keep their own configured, revalidated ceiling.
+                var read = ordinaryOriginal.ConfiguredChatReads is null && generationOptions?.ChatToolScope is not null
+                    ? originalSpacePolicy?.CatalogueReader : null;
+                var library = read is null ? null :
+                    await ordinaryOriginal.Read(() => read(cancellationToken), cancellationToken).ConfigureAwait(false);
+                var available = library is not null && generationOptions?.ChatToolScope is { } scope
+                    ? ChatToolRegisterPreview.VisibleCapabilities(library.Definitions, scope)
+                    : availableCapabilities ?? [];
+                chatTools = await ordinaryOriginal.Read(() => ChatToolSelection.CaptureAsync(registry, available,
+                    originalSpacePolicy?.Snapshot, cancellationToken, library,
+                    ordinaryOriginal.ConfiguredChatReads?.RevalidateAsync, read), cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         var selectedRegisteredCapabilities = ordinaryOriginal is not null
             ? chatTools?.Capabilities.ToArray() ?? []
@@ -1402,7 +1416,8 @@ public sealed partial class ChatSessionService(
         var mcpDefinitions = mcpPass is null
             ? []
             : await (ordinaryOriginal is null ? mcpPass.GetDefinitionsAsync(selectedRegisteredCapabilities, cancellationToken)
-                : ordinaryOriginal.Read(() => mcpPass.GetDefinitionsAsync(selectedRegisteredCapabilities, cancellationToken), cancellationToken)).ConfigureAwait(false);
+                : ordinaryOriginal.Read(() => mcpPass.GetChatDefinitionsAsync(selectedRegisteredCapabilities,
+                    chatTools?.Profile, cancellationToken), cancellationToken)).ConfigureAwait(false);
         Action<Action>? originalCloudflareCallerCallback = null;
         if (canonicalIntent && taskToolOwner is CanonicalWorkspaceCloudflareToolActionOwner originalCloudflareCatalogueOwner)
         {
@@ -1465,9 +1480,6 @@ public sealed partial class ChatSessionService(
                 (explicitCapabilities?.Contains(ToolCapability.Tools) == true ||
                  generationOptions?.RequestedToolSelectionConstraints?.Allows(NativeClock.ToolName) == true));
 
-        var blockActions = chatTools is not null && _conversationApprovalPolicies is { } policyOwner &&
-            (await ordinaryOriginal!.Read(() => policyOwner.ReadAsync(conversation, cancellationToken),
-                cancellationToken).ConfigureAwait(false)).Level == ConversationApprovalLevel.BlockAllActions;
         var modelPlan = availabilityPlan.RestrictToModel(turnModel);
         var modelCapabilities = FilterCapabilitiesForTurn(
             modelPlan.FilterCapabilities(selectedRegisteredCapabilities),
@@ -1488,7 +1500,7 @@ public sealed partial class ChatSessionService(
         }
 
         var originalQuestionToolSelection = generationOptions?.RequestedToolSelectionConstraints;
-        var toolDefinitions = RestrictOriginalRequestToolDefinitions(!blockActions && (needsTools || offerBuiltIns)
+        var toolDefinitions = RestrictOriginalRequestToolDefinitions(!blockActions && (needsTools || chatTools is not null)
             ? modelPlan.Definitions
                 .Where(definition => ordinaryOriginal is null
                     ? IsToolSelectedForTurn(modelPlan, definition.Name, requiredCapabilities)
@@ -1604,12 +1616,16 @@ public sealed partial class ChatSessionService(
             (generationOptions?.SpecialistId is { } roleId && roleId != Guid.Empty);
         var includeModelIdentity = ordinaryOriginal is not null && !canonicalIntent && !translating &&
             conversation.Kind is ConversationKind.Chat or ConversationKind.QuickChat or ConversationKind.LessonChat;
+        var chatOffer = ordinaryOriginal is not null && conversation.Mode == HavenMode.Chat && !translating && !canonicalIntent
+            ? ChatTurnOffer.Create(chatTools, modelPlan, toolDefinitions, pluginBindings,
+                blockActions ? null : generationOptions?.InlineInput,
+                originalAttachmentContext?.Attachments.Select(file => file.Id).ToArray() ?? branchAttachmentIds ?? [])
+            : null;
         var system = BuildSystemPrompt(
-            conversation, modelCapabilities, prompts ?? [], namedRole ? agentName : string.Empty, agentInstructions, duoMode,
+            conversation, chatOffer is null ? modelCapabilities : [], prompts ?? [], namedRole ? agentName : string.Empty, agentInstructions, duoMode,
             modelPlan.HasRuntime(ToolRuntimeKind.Workspace) ? workspaceRoot : null,
             projectContext, effectiveProjectInstructions, registeredContext, computerPass is not null, personalityDirective,
-            providerDefaultsDirective, ordinaryOriginal is not null && !translating && !canonicalIntent
-                ? ChatToolSelection.DescribeOffer(toolDefinitions) : null);
+            providerDefaultsDirective, chatOffer?.Describe(toolDefinitions));
         if (ordinaryOriginal is not null && !translating && !canonicalIntent)
         {
             if (!canUseTools && availableCapabilities is { Count: > 0 } &&
@@ -2972,6 +2988,8 @@ public sealed partial class ChatSessionService(
         var steeringInstructions = steering?.Received();
         var assistantMetadata = chatMemory is not null
             ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, chatMemory = chatMemory.Receipt })
+            : language == null && chatOffer is not null ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage,
+                tokensPerSecond, steeringInstructions, toolOffer = chatOffer.Receipt() })
             : language == null ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, steeringInstructions }) :
             JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, translation = new
             {

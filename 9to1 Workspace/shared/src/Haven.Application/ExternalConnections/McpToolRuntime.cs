@@ -13,7 +13,18 @@ public sealed class McpToolRuntime(IExternalConnectionRepository connections, IM
     // in another conversation must never clear or replace an awaiting route.
     internal McpToolRuntime ForTurn() => new(connections, client, authorizer);
 
-    public async Task<IReadOnlyList<OllamaToolDefinition>> GetDefinitionsAsync(IReadOnlyCollection<ActiveCapability> activeCapabilities, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<OllamaToolDefinition>> GetDefinitionsAsync(IReadOnlyCollection<ActiveCapability> activeCapabilities,
+        CancellationToken cancellationToken) => GetDefinitionsCoreAsync(activeCapabilities, null, cancellationToken);
+
+    // A ready legacy endpoint without a reviewed per-profile tool list
+    // cannot be contacted merely because a Chat turn started.
+    internal Task<IReadOnlyList<OllamaToolDefinition>> GetChatDefinitionsAsync(
+        IReadOnlyCollection<ActiveCapability> capabilities, string? profile, CancellationToken token) =>
+        string.IsNullOrWhiteSpace(profile) ? Task.FromResult<IReadOnlyList<OllamaToolDefinition>>([]) :
+            GetDefinitionsCoreAsync(capabilities, profile, token);
+
+    private async Task<IReadOnlyList<OllamaToolDefinition>> GetDefinitionsCoreAsync(
+        IReadOnlyCollection<ActiveCapability> activeCapabilities, string? profile, CancellationToken cancellationToken)
     {
         var activeIds = ParseActiveConnectionIds(activeCapabilities);
         lock (_routes) _routes.Clear();
@@ -24,6 +35,12 @@ public sealed class McpToolRuntime(IExternalConnectionRepository connections, IM
             if (!activeIds.Contains(connection.Id) || connection.Kind != ExternalConnectionKind.Mcp || !connection.IsEnabled || connection.State != ExternalConnectionState.Ready) continue;
             try
             {
+                if (profile is not null)
+                {
+                    if (ConnectorCatalogue.Access(connection) is not { EnabledTools.Length: > 0 } ||
+                        string.IsNullOrWhiteSpace(connection.CapabilitySnapshotVersion) ||
+                        !ConnectorCatalogue.Check(connection, profile).IsMcp) continue;
+                }
                 var discovery = await client.DiscoverCapabilitiesAsync(connection, cancellationToken).ConfigureAwait(false);
                 foreach (var tool in discovery.Tools)
                 {

@@ -79,6 +79,18 @@ public sealed partial class ChatComposerBindings
             System.Data.Common.DbException || error is AggregateException group && group.InnerExceptions.Count > 0 &&
             group.InnerExceptions.All(UnavailableRegister);
 
+    private bool DirectedFunction(string name) =>
+        _register?.FunctionOwners.TryGetValue(name, out var id) == true &&
+        Editor?.InlineItems.Any(item => item.Position.Kind == "capability" && item.Position.Id == id) == true;
+
+    private string RegisterNotice()
+    {
+        if (_register is not { Register.Count: > 0 } current) return _register?.Notice ?? "";
+        var priority = current.FunctionOwners.Keys.Count(DirectedFunction);
+        return current.Notice + (priority > 0
+            ? $" {priority} marked “Should use” for this message." : " No tools prioritized.");
+    }
+
     private void SetRegisterRows()
     {
         _registerItems = [];
@@ -87,7 +99,7 @@ public sealed partial class ChatComposerBindings
             ? register.Sections().Select(pair =>
                 new RegisterItem(pair.Key, pair.Value.Length.ToString(), pair.Value.Length > 0, true)).ToArray()
             : register.Find(_filter.Trim(), _section).Select(name =>
-                new RegisterItem(name, "›", true, false)).ToArray();
+                new RegisterItem(name, DirectedFunction(name) ? "Should use" : "Could use", true, false)).ToArray();
     }
 
     private bool ChangeRegisterFilter(object? value)
@@ -158,7 +170,7 @@ public sealed partial class ChatComposerBindings
             "Composer.RegisterPermissions" => CanOpenRegisterPermissions,
             "Composer.RegisterCanOpen" => CanInspectRegister && !RegisterVisible,
             "Composer.RegisterOpen" => RegisterVisible,
-            "Composer.RegisterNotice" => !current ? "The chat changed. Reopen the register." : _register!.Notice,
+            "Composer.RegisterNotice" => !current ? "The chat changed. Reopen the register." : RegisterNotice(),
             "Composer.RegisterHasTools" => current && _register?.Register is { Count: > 0 },
             "Composer.RegisterList" => current && schema is null && _register?.Register is { Count: > 0 },
             "Composer.RegisterHeading" => _section ?? (_filter.Length == 0 ? "Categories" : "Search results"),
@@ -167,7 +179,8 @@ public sealed partial class ChatComposerBindings
             "Composer.RegisterEmpty" => current && _registerItems.Length == 0,
             "Composer.RegisterDetails" => schema is not null,
             "Composer.RegisterTool" => schema?.Name ?? "",
-            "Composer.RegisterDescription" => schema is null ? "" : PlainDescription(schema.Description),
+            "Composer.RegisterDescription" => schema is null ? "" :
+                (DirectedFunction(schema.Name) ? "Should use · " : "Could use · ") + PlainDescription(schema.Description),
             "Composer.RegisterParameters" => schema is null ? "" : _parameters,
             _ => null
         };

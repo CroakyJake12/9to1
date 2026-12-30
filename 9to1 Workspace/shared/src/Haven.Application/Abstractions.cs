@@ -297,6 +297,9 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatInlineInput? InlineInput { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatActionMode? ChatToolScope { get; init; }
+
     /// <summary>Optional response budget for a bounded app turn. Independent of context capacity.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? OutputTokenLimit { get; init; }

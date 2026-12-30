@@ -6,8 +6,13 @@ namespace Haven.Application;
 /// It contains no dispatch handle, permissions or external connection data.</summary>
 public sealed record ChatToolRegisterPreview(ToolRegister? Register, string Notice, bool ReviewPermissions = false)
 {
+    public IReadOnlyDictionary<string, Guid> FunctionOwners { get; init; } = new Dictionary<string, Guid>();
+
     public static IReadOnlyList<ActiveCapability> VisibleCapabilities(IEnumerable<CapabilityDefinition> catalogue,
-        ChatActionMode mode) => catalogue.Where(row => mode switch
+        ChatActionMode mode) => catalogue.Where(row => row.IsEnabled && row.IsAgentUsable &&
+            row.Platforms.HasFlag(CapabilityRegistryCatalog.CurrentPlatform) &&
+            row.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired)
+        .Where(row => mode switch
         {
             ChatActionMode.AllowAllActions => true,
             ChatActionMode.AllowBasicActions => row.RiskClass is CapabilityRiskClass.ReadOnly or CapabilityRiskClass.Low,
@@ -20,7 +25,7 @@ public sealed record ChatToolRegisterPreview(ToolRegister? Register, string Noti
 public sealed partial class ChatSessionService
 {
     // Never open a connector or construct a Computer pass for inspection.
-    // A real model turn can further narrow the catalogue by prompt and role.
+    // A real model turn can further narrow the catalogue by context and role.
     public async Task<ChatToolRegisterPreview> InspectGlobalToolsAsync(Conversation chat, ModelDescriptor model,
         ChatActionMode mode, ConversationApprovalSnapshot expected, OriginalSpacePolicySnapshot space,
         CapabilityOriginalCatalogueObservation catalogue, CancellationToken token)
@@ -48,18 +53,19 @@ public sealed partial class ChatSessionService
             return new(null,
                 "Home needs to verify this profile’s local library. In Permissions, choose Check tool library, then return here to inspect the tools.",
                 ReviewPermissions: true);
-        var visible = ChatToolRegisterPreview.VisibleCapabilities(catalogue.Definitions.Where(row => row.IsBuiltIn), mode);
-        var selection = await ChatToolSelection.CaptureAsync(registry, visible, [], new HashSet<ToolCapability>(),
-            false, space, token, catalogue, offerBuiltIns: true).ConfigureAwait(false);
+        var visible = ChatToolRegisterPreview.VisibleCapabilities(catalogue.Definitions, mode);
+        var selection = await ChatToolSelection.CaptureAsync(registry, visible, space, token, catalogue).ConfigureAwait(false);
+        var plugins = pluginTools?.GetBindings(selection.Capabilities) ?? [];
         var plan = CreateAvailabilityPlan(chat.Mode, null, selection.Capabilities, PermissionMode.Ask,
-            PermissionMode.Ask, PermissionMode.Ask, []).RestrictToModel(model);
+            PermissionMode.Ask, PermissionMode.Ask, [], pluginBindings: plugins,
+            nativeClockAvailable: selection.Offers(ToolRuntimeKind.NativeClock, NativeClock.ToolName)).RestrictToModel(model);
         var globals = plan.Definitions.Where(tool => plan.TryGetRuntime(tool.Name, out var runtime) &&
-            runtime == ToolRuntimeKind.Platform && selection.Offers(runtime, tool.Name)).ToArray();
+            selection.Offers(runtime, tool.Name)).ToArray();
         if (globals.Length == 0)
             return ChatToolRegisterPreview.Unavailable(
                 "No installed global tools match this scope. Check the built-in tools in Assistants.");
         var allowed = SpaceRequestPolicyConstraints.IntersectForDispatch(space, plan, globals,
-            selection.Capabilities, [], null, canAskForPublicWeb: false, canReviewDeviceCommands: remediations is not null);
+            selection.Capabilities, plugins, null, canAskForPublicWeb: true, canReviewDeviceCommands: remediations is not null);
         var scoped = globals.Where(tool => allowed.Allows(tool.Name)).ToArray();
         if (scoped.Length == 0)
             return ChatToolRegisterPreview.Unavailable("This Space restricts all of the selected global tools.");
@@ -70,6 +76,11 @@ public sealed partial class ChatSessionService
         var register = new ToolRegister(offered);
         if (register.Count == 0)
             return new(null, "The model rules exclude these functions. Check Model rules in Permissions.", ReviewPermissions: true);
-        return new(register, $"{register.Count} global functions for {model.Label}. Roles and messages may narrow this list. Permissions still apply.");
+        var connections = selection.Capabilities.Count(row => ExternalConnectionNaming.IsConnectionCapability(row.Key));
+        var note = connections == 0 ? "" : $" Connection tools are checked at send time ({connections} connections).";
+        return new(register, $"{register.Count} functions for {model.Label}. Roles, context and permissions still apply.{note}")
+        {
+            FunctionOwners = selection.FunctionOwners(plan, offered, plugins)
+        };
     }
 }

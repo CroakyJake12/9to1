@@ -140,12 +140,14 @@ public sealed class TaskAttachmentContext
         _explicitAppIds.Clear();
     }
 
-    public string? BuildAppContext()
+    public string? BuildAppContext() => BuildAppContext(explicitOnly: false);
+    public string? BuildAppContext(bool explicitOnly)
     {
-        if (_apps.Count == 0) return null;
+        var apps = _apps.Where(app => !explicitOnly || _explicitAppIds.Contains(app.Id)).ToArray();
+        if (apps.Length == 0) return null;
         return string.Join(
             "\n\n",
-            _apps.Select(app =>
+            apps.Select(app =>
             {
                 var context = $"Attached 9to1 app: {app.Name} ({app.Key}).\nPurpose: {app.Description}";
                 if (!string.IsNullOrWhiteSpace(app.SystemPromptSuffix))

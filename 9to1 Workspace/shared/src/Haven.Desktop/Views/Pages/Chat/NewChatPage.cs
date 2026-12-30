@@ -2310,6 +2310,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 {
                     RequestedOutcome = outcome,
                     InlineInput = inlineForSend,
+                    ChatToolScope = EffectiveChatActionMode,
                     TranslationTargets = translationTargets,
                     OfferChatSpaceMemory = _activeAgent is null && _activeInstructions.Count == 0 &&
                         _attachedImages.Count == 0 && _appReferences.Count == 0 && _attachedContext.Count == 0 &&
@@ -2599,6 +2600,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                {
                                    RequestedOutcome = outcome,
                                    InlineInput = inlineForSend,
+                                   ChatToolScope = EffectiveChatActionMode,
                                    ContextLimit = contextLimit,
                                    ExpectedModelProfile = ProfileContexts?.ProfileId,
                                    TranslationTargets = translationTargets,
@@ -4176,8 +4178,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             sections.Add($"Active 9to1 app: {mode.Name}.\nPurpose: {mode.Description}");
             if (!string.IsNullOrWhiteSpace(mode.SystemPromptSuffix)) sections.Add(mode.SystemPromptSuffix.Trim());
         }
-        if (_taskAttachments.BuildAppContext() is { } appContext) sections.Add(appContext);
-        if (_taskAttachments.BuildCapabilityContext() is { } capabilityContext) sections.Add(capabilityContext);
+        if (_taskAttachments.BuildAppContext(explicitOnly: _conversation.Mode == HavenMode.Chat) is { } appContext) sections.Add(appContext);
+        // Ordinary Chat uses the filtered provider offer. A raw description
+        // must never reintroduce a blocked tool as a system instruction.
+        if (_conversation.Mode != HavenMode.Chat && _taskAttachments.BuildCapabilityContext() is { } capabilityContext)
+            sections.Add(capabilityContext);
         sections.AddRange((attachmentContext ?? _attachedContext.Values).Where(item => !string.IsNullOrWhiteSpace(item)));
         var responseMode = _chatGenerativeUiResponseModeOverride ?? GenerativeUiResponseMode.Auto;
         // Avoid sending a full catalogue of interactive schemas alongside a

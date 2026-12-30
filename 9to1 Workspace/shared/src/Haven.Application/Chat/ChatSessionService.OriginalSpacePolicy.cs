@@ -35,6 +35,11 @@ public sealed partial class ChatSessionService
                 await originals.AwaitAsync(actual).ConfigureAwait(false);
             }).ConfigureAwait(false);
         }
+        internal Func<CancellationToken, Task<CapabilityOriginalCatalogueObservation>>? CatalogueReader =>
+            source is IChatSpaceToolCatalogue catalogue && ordinary is not null && canonical is null
+                ? token => catalogue.ReadChatToolsAsync(input, conversation, Acquire, token)
+                : null;
+
         internal Task<IChatSpaceMemoryTurn?> OpenMemoryAsync(ChatMessage accepted, CancellationToken token) =>
             source is IChatSpaceMemorySource owner && ordinary != null && canonical == null &&
             !Snapshot.Policy.MemoryCategoryDisabled && Snapshot.CapturedContext == null &&

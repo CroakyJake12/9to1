@@ -5,7 +5,8 @@ namespace Haven.Application;
 /// <summary>One immutable selection issued from the current capability owner.
 /// Neither a prompt nor discovery of a connector selects its external account.</summary>
 internal sealed class ChatToolSelection(CapabilityRegistryService registry, CapabilityPlatform platform,
-    IReadOnlyList<CapabilityDefinition> sources, Func<CancellationToken, Task>? revalidateSource = null)
+    IReadOnlyList<CapabilityDefinition> sources, Func<CancellationToken, Task>? revalidateSource = null,
+    Func<CancellationToken, Task<CapabilityOriginalCatalogueObservation>>? refresh = null, string? profile = null)
 {
     internal IReadOnlyList<ActiveCapability> Capabilities { get; } =
         Array.AsReadOnly(sources.Select(ActiveCapability.FromDefinition).ToArray());
@@ -30,10 +31,9 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         "Availability alone does not mean a function ran. Only recorded results establish that.";
 
     internal static async Task<ChatToolSelection> CaptureAsync(CapabilityRegistryService registry,
-        IReadOnlyCollection<ActiveCapability> available, IReadOnlyCollection<ActiveCapability> selected,
-        IReadOnlySet<ToolCapability> requested, bool clock, OriginalSpacePolicySnapshot? space,
-        CancellationToken token, CapabilityOriginalCatalogueObservation? original = null,
-        bool offerBuiltIns = false, Func<CancellationToken, Task>? revalidate = null)
+        IReadOnlyCollection<ActiveCapability> available, OriginalSpacePolicySnapshot? space, CancellationToken token,
+        CapabilityOriginalCatalogueObservation? original = null, Func<CancellationToken, Task>? revalidate = null,
+        Func<CancellationToken, Task<CapabilityOriginalCatalogueObservation>>? refresh = null)
     {
         var platform = CapabilityRegistryCatalog.CurrentPlatform;
         var policy = space?.Policy;
@@ -41,38 +41,67 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
             !policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.ConnectedApp) &&
             !policy.Capabilities.Any(row => row.Kind == SpaceCapabilityKind.ConnectedApp &&
                 row.Override == SpaceCapabilityOverride.Disabled);
-        var requestedSources = available.Where(item => item.Key switch
+        // The caller supplies the active scope or authenticated participant
+        // ceiling. Attaching a tool never changes this set.
+        var candidates = available.Where(item => item.Key switch
         {
-            "web-search" => offerBuiltIns || requested.Contains(ToolCapability.WebSearch),
-            "current-time" => offerBuiltIns || clock,
-            "tool-register" or "dulche-sandbox" or "dulche-ritz" or "blitz-surface" =>
-                offerBuiltIns || selected.Contains(item),
-            "browser-use" => selected.Contains(item) && requested.Contains(ToolCapability.Browser),
-            _ when selected.Contains(item) && mayUseConnections => item.ImplementationKey switch
-            {
-                "connection.calendar" => true,
-                "connection.mcp" => policy is null || !policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Mcp)
-                    && !policy.Capabilities.Any(row => row.Kind == SpaceCapabilityKind.Mcp &&
-                        row.Override == SpaceCapabilityOverride.Disabled),
-                _ => item.ImplementationKey.StartsWith(PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal)
-            },
+            "web-search" or "current-time" or "browser-use" or "tool-register" or
+                "dulche-sandbox" or "dulche-ritz" or "blitz-surface" => true,
+            _ when item.ImplementationKey.StartsWith(PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal) =>
+                policy?.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Plugin) != true,
+            _ when mayUseConnections && original is { State: CapabilityOriginalCatalogueState.Available } =>
+                item.ImplementationKey switch
+                {
+                    "connection.calendar" => true,
+                    "connection.mcp" => policy is null || !policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Mcp)
+                        && !policy.Capabilities.Any(row => row.Kind == SpaceCapabilityKind.Mcp &&
+                            row.Override == SpaceCapabilityOverride.Disabled),
+                    _ => false
+                },
             _ => false
         }).ToHashSet();
-        if (requestedSources.Count == 0 || RuntimeSafetyState.IsSafeMode || space?.CapturedContext is not null)
+        if (candidates.Count == 0 || RuntimeSafetyState.IsSafeMode || space?.CapturedContext is not null)
             return new(registry, platform, []);
         var catalogue = await CurrentCatalogueAsync(registry, platform, original, token).ConfigureAwait(false);
-        var admitted = catalogue.Where(item => item.IsEnabled && item.IsAgentUsable &&
+        var admitted = catalogue.Where(item => item.IsEnabled && item.IsAgentUsable && item.Platforms.HasFlag(platform) &&
             item.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
-            requestedSources.Contains(ActiveCapability.FromDefinition(item)) &&
+            candidates.Contains(ActiveCapability.FromDefinition(item)) &&
             (item.IsBuiltIn
                 ? CapabilityRegistryCatalog.BuiltIns.Any(builtIn => builtIn.Id == item.Id &&
                     builtIn.Key == item.Key && builtIn.ImplementationKey == item.ImplementationKey)
                 : item.ImplementationKey.StartsWith(PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal) ||
-                    ExternalConnectionNaming.IsConnectionCapability(item.Key) && item.ProviderId == "haven.connections"))
+                    item.Key == ExternalConnectionNaming.CapabilityKey(item.Id) && item.ProviderId == "haven.connections"))
             .ToArray();
         if (admitted.GroupBy(item => item.Key, StringComparer.OrdinalIgnoreCase).Any(group => group.Count() != 1))
             throw new InvalidOperationException("Multiple providers identify the same Chat tool. Refresh the capability list.");
-        return new(registry, platform, admitted, revalidate);
+        return new(registry, platform, admitted, revalidate, refresh, original?.Actor.ProfileId);
+    }
+
+    internal string? Profile => profile;
+
+    internal IReadOnlyDictionary<string, Guid> FunctionOwners(ToolAvailabilityPlan plan,
+        IReadOnlyList<OllamaToolDefinition> offered, IReadOnlyList<PluginToolBinding> plugins)
+    {
+        var result = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var tool in offered)
+        {
+            if (!plan.TryGetRuntime(tool.Name, out var runtime)) continue;
+            var key = runtime switch
+            {
+                ToolRuntimeKind.NativeClock => "current-time",
+                ToolRuntimeKind.Browser => tool.Name is "web_search" or "web_fetch" ? "web-search" : "browser-use",
+                ToolRuntimeKind.Platform => PlatformToolRuntime.CapabilityFor(tool.Name),
+                ToolRuntimeKind.Mcp => sources.FirstOrDefault(row => row.ImplementationKey == "connection.mcp" &&
+                    tool.Name.StartsWith($"mcp_{row.Id:N}_", StringComparison.Ordinal))?.Key,
+                ToolRuntimeKind.Calendar => sources.FirstOrDefault(row => row.ImplementationKey == "connection.calendar" &&
+                    tool.Name.StartsWith($"calendar_{row.Id:N}_", StringComparison.Ordinal))?.Key,
+                ToolRuntimeKind.Plugin => plugins.FirstOrDefault(row => row.Definition.Name == tool.Name)?.RegistryCapabilityKey,
+                _ => null
+            };
+            if (key is not null && sources.FirstOrDefault(row => row.Key == key) is { } owner)
+                result.Add(tool.Name, owner.Id);
+        }
+        return result;
     }
 
     // Apply model deny rules before constructing the register, provider
@@ -144,6 +173,12 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         if (revalidateSource is not null) await revalidateSource(token).ConfigureAwait(false);
         if (RuntimeSafetyState.IsSafeMode || sources.Count == 0)
             throw new InvalidOperationException("Tools are no longer available for this message.");
+        if (refresh is not null)
+        {
+            original = await refresh(token).ConfigureAwait(false);
+            if (original.Actor.ProfileId != profile || original.State != CapabilityOriginalCatalogueState.Available)
+                throw new UnauthorizedAccessException("The current profile or tool library changed before dispatch.");
+        }
         var current = await CurrentCatalogueAsync(registry, platform, original, token).ConfigureAwait(false);
         if (sources.Any(source => !current.Contains(source)))
             throw new InvalidOperationException("The selected tools changed. Review the current tools and ask again.");

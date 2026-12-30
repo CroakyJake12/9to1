@@ -110,7 +110,8 @@ public sealed partial class ChatSessionService
         try
         {
             var mcp = mcpTools?.ForTurn();
-            var mcpDefinitions = mcp is null ? []
+            var mcpDefinitions = mcp is null ? [] : team is not null
+                ? await mcp.GetChatDefinitionsAsync(selected, role?.Profile, token).ConfigureAwait(false)
                 : await mcp.GetDefinitionsAsync(selected, token).ConfigureAwait(false);
             var calendarDefinitions = calendarTools is null ? []
                 : await calendarTools.GetDefinitionsAsync(selected, token).ConfigureAwait(false);
@@ -297,7 +298,9 @@ public sealed partial class ChatSessionService
             offered = await ChatToolSelection.RestrictOfferAsync(offered, model, () =>
                 team.Sources.AwaitAsync(team.Sources.Invoke(() => modelPermissions!.GetOriginalPolicyAsync(token))))
                 .ConfigureAwait(false);
-            system.Append(ChatToolSelection.DescribeOffer(offered));
+            var priorities = ChatTurnOffer.Create(selection, plan, offered, toolContext.PluginBindings,
+                generationOptions?.InlineInput, team.Turn.AttachmentIds);
+            system.Append(priorities.Describe(offered));
             if (offered.Any(tool => tool.Name == DelegateTaskName))
                 system.Append("\nUse the assignment tool to request help from another roster member. Only a returned worker result is evidence of completed work.");
         }

@@ -53,7 +53,7 @@ public sealed class HavenChatSpaceTurnExecutor(
         if (admittedInput is not null) request = request with { AttachmentIds = admittedInput.AttachmentIds };
         var originalSource = request.OriginalSource ??
             throw new InvalidOperationException("The original send is no longer active. Reopen the conversation.");
-        var options = _preferences.GenerationOptions with { InlineInput = request.InlineInput };
+        var options = _preferences.GenerationOptions with { InlineInput = request.InlineInput, ChatToolScope = request.ActionMode };
         var files = await ResolveAttachmentsAsync(request, options, cancellationToken).ConfigureAwait(false);
         var (available, selected) = await ResolveChatToolsAsync(request, cancellationToken).ConfigureAwait(false);
         if (files is not null) options = files.Bind(options);
@@ -112,7 +112,7 @@ public sealed class HavenChatSpaceTurnExecutor(
         var coordination = request.Coordination ?? throw new InvalidOperationException("Open the saved roster first.");
         coordination.DemandRoster(collaboration);
         var ids = Array.AsReadOnly(request.AttachmentIds.ToArray());
-        var options = _preferences.GenerationOptions with { InlineInput = request.InlineInput };
+        var options = _preferences.GenerationOptions with { InlineInput = request.InlineInput, ChatToolScope = request.ActionMode };
         var files = await ResolveAttachmentsAsync(new ChatSpaceTurnRequest(request.Conversation, request.Prompt,
             request.Model, ids, BranchId: request.BranchId), options, cancellationToken).ConfigureAwait(false);
         if (files is not null) options = files.Bind(options);
@@ -205,9 +205,9 @@ public sealed class HavenChatSpaceTurnExecutor(
         ChatSpaceTurnRequest request, CancellationToken token)
     {
         if (request.ActionMode == ChatActionMode.JustChat || request.AttachmentIds.Count != 0 ||
-            request.ExistingUserInput is not null || _capabilities is null)
+            _capabilities is null)
             return ([], []);
-        var references = request.CatalogueReferencesJson is { } json ? ChatDraftCatalogue.Read(json) ??
+        var references = request.ExistingUserInput is null && request.CatalogueReferencesJson is { } json ? ChatDraftCatalogue.Read(json) ??
             throw new InvalidOperationException("Review the attached tools in the original chat.") : null;
         var ids = references?.Capabilities.ToHashSet() ?? [];
         var definitions = await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);
@@ -218,10 +218,7 @@ public sealed class HavenChatSpaceTurnExecutor(
         var selected = eligible.Where(row => row.IsAttachable && ids.Contains(row.Id)).ToArray();
         if (selected.Length != ids.Count || selected.Select(item => item.Id).Distinct().Count() != ids.Count)
             throw new InvalidOperationException("An attached tool is no longer available. Review the selected tools.");
-        // Product-owned clock and public search can be inferred from a direct
-        // question. A connector or plugin always requires its exact selection.
-        var available = eligible.Where(row => row.IsBuiltIn && row.Key is "current-time" or "web-search" ||
-            selected.Contains(row)).Select(ActiveCapability.FromDefinition).ToArray();
+        var available = eligible.Select(ActiveCapability.FromDefinition).ToArray();
         return (available, selected.Select(ActiveCapability.FromDefinition).ToArray());
     }
 

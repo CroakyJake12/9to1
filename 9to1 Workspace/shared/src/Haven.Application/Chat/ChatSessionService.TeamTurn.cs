@@ -114,9 +114,7 @@ public sealed partial class ChatSessionService
         var eligible = catalogue.Definitions
             .Where(row => route.Profile.SelectedIds.Contains(row.Id) && enabled.Contains(row.Key))
             .Select(ActiveCapability.FromDefinition).Where(context.Capabilities.Contains).ToArray();
-        var required = ToolCapabilitiesFromRegisteredCapabilities(eligible);
-        return await ChatToolSelection.CaptureAsync(registry, eligible, eligible, required,
-            eligible.Any(row => row.Key == "current-time"), team.Policy?.Snapshot, token,
+        return await ChatToolSelection.CaptureAsync(registry, eligible, team.Policy?.Snapshot, token,
             catalogue).ConfigureAwait(false);
     }
 

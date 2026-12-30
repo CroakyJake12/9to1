@@ -434,13 +434,11 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         if (actual.Tools.Any(tool => !tool.Available) ||
             !actual.Tools.SequenceEqual(request.SelectedTools))
             throw new InvalidOperationException("The tools attached to this draft changed. Review them before sending.");
-        var grant = request.ToolGrant;
-        if (actual.Tools.Count > 0)
-            grant = actual.Tools.Where(tool => grant is null || grant.Contains(tool.Key))
-                .Select(tool => tool.Key).ToHashSet(StringComparer.Ordinal);
+        // Retain the actual conversation ceiling. Inline selections only
+        // inform priority after the authenticated role and model filters.
         return await turns.ExecuteCollaborativeAsync(request with
         {
-            Conversation = actual.Conversation, Model = model, Coordination = current, ToolGrant = grant,
+            Conversation = actual.Conversation, Model = model, Coordination = current,
             EligibleModels = Array.AsReadOnly(inventory.Models.ToArray())
         },
             collaboration, progress, cancellationToken).ConfigureAwait(false);

@@ -187,6 +187,8 @@ public sealed class SafeConversationProductionRepository(
     /// Performs save draft asynchronously so I/O does not block the caller's thread.
     /// </summary>
     public Task SaveDraftAsync(ConversationDraft draft, CancellationToken cancellationToken) => inner.SaveDraftAsync(draft, cancellationToken);
+    public Task SaveInlineDraftAsync(ConversationDraft draft, ChatInlineDraftEdit edit, CancellationToken cancellationToken) =>
+        inner.SaveInlineDraftAsync(draft, edit, cancellationToken);
     public Task<ConversationDraftWriteReceipt> CompareExchangeDraftAsync(ConversationDraftWriteRequest request,
         Func<CancellationToken, Task> demandExternalAdmission, CancellationToken cancellationToken) =>
         inner.CompareExchangeDraftAsync(request, demandExternalAdmission, cancellationToken);
