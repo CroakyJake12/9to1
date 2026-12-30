@@ -987,10 +987,10 @@ public sealed partial class FilesNativeBrowserSurface
     {
         values.Set("Columns", _gridView ? "1fr" : ListItemColumns);
         values.Set("Rows", _gridView || StackedItemAvailability ? "Auto Auto" : "Auto");
-        values.Set("RowPadding", _gridView ? "10 8" : "12 5");
+        values.Set("RowPadding", _gridView ? "12 10" : "14 9");
         values.Set("NameFontSize", 13);
         values.Set("AvailabilityFontSize", _gridView ? 11 : 12);
-        values.Set("RowMinimumHeight", _gridView ? 150 : 38);
+        values.Set("RowMinimumHeight", _gridView ? 150 : 44);
         values.Set("NameLines", _gridView ? 2 : 1);
         values.Set("NameColumns", _gridView ? "1fr" : "Auto 1fr");
         values.Set("NameRows", _gridView ? "70 Auto" : "Auto");
@@ -1143,7 +1143,7 @@ public sealed partial class FilesNativeBrowserSurface
             "SidebarButtonAlignment" => WideSidebar ? "Left" : "Center",
             "ShellColumns" => Bounds.Width > 520 ? (RailWidth + 10).ToString(System.Globalization.CultureInfo.InvariantCulture) + " 1fr" : "1fr",
             "BodyColumns" => "1fr" + (SideBySideDetails && DetailsShown ? " 250" : ""),
-            "ListMargin" => _gridView ? "12 12 0 0" : "8 2 0 0",
+            "ListMargin" => _gridView ? "12 8 14 8" : "12 4 14 8",
             // A definite compact detail row gives its retained inner scroller a finite
             // viewport, while reserving the remaining height for the original file list.
             "BodyRows" => SideBySideDetails ? "1fr" : "1fr " +

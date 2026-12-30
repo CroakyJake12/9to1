@@ -71,8 +71,8 @@
         </Container>
         <Container id="home-main" Column="1" MaxWidth="{Binding rail.pageWidth}" FollowContentWidth="True" Type="Grid" RowSizes="{Binding newTab.hostRows, fallback=Auto Auto 1fr Auto 0}" ColumnSizes="{Binding newTab.hostColumns, fallback=1fr 0}"
                    CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
-          <Text id="home-heading" Text="Apps" FontSize="24" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
-          <Container id="home-page-actions" Row="1" Type="Grid" ColumnSizes="Auto 1fr" IsVisible="{Binding rail.showPageActions}" Padding="16 10 18 0">
+          <Text id="home-heading" Text="Apps" FontSize="24" FontRole="SectionTitle" Margin="18 22 0 0" Foreground="{Resource CuiTextBrush}" />
+          <Container id="home-page-actions" Row="1" Type="Grid" ColumnSizes="Auto 1fr" IsVisible="{Binding rail.showPageActions}" Padding="16 25 18 0">
             <Button id="home-navigation-open" Action="home.open-navigation" AccessibleName="Open Home navigation" HorizontalAlignment="Left"
                     IsVisible="{Binding rail.compact}" MinHeight="36" Padding="10 6" Background="Transparent" BorderWidth="0">
               <Container id="home-navigation-labels" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">

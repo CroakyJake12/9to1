@@ -481,7 +481,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             // presets form three equal rows even on a large display.
             var available = gridWidth > 0 ? gridWidth : Math.Max(1, width - 2 * gutter);
             var columns = Math.Clamp((int)Math.Floor((available + gap) / (192 + gap)), 1, 3);
-            model.Set("HomeAppearancePadding", compact ? "14 14 18 28" : "18 14 24 40");
+            model.Set("HomeAppearancePadding", compact ? "14 16 18 28" : "18 22 24 40");
             model.Set("HomeAppearanceSectionPadding", 0d);
             // Round down in displayed units: rounding three fractional card
             // widths up must not push the last card onto a new row.
