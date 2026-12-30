@@ -1175,6 +1175,7 @@ public static class CuiThemeResourceApplier
     private static Color WithAlpha(Color value, byte alpha) =>
         Color.FromArgb(alpha, value.R, value.G, value.B);
 
+    // Surface thresholds use a 0–1 scale. Avalonia supplies 8-bit channels.
     private static double Luminance(Color colour) =>
-        (0.2126d * colour.R) + (0.7152d * colour.G) + (0.0722d * colour.B);
+        ((0.2126d * colour.R) + (0.7152d * colour.G) + (0.0722d * colour.B)) / 255d;
 }

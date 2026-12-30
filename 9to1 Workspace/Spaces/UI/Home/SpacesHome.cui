@@ -92,7 +92,6 @@
             </Button>
           </Container>
           <Container id="spaces-sidebar" RowSpan="2" role="navigation" accessible-name="Spaces navigation" Type="Grid" RowSizes="1fr Auto" Padding="{Binding spaces.railPadding}" CellGap="{Binding spaces.railGap}" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
-            <Container id="spaces-rail-separator" RowSpan="2" Type="Overlay" Width="1" Margin="0 16" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiLineBrush}" Opacity="0.55" IsHitTestVisible="False" IsVisible="{Binding spaces.sidebarExpanded}" />
             <Container id="spaces-primary-rail" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" CellGap="{Binding spaces.railGap}">
               <Repeat id="first-party-spaces" Source="{Binding spaces.primaryRail}" As="space" Key="{Binding space.id}">
                 <Container id="first-party-space" Type="Vertical Stack">
