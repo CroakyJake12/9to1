@@ -166,7 +166,7 @@ public sealed partial class NewChatPage
                     history < 10 ? "Manual compaction needs ten messages. The six newest stay in full." :
                     "Summarise older turns while retaining the full message history.",
                     temporary ? "Messages and summaries stay in this session until you explicitly save locally. Saving does not grant tools or transfer the chat." :
-                    fresh ? "Switch chats or close normally to save an unsent draft on this device. The first accepted message starts local history." :
+                    fresh ? "Regular drafts save automatically on this device. Choose Temporary before typing to keep a chat in this session only." :
                     "This conversation is saved locally. Compaction keeps the original messages available in history.",
                     SupportsApprovalPolicy: page._sessions.ConversationApprovalPolicies is not null,
                     ApprovalPolicy: ObservedApproval,

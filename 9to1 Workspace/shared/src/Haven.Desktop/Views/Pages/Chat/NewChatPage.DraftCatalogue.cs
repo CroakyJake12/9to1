@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Haven.Application;
 using Haven.Core;
 
@@ -16,15 +15,24 @@ public sealed partial class NewChatPage
     private string? DescribeDraftCatalogue()
     {
         var snapshot = _taskAttachments.Snapshot();
-        if (_activeAgent is null && _activeInstructions.Count == 0 && snapshot.ExplicitAppIds.Count == 0 &&
-            snapshot.Capabilities.Count == 0) return null;
-        return JsonSerializer.Serialize(new ChatDraftCatalogue(_activeAgent?.Id,
+        var selected = new ChatDraftCatalogue(_activeAgent?.Id,
             _activeInstructions.Select(item => item.Id).ToArray(),
             snapshot.Apps.Where(item => snapshot.ExplicitAppIds.Contains(item.Id)).Select(item => item.Id).ToArray(),
-            snapshot.Capabilities.Select(item => item.Id).ToArray()));
+            snapshot.Capabilities.Select(item => item.Id).ToArray());
+        return selected.Encode(_composerInput.Text, _pendingAttachmentIds,
+            _composerInput.InlineItems.Select(item => item.Position));
     }
 
-    private void RememberDraftCatalogue()
+    // Keep the same frozen catalogue envelope as the text revision. An edit
+    // while the live catalogue loads must not erase its unresolved IDs.
+    private void RecordInlineEdit(Conversation owner, string before, string after)
+    {
+        if (_draftCatalogueOwner != owner.Id || _draftCatalogue is null) return;
+        _draftCatalogue = ChatDraftCatalogue.MergePositions(_draftCatalogue, before, after, _pendingAttachmentIds,
+            _composerInput.InlineItems.Select(item => item.Position).ToArray());
+    }
+
+    private void RememberDraftCatalogue(bool enqueue = true)
     {
         if (_disposed || _originalWork.IsRetiring) return;
         var owner = OriginalDraftInputOwner;
@@ -38,8 +46,8 @@ public sealed partial class NewChatPage
             _restoreCatalogueWhenReady = false;
             Interlocked.Increment(ref _originalComposerRevision);
         }
-        if (!owner.IsTemporary)
-            _ = EnqueueOriginalDraftMutationAsync(CaptureOriginalDraftMutation(owner,
+        if (enqueue && !owner.IsTemporary)
+            ObserveDraftChange(CaptureOriginalDraftMutation(owner,
                 _composerInput.Text, _pendingAttachmentIds));
     }
 
@@ -66,7 +74,15 @@ public sealed partial class NewChatPage
             _draftCatalogue = draft.CatalogueReferencesJson;
             _restoreCatalogueWhenReady = true;
         }
+        RestoreInlinePositions(draft.CatalogueReferencesJson, draft.Content);
         ResolveDraftCatalogue();
+    }
+
+    private void RestoreInlinePositions(string? catalogue, string text)
+    {
+        var positions = catalogue is null ? null : ChatDraftCatalogue.Read(catalogue)?.Inline;
+        _composerInput.RestoreInline(positions?.Where(position => position is not null &&
+            position.IsValidFor(text)).ToArray() ?? []);
     }
 
     private void ResolveDraftCatalogue()

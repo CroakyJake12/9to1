@@ -226,6 +226,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         WireScene();
         _scene.ComposerView.BindFileDrop(AttachDroppedFiles);
 
+        _firstDraftTimer.Tick += CheckpointFirstDraft;
         _sendProgressTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _sendProgressTimer.Tick += (_, _) => RunOriginalChatNotification(() =>
         {
@@ -900,6 +901,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _persistedAttachments.Clear();
         _attachmentSourcePaths.Clear();
         _taskAttachments.Clear();
+        CancelFirstDraftCheckpoint();
+        _composerInput.RestoreInline([]);
         ResetDraftCatalogue();
         _pendingInstruction = null;
         _pendingInstructionPreservesDraft = false;
@@ -998,9 +1001,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (_taskAttachments.IsCapabilityAttached(capability.Id))
         {
             _taskAttachments.RemoveCapability(capability.Id);
+            RefreshAttachmentStatus();
             RememberDraftCatalogue();
             ShowComposerDiagnostic($"{capability.Name} removed from this chat context.");
-            RefreshAttachmentStatus();
             return;
         }
         AttachCapability(capability);
@@ -1010,8 +1013,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         _taskAttachments.AttachSnapshot(snapshot);
-        RememberDraftCatalogue();
         RefreshAttachmentStatus();
+        RememberDraftCatalogue();
         _ = AddFilesAsync(snapshot.Files);
     }
 
@@ -1205,6 +1208,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // A successful attachment import already persisted this regular
             // conversation. Publish its real route only once its draft is durable.
             var wasUnpublished = _unpublishedFreshChat.TryRemove(_conversation.Id, out _);
+            RefreshAttachmentStatus();
+            RememberDraftCatalogue(enqueue: false);
             if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync()))
             {
                 RefreshAttachmentStatus(); // Keep the local imported chip and explicit draft conflict.
@@ -1479,6 +1484,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 UpdatedAt = unpublished && !started ? _conversation.UpdatedAt : DateTimeOffset.UtcNow
             };
             if (OriginalDraftInputOwner.Id == id) _originalDraftInputOwner = _conversation;
+            if (isTemporary) CancelFirstDraftCheckpoint();
+            else if (unpublished) ObserveDraftChange(CaptureOriginalDraftTransition().Outgoing);
             SetProjectionStatus(isTemporary ? "Temporary chat · this session only" : "Temporary chat is off.");
             ConversationStateChanged?.Invoke(this, EventArgs.Empty);
         }));
@@ -1671,6 +1678,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _scene.BindScopedTaskSummary(ReadCurrentConversationTaskSummary);
         _scene.StopRequested += OnStopRequested;
         _composerInput.Invalidated += OnComposerEditCompleted;
+        _composerInput.FocusLeft += CheckpointFirstDraft;
         _scene.ResolveProblemsRequested += (_, _) =>
         {
             if (_originalWork.IsRetiring) return;
@@ -1810,12 +1818,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     Interlocked.Increment(ref _originalComposerRevision);
                     // Queue transfers publish their own acknowledged clear.
                     // Ordinary edits never concatenate or discard pending items.
+                    RecordInlineEdit(OriginalDraftInputOwner, prior, text);
                     observedMutation = CaptureOriginalDraftMutation(OriginalDraftInputOwner, text, _pendingAttachmentIds);
                 }
             }
         }
         // Metadata is serialized above; no actual draft/source callback runs beneath it.
-        if (observedMutation is not null) _ = EnqueueOriginalDraftMutationAsync(observedMutation);
+        if (observedMutation is not null) ObserveDraftChange(observedMutation);
         RunOriginalChatNotification(() => OnComposerEditCompletedOriginalBody(caret));
     }
 
@@ -1900,6 +1909,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private async Task SubmitCurrentInstructionOriginalBodyAsync(Conversation originalConversation, long originalGeneration, string originalInstruction,
         OriginalResponseRegeneration? regeneration = null, ModelOutcome? outcome = null)
     {
+        // Send and the first autosave cannot both claim the unsaved root.
+        if (_firstDraftWrite is { IsCompleted: false } checkpoint)
+            await AwaitChatOriginalAsync(checkpoint);
         var instruction = originalInstruction;
         var originalOptions = CurrentHostedOptions();
         // Classify once against the admitted input and tool selection. Only
@@ -3936,6 +3948,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _persistedAttachments.Clear();
         _attachmentSourcePaths.Clear();
         _taskAttachments.Clear();
+        CancelFirstDraftCheckpoint();
+        _composerInput.RestoreInline([]);
         ResetDraftCatalogue();
         _messages.Clear();
         _redoMessages.Clear();
@@ -3987,6 +4001,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         var owner = _availableApps.FirstOrDefault(app => app.Key.Equals(capability.OwnerAppKey, StringComparison.OrdinalIgnoreCase));
         _taskAttachments.AttachCapability(capability, owner);
+        RefreshAttachmentStatus();
         RememberDraftCatalogue();
         if (ActiveCapabilitiesForCurrentChat().Contains(ActiveCapability.FromDefinition(capability)))
             ShowComposerDiagnostic($"{capability.Name} added for this message.");
@@ -3994,7 +4009,6 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             SetProjectionStatus(EffectiveChatActionMode == ChatActionMode.AllowBasicActions
                 ? $"{capability.Name} needs the full tool set. Open Permissions, then Low-risk tools."
                 : $"{capability.Name} is unavailable in the current tool selection.");
-        RefreshAttachmentStatus();
     }
 
     private void RefreshAttachmentStatus() =>

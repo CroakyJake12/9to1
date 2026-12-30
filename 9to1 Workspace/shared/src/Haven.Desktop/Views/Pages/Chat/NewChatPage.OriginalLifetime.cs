@@ -302,6 +302,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         var publication = Dispatcher.UIThread.InvokeAsync(() =>
             observation.RunAcceptedPublicationCallback(() =>
             {
+                CheckpointFirstDraft(null, EventArgs.Empty);
                 TrySubmitPendingInstruction();
                 ContinueQueuedMessage(actualSend);
             })).GetTask();
@@ -368,6 +369,9 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
             Attempt(() => _sendCancellation?.Cancel());
             Attempt(() => _manualCompaction?.Stop.Cancel());
             Attempt(() => _reading?.Cancel());
+            Attempt(CancelFirstDraftCheckpoint);
+            Attempt(() => _firstDraftTimer.Tick -= CheckpointFirstDraft);
+            Attempt(() => _composerInput.FocusLeft -= CheckpointFirstDraft);
             Attempt(_sendProgressTimer.Stop);
             // Start the shared composer's child close now (withdraw its producers and detach its
             // watchers); the parent joins this exact task before the page originals are joined.

@@ -41,7 +41,9 @@ public sealed partial class NewChatPage
                     enabled ? item.Name : $"{item.Name} · off", "plugin"));
             }
         }
-        chips.AddRange(_taskAttachments.Apps.Select(item =>
+        // A capability's implicit owning app is not a second user selection.
+        var explicitApps = _taskAttachments.Snapshot().ExplicitAppIds;
+        chips.AddRange(_taskAttachments.Apps.Where(item => explicitApps.Contains(item.Id)).Select(item =>
             new ChatAttachmentChip($"app:{item.Id:D}", ChatAttachmentMenu.AppLabel(item), ChatAttachmentMenu.AppIcon(item))));
         return chips;
     }
@@ -75,8 +77,11 @@ public sealed partial class NewChatPage
                     if (!_pendingAttachmentIds.Remove(attachmentId))
                         throw new InvalidOperationException("Only an attached pending source of this composer can be removed.");
                     var detached = CaptureOriginalDraftMutation(owner,
-                        _composerInput.Text, _pendingAttachmentIds)
-                        with { RemovePendingAttachmentIds = [attachmentId] };
+                        _composerInput.Text, _pendingAttachmentIds) with
+                    {
+                        CatalogueReferences = DescribeDraftCatalogue(),
+                        RemovePendingAttachmentIds = [attachmentId]
+                    };
                     Interlocked.Increment(ref _originalDraftDetachInFlight);
                     try
                     {
@@ -149,9 +154,9 @@ public sealed partial class NewChatPage
         }
 
         if (!changed) return;
-        if (!id.StartsWith("attachment:", StringComparison.Ordinal) && !id.StartsWith("file:", StringComparison.Ordinal))
-            RememberDraftCatalogue();
         RefreshAttachmentStatus();
+        if (!id.StartsWith("file:", StringComparison.Ordinal))
+            RememberDraftCatalogue(enqueue: !id.StartsWith("attachment:", StringComparison.Ordinal));
         RefreshResponseControls();
         _scene.SetDiagnostic("Attachment removed from this chat.");
         FocusComposer();
@@ -359,7 +364,8 @@ public sealed partial class NewChatPage
         // This is the destination of THIS mutation's actual canonical write, never a live
         // alias for whichever branch becomes current later. Access is under _originalDraftGate.
         public QueueTransfer? QueueEdit { get; init; }
-        public bool PublishRegularOnDeparture { get; set; }
+        public bool PublishRegularDraft { get; set; }
+        public bool NotifyCheckpoint { get; set; }
         public bool DraftCommitted { get; set; }
         public bool WriteAcknowledged { get; set; }
         public ConversationDraftWriteOwner? WriteOwner { get; set; } = CapturedOwner;
@@ -553,7 +559,7 @@ public sealed partial class NewChatPage
                 ? null : new ConversationDraftConflictException());
         }
         if (_originalSendInFlight) return null;
-        transition.Outgoing.PublishRegularOnDeparture = true;
+        transition.Outgoing.PublishRegularDraft = true;
         await EnqueueOriginalDraftMutationAsync(transition.Outgoing).ConfigureAwait(false);
         return transition.Outgoing.Conflict;
     }
@@ -597,7 +603,7 @@ public sealed partial class NewChatPage
     private Task EnqueueOriginalDraftMutationAsync(OriginalDraftMutation mutation)
     {
         if (_conversationProduction is null || mutation.Target.IsTemporary ||
-            (!mutation.PublishRegularOnDeparture && _unpublishedFreshChat.ContainsKey(mutation.Target.Id)))
+            (!mutation.PublishRegularDraft && _unpublishedFreshChat.ContainsKey(mutation.Target.Id)))
             return Task.CompletedTask;
         lock (_originalDraftGate)
         {
@@ -641,6 +647,16 @@ public sealed partial class NewChatPage
             catch (Exception error) { original.Capture(previous, error); }
         }
         await WriteOriginalDraftAsync(mutation).ConfigureAwait(false);
+        if (mutation.NotifyCheckpoint && mutation.DraftCommitted && !_originalWork.IsRetiring)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => original.RunAcceptedPublicationCallback(() =>
+            {
+                if (_conversation.Id != mutation.Target.Id || !HasSavedConversationRoute ||
+                    OriginalDraftInputOwner.Id != mutation.Target.Id) return;
+                ConversationStateChanged?.Invoke(this, EventArgs.Empty);
+                RefreshResponseControls();
+            })).GetTask().ConfigureAwait(false);
+        }
     }
 
     /// <summary>The ONE pre-seal flush owner shared by RequestRetirement and CloseAndDrainAsync.
@@ -707,7 +723,7 @@ public sealed partial class NewChatPage
         var final = CaptureOriginalDraftMutation(
             OriginalDraftInputOwner, CaptureNativeTaskRetirementDraftText(),
             _pendingAttachmentIds);
-        final.PublishRegularOnDeparture = true;
+        final.PublishRegularDraft = true;
         await WriteOriginalDraftAsync(final).ConfigureAwait(false);
         final.DemandNoConflict();
         if (final.DraftCommitted && !final.Target.IsTemporary && final.Target.Id == ConversationId &&
@@ -731,10 +747,9 @@ public sealed partial class NewChatPage
         if (_unpublishedFreshChat.TryGetValue(target.Id, out var fresh))
         {
             if (fresh != FreshChatOwnership.Eligible) return;
-            // This new identity remains eligible for a session-only lifecycle switch while
-            // composing. Only explicit ordinary departure with unsent input persists its
-            // draft. The same ordered chain owns eventual branch/draft acknowledgement.
-            if (!mutation.PublishRegularOnDeparture ||
+            // Only the regular checkpoint or an explicit departure may cross
+            // this boundary. A Temporary transition that won first stays private.
+            if (!mutation.PublishRegularDraft ||
                 (mutation.AttachmentIds.Length == 0 && mutation.CatalogueReferences is null && string.IsNullOrWhiteSpace(mutation.Content))) return;
             if (!_unpublishedFreshChat.TryUpdate(target.Id, FreshChatOwnership.PublishingRegularDraft, FreshChatOwnership.Eligible))
                 return; // The user changed the lifecycle before this storage command could own it.

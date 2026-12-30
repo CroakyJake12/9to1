@@ -7,6 +7,52 @@ namespace Haven.Application;
 // permission decisions must never be reconstructed from draft text.
 public sealed record ChatDraftCatalogue(Guid? Specialist, Guid[] Instructions, Guid[] Apps, Guid[] Capabilities)
 {
+    // A position carries no authority. File references still come from
+    // attachment_ids_json in the same draft, never this display list.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ChatInlinePosition[]? Inline { get; init; }
+
+    public static ChatDraftCatalogue Empty { get; } = new(null, [], [], []);
+
+    public bool Includes(ChatInlinePosition position, IReadOnlyCollection<Guid> files) => position.Kind switch
+    {
+        "attachment" => files.Contains(position.Id),
+        "capability" => Capabilities.Contains(position.Id),
+        "app" => Apps.Contains(position.Id),
+        "agent" => Specialist == position.Id,
+        "instruction" => Instructions.Contains(position.Id),
+        _ => false
+    };
+
+    public ChatInlinePosition[] Positions(string text, IReadOnlyCollection<Guid> files) =>
+        (Inline ?? []).Where(p => p is not null && p.IsValidFor(text) && Includes(p, files))
+            .DistinctBy(p => p.Key).OrderBy(p => p.Offset).ToArray();
+
+    public string? Encode(string text, IReadOnlyCollection<Guid> files, IEnumerable<ChatInlinePosition> positions)
+    {
+        var current = (this with { Inline = positions.ToArray() }).Positions(text, files);
+        if (current.Length == 0 && Specialist is null && Instructions.Length == 0 && Apps.Length == 0 &&
+            Capabilities.Length == 0) return null;
+        var json = JsonSerializer.Serialize(this with { Inline = current.Length == 0 ? null : current });
+        if (json.Length > 65536)
+            throw new InvalidOperationException("There are too many references in this draft. Remove some items before saving.");
+        return json;
+    }
+
+    // An editor that only owns a subset of the items may move them but
+    // cannot replace or discard the other owner's selections.
+    public static string? MergePositions(string? json, string before, string after, IReadOnlyCollection<Guid> files,
+        IReadOnlyList<ChatInlinePosition>? edits)
+    {
+        var saved = json is null ? Empty : Read(json);
+        if (saved is null) return json;
+        var prior = saved.Positions(before, files);
+        if (edits is not { Count: > 0 } && prior.Length == 0 && saved.Inline is null) return json;
+        var changed = edits?.Where(p => p.IsValidFor(after) && saved.Includes(p, files)).ToArray() ?? [];
+        var moved = ChatInlinePosition.Rebase(prior.Where(p => !changed.Any(item => item.Key == p.Key)), before, after);
+        return saved.Encode(after, files, changed.Concat(moved));
+    }
+
     public static ChatDraftCatalogue? Read(string json)
     {
         if (json.Length > 65536) return null;
@@ -137,10 +183,9 @@ public sealed class ConversationDraftWriteOwner
             ChatDraftCatalogue.Read(json) is not { } saved || !saved.Capabilities.Contains(capability))
             throw new InvalidOperationException("This tool is no longer on the active draft. Reopen the conversation.");
         var updated = saved with { Capabilities = saved.Capabilities.Where(id => id != capability).ToArray() };
-        var empty = updated.Specialist is null && updated.Instructions.Length == 0 && updated.Apps.Length == 0 &&
-            updated.Capabilities.Length == 0;
-        return ConversationDraftWriteValue.From(expected) with
-            { CatalogueReferencesJson = empty ? null : JsonSerializer.Serialize(updated) };
+        var value = ConversationDraftWriteValue.From(expected);
+        return value with
+            { CatalogueReferencesJson = updated.Encode(value.Content, value.AttachmentIds, updated.Inline ?? []) };
     }, [], admit, demandExternalAdmission, token);
 
     private async Task<ConversationDraftWriteReceipt> CommitCoreAsync(IConversationDraftCompareExchangeRepository repository,
