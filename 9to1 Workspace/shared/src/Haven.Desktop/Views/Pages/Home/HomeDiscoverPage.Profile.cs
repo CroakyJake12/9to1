@@ -99,6 +99,7 @@ public sealed partial class HomeDiscoverPage
     private HomeModelInferenceDefaultsRecord? _profileInferenceDefaults;
     private HomeModelInferenceDevicePool? _profileInferencePool;
     private bool _profileInferenceInherit = true;
+    private HomeModelInferencePreferences? _inferenceOverride;
     private HomeModelInferenceEngine? _profileInferenceEngine;
     private string[] _profileInferenceDevices = [];
     private long? _profileInferenceVramLimit;
@@ -474,17 +475,27 @@ public sealed partial class HomeDiscoverPage
                     RefreshModelProfile();
                     break;
                 case "models.profile-inference-engine":
-                    if (parameter is string engineName &&
-                        Enum.TryParse<HomeModelInferenceEngine>(engineName, out var engine) &&
-                        Enum.IsDefined(engine))
-                    {
-                        _profileInferenceEngine = engine;
-                        _profileInferenceStatus = null;
-                        RefreshModelProfile();
-                    }
+                    if (!ProfileInferenceAvailable || parameter is not string engineName) break;
+                    if (engineName == "Automatic") SetInferencePreference(ref _profileInferenceEngine, null);
+                    else if (Enum.TryParse<HomeModelInferenceEngine>(engineName, out var engine) &&
+                        Enum.IsDefined(engine) && CanRequestEngine(engine))
+                        SetInferencePreference(ref _profileInferenceEngine, engine);
+                    RefreshModelProfile();
                     break;
                 case "models.profile-inference-inherit":
-                    _profileInferenceInherit = !_profileInferenceInherit;
+                    if (!ProfileInferenceAvailable) break;
+                    if (_profileInferenceInherit)
+                    {
+                        _profileInferenceInherit = false;
+                        if (_inferenceOverride is not null) LoadInferenceFields(_inferenceOverride);
+                    }
+                    else
+                    {
+                        if (EvaluateInferenceSettings().Succeeded)
+                            _inferenceOverride = BuildProfileInferencePreferences();
+                        _profileInferenceInherit = true;
+                        LoadInferenceFields(_profileInferenceDefaults?.Preferences ?? HomeModelInferenceSettingsEditor.EmptyPreferences);
+                    }
                     _profileInferenceStatus = null;
                     RefreshModelProfile();
                     break;
@@ -631,6 +642,7 @@ public sealed partial class HomeDiscoverPage
         _profileInferenceDefaults = null;
         _profileInferencePool = null;
         _profileInferenceInherit = true;
+        _inferenceOverride = null;
         _profileInferenceEngine = null;
         _profileInferenceDevices = [];
         _profileInferenceVramLimit = null;
@@ -1075,17 +1087,30 @@ public sealed partial class HomeDiscoverPage
         var effective = HomeModelInferenceSettingsEditor.Resolve(
             _profileInferenceSettings, _profileInferenceDefaults);
         _profileInferenceInherit = effective.Inherited;
-        var preferences = effective.Preferences;
+        _inferenceOverride = _profileInferenceSettings?.Preferences;
+        LoadInferenceFields(effective.Preferences);
+        _profileInferenceOpen = false;
+    }
+
+    private void SetInferencePreference<T>(ref T current, T requested)
+    {
+        if (EqualityComparer<T>.Default.Equals(current, requested)) return;
+        current = requested;
+        _profileInferenceInherit = false;
+        _profileInferenceStatus = null;
+    }
+
+    private void LoadInferenceFields(HomeModelInferencePreferences preferences)
+    {
         _profileInferenceEngine = preferences.Engine;
         _profileInferenceDevices = preferences.IncludedDeviceIds ?? [];
         _profileInferenceVramLimit = preferences.VramLimitBytes;
         _profileInferenceRamLimit = preferences.SystemRamLimitBytes;
         _profileInferenceRamHeadroom = preferences.MinimumRamHeadroomBytes;
         _profileInferenceVramHeadroom = preferences.MinimumVramHeadroomBytes;
-        if (_profileInferenceSettings is null && _profileInferenceDefaults is null &&
+        if (_profileInferenceInherit && _profileInferenceDefaults is null &&
             _profileInferenceDevices.Length == 0 && _profileInferencePool is { } pool)
             _profileInferenceDevices = pool.Gpus.Select(gpu => gpu.DeviceId).ToArray();
-        _profileInferenceOpen = false;
     }
 
     private HomeModelInferencePreferences BuildProfileInferencePreferences() =>
@@ -1096,12 +1121,29 @@ public sealed partial class HomeDiscoverPage
         HomeModelInferenceSettingsEditor.Validate(BuildProfileInferencePreferences(),
             _profileInferencePool);
 
-    private HomeModelEngineDecision EvaluateInferenceEngineSupport() =>
-        _profileInferenceEngine is { } engine
-            ? HomeModelInferenceSettingsEditor.EvaluateEngine(engine,
-                new HomeModelInferenceCapability(null,
-                    "No model or backend engine capability is reported in this build."))
-            : new(HomeModelEngineSupport.Unknown, "No inference engine is chosen yet.");
+    private global::Haven.Core.ModelRuntimeAssignment? RuntimeAssignment =>
+        _profileModel is { Locality: HomeDiscoverLocality.Local } model &&
+        model.Identity.ProviderId == DulcheSocketModelProvider.ProviderId ? model.Evidence?.Assignment : null;
+
+    private bool CanRequestEngine(HomeModelInferenceEngine engine) =>
+        RuntimeAssignment is not { FixedEngine: true } route || route.Engine == engine.ToString();
+
+    private HomeModelEngineDecision EvaluateInferenceEngineSupport()
+    {
+        var assignment = RuntimeAssignment;
+        if (_profileInferenceEngine is not { } engine)
+            return new(HomeModelEngineSupport.Unknown, assignment is { FixedEngine: true }
+                ? $"Automatic uses {assignment.Engine}. This managed model has a fixed engine."
+                : "Automatic uses the engine provided by the current connection.");
+        if (assignment is { FixedEngine: true })
+        {
+            var allowed = HomeModelInferenceSettingsEditor.EngineOrder.Where(CanRequestEngine).ToArray();
+            return HomeModelInferenceSettingsEditor.EvaluateEngine(engine, new HomeModelInferenceCapability(allowed));
+        }
+        if (assignment is { Loaded: true } && assignment.Engine == engine.ToString())
+            return new(HomeModelEngineSupport.Supported, $"Dulche reports this model loaded with {engine}.");
+        return HomeModelInferenceSettingsEditor.EvaluateEngine(engine, null);
+    }
 
     private async Task SaveProfileInferenceAsync(CancellationToken token)
     {
@@ -1128,8 +1170,12 @@ public sealed partial class HomeDiscoverPage
             var modelKey = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
             var key = HomeModelInferenceSettingsRepository.ProfileKey(profileId, modelKey);
             var expected = _profileInferenceSettings?.Revision ?? 0;
+            // Retain a deliberate override when the user switches back to
+            // inherited values. The active settings still follow the defaults.
+            var requested = _profileInferenceInherit && _inferenceOverride is not null
+                ? _inferenceOverride : BuildProfileInferencePreferences();
             var record = new HomeModelInferenceSettingsRecord(key, profileId, modelKey,
-                _profileInferenceInherit, BuildProfileInferencePreferences(), expected + 1);
+                _profileInferenceInherit, requested, expected + 1);
             var saved = await AwaitDiscoverSourceAsync(
                 _inferenceSettings.SaveAsync(record, expected, token));
             if (!_active) return;
@@ -1143,9 +1189,9 @@ public sealed partial class HomeDiscoverPage
             _profileInferenceSettings = saved;
             ApplyProfileInference();
             _profileInferenceOpen = true;
-            _profileInferenceStatus = "Inference settings saved for this local profile. " +
-                HomeModelInferenceSettingsEditor.PoolBoundary + " " +
-                HomeModelInferenceSettingsEditor.EngineBoundary;
+            _profileInferenceStatus = _profileInferenceInherit
+                ? "Saved. This model follows the global defaults."
+                : "Saved for this model. Existing jobs keep their settings.";
         }
         catch (OperationCanceledException) { throw; }
         catch (InvalidDataException)
@@ -1807,17 +1853,13 @@ public sealed partial class HomeDiscoverPage
             case "profile.roleInactivity": _profileInactivityMinutes = ReadWholeNumber(value);
                 _profileRoleStatus = null; break;
             case "profile.inferenceVramLimit":
-                _profileInferenceVramLimit = ReadOptionalGigabytes(value);
-                _profileInferenceStatus = null; break;
+                SetInferencePreference(ref _profileInferenceVramLimit, ReadOptionalGigabytes(value)); break;
             case "profile.inferenceRamLimit":
-                _profileInferenceRamLimit = ReadOptionalGigabytes(value);
-                _profileInferenceStatus = null; break;
+                SetInferencePreference(ref _profileInferenceRamLimit, ReadOptionalGigabytes(value)); break;
             case "profile.inferenceRamHeadroom":
-                _profileInferenceRamHeadroom = ReadHeadroomGigabytes(value);
-                _profileInferenceStatus = null; break;
+                SetInferencePreference(ref _profileInferenceRamHeadroom, ReadHeadroomGigabytes(value)); break;
             case "profile.inferenceVramHeadroom":
-                _profileInferenceVramHeadroom = ReadHeadroomGigabytes(value);
-                _profileInferenceStatus = null; break;
+                SetInferencePreference(ref _profileInferenceVramHeadroom, ReadHeadroomGigabytes(value)); break;
             case "profile.responseOutputLimit":
                 _profileOutputLimit = ReadOptionalWholeNumber(value);
                 _profileResponseSettingsStatus = null; break;
@@ -1898,16 +1940,20 @@ public sealed partial class HomeDiscoverPage
         _ => 0,
     };
 
+    private static string Gigabytes(long? bytes) => bytes.HasValue
+        ? (bytes.Value / (decimal)HomeModelInferenceSettingsEditor.GiB).ToString("0.############", CultureInfo.InvariantCulture)
+        : string.Empty;
+
     private static long? ReadOptionalGigabytes(object? value)
     {
-        var text = value?.ToString();
+        var text = Convert.ToString(value, CultureInfo.InvariantCulture);
         if (string.IsNullOrWhiteSpace(text)) return null;
-        if (!decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ||
-            number <= 0) return null;
-        var bytes = number * HomeModelInferenceSettingsEditor.GiB;
-        return bytes >= HomeModelInferenceSettingsEditor.MaximumOptionalLimitBytes
-            ? HomeModelInferenceSettingsEditor.MaximumOptionalLimitBytes
-            : (long)bytes;
+        // Only a blank removes a limit. Invalid numbers must reach the
+        // validation message rather than silently relaxing a saved constraint.
+        if (!decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)) return -1;
+        if (number >= long.MaxValue / (decimal)HomeModelInferenceSettingsEditor.GiB) return long.MaxValue;
+        if (number <= long.MinValue / (decimal)HomeModelInferenceSettingsEditor.GiB) return long.MinValue;
+        return (long)decimal.Round(number * HomeModelInferenceSettingsEditor.GiB);
     }
 
     private static long ReadHeadroomGigabytes(object? value) =>
@@ -1917,8 +1963,8 @@ public sealed partial class HomeDiscoverPage
     {
         var text = value?.ToString();
         if (string.IsNullOrWhiteSpace(text)) return null;
-        return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) &&
-            number > 0 ? number : null;
+        // A nonempty fractional or zero count is invalid, never an omitted limit.
+        return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : 0;
     }
 
     private static decimal? ReadOptionalDecimal(object? value)
@@ -2168,8 +2214,7 @@ public sealed partial class HomeDiscoverPage
         var inferenceValidation = EvaluateInferenceSettings();
         var engineDecision = EvaluateInferenceEngineSupport();
         var engineBlocked = engineDecision.Support == HomeModelEngineSupport.Unsupported;
-        var effectiveInference = HomeModelInferenceSettingsEditor.Resolve(
-            _profileInferenceSettings, _profileInferenceDefaults);
+        var assignment = RuntimeAssignment;
         var deviceChoices = HomeModelInferenceSettingsEditor.ProjectDevices(
             _profileInferencePool, _profileInferenceDevices);
         _bindings.Set("profile.inferenceOpen", _profileInferenceOpen);
@@ -2180,36 +2225,34 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.inferenceUnavailableReason", _inferenceSettings is null
             ? "Inference settings are unavailable in this view."
             : "");
-        _bindings.Set("profile.inferenceEngineThunder", _profileInferenceEngine == HomeModelInferenceEngine.Thunder);
-        _bindings.Set("profile.inferenceEngineLightning", _profileInferenceEngine == HomeModelInferenceEngine.Lightning);
-        _bindings.Set("profile.inferenceEngineGalileo", _profileInferenceEngine == HomeModelInferenceEngine.Galileo);
-        _bindings.Set("profile.inferenceEngineSilhouetto", _profileInferenceEngine == HomeModelInferenceEngine.Silhouetto);
-        _bindings.Set("profile.inferenceEngineFandango", _profileInferenceEngine == HomeModelInferenceEngine.Fandango);
-        _bindings.Set("profile.inferenceEngineExplanation", engineDecision.Explanation + " " +
-            HomeModelInferenceSettingsEditor.EngineBoundary);
+        _bindings.Set("profile.hasRuntimeAssignment", assignment is not null);
+        _bindings.Set("profile.runtimeAssignment", assignment is null ? string.Empty :
+            $"Dulche · {assignment.Engine}" + (assignment.Device is { } device ? " · " + device : "") +
+                (assignment.Loaded ? " · Loaded" : " · Unloaded"));
+        _bindings.Set("profile.inferenceEngineAuto", _profileInferenceEngine is null);
+        foreach (var engine in HomeModelInferenceSettingsEditor.EngineOrder)
+        {
+            _bindings.Set("profile.inferenceEngine" + engine, _profileInferenceEngine == engine);
+            _bindings.Set("profile.canRequest" + engine, ProfileInferenceAvailable && CanRequestEngine(engine));
+        }
+        _bindings.Set("profile.inferenceEngineExplanation", engineDecision.Explanation);
         _bindings.Set("profile.inferencePool", HomeModelInferenceSettingsEditor.DescribePool(_profileInferencePool));
-        _bindings.Set("profile.inferenceSystemMemory",
-            HomeModelInferenceSettingsEditor.DescribeSystemMemory(_profileInferencePool));
         _bindings.Set("profile.inferencePoolUnavailableVisible",
             _profileInferencePool is null || !_profileInferencePool.HasObservation);
         _bindings.Set("profile.inferencePoolBoundary", HomeModelInferenceSettingsEditor.PoolBoundary);
-        _bindings.Set("profile.inferenceDevicesExplanation",
-            HomeModelInferenceSettingsEditor.DeviceExplanation(deviceChoices));
+        var deviceNote = HomeModelInferenceSettingsEditor.DeviceExplanation(deviceChoices);
+        _bindings.Set("profile.inferenceDevicesExplanation", deviceNote);
+        _bindings.Set("profile.hasDeviceExplanation", !string.IsNullOrEmpty(deviceNote));
         _bindings.Set("profile.inferenceInherit", _profileInferenceInherit);
-        _bindings.Set("profile.inferenceInheritance", effectiveInference.Explanation);
-        _bindings.Set("profile.inferenceVramLimit", _profileInferenceVramLimit is { } vramLimit
-            ? (vramLimit / HomeModelInferenceSettingsEditor.GiB).ToString(CultureInfo.InvariantCulture)
-            : string.Empty);
-        _bindings.Set("profile.inferenceRamLimit", _profileInferenceRamLimit is { } ramLimit
-            ? (ramLimit / HomeModelInferenceSettingsEditor.GiB).ToString(CultureInfo.InvariantCulture)
-            : string.Empty);
-        _bindings.Set("profile.inferenceRamHeadroom",
-            (_profileInferenceRamHeadroom / HomeModelInferenceSettingsEditor.GiB)
-                .ToString(CultureInfo.InvariantCulture));
-        _bindings.Set("profile.inferenceVramHeadroom",
-            (_profileInferenceVramHeadroom / HomeModelInferenceSettingsEditor.GiB)
-                .ToString(CultureInfo.InvariantCulture));
+        _bindings.Set("profile.inferenceInheritance", _profileInferenceInherit
+            ? "This model follows global defaults. Editing a setting creates a model preference."
+            : "This model has its own settings. Global changes will leave them in place.");
+        _bindings.Set("profile.inferenceVramLimit", Gigabytes(_profileInferenceVramLimit));
+        _bindings.Set("profile.inferenceRamLimit", Gigabytes(_profileInferenceRamLimit));
+        _bindings.Set("profile.inferenceRamHeadroom", Gigabytes(_profileInferenceRamHeadroom));
+        _bindings.Set("profile.inferenceVramHeadroom", Gigabytes(_profileInferenceVramHeadroom));
         _bindings.Set("profile.inferenceValidation", inferenceValidation.Explanation);
+        _bindings.Set("profile.showInferenceValidation", !inferenceValidation.Succeeded || _profileInferenceDevices.Length == 0);
         _bindings.Set("profile.canSaveInference", ProfileInferenceAvailable &&
             inferenceValidation.Succeeded && !engineBlocked);
         _bindings.Set("profile.inferenceSaveReason", !ProfileInferenceAvailable
@@ -2260,6 +2303,7 @@ public sealed partial class HomeDiscoverPage
             HomeModelResponseSettingsEditor.DescribeCapability(responseCapability,
                 _profileSystemPromptMode, _profileOutputLimit is not null, _profileRepeatReasoning));
         _bindings.Set("profile.responseValidation", responseSettingsValidation.Explanation);
+        _bindings.Set("profile.showResponseValidation", !responseSettingsValidation.Succeeded);
         _bindings.Set("profile.canSaveResponseSettings",
             ProfileResponseSettingsAvailable && responseSettingsValidation.Succeeded);
         _bindings.Set("profile.responseSettingsSaveReason", !ProfileResponseSettingsAvailable

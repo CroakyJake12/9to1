@@ -57,9 +57,32 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             var descriptor = await _resolver.ResolveAsync(Id, client.SocketIdentity,
                 new(model.Id, 0, DisplayName, "", "", caps, DateTimeOffset.UnixEpoch), report, true, null, cancellationToken, choices: choices)
                 .ConfigureAwait(false);
+            if (descriptor.Evidence is { } evidence && ReadAssignment(row, model) is { } assignment)
+                descriptor = descriptor with { Evidence = evidence with { Assignment = assignment } };
             result.Add(new(Id, IsLocal, descriptor, descriptor.ReportedContextWindow, model.Name));
         }
         return result;
+    }
+
+    private static ModelRuntimeAssignment? ReadAssignment(JsonObject row, DeveloperModelInfo model)
+    {
+        static string? Label(JsonNode? value) =>
+            value is JsonValue field && field.TryGetValue<string>(out var text) && text.Length is > 0 and <= 96 &&
+            text.All(c => char.IsAsciiLetterOrDigit(c) || " ._-/+()".Contains(c)) ? text : null;
+        var engine = Label(row["engine"]);
+        var device = Label(row["gpu"]);
+        if (engine is null || engine != model.Engine) return null;
+        // The maintained managed-strata contract fixes the engine, device,
+        // quantization and allocation. Neither a model title nor its family
+        // establishes that contract. Other backends can report an assignment
+        // without making a claim about the available alternatives.
+        var fixedEngine = row["managed"] is JsonValue managed && managed.TryGetValue<bool>(out var owned) && owned &&
+            Label(row["kind"]) == "managed-strata" && row["settings"] is JsonObject settings &&
+            Label(settings["profile"]) == "verified" && Label(settings["engine"]) == engine &&
+            device is not null && Label(settings["gpu"]) == device && Label(row["quantization"]) is { } quantization &&
+            Label(settings["quantization"]) == quantization && settings["context"] is JsonValue context &&
+            context.TryGetValue<int>(out var tokens) && tokens > 0 && tokens == model.ContextLength;
+        return new(engine, device, model.IsLoaded, fixedEngine);
     }
 
     private static IReadOnlySet<ToolCapability> ReadCapabilities(JsonNode? value)

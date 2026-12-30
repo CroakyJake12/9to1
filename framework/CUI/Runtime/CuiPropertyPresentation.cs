@@ -92,6 +92,10 @@ public static class CuiPropertyPresentation
         else if (type == typeof(bool)) parsed = bool.Parse(value);
         else if (type == typeof(TextTrimming)) parsed = TextTrimming.Parse(value);
         else if (type == typeof(int)) parsed = int.Parse(value, CultureInfo.InvariantCulture);
+        // Optional numeric inputs can clear a previous value. Preserve that
+        // distinction from an explicit zero in the typed property store.
+        else if (control is NumericUpDown && property == NumericUpDown.ValueProperty &&
+            valueType == typeof(decimal?) && string.IsNullOrWhiteSpace(value)) parsed = null;
         else if (type == typeof(decimal)) parsed = decimal.Parse(value, CultureInfo.InvariantCulture);
         else if (type == typeof(char)) parsed = value.Length == 1 ? value[0] : throw new FormatException("A CUI character requires exactly one character.");
         else if (type.IsEnum) parsed = Enum.Parse(type, value, true);

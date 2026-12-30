@@ -136,7 +136,9 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         _loader.SetActionDispatcher(this);
         var loaded = _loader.TryLoad(document);
         if (loaded.Root is null || loaded.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("Home Discover could not be rendered: " + string.Join("; ", loaded.Diagnostics.Select(item => item.Message)));
+            throw new InvalidDataException("Home Discover could not be rendered. " + string.Join(" ", loaded.Diagnostics
+                .Where(item => item.Severity == CuiDiagnosticSeverity.Error).Take(6)
+                .Select(item => $"{item.Code} at Discover.cui line {item.Span.Start.Line}.")));
         Content = loaded.Root;
         _loader.WireBindings(loaded.Root);
         _models.ItemTemplate = new FuncDataTemplate<HomeDiscoverModel>((model, _) => new TextBlock
@@ -160,9 +162,10 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         _inferenceDevices.SelectionChanged += (_, _) =>
         {
             if (_profileInferenceUpdatingDevices || !IsProfileView) return;
-            _profileInferenceDevices = _inferenceDevices.SelectedItems?
+            var selected = _inferenceDevices.SelectedItems?
                 .OfType<HomeModelInferenceDeviceChoice>().Select(choice => choice.DeviceId).ToArray() ?? [];
-            _profileInferenceStatus = null;
+            if (_profileInferenceDevices.ToHashSet(StringComparer.Ordinal).SetEquals(selected)) return;
+            SetInferencePreference(ref _profileInferenceDevices, selected);
             RefreshModelProfile();
         };
         _browse.Click += async (_, _) => await RunDiscoverEventAsync(OpenCatalogueAsync);

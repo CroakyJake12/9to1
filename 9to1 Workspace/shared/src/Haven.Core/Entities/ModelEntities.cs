@@ -14,12 +14,17 @@ public sealed record ModelCapabilityPreference(string Route, bool? Tools, bool? 
         (Tools.HasValue || Vision.HasValue);
 }
 
+/// <summary>Observed on the actual registered model row. A configured
+/// assignment and a loaded instance are distinct states.</summary>
+public sealed record ModelRuntimeAssignment(string Engine, string? Device, bool Loaded, bool FixedEngine);
+
 /// <summary>Source tags describe a capability observation, not a tool or device permission.</summary>
 public sealed record ModelCapabilityEvidence(
     ModelEvidenceSource Context, ModelEvidenceSource Tools, ModelEvidenceSource Vision,
     int? LoadedContext = null, int? TrainedContext = null, bool? ToolFormatAccepted = null)
 {
     public string? Route { get; init; }
+    public ModelRuntimeAssignment? Assignment { get; init; }
     public bool? DetectedTools { get; init; }
     public bool? DetectedVision { get; init; }
     public ModelEvidenceSource DetectedToolSource { get; init; }

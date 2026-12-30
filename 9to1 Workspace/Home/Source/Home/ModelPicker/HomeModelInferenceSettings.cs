@@ -106,20 +106,14 @@ public static class HomeModelInferenceSettingsEditor
     public const long MaximumOptionalLimitBytes = 1024L * GiB;
 
     public const string PoolBoundary =
-        "Device identities and capacities are read from this device. A saved allocation is a request " +
-        "for this profile, not an exclusive reservation; serving-device resource availability and " +
-        "headroom remain authoritative. Removing a resource from the pool does not disable the " +
-        "physical device or change unrelated system workloads.";
+        "These preferences apply to this model. Dulche checks available memory and headroom before using a device. " +
+        "Changing this list leaves other workloads and system GPU settings alone.";
 
     public const string EngineBoundary =
-        "The engine choice is validated against the model/backend capability that is actually " +
-        "reported. An engine label never proves that a model supports it, and an unsupported or " +
-        "unverified choice is not presented as effective.";
+        "The runtime checks engine compatibility before loading a model.";
 
     public const string InheritanceExplanation =
-        "Inference settings inherit the 9to1 global defaults by default. Changing a global default " +
-        "reaches every profile that still inherits it; choosing an override keeps the saved values " +
-        "below and is not overwritten by later default changes.";
+        "Profiles that inherit global defaults will follow these changes. Profiles with their own settings keep them.";
 
     public static IReadOnlyList<HomeModelInferenceEngine> EngineOrder { get; } =
     [
@@ -148,8 +142,7 @@ public static class HomeModelInferenceSettingsEditor
                 "Choose one of the authored inference engines in this build.");
         if (capability?.ReportedSupported is not { } supported)
             return new(HomeModelEngineSupport.Unknown,
-                "This build has no model or backend engine capability report. The choice is stored as a " +
-                "requested engine and its support is unverified.");
+                capability?.Limitation ?? $"The runtime has yet to confirm support for {engine}. Saving records a preference.");
         if (supported.Any(item => item == engine))
             return new(HomeModelEngineSupport.Supported,
                 $"The model reports support for {EngineLabel(engine)}.");
@@ -232,11 +225,9 @@ public static class HomeModelInferenceSettingsEditor
                     $"The minimum VRAM headroom is {FormatBytes(preferences.MinimumVramHeadroomBytes)}; " +
                     $"the largest observed GPU memory is {FormatBytes(largestVram)}.");
         }
-        var explanation = PoolBoundary + " " + EngineBoundary;
-        if (preferences.Engine is null)
-            explanation += " No inference engine is chosen yet.";
-        if ((preferences.IncludedDeviceIds ?? []).Length == 0)
-            explanation += " No GPU is allocated to this profile; system RAM may still be limited.";
+        var explanation = ids.Length == 0
+            ? "No GPU is selected for this profile. System memory limits still apply."
+            : "Save the engine and memory preferences for this model.";
         return new(true, explanation);
     }
 
@@ -258,10 +249,9 @@ public static class HomeModelInferenceSettingsEditor
             return pool.Limitation ?? "The eligible device pool was not observed.";
         var gpuCount = pool.Gpus.Count;
         var observedGpus = pool.Gpus.Count(gpu => gpu.TotalMemoryBytes is > 0);
-        var text = $"{DescribeSystemMemory(pool)} · {observedGpus} observed GPU" +
-            (observedGpus == 1 ? string.Empty : "s");
+        var text = $"System RAM · {DescribeSystemMemory(pool)} · {gpuCount} GPU" + (gpuCount == 1 ? "" : "s");
         if (gpuCount > observedGpus)
-            text += $" · {gpuCount - observedGpus} GPU without observed memory";
+            text += $" · Memory unavailable for {gpuCount - observedGpus}";
         if (!string.IsNullOrWhiteSpace(pool.Limitation)) text += " · " + pool.Limitation;
         return text;
     }
@@ -303,7 +293,7 @@ public static class HomeModelInferenceSettingsEditor
 
     public static string DeviceExplanation(IReadOnlyList<HomeModelInferenceDeviceChoice> rows) =>
         rows.Count == 0
-            ? "No GPU is observed; no GPU allocation can be saved. System RAM may still be limited."
+            ? "No GPUs were detected. You can still set a system memory limit."
             : string.Join(" ", rows.Where(row => !row.Observed).Select(row => row.Explanation));
 }
 
