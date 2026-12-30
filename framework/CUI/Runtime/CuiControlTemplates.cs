@@ -60,9 +60,9 @@ public static class CuiControlTemplates
         Add<MenuItem>(resources, MenuItem); Add<TabControl>(resources, Tabs); Add<TabItem>(resources, Header);
         Add<CuiMenuItem>(resources, (owner, scope) => MenuItem(owner, scope));
         Add<ContentControl>(resources, Content); Add<UserControl>(resources, Content);
-        // Overlay fallback hosts have their own style key; the base ContentControl
-        // resource is not an implicit theme for them. Keep their presenter CUI-owned.
-        Add<OverlayPopupHost>(resources, Content);
+        // An overlay popup paints above the window's adorner layer. Its keyboard
+        // focus indicator belongs above the popup's own content, as on a native root.
+        Add<OverlayPopupHost>(resources, (owner, scope) => Frame(owner, ContentLayers(owner, scope)));
         Add<ToolTip>(resources, ToolTipFrame);
         Add<NumericUpDown>(resources, Numeric); Add<ButtonSpinner>(resources, Spinner);
         Add<ProgressBar>(resources, Progress); Add<Separator>(resources, Separator);
@@ -215,11 +215,14 @@ public static class CuiControlTemplates
     }
     private static Control Header(HeaderedContentControl owner, INameScope scope) => Frame(owner, Presenter(owner, scope, property: "Header"));
 
+    private static VisualLayerManager ContentLayers(TemplatedControl owner, INameScope scope) =>
+        Name(new VisualLayerManager { Child = Presenter(owner, scope) }, "PART_VisualLayerManager", scope);
+
     private static Control TopLevelContent(TopLevel owner, INameScope scope)
     {
         // Popups, menu light-dismiss and text selection require the native root
         // layers even when all visible chrome comes from CUI-owned templates.
-        var layers = Name(new VisualLayerManager { Child = Presenter(owner, scope) }, "PART_VisualLayerManager", scope);
+        var layers = ContentLayers(owner, scope);
         var fallback = Name(new Border { IsHitTestVisible = false }, "PART_TransparencyFallback", scope);
         // Popup roots host floating popup chrome whose rounded surface and shadow margin must remain
         // transparent. The donor PopupRoot default Background is white, so an unmodified root would
