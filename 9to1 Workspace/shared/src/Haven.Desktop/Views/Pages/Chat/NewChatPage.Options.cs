@@ -155,7 +155,7 @@ public sealed partial class NewChatPage
                 var supportsCompaction = temporary || page._conversations is IConversationCompactionRepository and IConversationPromptContextRepository;
                 return new(temporary, available && !busy && (temporary || fresh),
                     busy ? "Wait for the current response, save or compaction to finish." :
-                    !temporary && !fresh ? "Available before you start a new chat." :
+                    !temporary && !fresh ? "Start a new chat to turn this on." :
                     temporary && !fresh ? "Turn off to review saving this chat locally." :
                     "Keep messages in this session only.",
                     available && !busy && page.CanUseSelectedModel && supportsCompaction && history is >= 10,

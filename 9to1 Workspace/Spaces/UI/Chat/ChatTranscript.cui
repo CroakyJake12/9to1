@@ -57,7 +57,7 @@
                         Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
                   <Container Type="Grid" ColumnSizes="14 1fr" CellGap="6" IsHitTestVisible="False">
                     <Image Source="{Binding message.HistoryIcon}" Width="14" Height="14" VerticalAlignment="Center" />
-                    <Text Text="{Binding message.HistoryLabel}" FontSize="13" FontWeight="600" TextWrapping="Wrap"
+                    <Text Column="1" Text="{Binding message.HistoryLabel}" FontSize="13" FontWeight="600" TextWrapping="Wrap"
                           Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                   </Container>
                 </Button>

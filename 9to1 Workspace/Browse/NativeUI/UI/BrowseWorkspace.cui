@@ -821,7 +821,7 @@
                   <Text Text="{Binding meter.Name}" FontSize="12" FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis" />
                   <Text Column="1" Text="{Binding meter.Label}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Input Type="Progress" AccessibleName="{Binding meter.Description}" Minimum="0" Maximum="{Binding meter.Total}" Value="{Binding meter.Used}" WriteBack="false" Height="6" />
+                <Input Type="Progress" AccessibleName="{Binding meter.Description}" Minimum="0" Maximum="{Binding meter.Total}" Value="{Binding meter.Used}" WriteBack="false" Height="6" MinHeight="6" MaxHeight="6" Padding="0" />
               </Container>
             </Repeat>
             <Text Text="Memory readings unavailable" IsVisible="{Binding MonitorNoMemory}" FontSize="12" Color="{Resource CuiTextSoftBrush}" />

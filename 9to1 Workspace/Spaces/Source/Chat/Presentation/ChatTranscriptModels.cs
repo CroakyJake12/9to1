@@ -64,7 +64,7 @@ public sealed record ChatTranscriptToolActivity(
         if (item.HasDeferredInvocations) status += " · follow-up registered";
         var metadata = new List<string>();
         if (item.Duration > TimeSpan.Zero) metadata.Add(item.Duration.TotalSeconds < 1
-            ? $"{item.Duration.TotalMilliseconds:0} ms" : $"{item.Duration.TotalSeconds:0.#} s");
+            ? item.Duration.TotalMilliseconds < 1 ? "<1 ms" : $"{item.Duration.TotalMilliseconds:0} ms" : $"{item.Duration.TotalSeconds:0.#} s");
         if (item.ExitCode is { } code) metadata.Add($"Exit {code}");
         if (item.LinesAdded != 0 || item.LinesRemoved != 0) metadata.Add($"+{item.LinesAdded} -{item.LinesRemoved}");
         var detail = unconfirmed ? "Output stopped before the result arrived. Check the action before retrying." : item.Detail;

@@ -428,7 +428,8 @@
                        IsVisible="{Binding Composer.ShowPresentation}">
               <Text Text="Reply format" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
               <Container Type="Menu" Column="1" Background="Transparent">
-                <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" MinWidth="140" MinHeight="36"
+                <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" MinWidth="144" MinHeight="36"
+                        IconSource="icon:chevron-down" IconSize="14"
                         Padding="10 6" FontSize="14" FontWeight="600" Background="{Resource CuiInputSurfaceBrush}"
                         accessible-name="{Binding Composer.ResponseAccessibleLabel}">
                   <Button id="options-response-auto" Type="Menu Item" action="composer.set-response-mode.Auto" Content="Automatic" ToggleType="Radio" Checked="{Binding Composer.ResponseChoice.Auto}" />
@@ -451,10 +452,14 @@
                       Background="Transparent" HorizontalContentAlignment="Stretch" AccessibleName="Storage details">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="False">
                   <Text Text="Storage details" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
-                  <Image Column="1" Source="icon:chevron-down" IsVisible="{Binding OptionsPolicyOpen}" Width="14" Height="14" VerticalAlignment="Center" />
-                  <If Condition="!{Binding OptionsPolicyOpen}">
-                    <Image Column="1" Source="icon:chevron-right" Width="14" Height="14" VerticalAlignment="Center" />
-                  </If>
+                  <Container Type="Overlay" Column="1" VerticalAlignment="Center">
+                    <If Condition="{Binding OptionsPolicyOpen}">
+                      <Image id="storage-disclosure-open" Source="icon:chevron-down" Width="14" Height="14" />
+                    </If>
+                    <If Condition="!{Binding OptionsPolicyOpen}">
+                      <Image id="storage-disclosure-closed" Source="icon:chevron-right" Width="14" Height="14" />
+                    </If>
+                  </Container>
                 </Container>
               </Button>
               <Text id="options-storage-status" Text="{Binding Composer.StorageStatus}" IsVisible="{Binding OptionsPolicyOpen}"

@@ -641,6 +641,8 @@
                   <Text id="model-catalogue-title" Text="Available models" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
                   <Button id="model-catalogue-refresh" Column="1" Action="RefreshCatalogue" Content="Refresh" AccessibleName="Refresh the model list" />
                 </Container>
+                <Text id="model-empty-catalogue" Text="No models available. Check your providers or refresh the list."
+                      IsVisible="{Binding EmptyModelList}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" TextWrapping="Wrap" />
                 <Text id="model-catalogue-status" IsVisible="{Binding ShowCatalogueNotice}" text="{Binding CatalogueStatus}" foreground="{Resource CuiTextSoftBrush}" margin="0 4 0 6" TextWrapping="Wrap" />
                 <Repeat Source="{Binding Families}" As="family" Key="{Binding family.Identity}">
                   <Container id="model-planned-family" Type="Vertical Stack" padding="0 0 10 0" margin="0 0 0 6" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">

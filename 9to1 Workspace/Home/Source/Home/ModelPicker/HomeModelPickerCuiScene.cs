@@ -154,6 +154,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "ShowRouteStatus": value = ShowDiagnostics || State.StatusCode != "Ready"; return true;
             case "ModelDiagnostics": value = ShowDiagnostics; return true;
             case "ShowCatalogueNotice": value = ShowDiagnostics || !_catalogueObserved || _catalogueReadFailed; return true;
+            case "EmptyModelList": value = _catalogueObserved && !_catalogueReadFailed && Catalogue.Count == 0; return true;
             case "BrowseCatalogue": value = IsSectionOpen("catalogue"); return true;
             case "CatalogueChevron": value = SectionChevron("catalogue"); return true;
             case "CatalogueLabel": value = IsSectionOpen("catalogue") ? "Hide available models" : "Browse models to add"; return true;
@@ -175,7 +176,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                     : State.PendingApprovalRequestId is not null ? "Change pending review"
                     : State.PendingAuditRequestId is not null ? "Route audit pending"
                     : State.HasUnsavedChanges ? "Draft changes not saved"
-                    : CompactRoute?.RouteId is { Length: > 0 } ? "Active route: " + HumanRouteLabel
+                    : CompactRoute?.RouteId is { Length: > 0 } ? "· " + HumanRouteLabel
                     : "No route configured";
                 return true;
             case "HasSettingsDraft": value = State.HasUnsavedChanges; return true;

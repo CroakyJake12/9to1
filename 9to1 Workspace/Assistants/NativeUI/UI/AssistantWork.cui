@@ -160,7 +160,7 @@
               <Button Action="assistants.build.stop" Active="{Binding BuildCanStop}" Content="Stop" />
               <Button Action="assistants.build.close" Active="{Binding BuildCanClose}" Content="Close check" Chromeless="True" />
             </Container>
-            <Text Text="For saved projects, enable project tasks under Settings → Local → General and restart 9to1." Active="{Binding ShowProjectSetupHint}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Text Text="For saved projects, enable project tasks under Settings → Local → Device services and restart 9to1." Active="{Binding ShowProjectSetupHint}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             <Button Active="{Binding ShowProjectTasks}" action="assistants.project.pending.read" Interactive="{Binding CanReadCompatiblePending}">Saved pending project creations</Button>
           </Container>
           <Container Type="Vertical Stack" CellGap="8" Padding="4,8" Active="{Binding HasCompatiblePendingCreations}">
