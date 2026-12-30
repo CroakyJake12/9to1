@@ -305,6 +305,7 @@ public sealed partial class DulcheLocalClient
         var accepted = false;
         var completed = false;
         var channel = new Haven.Infrastructure.PublicAssistantChannel();
+        var progress = new Haven.Infrastructure.ProviderStreamDeadline.Progress();
         string? finishReason = null;
         Exception? streamFailure = null;
         try
@@ -324,7 +325,7 @@ public sealed partial class DulcheLocalClient
                 string? content = null;
                 try
                 {
-                    var line = await Haven.Infrastructure.ProviderStreamDeadline.ReadDataLineAsync(reader!, token).ConfigureAwait(false);
+                    var line = await Haven.Infrastructure.ProviderStreamDeadline.ReadDataLineAsync(reader!, token, progress).ConfigureAwait(false);
                     if (line is null)
                         throw new EndOfStreamException("Dulche disconnected before the response completed. Open the saved run for its outcome.");
                     if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
@@ -372,6 +373,7 @@ public sealed partial class DulcheLocalClient
                         finishReason = reason;
                     }
                     using var document = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
+                    progress.ObserveOpenAi(document.RootElement);
                     content = channel.ReadDelta(document.RootElement);
                     if (allowToolCalls && choice?["delta"]?["tool_calls"] is not null &&
                         !channel.AllowsToolFrame(document.RootElement))
@@ -379,7 +381,8 @@ public sealed partial class DulcheLocalClient
                     if (chunk is not null) observe?.Invoke(chunk);
                 }
                 catch (Exception failure) { streamFailure = failure; break; }
-                if (!string.IsNullOrEmpty(content)) yield return content;
+                if (!allowToolCalls && runStarted is null && progress.TakeFirstGeneration() || !string.IsNullOrEmpty(content))
+                    yield return content ?? string.Empty;
             }
         }
         finally

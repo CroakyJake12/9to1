@@ -147,7 +147,8 @@ public sealed class GeminiModelProvider(
         var channel = new PublicAssistantChannel();
         ProviderUsageSnapshot? lastUsage = null;
         var finished = false;
-        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
+        var activity = new ProviderStreamDeadline.Progress();
+        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken, activity).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var json = line[5..].Trim();
@@ -155,13 +156,15 @@ public sealed class GeminiModelProvider(
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             _capabilities.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
             lastUsage = ReadUsage(document.RootElement, request.Model) ?? lastUsage;
+            activity.ObserveTokens(lastUsage?.OutputTokens);
+            foreach (var part in EnumerateCandidateParts(document.RootElement)) activity.ObserveDelta(part);
             var text = channel.Append(ReadText(document.RootElement));
             if (FinishReason(document.RootElement) is { } reason)
             {
                 finished = true;
                 channel.ObserveFinish(request.GenerationRate, reason == "STOP");
             }
-            if (text.Length > 0) yield return text;
+            if (activity.TakeFirstGeneration() || text.Length > 0) yield return text;
         }
         if (!finished) throw new EndOfStreamException("Gemini disconnected before the response finished.");
         if (lastUsage is not null)

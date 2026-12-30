@@ -1,6 +1,9 @@
+using System.Diagnostics;
+using System.Text.Json;
+
 namespace Haven.Infrastructure;
 
-/// <summary>Reset only on a completed frame. Cancel the actual read and join it
+/// <summary>Reset generation waits on actual progress. Cancel the original read and join it
 /// before releasing the socket so Stop cannot leave a live reader behind.</summary>
 public static class ProviderStreamDeadline
 {
@@ -18,6 +21,93 @@ public static class ProviderStreamDeadline
 
     public static ValueTask<string?> ReadDataLineAsync(StreamReader reader, CancellationToken token) =>
         ReadAsync(reader, token, sse: true);
+
+    public static ValueTask<string?> ReadDataLineAsync(StreamReader reader, CancellationToken token, Progress progress) =>
+        ReadAsync(reader, token, sse: true, progress);
+
+    internal static ValueTask<string?> ReadLineAsync(StreamReader reader, CancellationToken token, Progress progress) =>
+        ReadAsync(reader, token, sse: false, progress);
+
+    // One clock per HTTP response. Successful transport reads are not evidence
+    // of generation. Heartbeats, metadata, role headers and zero-length deltas
+    // all consume the same idle window. No private text is retained or emitted.
+    public sealed class Progress
+    {
+        private long? _since;
+        private long _tokens;
+        private bool _generated, _pinned;
+
+        // A private first token still pins the provider attempt. Adapters
+        // can convey that fact once through the existing empty-delta signal.
+        public bool TakeFirstGeneration()
+        {
+            if (!_generated || _pinned) return false;
+            _pinned = true;
+            return true;
+        }
+
+        private void Advance()
+        {
+            _generated = true;
+            _since = null;
+        }
+
+        internal TimeSpan Remaining
+        {
+            get
+            {
+                _since ??= Stopwatch.GetTimestamp();
+                var left = Idle - Stopwatch.GetElapsedTime(_since.Value);
+                if (left <= TimeSpan.Zero) throw Stalled();
+                return left;
+            }
+        }
+
+        internal void ObserveTokens(long? count)
+        {
+            if (count is > 0 and <= int.MaxValue && count > _tokens)
+            {
+                _tokens = count.Value;
+                Advance();
+            }
+        }
+
+        private static bool Text(JsonElement row, string key) =>
+            row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var text) &&
+            text.ValueKind == JsonValueKind.String && !text.ValueEquals(string.Empty);
+
+        internal void ObserveDelta(JsonElement delta)
+        {
+            if (delta.ValueKind != JsonValueKind.Object) return;
+            if (Text(delta, "content") || Text(delta, "text") || Text(delta, "thinking") ||
+                Text(delta, "reasoning_content") || Text(delta, "reasoning") || Text(delta, "partial_json") ||
+                delta.TryGetProperty("content", out var parts) && parts.ValueKind == JsonValueKind.Array &&
+                    parts.EnumerateArray().Any(part => Text(part, "text")))
+            {
+                Advance();
+                return;
+            }
+            if (delta.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array &&
+                calls.EnumerateArray().Any(call => call.ValueKind == JsonValueKind.Object &&
+                    call.TryGetProperty("function", out var function) &&
+                    (Text(function, "name") || Text(function, "arguments"))))
+                Advance();
+        }
+
+        public void ObserveOpenAi(JsonElement frame)
+        {
+            if (frame.ValueKind != JsonValueKind.Object) return;
+            if (frame.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object &&
+                usage.TryGetProperty("completion_tokens", out var count) && count.ValueKind == JsonValueKind.Number &&
+                count.TryGetInt64(out var total)) ObserveTokens(total);
+            if (frame.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array &&
+                choices.GetArrayLength() == 1 && choices[0].ValueKind == JsonValueKind.Object &&
+                choices[0].TryGetProperty("delta", out var delta)) ObserveDelta(delta);
+        }
+    }
+
+    private static TimeoutException Stalled(Exception? cause = null) =>
+        new("The model made no generation progress for 90 seconds.", cause);
 
     // A post-read length check is too late for a peer sending one endless
     // line. Keep unread characters with the exact stream, never the provider.
@@ -55,10 +145,12 @@ public static class ProviderStreamDeadline
         }
     }
 
-    private static async ValueTask<string?> ReadAsync(StreamReader reader, CancellationToken token, bool sse)
+    private static async ValueTask<string?> ReadAsync(StreamReader reader, CancellationToken token, bool sse,
+        Progress? progress = null)
     {
+        token.ThrowIfCancellationRequested();
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timer.CancelAfter(Idle);
+        timer.CancelAfter(progress?.Remaining ?? Idle);
         try
         {
             var buffer = Buffers.GetValue(reader, static _ => new FrameBuffer());
@@ -79,7 +171,8 @@ public static class ProviderStreamDeadline
         }
         catch (OperationCanceledException error) when (timer.IsCancellationRequested)
         {
-            throw new TimeoutException("The model stopped sending data for 90 seconds.", error);
+            throw progress is null ? new TimeoutException("The server stopped sending data for 90 seconds.", error)
+                : Stalled(error);
         }
     }
 

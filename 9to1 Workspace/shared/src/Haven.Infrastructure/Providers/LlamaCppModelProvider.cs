@@ -348,33 +348,44 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         ThrowOriginal(errors, body?.IsCanceled == true && token.IsCancellationRequested && cleanup.Count == 0);
     }
 
-    private async Task ReadOriginalSseAsync(BoundedLineReader reader, ChannelWriter<string> writer,
+    // The streaming readiness check must observe actual public text from
+    // this same decoder. A null writer suppresses all publication for probes.
+    private async Task<bool> ReadOriginalSseAsync(BoundedLineReader reader, ChannelWriter<string>? writer,
         ChatGenerationRate? generation, CancellationToken token)
     {
         var channel = new PublicAssistantChannel();
-        using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
-        idle.CancelAfter(ProviderStreamDeadline.Idle);
-        while (true)
+        var activity = new ProviderStreamDeadline.Progress();
+        var sawText = false;
+        var frames = 0;
+        while (writer is not null || frames++ < 256)
         {
+            token.ThrowIfCancellationRequested();
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+            idle.CancelAfter(activity.Remaining);
             string? line;
             try { line = await ObserveOriginalAsync(() => reader.ReadLineAsync(idle.Token)).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && idle.IsCancellationRequested)
             { throw new TimeoutException("The local model stopped sending data."); }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             { token.ThrowIfCancellationRequested(); throw; }
+            if (line is null && writer is null) return false;
             if (line is null) throw new EndOfStreamException("The local model disconnected before confirming completion.");
             if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             var data = line[5..].Trim();
-            if (data == "[DONE]") return;
+            if (data == "[DONE]") return sawText;
             if (data.Length == 0) continue;
-            idle.CancelAfter(ProviderStreamDeadline.Idle);
             using var json = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
             _resolver.DemandModelFrame(json.RootElement, Id, _options.SocketPath!, _options.ModelAlias!);
+            activity.ObserveOpenAi(json.RootElement);
             CaptureGeneration(json.RootElement, generation);
+            if (writer is null && json.RootElement.TryGetProperty("model", out var reported) &&
+                (reported.ValueKind != JsonValueKind.String || !reported.ValueEquals(_options.ModelAlias))) return false;
             var text = channel.ReadDelta(json.RootElement, generation);
-            if (text.Length > 0)
+            sawText |= !string.IsNullOrWhiteSpace(text);
+            if (writer is not null && (activity.TakeFirstGeneration() || text.Length > 0))
                 await ObserveOriginalAsync(() => writer.WriteAsync(text, token).AsTask()).ConfigureAwait(false);
         }
+        return false;
     }
 
     private async Task<LocalModelEndpointObservation> ObserveEndpointBodyAsync(CancellationToken token)
@@ -919,15 +930,19 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         try
         {
             using var bytes = new MemoryStream(); var buffer = new byte[8192];
+            using var body = CancellationTokenSource.CreateLinkedTokenSource(token);
+            body.CancelAfter(ProviderStreamDeadline.Response);
             while (true)
             {
-                using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(body.Token);
                 idle.CancelAfter(ProviderStreamDeadline.Idle);
                 read = AcquireOriginalTask(() => stream.ReadAsync(buffer.AsMemory(), idle.Token).AsTask());
                 int n;
                 try { n = await ObserveAcquiredAsync(read).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 { token.ThrowIfCancellationRequested(); throw; }
+                catch (OperationCanceledException) when (body.IsCancellationRequested)
+                { throw new TimeoutException("The local server did not finish its response within three minutes."); }
                 catch (OperationCanceledException) when (idle.IsCancellationRequested)
                 { throw new TimeoutException("The local model stopped sending data."); }
                 if (n == 0) break;
@@ -975,25 +990,19 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         var resource = await OpenStreamAsync(new { model = _options.ModelAlias,
             messages = new[] { new { role = "user", content = "Reply with a short greeting." } },
             stream = true, max_tokens = 32, temperature = 0 }, token).ConfigureAwait(false);
-        var errors = new List<Exception>(); var text = false; var done = false;
+        var errors = new List<Exception>();
+        var text = false;
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(token);
+        bound.CancelAfter(ProviderStreamDeadline.Response);
         try
         {
-            for (var lines = 0; lines < 256; lines++)
-            {
-                var line = await ObserveOriginalAsync(() => resource.Reader.ReadLineAsync(token)).ConfigureAwait(false);
-                if (line is null) break;
-                if (line == "data: [DONE]") { done = true; break; }
-                if (line.StartsWith("data:", StringComparison.Ordinal))
-                {
-                    using var document = JsonDocument.Parse(line[5..]); var choices = document.RootElement.GetProperty("choices");
-                    if (choices.GetArrayLength() > 0 && choices[0].GetProperty("delta").TryGetProperty("content", out var content)
-                        && content.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(content.GetString())) text = true;
-                }
-            }
+            text = await ReadOriginalSseAsync(resource.Reader, null, null, bound.Token).ConfigureAwait(false);
         }
+        catch (OperationCanceledException cause) when (!token.IsCancellationRequested && bound.IsCancellationRequested)
+        { Add(errors, new TimeoutException("The local streaming check did not finish within three minutes.", cause)); }
         catch (Exception error) { Add(errors, error); }
         finally { await ObserveOriginalAsync(() => resource.CloseAsync(this, errors), cleanup: true).ConfigureAwait(false); }
-        ThrowOriginal(errors, false); return text && done;
+        ThrowOriginal(errors, false); return text;
     }
     private void DemandVision(bool requested)
     {

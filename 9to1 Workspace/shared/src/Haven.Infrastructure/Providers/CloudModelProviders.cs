@@ -335,7 +335,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
         var channel = new PublicAssistantChannel();
-        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
+        var activity = new ProviderStreamDeadline.Progress();
+        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken, activity).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var payload = line[5..].Trim();
@@ -344,8 +345,9 @@ public abstract class OpenAiCompatibleModelProviderBase(
             using var document = JsonDocument.Parse(payload, new JsonDocumentOptions { AllowDuplicateProperties = false });
             CapabilityResolver.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
             CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
+            activity.ObserveOpenAi(document.RootElement);
             var text = channel.ReadDelta(document.RootElement, request.GenerationRate);
-            if (text.Length > 0) yield return text;
+            if (activity.TakeFirstGeneration() || text.Length > 0) yield return text;
         }
         throw new EndOfStreamException("The model stream ended before the completion marker.");
     }

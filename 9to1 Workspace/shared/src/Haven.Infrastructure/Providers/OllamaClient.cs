@@ -77,11 +77,12 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
         var publicChannel = true;
+        var activity = new ProviderStreamDeadline.Progress();
         var channel = new PublicAssistantChannel();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var line = await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false);
+            var line = await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken, activity).ConfigureAwait(false);
             if (line is null) throw new EndOfStreamException("Ollama disconnected before the final response.");
             if (string.IsNullOrWhiteSpace(line)) continue;
             using var document = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
@@ -91,6 +92,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             if (!visibleRoot) publicChannel = false;
             if (root.TryGetProperty("message", out var message))
             {
+                activity.ObserveDelta(message);
                 if (!visibleRoot || !ProviderHttp.IsPublicTextChannel(message, "assistant"))
                     publicChannel = false;
                 else if (!publicChannel)
@@ -110,7 +112,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
                     if (chunk.Length > 0)
                     {
                         var visible = channel.Append(chunk);
-                        if (visible.Length > 0) yield return visible;
+                        if (activity.TakeFirstGeneration() || visible.Length > 0) yield return visible;
                     }
                     else if (!content.ValueEquals(string.Empty))
                     {

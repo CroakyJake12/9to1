@@ -125,7 +125,8 @@ public sealed class AnthropicModelProvider(
         var channel = new PublicAssistantChannel();
         var lastBlock = -1;
         var publicBlock = -1;
-        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
+        var activity = new ProviderStreamDeadline.Progress();
+        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken, activity).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var json = line[5..].Trim();
@@ -148,6 +149,7 @@ public sealed class AnthropicModelProvider(
                 yield break;
             }
 
+            activity.ObserveTokens(outputTokens);
             if (type == "message_start")
             {
                 publicBlock = -1;
@@ -179,12 +181,18 @@ public sealed class AnthropicModelProvider(
                     publicBlock = -1;
                     continue;
                 }
+                activity.ObserveDelta(delta);
                 var bound = publicBlock >= 0 && TryBlockIndex(root, out var index) && index == publicBlock &&
                     HasEnvelope(root, "delta", indexed: true) && HasEnvelope(delta, "text", indexed: false) &&
                     delta.GetProperty("type").ValueEquals("text_delta");
                 if (!bound) publicBlock = -1;
                 if (!delta.TryGetProperty("text", out var text) || text.ValueKind != JsonValueKind.String ||
-                    text.ValueEquals(string.Empty)) continue;
+                    text.ValueEquals(string.Empty))
+                {
+                    if (activity.TakeFirstGeneration()) yield return string.Empty;
+                    continue;
+                }
+                _ = activity.TakeFirstGeneration();
                 // An already consumed text frame still prevents provider replay,
                 // even if its block or channel made the text unsuitable for display.
                 var value = bound ? text.GetString()! : string.Empty;
