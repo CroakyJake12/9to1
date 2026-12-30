@@ -289,6 +289,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         try { configuration = await ProviderHttp.RequireEnabledAsync(configurations, Id, DefaultEndpoint, cancellationToken).ConfigureAwait(false); }
         catch (InvalidOperationException) { return []; }
         using var client = await CreateClientAsync(configuration, cancellationToken).ConfigureAwait(false);
+        var target = await ReadProbeTargetAsync(configuration, client, cancellationToken).ConfigureAwait(false);
         var choices = await CapabilityResolver.ReadPreferencesAsync(cancellationToken).ConfigureAwait(false);
         // Some compatible providers offer chat completions with no listing API.
         // An explicitly supplied ID remains the wire identity. The title is presentation only.
@@ -298,7 +299,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
             var title = configuration.Metadata.TryGetValue("specifiedTitle", out var label) &&
                 !string.IsNullOrWhiteSpace(label) ? label : specified;
             var reported = await ReadConfiguredModelAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false);
-            var descriptor = await ResolveReportAsync(client, configuration, specified, reported, true, choices, cancellationToken)
+            var descriptor = await ResolveReportAsync(client, configuration, specified, reported, true, choices, target, cancellationToken)
                 .ConfigureAwait(false);
             var capacity = descriptor.ReportedContextWindow;
             // The Add model form supplies an initial budget, not a provider capability.
@@ -316,7 +317,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         var result = new List<ProviderModelDescriptor>();
         foreach (var (name, report) in ReadModelReports(document.RootElement))
         {
-            var descriptor = await ResolveReportAsync(client, configuration, name, report, false, choices, cancellationToken)
+            var descriptor = await ResolveReportAsync(client, configuration, name, report, false, choices, target, cancellationToken)
                 .ConfigureAwait(false);
             result.Add(new ProviderModelDescriptor(Id, false, descriptor, descriptor.ReportedContextWindow, name));
         }
@@ -778,9 +779,45 @@ public abstract class OpenAiCompatibleModelProviderBase(
 
     protected readonly record struct ModelReport(int? Capacity, bool? Tools, bool? Vision);
 
+    private sealed record ProbeTarget(SelectedCloudModel Selection, ProviderConfigurationRevision Connection);
+
+    // Read once before listing. No catalogue row, display title or suggested
+    // fallback can make itself the target of a credentialed probe.
+    private async Task<ProbeTarget?> ReadProbeTargetAsync(ProviderConfiguration row, HttpClient client, CancellationToken token)
+    {
+        if (IsLocal || Id is not ("openai" or "openrouter" or "openai-compatible") ||
+            row is not { IsEnabled: true, IsLocal: false, PendingCredential: null } || row.Id != Id ||
+            row.Kind != Kind || row.Endpoint != client.BaseAddress?.AbsoluteUri ||
+            configurations is not IProviderConfigurationMutations store ||
+            !row.Metadata.TryGetValue("connectedProfile", out var profile) || string.IsNullOrWhiteSpace(profile))
+            return null;
+        var selected = await CapabilityResolver.SelectedCloudAsync(token).ConfigureAwait(false);
+        if (selected is null || selected.ProviderId != Id || selected.Actor.ProfileId != profile ||
+            row.Metadata.TryGetValue("specifiedModel", out var pinned) && pinned != selected.ModelId)
+            return null;
+        var current = await store.ReadSnapshotAsync(Id, token).ConfigureAwait(false);
+        if (current.ProviderId != Id || current.Configuration is not
+                { IsEnabled: true, IsLocal: false, PendingCredential: null } saved ||
+            saved.Id != Id || saved.Kind != Kind || saved.Endpoint != row.Endpoint || saved.UpdatedAt != row.UpdatedAt ||
+            saved.Metadata.GetValueOrDefault("connectedProfile") != profile ||
+            saved.Metadata.GetValueOrDefault("specifiedModel") != row.Metadata.GetValueOrDefault("specifiedModel"))
+            return null;
+        return new(selected, current.Revision);
+    }
+
+    private async Task<bool?> ProbeSelectedAsync(ProbeTarget expected, HttpClient client, ProviderConfiguration row,
+        CancellationToken token)
+    {
+        // The per-route cache gate may have waited for another read. Recheck
+        // actor, privacy mode, selection and the exact store revision inside it.
+        if (await ReadProbeTargetAsync(row, client, token).ConfigureAwait(false) != expected) return null;
+        var result = await CapabilityResolver.ProbeAsync(client, Id, expected.Selection.ModelId, token).ConfigureAwait(false);
+        return await ReadProbeTargetAsync(row, client, token).ConfigureAwait(false) == expected ? result : null;
+    }
+
     private Task<ModelDescriptor> ResolveReportAsync(HttpClient client, ProviderConfiguration row, string model,
         ModelReport report, bool configured,
-        IReadOnlyDictionary<string, ModelCapabilityPreference> choices, CancellationToken token)
+        IReadOnlyDictionary<string, ModelCapabilityPreference> choices, ProbeTarget? target, CancellationToken token)
     {
         if (!configured && model.Contains("embed", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(new ModelDescriptor(model, 0, DisplayName, "", "",
@@ -788,15 +825,11 @@ public abstract class OpenAiCompatibleModelProviderBase(
         var caps = configured ? new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Streaming }
             : new HashSet<ToolCapability>(ProviderHttp.DefaultCapabilities());
         var descriptor = new ModelDescriptor(model, 0, DisplayName, "", "", caps, DateTimeOffset.UtcNow);
-        // One bounded format probe for a connected, explicitly targeted model only.
-        // Enumerating a catalogue must never fan out into a paid request per row.
-        var probe = configured && row is { IsEnabled: true, PendingCredential: null } &&
-            !string.IsNullOrWhiteSpace(row.Metadata.GetValueOrDefault("connectedProfile")) &&
-            Id is "openai-compatible" or "openai" or "openrouter";
+        var selected = target?.Selection.ModelId == model ? target : null;
         return CapabilityResolver.ResolveAsync(Id, client.BaseAddress!.AbsoluteUri, descriptor,
             new(report.Capacity, report.Tools, report.Vision), IsLocal,
-            probe ? ct => CapabilityResolver.ProbeAsync(client, Id, model, ct) : null,
-            token, ProviderConfigurationStore.HasToolCheck(row, model), choices);
+            selected is not null ? ct => ProbeSelectedAsync(selected, client, row, ct) : null,
+            token, ProviderConfigurationStore.HasToolCheck(row, model), choices, probeRevision: selected?.Connection);
     }
 
     private static Dictionary<string, ModelReport> ReadModelReports(JsonElement root, string? exactId = null)

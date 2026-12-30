@@ -10,11 +10,17 @@ using static Haven.Core.ModelEvidenceSource;
 
 namespace Haven.Infrastructure;
 
+/// <summary>Only Home can attest to the current saved model and its route revision.</summary>
+public sealed record SelectedCloudModel(AuthenticatedResourceActor Actor, string ProviderId,
+    string ModelId, string RouteId, long Revision);
+
 /// <summary>One read per catalogue, scoped to the current Home actor. The
 /// adapter receives preferences, never the original profile or credentials.</summary>
 public interface IDulcheCapabilityPreferences
 {
     Task<IReadOnlyDictionary<string, ModelCapabilityPreference>> ReadAsync(CancellationToken token);
+    Task<SelectedCloudModel?> SelectedCloudAsync(CancellationToken token) =>
+        Task.FromResult<SelectedCloudModel?>(null);
 }
 
 /// <summary>Resolve facts for an exact route. Never copy one model's report to a
@@ -26,6 +32,14 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
 
     public Task<IReadOnlyDictionary<string, ModelCapabilityPreference>> ReadPreferencesAsync(CancellationToken token) =>
         preferences?.ReadAsync(token) ?? Task.FromResult(Automatic);
+
+    internal async Task<SelectedCloudModel?> SelectedCloudAsync(CancellationToken token)
+    {
+        if (preferences is null || RuntimeSafetyState.IsSafeMode) return null;
+        try { return await preferences.SelectedCloudAsync(token).ConfigureAwait(false); }
+        catch (Exception e) when (e is UnauthorizedAccessException or InvalidOperationException or IOException)
+        { return null; }
+    }
 
     private static string RouteKey(string provider, string endpoint, string model) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
@@ -44,6 +58,7 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
         internal readonly SemaphoreSlim Gate = new(1, 1);
         internal DateTimeOffset Due;
         internal bool? Accepted;
+        internal ProviderConfigurationRevision? ProbeRevision;
         internal int Limit;
         internal DateTimeOffset LimitDue;
     }
@@ -96,7 +111,8 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
     public async Task<ModelDescriptor> ResolveAsync(string provider, string endpoint, ModelDescriptor input, Report report,
         bool local, Func<CancellationToken, Task<bool?>>? probe, CancellationToken token, bool verifiedTools = false,
         IReadOnlyDictionary<string, ModelCapabilityPreference>? choices = null,
-        bool? estimatedTools = null, bool? estimatedVision = null)
+        bool? estimatedTools = null, bool? estimatedVision = null,
+        ProviderConfigurationRevision? probeRevision = null)
     {
         token.ThrowIfCancellationRequested();
         var route = RouteKey(provider, endpoint, input.Name);
@@ -123,7 +139,7 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             await reading.Gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (DateTimeOffset.UtcNow >= reading.Due)
+                if (reading.ProbeRevision != probeRevision || DateTimeOffset.UtcNow >= reading.Due)
                 {
                     using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
                     bounded.CancelAfter(TimeSpan.FromSeconds(6));
@@ -131,6 +147,7 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { reading.Accepted = null; }
                     catch (Exception e) when (e is IOException or HttpRequestException or JsonException or InvalidDataException)
                     { reading.Accepted = null; }
+                    reading.ProbeRevision = probeRevision;
                     reading.Due = DateTimeOffset.UtcNow.AddMinutes(reading.Accepted.HasValue ? 60 : 2);
                 }
                 if (reading.Accepted is { } supported)

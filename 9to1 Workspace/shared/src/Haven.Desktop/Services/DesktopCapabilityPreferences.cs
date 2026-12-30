@@ -12,6 +12,27 @@ namespace Haven.Desktop.Services;
 /// these owners lazily keeps the provider registry out of Home startup.</summary>
 internal sealed class DesktopCapabilityPreferences(IServiceProvider services) : IDulcheCapabilityPreferences, IChatModelPreferencesReader
 {
+    public async Task<SelectedCloudModel?> SelectedCloudAsync(CancellationToken token)
+    {
+        if (services.GetService<IPrivacyPreferenceStore>() is not { } privacy || privacy.Current.LocalOnlyMode ||
+            services.GetService<IAuthenticatedResourceActorSource>() is not { } actors ||
+            services.GetService<HomeModelSelectionSource>() is not { } selection) return null;
+        var actor = await actors.GetCurrentAsync(token).ConfigureAwait(false);
+        if (actor is null || string.IsNullOrWhiteSpace(actor.ProfileId) ||
+            string.IsNullOrWhiteSpace(actor.AuthenticationRevision)) return null;
+
+        // The configured projection reads the saved primary only. Full route
+        // resolution would recursively request provider catalogues and fallbacks.
+        var row = await selection.ResolveConfiguredAsync(0, token).ConfigureAwait(false);
+        if (row is not { ScopeName: "User", RouteRevision: > 0, LocalityKnown: true, IsLocal: false,
+                ProviderId: { Length: > 0 }, ModelId: { Length: > 0 and <= 256 } } ||
+            row.ModelId.Any(char.IsControl) || row.Actor != actor || row.ScopeId != actor.ProfileId ||
+            row.AuthenticationRevision != actor.AuthenticationRevision ||
+            actor != await actors.GetCurrentAsync(token).ConfigureAwait(false) || privacy.Current.LocalOnlyMode)
+            return null;
+        return new(actor, row.ProviderId, row.ModelId, row.RouteId, row.RouteRevision);
+    }
+
     public async Task<ChatModelPreferences?> ReadForChatAsync(ModelDescriptor model, string? expectedProfile, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
