@@ -9,7 +9,7 @@
     <Page AccessibleName="Mesh and devices" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Overlay">
         <Container id="mesh-devices" Type="Grid" ColumnSizes="1fr" RowSizes="Auto Auto 1fr"
-                   Padding="22 32 30 32" CellGap="12" IsEnabled="{Binding SurfaceEnabled, fallback=true}">
+                   Padding="18 32 30 32" CellGap="12" IsEnabled="{Binding SurfaceEnabled, fallback=true}">
           <Container id="mesh-header" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="12"
                      MaxWidth="1120" HorizontalAlignment="Stretch">
             <Container Type="Vertical Stack" CellGap="2">

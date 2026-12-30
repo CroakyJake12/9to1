@@ -65,7 +65,7 @@
               </Button>
             </Container>
           </Container>
-          <Container id="home-settings-categories" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="3" Padding="0 0 0 12"
+          <Container id="home-settings-categories" Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="2" Padding="0 0 0 12"
                      IsVisible="{Binding SettingsCategoriesVisible, fallback=true}">
             <Repeat id="home-settings-directory" Source="{Binding SettingsDirectoryRows}" As="entry" Key="{Binding entry.Key}">
               <Container Type="Overlay">
@@ -81,6 +81,15 @@
                     <Image Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                   </Container>
                 </Button>
+                <Container id="home-settings-tree-stem" Type="Overlay" Width="1.5" Margin="18 0 0 0"
+                           HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Resource CuiLineStrongBrush}"
+                           Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.HasTreeContinue, fallback=false}" />
+                <Container id="home-settings-tree-stem-last" Type="Overlay" Width="1.5" Height="20" Margin="18 0 0 0"
+                           HorizontalAlignment="Left" VerticalAlignment="Top" Background="{Resource CuiLineStrongBrush}"
+                           Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeLast, fallback=false}" />
+                <Container id="home-settings-tree-branch" Type="Overlay" Width="10" Height="1.5" Margin="18 0 0 0"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" Background="{Resource CuiLineStrongBrush}"
+                           Opacity="0.45" IsHitTestVisible="False" IsVisible="{Binding entry.IsTreeChild, fallback=false}" />
               </Container>
             </Repeat>
             <Text Text="No matching settings" IsVisible="{Binding SettingsNoMatches}" Margin="10 6" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -956,9 +965,9 @@
 
               <Container id="home-settings-native-tasks-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Background activity" FontSize="16" FontRole="SectionTitle" />
-                <Input id="home-settings-learning-task-select" Type="Select" AccessibleName="Background learning task" ItemsSource="{Binding NativeLearningTaskLabels}" SelectedIndex="{Binding NativeLearningTaskIndex, Mode=TwoWay, type=int}" />
+                <Input id="home-settings-learning-task-select" Type="Select" AccessibleName="Background learning task" ItemsSource="{Binding NativeLearningTaskLabels}" SelectedIndex="{Binding NativeLearningTaskIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeLearningTasks, fallback=false}" />
                 <Text id="home-settings-learning-task-details" Text="{Binding NativeLearningTaskDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Container Type="Horizontal Stack" CellGap="8">
+                <Container id="home-settings-learning-task-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeLearningTasks, fallback=false}">
                   <Button Action="NativeSettings.PauseTask" Content="Pause" />
                   <Button Action="NativeSettings.ResumeTask" Content="Resume" />
                   <Button Action="NativeSettings.CancelTask" Content="Cancel task" AccentRole="Negative" />
@@ -967,10 +976,10 @@
 
               <Container id="home-settings-native-learnme-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Learn Me" FontSize="16" FontRole="SectionTitle" />
-                <Input id="home-settings-learnme-select" Type="Select" AccessibleName="Learn Me record" ItemsSource="{Binding NativeLearnMeLabels}" SelectedIndex="{Binding NativeLearnMeIndex, Mode=TwoWay, type=int}" />
+                <Input id="home-settings-learnme-select" Type="Select" AccessibleName="Learn Me record" ItemsSource="{Binding NativeLearnMeLabels}" SelectedIndex="{Binding NativeLearnMeIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeLearnMe, fallback=false}" />
                 <Text id="home-settings-learnme-details" Text="{Binding NativeLearnMeDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Input id="home-settings-learnme-correction" Type="Text" AccessibleName="Correction" PlaceholderText="Enter corrected information" />
-                <Container Type="Wrap" CellGap="8">
+                <Input id="home-settings-learnme-correction" Type="Text" AccessibleName="Correction" PlaceholderText="Enter corrected information" IsVisible="{Binding HasNativeLearnMe, fallback=false}" />
+                <Container id="home-settings-learnme-actions" Type="Wrap" CellGap="8" IsVisible="{Binding HasNativeLearnMe, fallback=false}">
                   <Button Action="NativeSettings.SaveCorrection" Content="Save correction" AccentRole="Primary" />
                   <Button Action="NativeSettings.PinLearnMe" Content="Pin / unpin" />
                   <Button Action="NativeSettings.RejectLearnMe" Content="Reject inference" />
@@ -980,9 +989,9 @@
 
               <Container id="home-settings-native-apibank-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="API Bank" FontSize="16" FontRole="SectionTitle" />
-                <Input id="home-settings-apibank-select" Type="Select" AccessibleName="API Bank record" ItemsSource="{Binding NativeApiBankLabels}" SelectedIndex="{Binding NativeApiBankIndex, Mode=TwoWay, type=int}" />
+                <Input id="home-settings-apibank-select" Type="Select" AccessibleName="API Bank record" ItemsSource="{Binding NativeApiBankLabels}" SelectedIndex="{Binding NativeApiBankIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeApiBank, fallback=false}" />
                 <Text id="home-settings-apibank-details" Text="{Binding NativeApiBankDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Container Type="Horizontal Stack" CellGap="8">
+                <Container id="home-settings-apibank-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeApiBank, fallback=false}">
                   <Button Action="NativeSettings.PinApi" Content="Pin / unpin" />
                   <Button Action="NativeSettings.RemoveApi" Content="Remove API record" AccentRole="Negative" />
                 </Container>
@@ -999,31 +1008,33 @@
                   <Text Text="Private repository" FontWeight="650" VerticalAlignment="Center" />
                   <Input Column="1" Type="Switch" AccessibleName="Private repository" Checked="{Binding NativeExtPrivate, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Container>
-                <Input id="home-settings-ext-connected-account" Type="Text" AccessibleName="Connected GitHub account reference" PlaceholderText="Connected GitHub account reference (optional)" />
+                <Input id="home-settings-ext-connected-account" Type="Text" AccessibleName="Connected GitHub account reference" PlaceholderText="Connected GitHub account reference (optional)" IsVisible="{Binding NativeExtPrivate, fallback=false}" />
                 <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
                   <Text Text="Update mode" FontWeight="650" VerticalAlignment="Center" />
                   <Input id="home-settings-ext-update-mode" Column="1" Type="Select" AccessibleName="Update mode" ItemsSource="{Binding NativeExtUpdateModeLabels}" SelectedIndex="{Binding NativeExtUpdateModeIndex, Mode=TwoWay, type=int}" />
                 </Container>
                 <Button id="home-settings-ext-add-btn" Action="NativeSettings.ExtAddSource" Content="Add GitHub repository" AccentRole="Primary" HorizontalAlignment="Left" />
-                <Input id="home-settings-ext-source-select" Type="Select" AccessibleName="Configured source" ItemsSource="{Binding NativeExtSourceLabels}" SelectedIndex="{Binding NativeExtSourceIndex, Mode=TwoWay, type=int}" />
-                <Container Type="Horizontal Stack" CellGap="8">
-                  <Button Action="NativeSettings.ExtRefreshSource" Content="Refresh selected source" />
-                  <Button Action="NativeSettings.ExtRemoveSource" Content="Remove selected source" AccentRole="Negative" />
+                <Container id="home-settings-ext-source-manage" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasNativeExtSources, fallback=false}">
+                  <Input id="home-settings-ext-source-select" Type="Select" AccessibleName="Configured source" ItemsSource="{Binding NativeExtSourceLabels}" SelectedIndex="{Binding NativeExtSourceIndex, Mode=TwoWay, type=int}" />
+                  <Container Type="Horizontal Stack" CellGap="8">
+                    <Button Action="NativeSettings.ExtRefreshSource" Content="Refresh selected source" />
+                    <Button Action="NativeSettings.ExtRemoveSource" Content="Remove selected source" AccentRole="Negative" />
+                  </Container>
                 </Container>
               </Container>
 
               <Container id="home-settings-native-ext-available" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text id="home-settings-ext-available-heading" Text="{Binding NativeExtAvailableHeading}" FontSize="16" FontRole="SectionTitle" />
-                <Input id="home-settings-ext-available-select" Type="Select" AccessibleName="Available package" ItemsSource="{Binding NativeExtAvailableLabels}" SelectedIndex="{Binding NativeExtAvailableIndex, Mode=TwoWay, type=int}" />
+                <Input id="home-settings-ext-available-select" Type="Select" AccessibleName="Available package" ItemsSource="{Binding NativeExtAvailableLabels}" SelectedIndex="{Binding NativeExtAvailableIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeExtAvailable, fallback=false}" />
                 <Text id="home-settings-ext-available-details" Text="{Binding NativeExtAvailableDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Button id="home-settings-ext-install-btn" Action="NativeSettings.ExtInstall" Content="{Binding NativeExtInstallLabel}" AccentRole="Primary" HorizontalAlignment="Left" />
+                <Button id="home-settings-ext-install-btn" Action="NativeSettings.ExtInstall" Content="{Binding NativeExtInstallLabel}" AccentRole="Primary" HorizontalAlignment="Left" IsVisible="{Binding HasNativeExtAvailable, fallback=false}" />
               </Container>
 
               <Container id="home-settings-native-ext-installed" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text id="home-settings-ext-installed-heading" Text="{Binding NativeExtInstalledHeading}" FontSize="16" FontRole="SectionTitle" />
-                <Input id="home-settings-ext-installed-select" Type="Select" AccessibleName="Installed package" ItemsSource="{Binding NativeExtInstalledLabels}" SelectedIndex="{Binding NativeExtInstalledIndex, Mode=TwoWay, type=int}" />
+                <Input id="home-settings-ext-installed-select" Type="Select" AccessibleName="Installed package" ItemsSource="{Binding NativeExtInstalledLabels}" SelectedIndex="{Binding NativeExtInstalledIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeExtInstalled, fallback=false}" />
                 <Text id="home-settings-ext-installed-details" Text="{Binding NativeExtInstalledDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                <Container Type="Horizontal Stack" CellGap="8">
+                <Container id="home-settings-ext-installed-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeExtInstalled, fallback=false}">
                   <Button Action="NativeSettings.ExtToggle" Content="{Binding NativeExtToggleLabel}" />
                   <Button Action="NativeSettings.ExtUninstall" Content="{Binding NativeExtUninstallLabel}" AccentRole="Negative" />
                 </Container>

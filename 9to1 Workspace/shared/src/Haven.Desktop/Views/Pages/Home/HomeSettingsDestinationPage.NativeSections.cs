@@ -434,10 +434,13 @@ internal sealed partial class HomeSettingsDestinationPage
             $"API Bank: {FormatSizeBytes(storage.ApiBankBytes)} of {FormatSizeBytes(storage.ApiBankLimitBytes)} · {storage.ApiBankCount} records ({storage.ApiBankPinnedCount} pinned).");
 
         _bindings.Set("NativeLearningTaskLabels", _learningTasks.Select(t => $"{t.Title} · {t.Status}").ToArray());
+        _bindings.Set("HasNativeLearningTasks", _learningTasks.Count > 0);
         _bindings.Set("NativeLearningTaskIndex", _learningTasks.Count > 0 ? Math.Clamp(ReadInt("NativeLearningTaskIndex"), 0, _learningTasks.Count - 1) : -1);
         _bindings.Set("NativeLearnMeLabels", _learnMeRecords.Select(r => $"{r.Title} · {r.Status}").ToArray());
+        _bindings.Set("HasNativeLearnMe", _learnMeRecords.Count > 0);
         _bindings.Set("NativeLearnMeIndex", _learnMeRecords.Count > 0 ? Math.Clamp(ReadInt("NativeLearnMeIndex"), 0, _learnMeRecords.Count - 1) : -1);
         _bindings.Set("NativeApiBankLabels", _apiBankRecords.Select(r => $"{r.Application} · {r.ApiName} {r.Version}").ToArray());
+        _bindings.Set("HasNativeApiBank", _apiBankRecords.Count > 0);
         _bindings.Set("NativeApiBankIndex", _apiBankRecords.Count > 0 ? Math.Clamp(ReadInt("NativeApiBankIndex"), 0, _apiBankRecords.Count - 1) : -1);
 
         UpdateSelectedLearningTask();
@@ -586,10 +589,13 @@ internal sealed partial class HomeSettingsDestinationPage
         _extVisibleInstalled = _extInstalled.Where(p => MatchesCurrentExtensionScope(p.Manifest.PackageType)).ToArray();
 
         _bindings.Set("NativeExtSourceLabels", _extSources.Select(s => $"{s.DisplayName} · {s.UpdateMode}").ToArray());
+        _bindings.Set("HasNativeExtSources", _extSources.Count > 0);
         _bindings.Set("NativeExtSourceIndex", _extSources.Count > 0 ? Math.Clamp(ReadInt("NativeExtSourceIndex"), 0, _extSources.Count - 1) : -1);
         _bindings.Set("NativeExtAvailableLabels", _extVisibleAvailable.Select(p => $"{p.Manifest.DisplayName} · {p.Manifest.Version} · {p.State}").ToArray());
+        _bindings.Set("HasNativeExtAvailable", _extVisibleAvailable.Count > 0);
         _bindings.Set("NativeExtAvailableIndex", _extVisibleAvailable.Count > 0 ? Math.Clamp(ReadInt("NativeExtAvailableIndex"), 0, _extVisibleAvailable.Count - 1) : -1);
         _bindings.Set("NativeExtInstalledLabels", _extVisibleInstalled.Select(p => $"{p.Manifest.DisplayName} · {p.Manifest.Version}").ToArray());
+        _bindings.Set("HasNativeExtInstalled", _extVisibleInstalled.Count > 0);
         _bindings.Set("NativeExtInstalledIndex", _extVisibleInstalled.Count > 0 ? Math.Clamp(ReadInt("NativeExtInstalledIndex"), 0, _extVisibleInstalled.Count - 1) : -1);
         _bindings.Set("NativeExtStatus", $"{_extSources.Count} source(s), {_extVisibleAvailable.Count} available, {_extVisibleInstalled.Count} installed package(s).");
         UpdateSelectedAvailableExtension();

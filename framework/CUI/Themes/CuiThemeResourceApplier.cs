@@ -650,8 +650,10 @@ public static class CuiThemeResourceApplier
         palette.Theme switch
         {
             // Keep interactive fields and dropdowns visually distinct from the
-            // Professional workspace background (palette.TideColour).
-            CuiTheme.Professional => palette.Panel2,
+            // Professional workspace background without looking heavy in Light mode.
+            CuiTheme.Professional => Luminance(palette.Panel) >= 0.35
+                ? Blend(Colors.White, palette.Panel2, .42)
+                : palette.Panel2,
             CuiTheme.Glow => palette.Panel3,
             _ => palette.Button
         };

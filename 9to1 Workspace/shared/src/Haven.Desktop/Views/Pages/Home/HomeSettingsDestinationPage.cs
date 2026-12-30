@@ -878,14 +878,14 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsDetailRows", stackDetails ? "Auto Auto" : "Auto");
         _bindings.Set("SettingsDetailRow", stackDetails ? 1 : 0);
         _bindings.Set("SettingsDetailColumn", stackDetails ? 0 : 1);
-        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "28 28 36 48");
-        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 20 14 68" : "28 28 36 72");
+        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "28 18 36 48");
+        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 16 14 68" : "28 18 36 72");
         _bindings.Set("SideColumns", width < 620 ? "1fr" : "246 1fr");
         _bindings.Set("SideRows", width < 620 ? "Auto Auto" : "Auto");
         _bindings.Set("SideToolsColumn", width < 620 ? 0 : 1);
         _bindings.Set("SideToolsRow", width < 620 ? 1 : 0);
         _bindings.Set("SidePreviewHeight", width < 620 ? 290d : Math.Clamp(logicalHeight - 310, 320d, 580d));
-        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "28 28 36 48");
+        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 14 14 24" : "28 18 36 48");
         _bindings.Set("FontsShowPreview", width >= 856 || narrow && width >= 590);
         _bindings.Set("FontsRoleColumns", width >= 856 || narrow && width >= 590 ? "120 1fr 196" : "86 0 1fr");
         _bindings.Set("FontsWide", width >= 516);
@@ -966,17 +966,26 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             if (expanded) rows.AddRange(sections);
         }
         _categoryRows = rows.ToArray();
-        _bindings.Set("SettingsDirectoryRows", _categoryRows.Select(row => new Dictionary<string, object?>
+        _bindings.Set("SettingsDirectoryRows", _categoryRows.Select((row, index) =>
         {
-            ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
-            ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
-            ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
-            ["Height"] = row.Parent is null ? 44d : 40d,
-            ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
-            ["Padding"] = row.Parent is null ? "10 7" : row.Icon is null ? "28 5 10 5" : "10 5",
-            ["Radius"] = 9d,
-            ["Weight"] = row.Parent is null ? 750 : row.Selected ? 700 : 600,
-            ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
+            var isTreeChild = row.Parent is not null && row.Icon is null;
+            var nextIsSameParent = isTreeChild && index + 1 < _categoryRows.Length &&
+                _categoryRows[index + 1].Parent == row.Parent && _categoryRows[index + 1].Icon is null;
+            return new Dictionary<string, object?>
+            {
+                ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
+                ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
+                ["IsTreeChild"] = isTreeChild,
+                ["HasTreeContinue"] = isTreeChild && nextIsSameParent,
+                ["IsTreeLast"] = isTreeChild && !nextIsSameParent,
+                ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
+                ["Height"] = row.Parent is null ? 44d : 38d,
+                ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
+                ["Padding"] = row.Parent is null ? "10 7" : row.Icon is null ? "34 5 10 5" : "10 5",
+                ["Radius"] = 9d,
+                ["Weight"] = row.Parent is null ? 750 : row.Selected ? 700 : 600,
+                ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
+            };
         }).ToArray());
         _bindings.Set("SettingsHasQuery", _query.Length != 0);
         _bindings.Set("SettingsNoMatches", rows.Count == 0);

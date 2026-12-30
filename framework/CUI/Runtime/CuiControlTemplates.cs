@@ -198,6 +198,7 @@ public static class CuiControlTemplates
             label.Padding = default;
             label.MaxLines = 1;
             label.TextTrimming = TextTrimming.CharacterEllipsis;
+            label.FontWeight = FontWeight.SemiBold;
             var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
             Bind(row, Control.MarginProperty, owner, "Padding");
             var check = SelectionMark();
@@ -745,7 +746,7 @@ public static class CuiControlTemplates
     private static Control Select(ComboBox owner, INameScope scope)
     {
         var row = new Grid { ColumnDefinitions = new("*,Auto") };
-        var selected = Name(new CommandPresenter { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 },
+        var selected = Name(new CommandPresenter { TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, FontWeight = FontWeight.SemiBold },
             "PART_CuiSelectionDisplay", scope);
         Bind(selected, ContentPresenter.ContentProperty, owner, "SelectionBoxItem");
         Bind(selected, ContentPresenter.ContentTemplateProperty, owner, "SelectionBoxItemTemplate");
@@ -753,7 +754,7 @@ public static class CuiControlTemplates
         // counted the inset a second time during ContentPresenter layout.
         Bind(selected, ContentPresenter.PaddingProperty, owner, "Padding");
         row.Children.Add(selected);
-        var placeholder=Name(new TextBlock(), "PART_CuiSelectionPlaceholder", scope);Bind(placeholder,TextBlock.TextProperty,owner,"PlaceholderText");
+        var placeholder=Name(new TextBlock { FontWeight = FontWeight.SemiBold }, "PART_CuiSelectionPlaceholder", scope);Bind(placeholder,TextBlock.TextProperty,owner,"PlaceholderText");
         Resource(placeholder,TextBlock.ForegroundProperty,"CuiTextSoftBrush");Bind(placeholder,Control.MarginProperty,owner,"Padding");row.Children.Add(placeholder);
         var editable=Name(new TextBox(),"PART_EditableTextBox",scope);Bind(editable,TextBox.TextProperty,owner,"Text",true);
         Bind(editable,TextBox.PlaceholderTextProperty,owner,"PlaceholderText");row.Children.Add(editable);

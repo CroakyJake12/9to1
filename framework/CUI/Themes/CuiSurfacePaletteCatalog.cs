@@ -399,11 +399,11 @@ public static class CuiSurfacePaletteCatalog
         // surround and a separate control tone. Reflect a small amount of
         // the resolved user accent once when this palette is constructed.
         Color Surface(string value, double mix) => Blend(Color.Parse(value), accent, mix);
-        var background = Surface(dark ? deep ? "#111111" : "#1B1B1B" : white ? "#FFFFFF" : "#FDFDFC", .007);
-        var panel = Surface(dark ? deep ? "#1A1A1A" : "#232323" : white ? "#F7F7F7" : "#F1F1EF", .014);
-        var panel2 = Surface(dark ? deep ? "#242424" : "#2C2C2C" : white ? "#EDEDED" : "#E9E9E7", .018);
+        var background = Surface(dark ? deep ? "#111111" : "#1B1B1B" : white ? "#FFFFFF" : "#F3F4F6", .007);
+        var panel = Surface(dark ? deep ? "#1A1A1A" : "#232323" : white ? "#F2F3F6" : "#FFFFFF", dark ? .014 : .005);
+        var panel2 = Surface(dark ? deep ? "#242424" : "#2C2C2C" : white ? "#E8EAF0" : "#E7E9EF", .016);
         var text = Color.Parse(dark ? deep ? "#F0F0F0" : "#E2E2E2" : "#1C1C1C");
-        var muted = Color.Parse(dark ? "#B0B0B0" : "#5D5D60");
+        var muted = Color.Parse(dark ? "#B0B0B0" : "#55575C");
         return palette with
         {
             TideBase = background, TideColour = background,
@@ -413,9 +413,9 @@ public static class CuiSurfacePaletteCatalog
             Text = text, TextSoft = muted, Muted = muted,
             Muted2 = Color.Parse(dark ? "#A2A2A2" : "#646464"),
             Panel = panel, Panel2 = panel2, Panel3 = background,
-            PanelHover = Surface(dark ? deep ? "#303030" : "#3A3A3A" : "#E4E4E3", .026),
-            Line = Color.Parse(dark ? deep ? "#292929" : "#373737" : "#DFDFDC"),
-            LineStrong = Color.Parse(dark ? "#626262" : "#A5A5A2"),
+            PanelHover = Surface(dark ? deep ? "#303030" : "#3A3A3A" : "#E2E4EC", .026),
+            Line = Color.Parse(dark ? deep ? "#292929" : "#373737" : "#D6DAE2"),
+            LineStrong = Color.Parse(dark ? "#626262" : "#9CA2AE"),
             Button = panel2, ButtonHover = Surface(dark ? "#3B3B3B" : "#E2E2E1", .024),
             ButtonPressed = Surface(dark ? "#424242" : "#DCDCD9", .04),
             Focus = CuiContrast.EnsureForegroundContrast(accent, panel, 3), AccentBorder = accent
