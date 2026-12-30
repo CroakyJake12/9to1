@@ -15,6 +15,8 @@ public sealed partial class SpacesHomePage
         // Only these bindings depend on the intermediate width. Never refresh
         // conversation rows, issue navigation or persist intermediate states.
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.layoutColumns"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.sidebarInnerColumns"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.sidebarPanelVisible"));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.sidebarOpacity"));
         if (!_sidebarMotion.IsMoving)
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("spaces.sidebarExpanded"));
@@ -25,17 +27,41 @@ public sealed partial class SpacesHomePage
     private bool _sidebarAutoCollapsed;
     private bool _sidebarResizePending;
 
+    private (int RailWidth, int SidebarWidth) ResponsiveSidebarTracks()
+    {
+        var state = _controller.State;
+        var railWidth = state.SelectorPresentation == HavenOS.Apps.Spaces.SpacesSelectorPresentation.Sidebar ? 60 : 0;
+        var width = _sidebarViewportWidth < 1000 ? 210 : 236;
+        var sidebarWidth = state.IsManaging || WorkspaceOwnsContextualNavigation ? 0 :
+            _sidebarMotion.IsMoving ? (int)Math.Round(width * _sidebarMotion.Fraction) :
+            state.SidebarCollapsed ? 0 : width;
+        return (railWidth, sidebarWidth);
+    }
+
     private string ResponsiveSidebarColumns
     {
         get
         {
-            var state = _controller.State;
-            var railWidth = state.SelectorPresentation == HavenOS.Apps.Spaces.SpacesSelectorPresentation.Sidebar ? 60 : 0;
-            var width = _sidebarViewportWidth < 1000 ? 210 : 232;
-            var sidebarWidth = state.IsManaging || WorkspaceOwnsContextualNavigation ? 0 :
-                _sidebarMotion.IsMoving ? (int)Math.Round(width * _sidebarMotion.Fraction) :
-                state.SidebarCollapsed ? 0 : width;
+            var (railWidth, sidebarWidth) = ResponsiveSidebarTracks();
             return $"{railWidth} {sidebarWidth} 1fr";
+        }
+    }
+
+    private string ResponsiveSidebarInnerColumns
+    {
+        get
+        {
+            var (railWidth, sidebarWidth) = ResponsiveSidebarTracks();
+            return $"{railWidth} {sidebarWidth}";
+        }
+    }
+
+    private bool ResponsiveSidebarPanelVisible
+    {
+        get
+        {
+            var (railWidth, sidebarWidth) = ResponsiveSidebarTracks();
+            return railWidth > 0 || sidebarWidth > 0;
         }
     }
 

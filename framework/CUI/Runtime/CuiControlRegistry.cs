@@ -104,7 +104,7 @@ public sealed class CuiControlRegistry
         // Toolbar and Separator are the constructs the donor command surfaces need: the Stage A mirrors
         // measured 7,401 toolbar-with-overflow and 1,626 separator constructs that CUI could only
         // approximate as plain stacks or empty containers.
-        "container" => new[] { "Grid", "Vertical Stack", "Horizontal Stack", "Absolute", "Canvas", "Overlay", "Overlay Float", "Wrap", "Floating", "Menu", "Context Menu", "Toolbar", "Separator", "Ribbon Group" },
+        "container" => new[] { "Grid", "Vertical Stack", "Horizontal Stack", "Absolute", "Canvas", "Overlay", "Overlay Float", "Wrap", "Floating", "Menu", "Context Menu", "Toolbar", "Separator", "Ribbon Group", "Sidebar", "Sidebar Stack", "SpacesSidebar", "Spaces Sidebar", "spaces_sidebar" },
         "input" => new[] { "Text", "Short", "Long", "Number", "Checkbox", "Radio", "Switch", "Slider", "Select", "List", "Resize", "Progress" },
         "button" => new[] { "Action", "Menu Item", "Disclosure" },
         _ => Array.Empty<string>()
@@ -292,6 +292,9 @@ public sealed class CuiControlRegistry
         return type.ToLowerInvariant() switch
         {
             "grid" or "vertical stack" or "horizontal stack" or "absolute" or "canvas" or "overlay" or "overlay float" or "wrap" or "floating" or "toolbar" or "separator" or "ribbon group" => new CuiContainerControl(type),
+            "sidebar" => new CuiSidebarControl("Grid"),
+            "sidebar stack" => new CuiSidebarControl("Vertical Stack"),
+            "spacessidebar" or "spaces sidebar" or "spaces_sidebar" => new CuiSpacesSidebarControl(),
             "menu" => new CuiMenu(),
             "context menu" => CreateContextMenu(),
             _ => UnknownContainerType(type, out error),

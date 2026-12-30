@@ -326,26 +326,28 @@ public static class CuiSurfacePaletteCatalog
         {
             CuiTheme.Bubble when !isDark => FinishPreset(palette with
             {
-                TideBase = Color.Parse("#DFEBF0"), TideColour = Blend(Color.Parse("#DFEBF0"), palette.Accent, .04),
-                Panel = Color.Parse("#E6EDF6FB"), Panel2 = Color.Parse("#F0F6F4E9"), Panel3 = Color.Parse("#F2F7FA"),
-                PanelHover = Blend(Color.Parse("#F6F4E9"), palette.Accent, .08),
-                Text = Color.Parse("#172332"), TextSoft = Color.Parse("#4F6077"), Muted = Color.Parse("#4F6077"),
-                Muted2 = Color.Parse("#4F6077"), Line = Color.Parse("#66FFFFFF"), LineStrong = Color.Parse("#8698A5"),
-                Button = Color.Parse("#F0F6F4E9"), ButtonHover = Blend(Color.Parse("#F6F4E9"), palette.Accent, .09),
-                ButtonPressed = Blend(Color.Parse("#F6F4E9"), palette.Accent, .15)
+                // Bubble Light: airy sky-pastel canvas, milky raised cards with specular white rims,
+                // and crisp deep navy ink (matching the Bubble reference).
+                TideBase = Color.Parse("#E2EEF9"), TideColour = Blend(Color.Parse("#EDF5FC"), palette.Accent, .05),
+                Panel = Color.Parse("#E0FFFFFF"), Panel2 = Color.Parse("#EEFFFFFF"), Panel3 = Color.Parse("#F4F9FD"),
+                PanelHover = Blend(Color.Parse("#EEF5FD"), palette.Accent, .08),
+                Text = Color.Parse("#11253D"), TextSoft = Color.Parse("#48607A"), Muted = Color.Parse("#48607A"),
+                Muted2 = Color.Parse("#566E88"), Line = Color.Parse("#CCFFFFFF"), LineStrong = Color.Parse("#88B2CCE8"),
+                Button = Color.Parse("#EAFFFFFF"), ButtonHover = Blend(Color.Parse("#F5FAFF"), palette.Accent, .08),
+                ButtonPressed = Blend(Color.Parse("#DCEBFA"), palette.Accent, .14)
             }),
             CuiTheme.Bubble => FinishPreset(palette with
             {
-                // Final V6 Bubble material table (15460–15461). The dark material
-                // remains independent of the app/action accent, as its light peer does.
-                TideBase = Color.Parse("#2B1D35"), TideColour = Blend(Color.Parse("#2B1D35"), palette.Accent, .07),
-                Panel = Color.Parse("#E84B344F"), Panel2 = Color.Parse("#E8694C6C"), Panel3 = Color.Parse("#22172A"),
-                PanelHover = Blend(Color.Parse("#694C6C"), Colors.White, .06),
-                Text = Color.Parse("#FFF1FD"), TextSoft = Color.Parse("#DAC1DF"),
-                Muted = Color.Parse("#DAC1DF"), Muted2 = Color.Parse("#DAC1DF"),
-                Line = Color.Parse("#26DAC1DF"), LineStrong = Blend(Color.Parse("#4B344F"), Color.Parse("#DAC1DF"), .40),
-                Button = Color.Parse("#694C6C"), ButtonHover = Blend(Color.Parse("#694C6C"), Colors.White, .06),
-                ButtonPressed = Blend(Color.Parse("#694C6C"), Colors.Black, .12)
+                // Bubble Dark: deep twilight-blue gradient canvas, soft translucent raised cards,
+                // luminous pale-blue rims, and crisp light ink.
+                TideBase = Color.Parse("#121B2B"), TideColour = Blend(Color.Parse("#1A2740"), palette.Accent, .08),
+                Panel = Color.Parse("#CC1F2D45"), Panel2 = Color.Parse("#DC283A57"), Panel3 = Color.Parse("#162134"),
+                PanelHover = Blend(Color.Parse("#2B3F5E"), Colors.White, .08),
+                Text = Color.Parse("#F2F7FF"), TextSoft = Color.Parse("#AFC5E0"),
+                Muted = Color.Parse("#AFC5E0"), Muted2 = Color.Parse("#9BB4D4"),
+                Line = Color.Parse("#36B8D6FF"), LineStrong = Color.Parse("#668EB2DF"),
+                Button = Color.Parse("#D8263754"), ButtonHover = Blend(Color.Parse("#30466B"), Colors.White, .07),
+                ButtonPressed = Blend(Color.Parse("#1E2D47"), Colors.Black, .10)
             }),
             CuiTheme.Retro => Retro(palette, appearance),
             CuiTheme.Professional => Professional(palette, appearance),
@@ -355,34 +357,36 @@ public static class CuiSurfacePaletteCatalog
         };
     }
 
-    // The dense chrome uses the reference's ink, technical teal and plum planes.
-    // App content keeps its own layout and authored colour.
+    // Comic: bold high-energy arcade/comic aesthetic (deep saturated indigo + crisp white frames +
+    // electric comic-yellow highlights in Dark; warm sunlit comic paper + bold ink outlines in Light).
     private static CuiPalette Comic(CuiPalette palette, CuiAppearance appearance, bool hasOverride)
     {
         var dark = appearance is CuiAppearance.Dark or CuiAppearance.SuperDark;
         var canvas = Color.Parse(appearance switch
         {
-            CuiAppearance.SuperDark => "#080C18", CuiAppearance.Dark => "#101522",
-            CuiAppearance.SuperBright => "#FFFCF7", _ => "#F7F0E8"
+            CuiAppearance.SuperDark => "#140D33", CuiAppearance.Dark => "#231759",
+            CuiAppearance.SuperBright => "#FFFDF5", _ => "#FFF4DA"
         });
-        var teal = Color.Parse(dark ? "#172D40" : "#DAF0EE");
-        var plum = Color.Parse(dark ? "#33203D" : "#F2DEEF");
-        var basePanel = Color.Parse(dark ? "#1A2134" : "#FFF9F2");
-        var text = Color.Parse(dark ? "#F2F4FA" : "#15182A");
-        var muted = Color.Parse(dark ? "#B0BDCE" : "#4E556C");
-        var outline = Color.Parse(dark ? "#66758F" : "#746779");
-        var secondary = hasOverride ? palette.AccentSecondary : Color.Parse(dark ? "#7CE5E7" : "#125960");
+        var accentWash = Color.Parse(dark ? "#362385" : "#FFE2A3");
+        var raised = Color.Parse(dark ? "#432E99" : "#FFF0C4");
+        var basePanel = Color.Parse(dark ? "#312174" : "#FFFFFF");
+        var text = Color.Parse(dark ? "#FFFFFF" : "#11131D");
+        var muted = Color.Parse(dark ? "#D6CFFF" : "#3E435A");
+        var outline = Color.Parse(dark ? "#88FFFFFF" : "#FF151828");
+        var outlineStrong = Color.Parse(dark ? "#E8FFFFFF" : "#FF0B0D18");
+        var secondary = hasOverride ? palette.AccentSecondary : Color.Parse(dark ? "#F5FF26" : "#1B56E8");
         var focus = CuiContrast.EnsureForegroundContrast(secondary, basePanel, 3);
         return FinishPreset(palette with
         {
-            TideBase = canvas, TideColour = Blend(canvas, teal, .28),
-            Panel = basePanel, Panel2 = plum, Panel3 = teal, PanelHover = Blend(basePanel, teal, .72),
+            TideBase = canvas, TideColour = Blend(canvas, accentWash, .55),
+            Panel = basePanel, Panel2 = raised, Panel3 = accentWash, PanelHover = Blend(basePanel, raised, .75),
             Text = text, TextSoft = muted, Muted = muted, Muted2 = muted,
-            Line = outline, LineStrong = CuiContrast.EnsureForegroundContrast(outline, basePanel, 3),
-            Button = basePanel, ButtonHover = Blend(basePanel, teal, .8), ButtonPressed = Blend(basePanel, plum, .8),
-            AccentSecondary = secondary, AccentSoft = Blend(plum, palette.Accent, hasOverride ? .18 : .05),
-            Attention = Color.Parse(dark ? "#52361E" : "#FFE5BC"),
-            AttentionBorder = Color.Parse(dark ? "#F4B767" : "#87521A")
+            Line = outline, LineStrong = outlineStrong,
+            Button = raised, ButtonHover = Blend(raised, palette.Accent, dark ? .24 : .28),
+            ButtonPressed = Blend(raised, palette.Accent, dark ? .36 : .42),
+            AccentSecondary = secondary, AccentSoft = Blend(raised, palette.Accent, hasOverride ? .24 : .16),
+            Attention = Color.Parse(dark ? "#543B14" : "#FFE59E"),
+            AttentionBorder = Color.Parse(dark ? "#FFE066" : "#151828")
         }) with { Focus = focus };
     }
 
@@ -399,11 +403,11 @@ public static class CuiSurfacePaletteCatalog
         // surround and a separate control tone. Reflect a small amount of
         // the resolved user accent once when this palette is constructed.
         Color Surface(string value, double mix) => Blend(Color.Parse(value), accent, mix);
-        var background = Surface(dark ? deep ? "#111111" : "#1B1B1B" : white ? "#FFFFFF" : "#FDFDFC", .007);
-        var panel = Surface(dark ? deep ? "#1A1A1A" : "#232323" : white ? "#F7F7F7" : "#F1F1EF", .014);
-        var panel2 = Surface(dark ? deep ? "#242424" : "#2C2C2C" : white ? "#EDEDED" : "#E9E9E7", .018);
+        var background = Surface(dark ? deep ? "#111111" : "#1B1B1B" : white ? "#FFFFFF" : "#F3F4F6", .007);
+        var panel = Surface(dark ? deep ? "#1A1A1A" : "#232323" : white ? "#F2F3F6" : "#FFFFFF", dark ? .014 : .005);
+        var panel2 = Surface(dark ? deep ? "#242424" : "#2C2C2C" : white ? "#E8EAF0" : "#E7E9EF", .016);
         var text = Color.Parse(dark ? deep ? "#F0F0F0" : "#E2E2E2" : "#1C1C1C");
-        var muted = Color.Parse(dark ? "#B0B0B0" : "#5D5D60");
+        var muted = Color.Parse(dark ? "#B0B0B0" : "#55575C");
         return palette with
         {
             TideBase = background, TideColour = background,
@@ -413,9 +417,11 @@ public static class CuiSurfacePaletteCatalog
             Text = text, TextSoft = muted, Muted = muted,
             Muted2 = Color.Parse(dark ? "#A2A2A2" : "#646464"),
             Panel = panel, Panel2 = panel2, Panel3 = background,
-            PanelHover = Surface(dark ? deep ? "#303030" : "#3A3A3A" : "#E4E4E3", .026),
-            Line = Color.Parse(dark ? deep ? "#292929" : "#373737" : "#DFDFDC"),
-            LineStrong = Color.Parse(dark ? "#626262" : "#A5A5A2"),
+            PanelHover = Surface(dark ? deep ? "#303030" : "#3A3A3A" : "#E2E4EC", .026),
+            Line = dark
+                ? Color.FromArgb(deep ? (byte)0x55 : (byte)0x66, 0x80, 0x84, 0x90)
+                : Color.FromArgb(0x66, 0x94, 0x9C, 0xAA),
+            LineStrong = Color.Parse(dark ? "#626262" : "#9CA2AE"),
             Button = panel2, ButtonHover = Surface(dark ? "#3B3B3B" : "#E2E2E1", .024),
             ButtonPressed = Surface(dark ? "#424242" : "#DCDCD9", .04),
             Focus = CuiContrast.EnsureForegroundContrast(accent, panel, 3), AccentBorder = accent
@@ -433,6 +439,38 @@ public static class CuiSurfacePaletteCatalog
             new HslColor(alpha, hue.H, hue.S * saturation, level).ToRgb();
         // Brightness extremes must actually shift the stage: SuperBright
         // lightens and SuperDark deepens the canvas (panels composite over it).
+        if (frosted)
+        {
+            // Frosted Glass: pastel-aurora milk glass in Light (Chats reference),
+            // warm atmospheric smoked glass with crisp specular rims in Dark (Hi Robbie reference).
+            var frostedCanvas = light
+                ? appearance == CuiAppearance.SuperBright ? Color.Parse("#FAF7FC") : Blend(Color.Parse("#F3ECFA"), accent, .04)
+                : appearance == CuiAppearance.SuperDark ? Color.Parse("#14100F") : Blend(Color.Parse("#1F1815"), accent, .06);
+            var frostedAmbient = light
+                ? Blend(Color.Parse("#F8EEE7"), accent, .06)
+                : Blend(Color.Parse("#3A2920"), accent, .14);
+            var frostedPanel = light ? Color.FromArgb(0xB4, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF);
+            var frostedRaised = light ? Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x3C, 0xFF, 0xFF, 0xFF);
+            var frostedInset = light ? Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF);
+            var frostedText = light ? Color.Parse("#161522") : Color.Parse("#FFFFFF");
+            var frostedMuted = light ? Color.Parse("#59556E") : Color.Parse("#D6CEC9");
+            var frostedLine = light ? Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF);
+            var frostedLineStrong = light ? Color.FromArgb(0x74, 0x8F, 0x86, 0xA8) : Color.FromArgb(0x5E, 0xFF, 0xFF, 0xFF);
+            var frostedComposited = Blend(frostedCanvas, Color.FromRgb(frostedPanel.R, frostedPanel.G, frostedPanel.B), frostedPanel.A / 255d);
+            return FinishPreset(palette with
+            {
+                TideBase = frostedCanvas, TideColour = frostedAmbient,
+                Panel = frostedPanel, Panel2 = frostedRaised, Panel3 = frostedInset,
+                PanelHover = light ? Color.FromArgb(0xE8, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x4A, 0xFF, 0xFF, 0xFF),
+                Text = frostedText, TextSoft = frostedMuted, Muted = frostedMuted, Muted2 = frostedMuted,
+                Line = frostedLine, LineStrong = frostedLineStrong,
+                Button = frostedRaised,
+                ButtonHover = light ? Color.FromArgb(0xF2, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF),
+                ButtonPressed = light ? Color.FromArgb(0xCC, 0xF0, 0xEB, 0xFA) : Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF),
+                AccentSoft = Blend(frostedComposited, accent, light ? .18 : .28),
+                Focus = CuiContrast.EnsureForegroundContrast(accent, frostedComposited, 3)
+            });
+        }
         var canvasLevel = appearance switch
         {
             CuiAppearance.SuperBright => frosted ? .975 : .96,

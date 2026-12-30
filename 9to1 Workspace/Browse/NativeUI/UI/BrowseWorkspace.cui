@@ -48,8 +48,8 @@
     <Action name="JoinContextGroup" command="9to1.Browse.JoinContextGroup" parameter="{Binding group.Target}" />
   </Actions>
   <Page id="BrowseRoot" AccessibleName="9to1 Haven browser" OwnsBackdrop="True">
-    <Container id="BrowseLayout" Type="Grid" RowSizes="Auto Auto 1fr" ColumnSizes="1fr" CellGap="0" Background="{Resource CuiWorkspaceBrush}">
-      <Container id="BrowseTabStrip" Type="Overlay" Column="0" MinHeight="{Binding Browse.TabStripMinimumHeight}" Background="{Resource CuiChromeMaterial}" AccessibleName="Open tabs" AccessibleDescription="Drag a tab to swap at either outer edge, split on either inner edge or either side of the page, or group in the center. Invalid privacy, profile, or pinned boundaries are refused. Keyboard move controls are also available in More tools.">
+    <Container id="BrowseLayout" Type="Grid" RowSizes="Auto Auto 1fr" ColumnSizes="1fr" CellGap="0" Background="{Resource CuiWorkspaceMaterial}">
+      <Container id="BrowseTabStrip" Type="Overlay" Column="0" MinHeight="{Binding Browse.TabStripMinimumHeight}" Background="{Resource CuiChromeOverlayMaterial}" AccessibleName="Open tabs" AccessibleDescription="Drag a tab to swap at either outer edge, split on either inner edge or either side of the page, or group in the center. Invalid privacy, profile, or pinned boundaries are refused. Keyboard move controls are also available in More tools.">
         <Container Type="Grid" ColumnSizes="Auto 1fr Auto" VerticalAlignment="Center" Padding="{Binding Browse.TabStripPadding}">
         <Container id="BrowseTabCluster" Type="Grid" ColumnSizes="Auto 1fr 34" MaxWidth="{Binding Browse.TabClusterMaximumWidth}" HorizontalAlignment="Left" VerticalAlignment="Center">
           <If Condition="{Binding Haven.HostMarkVisible}">
@@ -122,7 +122,7 @@
           </Container>
         </Container>
       </Container>
-      <Container id="BrowseNavigationBar" Type="Overlay" Row="1" Column="0" MinHeight="{Binding Browse.NavigationMinimumHeight}" Background="{Resource CuiChromeMaterial}">
+      <Container id="BrowseNavigationBar" Type="Overlay" Row="1" Column="0" MinHeight="{Binding Browse.NavigationMinimumHeight}" Background="{Resource CuiChromeOverlayMaterial}">
         <Container Type="Context Menu" AccessibleName="Navigation toolbar">
           <Button Type="Menu Item" id="BrowseLayoutFromBar" Content="Customise toolbar" IconSource="icon:layout" Action="9to1.Browse.OpenLayout" Interactive="{Binding Can.OpenLayout}" />
         </Container>
@@ -236,7 +236,7 @@
           <Text id="BrowseContextAgentStatus" Text="{Binding Haven.ContextAgentStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Object Type="contextual.agent" id="BrowseContextAgentComposer" MinHeight="180" AccessibleName="Haven contextual agent shared composer" />
         </Container>
-        <Container id="BrowseNativePagePanel" Type="Grid" ColumnSizes="{Binding UtilityColumns}" Background="{Resource CuiShellMaterial}" IsVisible="{Binding IsNativePage}">
+        <Container id="BrowseNativePagePanel" Type="Grid" ColumnSizes="{Binding UtilityColumns}" Background="{Resource CuiPageCanvasBrush}" IsVisible="{Binding IsNativePage}">
           <Container id="BrowseUtilityNavigation" Type="Vertical Stack" Role="navigation" AccessibleName="Haven utilities" Padding="12 4 12 12" CellGap="3" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding UtilityNavigation}">
             <Container id="BrowseUtilityHeader" Type="Grid" ColumnSizes="Auto 1fr" MinHeight="46" Padding="8 0" CellGap="10" Margin="0 0 0 14">
               <Image id="BrowseUtilityMark" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-utility.svg" Width="20" Height="20" VerticalAlignment="Center" />
@@ -271,7 +271,7 @@
               </Container>
             </Button>
           </Container>
-          <Container id="BrowseUtilityContent" Column="1" Type="Overlay" Background="{Resource CuiWorkspaceMaterial}">
+          <Container id="BrowseUtilityContent" Column="1" Type="Overlay" Background="{Resource CuiPageCanvasBrush}">
             <Container id="BrowseUtilityBody" Type="Vertical Stack" CellGap="28" VerticalScrolling="True" HorizontalScrolling="False" MaxWidth="1040" FollowContentWidth="True" Padding="{Binding UtilityPadding}">
               <Text id="BrowseUtilityTitle" Text="{Binding NativeTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
               <Container id="BrowsePrivateNewTabPage" Type="Vertical Stack" CellGap="10" IsVisible="{Binding IsPrivateNewTab}">

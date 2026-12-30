@@ -33,6 +33,10 @@ public partial class CuiContainerControl : CuiMaterialBorder, IDisposable
     private IDisposable? _focusBrushSubscription;
     private IDisposable? _validationBrushSubscription;
     private IDisposable? _focusThicknessSubscription;
+    private bool _surfaceElevationEnabled;
+    private IDisposable? _surfaceShadowSubscription;
+    private IDisposable? _surfaceRimThicknessSubscription;
+    private IDisposable? _surfaceRimBrushSubscription;
     private CuiCompoundFocusScope? _compoundFocusScope;
     private EventHandler<AvaloniaPropertyChangedEventArgs>? _compoundFocusHandler;
     /// <summary>True when this container owns the generic outer compound-focus ring.</summary>
@@ -449,13 +453,35 @@ public partial class CuiContainerControl : CuiMaterialBorder, IDisposable
             foreach (var child in container.AuthoredChildren.OfType<CuiContainerControl>()) InvalidateCoordinates(child);
         }
     }
-    public void Dispose()
+    public void EnableThemeSurfaceElevation()
+    {
+        if (_surfaceElevationEnabled) return;
+        _surfaceElevationEnabled = true;
+        _surfaceShadowSubscription = this.GetResourceObservable("CuiSurfaceShadow").Subscribe(new ValueObserver(value =>
+        {
+            BoxShadow = value is BoxShadows shadow ? shadow : new BoxShadows();
+        }));
+        _surfaceRimThicknessSubscription = this.GetResourceObservable("CuiSurfaceRimThickness").Subscribe(new ValueObserver(value =>
+        {
+            if (value is Thickness rim)
+                CuiPropertyPresentation.Set(this, "BorderThickness", rim, CuiPropertyLevel.Theme, "CUI theme surface rim", -40);
+        }));
+        _surfaceRimBrushSubscription = this.GetResourceObservable("CuiSurfaceRimBrush").Subscribe(new ValueObserver(value =>
+        {
+            if (value is IBrush brush)
+                CuiPropertyPresentation.Set(this, "BorderBrush", brush, CuiPropertyLevel.Theme, "CUI theme surface rim", -40);
+        }));
+    }
+
+    public virtual void Dispose()
     {
         _segment?.Detach();
         if (_compoundFocusHandler is not null) { PropertyChanged -= _compoundFocusHandler; _compoundFocusHandler = null; }
         if (_compoundFocusScope is not null) { _compoundFocusScope.FocusChanged -= OnCompoundFocusChanged; _compoundFocusScope.ValidationChanged -= OnCompoundFocusChanged; _compoundFocusScope.Dispose(); _compoundFocusScope = null; }
         _focusBrushSubscription?.Dispose(); _validationBrushSubscription?.Dispose(); _focusThicknessSubscription?.Dispose();
         _focusBrushSubscription = null; _validationBrushSubscription = null; _focusThicknessSubscription = null;
+        _surfaceShadowSubscription?.Dispose(); _surfaceRimThicknessSubscription?.Dispose(); _surfaceRimBrushSubscription?.Dispose();
+        _surfaceShadowSubscription = null; _surfaceRimThicknessSubscription = null; _surfaceRimBrushSubscription = null;
         _scroll.ScrollChanged -= OnScrollChanged;
         _horizontalOverflowControls?.Dispose(); _horizontalOverflowControls = null;
         _scrollBarScaleSubscription?.Dispose(); _scrollBarScaleSubscription = null;

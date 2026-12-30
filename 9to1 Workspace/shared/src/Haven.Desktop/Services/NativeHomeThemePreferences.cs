@@ -405,10 +405,12 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                     tile = palette.Panel2;
                     break;
                 case CuiTheme.FrostedGlass:
-                    background = PreviewGradient(palette.TideBase, palette.TideColour, panel);
+                    background = (IBrush)resources["CuiWorkspaceMaterial"]!;
+                    tile = PreviewSurface(palette.TideBase, palette.Panel);
                     break;
                 case CuiTheme.Bubble:
-                    background = PreviewGradient(panel, PreviewSurface(palette.TideBase, palette.Panel), palette.TideBase);
+                    background = (IBrush)resources["CuiWorkspaceMaterial"]!;
+                    tile = PreviewSurface(palette.TideBase, palette.Panel2);
                     break;
                 case CuiTheme.Metallic:
                     background = PreviewGradient(palette.Line, palette.LineStrong, panel);
@@ -423,8 +425,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                     background = (IBrush)resources["CuiPanel2Brush"]!;
                     break;
                 case CuiTheme.Cinematic:
-                    background = PreviewGradient(palette.Panel3, palette.TideBase, palette.Panel2);
-                    tile = palette.Panel3;
+                    background = (IBrush)resources["CuiWorkspaceMaterial"]!;
+                    tile = palette.Panel;
                     break;
             }
         }
@@ -475,19 +477,19 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 Math.Abs(width - previousWidth) < .1 && Math.Abs(gridWidth - previousGridWidth) < .1 && previousGallery == gallery) return;
             previousWidth = width; previousGridWidth = gridWidth; previousGallery = gallery;
             var compact = width < 640;
-            var gutter = compact ? 16d : 28d;
-            var gap = compact ? 12d : 16d;
+            var gutter = compact ? 14d : 18d;
+            var gap = compact ? 12d : 14d;
             // Use the actual wrap width after scrollbar and page padding. Nine
             // presets form three equal rows even on a large display.
             var available = gridWidth > 0 ? gridWidth : Math.Max(1, width - 2 * gutter);
             var columns = Math.Clamp((int)Math.Floor((available + gap) / (192 + gap)), 1, 3);
-            model.Set("HomeAppearancePadding", compact ? "16 22 20 32" : "28 28 36 48");
+            model.Set("HomeAppearancePadding", compact ? "14 14 18 28" : "16 18 20 40");
             model.Set("HomeAppearanceSectionPadding", 0d);
             // Round down in displayed units: rounding three fractional card
             // widths up must not push the last card onto a new row.
             model.Set("HomeThemeTileWidth", Math.Max(1, Math.Floor((available - gap * (columns - 1)) / columns * scale) / scale));
-            model.Set("HomeThemeTileHeight", compact ? 150d : 156d);
-            model.Set("HomeThemeTilePadding", compact ? 12d : 14d);
+            model.Set("HomeThemeTileHeight", compact ? 116d : 122d);
+            model.Set("HomeThemeTilePadding", compact ? 11d : 12d);
             model.Set("HomeThemeTileGap", gap);
             model.Set("HomeThemePreviewHeight", compact ? 56d : 60d);
             model.Set("HomeThemePreviewTileHeight", compact ? 32d : 36d);
@@ -611,9 +613,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             var selected = custom is null ? selectedPreset?.Theme == theme : selectedCustom?.Id == custom.Id;
             var option = Option(name, "theme", key, selected);
             option["HasPreview"] = true;
-            var unfinished = custom == null && theme is CuiTheme.Bubble or CuiTheme.FrostedGlass or CuiTheme.Cinematic;
+            var unfinished = false;
             option["Unfinished"] = unfinished;
-            option["Hint"] = unfinished ? "This theme is still under construction" : name;
+            option["Hint"] = name;
             option["ShowSelectionCheck"] = modernGallery && selected;
             option["TileBorderWidth"] = Current.Accessibility.HighContrast ? 2d : !modernGallery && selected ? 3d : 0d;
             option["TitleWeight"] = selected ? 750 : 700;

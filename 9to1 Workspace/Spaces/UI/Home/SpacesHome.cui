@@ -65,10 +65,11 @@
     <Action name="ReviewSidebarTask" command="spaces.tasks.review" parameter="{Binding task.openIntent}" />
   </Actions>
   <Theme Name="user_preference">
-    <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}" id="spaces-page" role="main" accessible-name="Spaces">
-      <Container id="spaces-body" Type="Overlay Float" Interactive="{Binding spaces.canMutate}" Background="{Resource CuiWorkspaceBrush}">
-        <Container id="spaces-layout" Type="Grid" RowSizes="56 1fr" ColumnSizes="{Binding spaces.layoutColumns}" CellGap="0" Background="{Resource CuiChromeMaterial}">
-          <Container id="space-app-header" ClipToBounds="True" Opacity="{Binding spaces.sidebarOpacity, fallback=1}" IsEnabled="{Binding spaces.sidebarInteractive, fallback=true}" Type="Grid" Column="1" IsVisible="{Binding spaces.sidebarExpanded}" Padding="14 0" Background="{Resource CuiChromeMaterial}" AccessibleName="Current Space">
+    <Page OwnsBackdrop="True" Background="{Resource CuiPageCanvasBrush}" id="spaces-page" role="main" accessible-name="Spaces">
+      <Container id="spaces-body" Type="Overlay Float" Interactive="{Binding spaces.canMutate}" Background="{Resource CuiPageCanvasBrush}">
+        <Container id="spaces-layout" Type="Grid" RowSizes="1fr" ColumnSizes="Auto 1fr" CellGap="0" Background="{Resource CuiPageCanvasBrush}">
+          <Container id="spaces-floating-sidebar" Type="SpacesSidebar" Column="0" RowSizes="56 1fr" ColumnSizes="{Binding spaces.sidebarInnerColumns, fallback=60 236}" IsVisible="{Binding spaces.sidebarPanelVisible, fallback=true}" CellGap="0">
+          <Container id="space-app-header" ClipToBounds="True" Opacity="{Binding spaces.sidebarOpacity, fallback=1}" IsEnabled="{Binding spaces.sidebarInteractive, fallback=true}" Type="Grid" Column="1" IsVisible="{Binding spaces.sidebarExpanded}" Padding="14 0" Background="{Resource CuiTransparentBrush}" AccessibleName="Current Space">
             <!-- V7 exclusive Space selector: Sidebar mode shows only the Space identity header;
                  Dropdown mode shows the title selector with its chevron. -->
             <Container id="space-heading" Type="Grid" ColumnSizes="22 1fr" CellGap="10" VerticalAlignment="Center" Padding="7 0" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
@@ -90,7 +91,8 @@
                     </Container>
             </Button>
           </Container>
-          <Container id="spaces-sidebar" RowSpan="2" role="navigation" accessible-name="Spaces navigation" Type="Grid" RowSizes="1fr Auto" Padding="{Binding spaces.railPadding}" CellGap="{Binding spaces.railGap}" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
+          <Container id="spaces-sidebar" RowSpan="2" role="navigation" accessible-name="Spaces navigation" Type="Grid" RowSizes="1fr Auto" Padding="{Binding spaces.railPadding}" CellGap="{Binding spaces.railGap}" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding spaces.sidebarSelector, fallback=true}">
+            <Container id="spaces-rail-separator" RowSpan="2" Type="Overlay" Width="1" Margin="0 16" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiLineBrush}" Opacity="0.55" IsHitTestVisible="False" IsVisible="{Binding spaces.sidebarExpanded}" />
             <Container id="spaces-primary-rail" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" CellGap="{Binding spaces.railGap}">
               <Repeat id="first-party-spaces" Source="{Binding spaces.primaryRail}" As="space" Key="{Binding space.id}">
                 <Container id="first-party-space" Type="Vertical Stack">
@@ -143,8 +145,8 @@
             recent conversations. It stays visible while a Space conversation is mounted, and it
             never becomes a cross-Space history list because the rows are scoped to the selection.
           -->
-          <Container id="space-context-frame" ClipToBounds="True" Opacity="{Binding spaces.sidebarOpacity, fallback=1}" IsEnabled="{Binding spaces.sidebarInteractive, fallback=true}" Row="1" Column="1" Type="Grid" RowSizes="1fr Auto" CellGap="0" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarExpanded}">
-          <Container id="space-context-sidebar" role="navigation" accessible-name="Selected Space sidebar" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" Padding="14 0 14 0" CellGap="0" Background="{Resource CuiChromeMaterial}" IsVisible="{Binding spaces.sidebarExpanded}">
+          <Container id="space-context-frame" ClipToBounds="True" Opacity="{Binding spaces.sidebarOpacity, fallback=1}" IsEnabled="{Binding spaces.sidebarInteractive, fallback=true}" Row="1" Column="1" Type="Grid" RowSizes="1fr Auto" CellGap="0" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding spaces.sidebarExpanded}">
+          <Container id="space-context-sidebar" role="navigation" accessible-name="Selected Space sidebar" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" Padding="14 0 14 10" CellGap="0" Background="{Resource CuiTransparentBrush}" IsVisible="{Binding spaces.sidebarExpanded}">
             <Button id="space-new-chat" HorizontalContentAlignment="Stretch" action="NewChat" accessible-name="{Binding spaces.newConversationAccessibleLabel}" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 6" Foreground="{Resource CuiTextBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="9">
               <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                 <Image id="space-new-chat-icon" Source="icon:edit" Width="16" Height="16" VerticalAlignment="Center" />
@@ -303,6 +305,7 @@
                   <Text id="space-history-notice" text="{Binding spaces.conversationHistoryNotice}" font-size="12" foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" accessible-name="Chat history search status" IsVisible="{Binding spaces.conversationNoticeVisible}" />
             </Container>
           </Container>
+          </Container>
 
           <!--
             The selected Space's own workspace (a chat, a builder or a details page) is mounted
@@ -311,8 +314,8 @@
             and the workspace, including its chat/history sidebar, stay on screen together. The
             summary returns when the workspace retires; nothing here invents a second navigation.
           -->
-          <Container id="space-app-content" Row="0" RowSpan="2" accessible-name="Space workspace" Type="Overlay" Column="2" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12" />
-          <Container id="space-details" Row="0" RowSpan="2" accessible-name="Selected Space" Column="2" Type="Vertical Stack" Padding="32 28 32 30" Background="{Resource CuiWorkspaceBrush}" CornerRadius="30" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
+          <Container id="space-app-content" Row="0" accessible-name="Space workspace" Type="Overlay" Column="1" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiPageCanvasBrush}" CornerRadius="0" />
+          <Container id="space-details" Row="0" accessible-name="Selected Space" Column="1" Type="Vertical Stack" Padding="28 20 28 24" Background="{Resource CuiPageCanvasBrush}" CornerRadius="0" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
             <Container Type="Vertical Stack" MaxWidth="980" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="14">
               <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding spaces.isManaging}">
                 <Button id="manage-return" action="spaces.manage" AccessibleName="Return to Space" Tooltip="Return to Space" Width="36" Height="36" Padding="8" Background="Transparent" BorderWidth="0" CornerRadius="18">

@@ -391,8 +391,8 @@
                       <Container id="home-theme-gallery" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Padding="{Binding HomeAppearanceSectionPadding, fallback=0}" CellGap="16">
                         <Container id="home-theme-grid" Type="Wrap" CellGap="{Binding HomeThemeTileGap, fallback=12}">
                           <Repeat id="home-theme-options" Source="{Binding HomeThemeChoices}" As="option" Key="{Binding option.Key}">
-                            <Button id="home-theme-option" action="ApplyHomeAppearanceOption" Tooltip="{Binding option.Hint}" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Width="{Binding HomeThemeTileWidth, fallback=220}" MinHeight="{Binding HomeThemeTileHeight, fallback=148}" Padding="{Binding HomeThemeTilePadding, fallback=12}" CornerRadius="14" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Background="{Resource CuiPanelBrush}" BorderWidth="{Binding option.TileBorderWidth, fallback=0}">
-                              <Container Type="Vertical Stack" CellGap="8">
+                            <Button id="home-theme-option" action="ApplyHomeAppearanceOption" Tooltip="{Binding option.Hint}" AccessibleName="{Binding option.Name}" Selected="{Binding option.IsSelected}" IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" Width="{Binding HomeThemeTileWidth, fallback=220}" MinHeight="{Binding HomeThemeTileHeight, fallback=122}" Padding="{Binding HomeThemeTilePadding, fallback=12}" CornerRadius="14" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Background="{Resource CuiPanelBrush}" BorderWidth="{Binding option.TileBorderWidth, fallback=0}">
+                              <Container Type="Vertical Stack" CellGap="6">
                                 <If Condition="{Binding option.HasPreview}">
                                   <Container id="home-theme-preview" Type="Grid" ColumnSizes="1fr 2.7fr 1.3fr" CellGap="8" Height="{Binding HomeThemePreviewHeight, fallback=60}" Padding="12" CornerRadius="{Binding option.PreviewPanelRadius, fallback=14}" Background="{Binding option.PreviewPanel}">
                                     <Container id="home-theme-secondary-sample" Type="Overlay" Height="{Binding HomeThemePreviewTileHeight, fallback=36}" CornerRadius="{Binding option.PreviewTileRadius, fallback=4}" VerticalAlignment="Center" Background="{Binding option.PreviewTile}" />
@@ -413,8 +413,9 @@
                           </Repeat>
                         </Container>
                       </Container>
-                      <Container id="home-display-settings" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Padding="{Binding HomeAppearanceSectionPadding, fallback=0}" CellGap="0">
-                        <Text Text="Display" FontRole="SectionTitle" FontSize="17" FontWeight="750" Margin="0 0 0 6" />
+                      <Container id="home-display-settings" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Padding="{Binding HomeAppearanceSectionPadding, fallback=0}" CellGap="10">
+                        <Text Text="Display" FontRole="SectionTitle" FontSize="17" FontWeight="750" />
+                        <Container id="home-display-settings-card" Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="18" Padding="20 4" CellGap="0">
                         <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 340}" CellGap="12" MinHeight="78" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
                             <Text Text="Appearance" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
@@ -446,7 +447,7 @@
                             <Text Column="1" Text="{Binding HomeBrightnessText}" FontWeight="700" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
                           </Container>
                         </Container>
-                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 340}" CellGap="12" MinHeight="78" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 340}" CellGap="12" MinHeight="78" Padding="0 18">
                           <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
                             <Text Text="Colour contrast" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
                             <Text Text="Change how strongly controls stand out from the background." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -455,6 +456,7 @@
                             <Input id="home-colour-contrast" Type="Slider" Column="0" AccessibleName="Colour contrast" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding HomeColourContrast, Mode=TwoWay}" IsEnabled="{Binding HomeDisplayLevelsAvailable, fallback=false}" MinHeight="34" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                             <Text Column="1" Text="{Binding HomeColourContrastText}" FontWeight="700" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
                           </Container>
+                        </Container>
                         </Container>
                         <Text IsVisible="{Binding HomeHighContrastActive, fallback=false}" Text="High contrast is active. Your display levels take effect when you turn it off." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         <Container Type="Wrap" CellGap="8" IsVisible="{Binding HomeDisplayConflict, fallback=false}">

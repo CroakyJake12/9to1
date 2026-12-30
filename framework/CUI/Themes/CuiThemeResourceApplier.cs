@@ -492,10 +492,16 @@ public static class CuiThemeResourceApplier
         ApplyTextSelectionResources(resources, palette.Accent, palette.Panel, palette.Text, settings.HighContrast);
         resources["CuiSelectionIndicatorBrush"] = new SolidColorBrush(palette.Accent);
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
+        resources["CuiSurfaceShadow"] = new BoxShadows();
+        resources["CuiSurfaceRimThickness"] = new Thickness(0);
+        resources["CuiSurfaceRimBrush"] = Brushes.Transparent;
+        resources["CuiChromeOverlayMaterial"] = resources["CuiChromeMaterial"];
+        resources["CuiPageCanvasBrush"] = resources["CuiWorkspaceMaterial"];
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
         ApplyGlowSurfaceResources(resources, palette, settings);
         ApplyPopupRowSurface(resources, settings);
         ApplyApplicationSurfaceRoles(resources);
+        CuiPresetSurfaceResources.ApplyNavigationSelection(resources, palette, settings.HighContrast);
     }
 
     internal static void ApplyTextSelectionResources(
@@ -650,8 +656,10 @@ public static class CuiThemeResourceApplier
         palette.Theme switch
         {
             // Keep interactive fields and dropdowns visually distinct from the
-            // Professional workspace background (palette.TideColour).
-            CuiTheme.Professional => palette.Panel2,
+            // Professional workspace background without looking heavy in Light mode.
+            CuiTheme.Professional => Luminance(palette.Panel) >= 0.35
+                ? Blend(Colors.White, palette.Panel2, .42)
+                : palette.Panel2,
             CuiTheme.Glow => palette.Panel3,
             _ => palette.Button
         };
@@ -739,9 +747,9 @@ public static class CuiThemeResourceApplier
             ? new SolidColorBrush(neutralDisabledSurface) : null;
         resources["CuiDisabledPrimaryForegroundBrush"] = !settings.HighContrast
             ? new SolidColorBrush(CuiContrast.EnsureForegroundContrast(palette.TextSoft, neutralDisabledSurface, 4.5)) : null;
-        var actionBase = Blend(palette.Accent, Color.Parse("#080C18"), .44);
+        var actionBase = Color.Parse("#FF0B0D18");
         BoxShadows ActionBase(double offset) => comic
-            ? new BoxShadows(new BoxShadow { OffsetY = offset * settings.DisplayScale, Color = actionBase })
+            ? new BoxShadows(new BoxShadow { OffsetX = Math.Max(1, offset - 2) * settings.DisplayScale, OffsetY = Math.Max(1, offset - 1) * settings.DisplayScale, Blur = 0, Color = actionBase })
             : new BoxShadows();
         resources["CuiComicPrimaryShadow"] = ActionBase(4);
         resources["CuiComicPrimaryHoverShadow"] = ActionBase(5);
@@ -854,12 +862,12 @@ public static class CuiThemeResourceApplier
         ApplyTextSelectionResources(resources, primary, accentPanel, accentText, highContrast: false);
         resources["CuiSliderThumbEdgeBrush"] = resources["CuiAccentPrimaryBrush"];
         ApplyApplicationSurfaceRoles(resources);
-        // Long lists and menu disclosures use a low-chroma selection. Keep the
-        // stronger action colour for primary buttons and compact segments.
-        var row = Blend(Blend(accentPanel, accentText, dark ? .09 : .035), ink, dark ? .15 : .09);
-        resources["CuiNavigationSelectionBrush"] = new SolidColorBrush(row);
-        resources["CuiNavigationSelectionForegroundBrush"] = new SolidColorBrush(
-            CuiContrast.EnsureForegroundContrast(accentText, row, 4.5));
+        // Navigation selections (sidebars, category trees, segmented drawers) use the
+        // calmer secondary accent tier so active destinations stay unmistakably accented
+        // without competing with the brighter primary accent on tabs and primary CTAs.
+        resources["CuiNavigationSelectionBrush"] = resources["CuiAccentSecondaryBrush"];
+        resources["CuiNavigationSelectionForegroundBrush"] = resources["CuiAccentSecondaryForegroundBrush"];
+        CuiPresetSurfaceResources.ApplyNavigationSelection(resources, palette, highContrast: false);
     }
 
     private static void ApplyPlayfulActionInk(IResourceDictionary resources, string role, string state, Color preferred)

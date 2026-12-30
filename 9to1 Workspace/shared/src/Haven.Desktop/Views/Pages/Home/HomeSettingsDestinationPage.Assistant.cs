@@ -15,7 +15,7 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal IAppAiCoordinatorFactory? LocalAssistant { get; init; }
-    private readonly Border _assistantDock = new();
+    private readonly Border _assistantDock = new() { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
     private readonly Border _assistantSlot = new() { IsVisible = false };
     private readonly CancellationTokenSource _assistantLifetime = new();
     private Task? _assistantStart;
@@ -91,8 +91,11 @@ internal sealed partial class HomeSettingsDestinationPage
         _assistantSlot.IsVisible = show && expanded;
         _assistantSlot.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         _assistantSlot.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
+        host.HorizontalAlignment = expanded
+            ? Avalonia.Layout.HorizontalAlignment.Right
+            : Avalonia.Layout.HorizontalAlignment.Center;
         if (!show) return;
-        host.Width = expanded ? Math.Clamp(Bounds.Width - 48, 208, 464) : 112;
+        host.Width = expanded ? Math.Clamp(Bounds.Width - 48, 208, 464) : double.NaN;
         host.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         host.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom;
         host.MaxHeight = expanded ? Math.Max(140, Bounds.Height - 88) : 48;

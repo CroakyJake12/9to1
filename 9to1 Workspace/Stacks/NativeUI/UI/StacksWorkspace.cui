@@ -57,7 +57,7 @@
         </Container>
       </Container>
 
-      <Container id="StacksSidebar" Type="Vertical Stack" Column="0" Row="1" CellGap="12" Padding="14 14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1" VerticalScrolling="True" HorizontalScrolling="False">
+      <Container id="StacksSidebar" Type="Sidebar Stack" Column="0" Row="1" CellGap="12" Padding="14 14" VerticalScrolling="True" HorizontalScrolling="False">
         <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding IsHome}">
           <Text Text="Projects" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
           <Button Action="9to1.Stacks.Home" AccessibleName="Projects" MinHeight="38" Padding="12 7" CornerRadius="12" HorizontalContentAlignment="Left" Selected="{Binding IsProjectsPage}">

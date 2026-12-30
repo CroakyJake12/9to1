@@ -12,7 +12,7 @@
     <Action name="ModeTeam" command="chat.header.mode-team" parameter="{Binding Header.Target}" />
     <Action name="ModeSwarm" command="chat.header.mode-swarm" parameter="{Binding Header.Target}" />
   </Actions>
-  <Container id="chat-conversation-header" Type="Vertical Stack" VerticalAlignment="Center" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="0">
+  <Container id="chat-conversation-header" Type="Vertical Stack" VerticalAlignment="Center" Padding="0 6 0 0" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" CellGap="0">
     <Container id="chat-conversation-heading" Type="Grid" MinHeight="24" VerticalAlignment="Center" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="8">
       <Container id="chat-conversation-identity" Type="Vertical Stack" CellGap="2" Margin="{Binding Header.TitleMargin}" VerticalAlignment="Center">
         <Text id="chat-conversation-title" Text="{Binding Header.Title}" FontSize="15" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding Header.Title}" AccessibleName="Conversation title" />

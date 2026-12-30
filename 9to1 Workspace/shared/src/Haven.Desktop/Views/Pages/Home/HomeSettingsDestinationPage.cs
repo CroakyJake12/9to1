@@ -33,11 +33,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private readonly HomeDulcheExternalSettings? _external;
     private readonly HomeModelConnections? _connectionsEditor;
     private readonly Border _connectionsHost = new();
-    private bool _connectionCompatibilityOpened;
     private bool _connectionOverviewReady;
-    private readonly Func<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>? _legacyFactory;
-    private Haven.Desktop.Views.Pages.Settings.SettingsHavenPage? _legacy;
-    private readonly Border _legacyHost = new();
     private readonly Border _externalHost = new();
     private bool _externalActive;
     private string? _additionalCategory;
@@ -103,18 +99,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         : this(source,admit,dulche,null) { }
 
     internal HomeSettingsDestinationPage(NativeHomeThemePreferences source, Func<CancellationToken, Task> admit,
-        DulcheLocalClient? dulche, Func<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>? legacySettings)
-        : this(source, admit, dulche, legacySettings, null) { }
-
-    internal HomeSettingsDestinationPage(NativeHomeThemePreferences source, Func<CancellationToken, Task> admit,
-        DulcheLocalClient? dulche, Func<Haven.Desktop.Views.Pages.Settings.SettingsHavenPage>? legacySettings,
-        DesktopCloudModels? connectionOwner)
+        DulcheLocalClient? dulche, DesktopCloudModels? connectionOwner = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _admit = admit ?? throw new ArgumentNullException(nameof(admit));
         _dulche = dulche;
-        _legacyFactory = legacySettings;
         _work = new(StopAsync, CleanupAsync);
         _drawerMotion = new(this, _source.Context, PaintDrawer);
         if (_dulche is not null)
@@ -133,7 +123,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _loader.BindAuthoredControl("memory-correction", _ => _memoryEditor);
         _loader.BindAuthoredControl("home-settings-model-connections-host", _ => _connectionsHost);
         _loader.BindAuthoredControl("home-settings-dulche-provider-host", _ => _externalHost);
-        _loader.BindAuthoredControl("home-settings-legacy-owner-host", _ => _legacyHost);
+        BindNativeSectionControls();
         _loader.SetThemePreferenceContext(source.Context);
         _loader.SetBindingContext(_bindings); _loader.SetActionDispatcher(this);
         _loader.BindAuthoredControl("home-settings-search", _ => _search);
@@ -341,7 +331,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 // Admit the native overview only after that exact initial read,
                 // not an immediately obsolete earlier generation.
                 _connectionOverviewReady = true;
-                if (_category == "ai-providers" && !_connectionCompatibilityOpened)
+                if (_category == "ai-providers")
                     _connectionsEditor?.SetActive(true);
                 PublishConnectionHosts();
             }
@@ -435,28 +425,19 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("HasDulchePolicyStatus", !string.IsNullOrEmpty(status));
     }
 
-    private string? LegacySection(string category) => category switch
-    {
-        "ai-providers" => "integrations",
-        "security-privacy" => "privacy",
-        "ai-plugins" or "ai-skills" => "extensions",
-        "ai-voice" when LocalPreferences is null => "voice",
-        "security-permissions" when V10Guardian is not null => null,
-        "security-general" or "security-permissions" or "security-sandbox" => "permissions",
-        "apps-shared" => "apps",
-        _ => null
-    };
+    private static bool HasNativeSection(string category) => category is
+        "ai-providers" or "security-privacy" or "ai-plugins" or "ai-skills"
+        or "security-general" or "security-permissions" or "security-sandbox" or "apps-shared";
 
     private void DeactivateAdditionalOwners()
     {
+        if (_installReview is not null) ClearInstallReview();
         LeaveChatMemory();
         LeavePersonalPage();
         if (_externalActive) _external?.Deactivate();
         _externalActive = false;
         _connectionsEditor?.SetActive(false);
-        _connectionCompatibilityOpened = false;
         _additionalCategory = null;
-        _legacyHost.Child = null;
     }
 
     private void UpdateAdditionalOwners()
@@ -474,63 +455,20 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 _externalActive = true;
                 _external.Activate();
             }
-            // The old all-connections panel still owns other providers, calendars
-            // and MCP. Its constructor refreshes catalogues, so do not instantiate
-            // it simply by entering the metadata-only native connections editor.
-            PublishConnectionHosts();
-            return;
         }
-        ShowLegacySection();
+        RefreshNativeSections();
         PublishConnectionHosts();
-    }
-
-    private void ShowLegacySection()
-    {
-        if (_legacyFactory is null || LegacySection(_category) is not { } section) return;
-        _legacy ??= _legacyFactory();
-        var extensionScope = _category switch { "ai-plugins" => "actions", "ai-skills" => "skills", _ => null };
-        _legacy.ShowAtlasSection(section, extensionScope);
-        _legacyHost.Child = _legacy;
     }
 
     private void PublishConnectionHosts()
     {
         var connections = _category == "ai-providers";
-        _bindings.Set("SettingsModelConnectionsVisible", connections && _connectionsEditor is not null && !_connectionCompatibilityOpened);
-        _bindings.Set("SettingsModelConnectionsUnavailable", connections && _connectionsEditor is null &&
-            !_connectionCompatibilityOpened);
-        _bindings.Set("SettingsConnectionsCompatibilityVisible", connections && _legacyFactory is not null);
-        _bindings.Set("SettingsConnectionsCompatibilityAvailable", connections && _connectionOverviewReady &&
-            _legacyFactory is not null && _connectionsEditor?.IsBusy != true);
-        _bindings.Set("SettingsConnectionsCompatibilityAction", _connectionCompatibilityOpened
-            ? "Back to connection overview" : "Open existing provider and service connections");
-        _bindings.Set("SettingsLegacyOwnerVisible", _legacyFactory is not null && LegacySection(_category) is not null &&
-            (!connections || _connectionCompatibilityOpened) &&
-            !(_category == "security-permissions" && V10Guardian is not null));
+        _bindings.Set("SettingsModelConnectionsVisible", connections && _connectionsEditor is not null);
+        _bindings.Set("SettingsModelConnectionsUnavailable", connections && _connectionsEditor is null);
     }
 
     private void OnConnectionEditorBusyChanged(object? sender, EventArgs args)
     { if (IsAlive) PublishConnectionHosts(); }
-
-    private Task ToggleConnectionCompatibilityAsync(CancellationToken token) => RunAuthorizedAsync(_ =>
-    {
-        if (_category != "ai-providers" || !_connectionOverviewReady ||
-            _legacyFactory is null || _connectionsEditor?.IsBusy == true)
-            return Task.CompletedTask;
-        _connectionCompatibilityOpened = !_connectionCompatibilityOpened;
-        if (_connectionCompatibilityOpened)
-        {
-            _connectionsEditor?.SetActive(false);
-            ShowLegacySection();
-        }
-        else
-        {
-            _legacyHost.Child = null;
-            _connectionsEditor?.SetActive(true);
-        }
-        PublishConnectionHosts();
-        return Task.CompletedTask;
-    }, token);
 
 
     private void OpenThemeCreator()
@@ -587,8 +525,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when IsLocalGeneralCommand(command) => LocalGeneralActionAvailable(command),
         _ when IsV10SandboxCommand(command) => V10SandboxActionAvailable(command),
         "SettingsReviewPermissions" => _category == "security-permissions" && OpenPermissionReviewAsync is not null,
-        "SettingsConnectionsCompatibility" => _category == "ai-providers" && _connectionOverviewReady &&
-            _legacyFactory is not null && _connectionsEditor?.IsBusy != true,
+        _ when IsNativeSectionCommand(command) => NativeSectionActionAvailable(command),
 #if !ANDROID
         "ToolLibrary.Check" => CanInspectLibrary,
         "ToolLibrary.Advance" => CanInspectLibrary && _libraryKey is not null,
@@ -612,8 +549,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         // its disabled state without turning it into a failure at shutdown.
         if (command.StartsWith("Memory.", StringComparison.Ordinal) && !MemoryAvailable(command))
             return ValueTask.CompletedTask;
-        if (command == "SettingsConnectionsCompatibility" && IsActionAvailable(command) != true)
-            return ValueTask.CompletedTask;
         if (command.StartsWith("Shortcut.", StringComparison.Ordinal))
             return IsActionAvailable(command) == true ? new(HandleShortcutAsync(command, cancellationToken)) : ValueTask.CompletedTask;
 #if !ANDROID
@@ -636,8 +571,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsV10SandboxCommand(command)) return new(RunV10SandboxActionAsync(command, parameter, cancellationToken));
         if (command == "SettingsReviewPermissions")
             return new(RunAuthorizedAsync(OpenPermissionReviewAsync!, cancellationToken));
-        if (command == "SettingsConnectionsCompatibility")
-            return new(ToggleConnectionCompatibilityAsync(cancellationToken));
+        if (IsNativeSectionCommand(command))
+            return new(RunNativeSectionCommandAsync(command, parameter, cancellationToken));
         if (_dulche is not null && PolicyFor(command) is { } selected)
         {
             return new(_work.RunAsync(async original =>
@@ -920,7 +855,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsNarrowLayout", narrow);
         SetDrawerVisible(narrow && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", !narrow);
-        _bindings.Set("SettingsColumns", narrow ? "1fr" : width >= 1120 ? "260 1fr" : "226 1fr");
+        _bindings.Set("SettingsColumns", narrow ? "1fr" : width >= 1120 ? "278 1fr" : "240 1fr");
         _bindings.Set("SettingsRows", narrow ? "Auto 1fr" : "1fr");
         _bindings.Set("SettingsContentRow", narrow ? 1 : 0);
         _bindings.Set("SettingsContentColumn", narrow ? 0 : 1);
@@ -944,14 +879,14 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsDetailRows", stackDetails ? "Auto Auto" : "Auto");
         _bindings.Set("SettingsDetailRow", stackDetails ? 1 : 0);
         _bindings.Set("SettingsDetailColumn", stackDetails ? 0 : 1);
-        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "28 28 36 48");
-        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 20 14 68" : "28 28 36 72");
+        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "16 18 20 44");
+        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 14 14 68" : "16 18 20 64");
         _bindings.Set("SideColumns", width < 620 ? "1fr" : "246 1fr");
         _bindings.Set("SideRows", width < 620 ? "Auto Auto" : "Auto");
         _bindings.Set("SideToolsColumn", width < 620 ? 0 : 1);
         _bindings.Set("SideToolsRow", width < 620 ? 1 : 0);
         _bindings.Set("SidePreviewHeight", width < 620 ? 290d : Math.Clamp(logicalHeight - 310, 320d, 580d));
-        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 16 14 24" : "28 28 36 48");
+        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 12 14 24" : "16 18 20 44");
         _bindings.Set("FontsShowPreview", width >= 856 || narrow && width >= 590);
         _bindings.Set("FontsRoleColumns", width >= 856 || narrow && width >= 590 ? "120 1fr 196" : "86 0 1fr");
         _bindings.Set("FontsWide", width >= 516);
@@ -1032,17 +967,27 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             if (expanded) rows.AddRange(sections);
         }
         _categoryRows = rows.ToArray();
-        _bindings.Set("SettingsDirectoryRows", _categoryRows.Select(row => new Dictionary<string, object?>
+        _bindings.Set("SettingsDirectoryRows", _categoryRows.Select((row, index) =>
         {
-            ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
-            ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
-            ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
-            ["Height"] = row.Parent is null ? 44d : 40d,
-            ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
-            ["Padding"] = row.Parent is null ? "10 7" : row.Icon is null ? "28 5 10 5" : "10 5",
-            ["Radius"] = 9d,
-            ["Weight"] = row.Parent is null ? 750 : row.Selected ? 700 : 600,
-            ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
+            var isTreeChild = row.Parent is not null && row.Icon is null;
+            var nextIsSameParent = isTreeChild && index + 1 < _categoryRows.Length &&
+                _categoryRows[index + 1].Parent == row.Parent && _categoryRows[index + 1].Icon is null;
+            return new Dictionary<string, object?>
+            {
+                ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
+                ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
+                ["IsTreeChild"] = isTreeChild,
+                ["HasTreeContinue"] = isTreeChild && nextIsSameParent,
+                ["IsTreeLast"] = isTreeChild && !nextIsSameParent,
+                ["TreeOpacity"] = row.Selected ? 0.16d : 0.42d,
+                ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
+                ["Height"] = row.Parent is null ? 44d : 38d,
+                ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
+                ["Padding"] = row.Parent is null ? "10 7" : row.Icon is null ? "34 5 10 5" : "10 5",
+                ["Radius"] = 9d,
+                ["Weight"] = row.Parent is null ? 750 : row.Selected ? 700 : 600,
+                ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
+            };
         }).ToArray());
         _bindings.Set("SettingsHasQuery", _query.Length != 0);
         _bindings.Set("SettingsNoMatches", rows.Count == 0);
@@ -1108,8 +1053,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10AgentLoad();
         _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null && !PersonalPage && !MemoryPage &&
             !(_dulche is not null && IsDulcheLifecyclePage) &&
-            !(_external is not null && _category == "ai-providers") &&
-            !(_legacyFactory is not null && LegacySection(_category) is not null) &&
+            !HasNativeSection(_category) &&
             !(V10Compaction is not null && _category == "context-compaction") &&
             !(V10ActiveWork is not null && _category == "active-work") &&
             !(V10ScheduledWork is not null && _category == "scheduled-work") &&
@@ -1117,6 +1061,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _links = BrowserDestinations(item.Key)
             .Concat(HomeSettingsCatalog.Children(item.Key).Select(child => HomeSettingsCatalog.Related(child.Key)))
             .Concat(item.Actions ?? []).ToArray();
+        _bindings.Set("SettingsHasCatalogLinks", _links.Count > 0);
         _bindings.Set("SettingsCatalogLinks", _links.Select((link, index) =>
         {
             var related = link.Category is { } key ? HomeSettingsCatalog.Get(key) : null;
@@ -1587,7 +1532,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             connections.BusyChanged -= OnConnectionEditorBusyChanged;
             await Join(connections.CloseAndDrainAsync());
         }
-        try { _external?.Dispose(); _legacy?.Dispose(); }
+        try { _external?.Dispose(); }
         catch (Exception cause) { failures.Add(cause); }
         _connectionsHost.Child = null;
         ForgetSession();

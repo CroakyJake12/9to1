@@ -210,8 +210,17 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.layoutColumns" when snapshot.IsManaging =>
                 snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown ? "0 0 1fr" : "60 0 1fr",
             "spaces.layoutColumns" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown
-                ? snapshot.SidebarCollapsed ? "0 0 1fr" : "0 232 1fr"
-                : snapshot.SidebarCollapsed ? "60 0 1fr" : "60 232 1fr",
+                ? snapshot.SidebarCollapsed ? "0 0 1fr" : "0 236 1fr"
+                : snapshot.SidebarCollapsed ? "60 0 1fr" : "60 236 1fr",
+            "spaces.sidebarInnerColumns" when snapshot.IsManaging =>
+                snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown ? "0 0" : "60 0",
+            "spaces.sidebarInnerColumns" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown
+                ? snapshot.SidebarCollapsed ? "0 0" : "0 236"
+                : snapshot.SidebarCollapsed ? "60 0" : "60 236",
+            "spaces.sidebarPanelVisible" when snapshot.IsManaging =>
+                snapshot.SelectorPresentation != SpacesSelectorPresentation.Dropdown,
+            "spaces.sidebarPanelVisible" =>
+                snapshot.SelectorPresentation != SpacesSelectorPresentation.Dropdown || !snapshot.SidebarCollapsed,
             // The 60 DIP rail holds a 44 DIP button plus the 12 DIP scrollbar gutter, so the
             // rail keeps vertical breathing room only; horizontal padding would clip the
             // authored 44 DIP touch target inside the rail's scroll viewport.

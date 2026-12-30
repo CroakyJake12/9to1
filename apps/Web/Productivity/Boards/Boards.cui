@@ -373,7 +373,7 @@
             </If>
           </Container>
           <If condition="{Binding ShowSidebar}">
-            <Container width="{Binding DrawerWidth}" horizontal-alignment="Left" background="{Resource CuiPanelBrush}" padding="14,18" Type="Overlay">
+            <Container width="{Binding DrawerWidth}" horizontal-alignment="Left" padding="14,18" Type="Sidebar">
               <Container Type="Overlay" HorizontalScrolling="False" VerticalScrolling="True">
                 <Container Type="Vertical Stack" CellGap="10">
                   <If condition="{Binding IsCompact}">
