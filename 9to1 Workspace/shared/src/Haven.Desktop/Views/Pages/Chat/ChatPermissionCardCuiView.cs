@@ -12,7 +12,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// Optional questions use the same scene owner, separate typed bindings and no permission action.</summary>
 internal sealed class ChatPermissionCardCuiView : ContentControl
 {
-    private readonly CuiSceneHost _host = new();
+    private readonly CuiSceneHost _host;
     private readonly ChatInlineInteractionCardBindings _bindings;
     private readonly ICuiActionDispatcher _dispatcher;
     private readonly CuiThemePreferenceContext? _theme;
@@ -29,6 +29,13 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
     internal ChatPermissionCardCuiView(ChatPermissionCardBindings bindings, ChatQuestionCardBindings? questions,
         CuiThemePreferenceContext? theme)
     {
+        // Commit only the reversible local selection on pointer-down. A rapid
+        // move to Submit can then neither cancel the choice on release nor
+        // dispatch the previously selected intent. Decisions still require Click.
+        var registry = new CuiControlRegistry();
+        if (questions is not null)
+            registry.BindAuthoredControl("question-option", _ => new Button { ClickMode = ClickMode.Press });
+        _host = new CuiSceneHost(registry);
         _bindings = new(bindings, questions);
         _dispatcher = questions is null ? bindings : _bindings;
         _theme = theme;

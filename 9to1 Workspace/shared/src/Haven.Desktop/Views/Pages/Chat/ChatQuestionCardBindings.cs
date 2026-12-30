@@ -277,8 +277,13 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
             {
                 row.Terminal = true;
                 row.WrittenText = string.Empty;
-                row.Selected = null;
-                row.Status = decision.Cancel ? "Question cancelled." : "Answer received. Provider follow-up is not yet confirmed.";
+                // Keep the accepted choice highlighted until the original card
+                // retires. Never echo a free-text response in the status.
+                row.Selected = decision.Option;
+                var index = Array.FindIndex(row.Options, choice => ReferenceEquals(choice.Option, decision.Option));
+                row.Status = decision.Cancel ? "Question cancelled." : index >= 0
+                    ? $"Option {index + 1} received. Waiting for the model."
+                    : "Answer received. Waiting for the model.";
                 row.PublishSubmit();
                 return new(true, false, decision.Cancel ? "QUESTION_CANCELLED" : "QUESTION_RECEIVED", row.Status, null);
             }
