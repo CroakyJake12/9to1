@@ -243,7 +243,10 @@ internal sealed class ChatTranscriptBindings :
                 "IsAssistant" => !isUser,
                 "AccessibleLabel" => $"{message.SpeakerLabel} message",
                 "IdentityAlignment" => layout.ActionAlignment,
-                "MessageAlignment" => layout.MessageAlignment,
+                // Reserve the measured line width for responses. Shrinking
+                // mixed font runs to their ink bounds can wrap the final word
+                // during arrange after the last line's height was measured.
+                "MessageAlignment" => isUser ? layout.MessageAlignment : "Stretch",
                 "BubbleAlignment" => isUser ? "Right" : "Stretch",
                 "ActionAlignment" => layout.ActionAlignment,
                 "ActionsAccessibleName" => isUser ? "Your message actions" : "Response actions",
@@ -512,9 +515,19 @@ internal sealed class ChatTranscriptBindings :
             item.Position.Kind == "attachment" && item.Position.Id == file.Id)).ToArray();
     }
 
-    private string StepTitle(ChatTranscriptProgressStep step) =>
-        !_diagnostics && step.Milliseconds is < 1000 && step.Title.EndsWith(" · 0s", StringComparison.Ordinal)
+    private string StepTitle(ChatTranscriptProgressStep step)
+    {
+        if (_diagnostics) return step.Title;
+        // Participants report stage changes independently. A sampled
+        // in-progress duration can be stale until their next update.
+        if (step.IsActive && step.Stage is not null && step.Milliseconds is not null)
+        {
+            var duration = step.Title.LastIndexOf(" · ", StringComparison.Ordinal);
+            if (duration > 0) return step.Title[..duration];
+        }
+        return step.Milliseconds is < 1000 && step.Title.EndsWith(" · 0s", StringComparison.Ordinal)
             ? step.Title[..^5] : step.Title;
+    }
 
     private string HistoryLabel(ProgressStepItem[] steps, IReadOnlyList<ChatTranscriptToolActivity> tools)
     {

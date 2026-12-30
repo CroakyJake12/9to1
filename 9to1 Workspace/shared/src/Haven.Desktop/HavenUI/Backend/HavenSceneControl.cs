@@ -251,6 +251,10 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         LayoutRetainedScene(_root, new HavenSize(availableSize.Width, availableSize.Height));
 
         _lastLayoutViewport = availableSize;
+        // A parent can probe this already-arranged surface at a different
+        // constraint and then grant the same final rectangle. Measure has
+        // replaced the retained geometry, so replay the final arrangement.
+        if (IsArrangeValid) InvalidateArrange();
 
         return new Size(
             FiniteDesired(_root.DesiredSize.Width, metricWidth),
@@ -310,6 +314,10 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         foreach (var input in _boundedMultilineInputs)
             viewportChanged |= UpdateBoundedMultilineViewport(input, revealCaret: true);
         if (viewportChanged) InvalidateScene();
+        // A native child (for example the expanding Chat editor) can move
+        // siblings without changing the surface size. Repaint the retained
+        // layer with this arrangement, even when it kept the same bounds.
+        else if (_automationArrangedRevision != _automationLayoutRevision) _drawingSurface.InvalidateVisual();
         CompleteArrangedInclusion(arrangedRoot, arrangedEpoch);
         return finalSize;
     }

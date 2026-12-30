@@ -35,6 +35,7 @@ public class ConversationTranscriptView : ContentControl, IDisposable
     private readonly object _gate = new();
     private ScrollViewer? _scroll;
     private int _viewportPending;
+    private bool _updatingStream;
     private Task<CuiSceneAvailability>? _show;
     private Task? _close;
     private volatile bool _closing;
@@ -111,7 +112,11 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         if (_closing) return;
         Volatile.Write(ref _publishedGeneratedIds,
             messages.Where(message => message.HasGeneratedContent).Select(message => message.Id).ToHashSet());
-        _bindings.SetMessages(messages);
+        // Streaming text already invalidates itself. During a live
+        // publication only geometry changes need the viewport pass.
+        _updatingStream = messages.Any(message => message.IsStreaming);
+        try { _bindings.SetMessages(messages); }
+        finally { _updatingStream = false; }
         // The actual repeat may remount on the same message identity. Reconcile
         // only attached authored slots, never a speculative binding-time child.
         if (_generatedContentFactory is not null)
@@ -221,25 +226,44 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         }, DispatcherPriority.Loaded);
     }
 
-    // A conditional or keyed row can acquire a different height after
-    // the ScrollViewer measured it. Reconcile once after the binding pass,
-    // without moving the reader or turning follow-at-end back on.
+    // Rows and their controls are retained across keyed updates. A changed
+    // scroll extent can bring previously clipped content into view at the
+    // same local bounds. Repaint the visible branch after layout, without
+    // changing selection, scroll offset or the reader's follow policy.
     private void OnTimelineChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
     {
-        if (_closing || !string.IsNullOrEmpty(change.PropertyName) ||
-            Interlocked.Exchange(ref _viewportPending, 1) != 0) return;
+        if (!_updatingStream && string.IsNullOrEmpty(change.PropertyName)) ScheduleViewportRefresh();
+    }
+
+    private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        ScrollPositionChanged?.Invoke(this, EventArgs.Empty);
+        if (e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0) ScheduleViewportRefresh();
+    }
+
+    private void ScheduleViewportRefresh()
+    {
+        if (_closing || Interlocked.Exchange(ref _viewportPending, 1) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {
             Interlocked.Exchange(ref _viewportPending, 0);
-            if (_closing || _isCurrent?.Invoke() == false || _scroll?.Presenter is not { } presenter) return;
-            presenter.Child?.InvalidateMeasure();
-            presenter.InvalidateArrange();
-            presenter.InvalidateVisual();
+            if (_closing || _isCurrent?.Invoke() == false || _scroll?.Presenter is not { } presenter ||
+                !presenter.IsEffectivelyVisible || !presenter.IsAttachedToVisualTree()) return;
+            RefreshVisible(presenter, 0, presenter.Bounds.Height);
         }, DispatcherPriority.Loaded);
     }
 
-    private void OnScrollChanged(object? sender, ScrollChangedEventArgs e) =>
-        ScrollPositionChanged?.Invoke(this, EventArgs.Empty);
+    private static void RefreshVisible(Visual root, double top, double bottom)
+    {
+        if (!root.IsVisible || root is GeneratedContentSlot) return;
+        if (root is TextBlock or Image or Border) root.InvalidateVisual();
+        foreach (var child in root.GetVisualChildren())
+        {
+            var bounds = child.Bounds;
+            if (bounds.Bottom <= top || bounds.Top >= bottom) continue;
+            RefreshVisible(child, top - bounds.Y, bottom - bounds.Y);
+        }
+    }
 
     public static CuiMarkdownView CreateMessageBody() => new()
     {
