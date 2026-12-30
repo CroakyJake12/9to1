@@ -156,12 +156,25 @@ internal static class ProviderHttp
     /// <summary>
     /// Performs ensure success asynchronously so I/O does not block the caller's thread.
     /// </summary>
-    public static async Task EnsureSuccessAsync(HttpResponseMessage response, string providerName, CancellationToken cancellationToken)
+    public static async Task EnsureSuccessAsync(HttpResponseMessage response, string providerName,
+        CancellationToken cancellationToken, Action<string>? observeLimit = null)
     {
         if (response.IsSuccessStatusCode) return;
-        var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        detail = SensitiveTextRedactor.Redact(detail, 1600);
+        var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+            observeLimit?.Invoke(detail);
+        detail = SafeError(detail);
         throw new HttpRequestException($"{providerName} returned {(int)response.StatusCode}: {detail}", null, response.StatusCode);
+    }
+
+    internal static string SafeError(string body)
+    {
+        if (body.Contains("reasoning_content", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("thoughtSignature", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("<think", StringComparison.OrdinalIgnoreCase) ||
+            body.Contains("<analysis", StringComparison.OrdinalIgnoreCase))
+            return "The provider declined the model request.";
+        return SensitiveTextRedactor.Redact(body, 1600);
     }
 
     /// <summary>
@@ -205,13 +218,12 @@ public abstract class OpenAiCompatibleModelProviderBase(
     protected virtual void ValidateConfiguration(ProviderConfiguration configuration) { }
     protected IProviderConfigurationStore ConfigurationStore => configurations;
     protected DulcheCapabilityResolver CapabilityResolver { get; } = resolver ?? new();
+    private readonly ProviderToolTurnState<string> _toolContinuations = new();
 
     private async Task EnsureModelResponseAsync(HttpClient client, HttpResponseMessage response, string model, CancellationToken token)
     {
-        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
-            CapabilityResolver.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, model,
-                await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, token).ConfigureAwait(false);
+        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, token,
+            detail => CapabilityResolver.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, model, detail)).ConfigureAwait(false);
     }
 
     protected Task<ProviderConfiguration?> ReadConfigurationAsync(CancellationToken token) => configurations.GetAsync(Id, token);
@@ -319,7 +331,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
         var channel = new PublicAssistantChannel();
-        while (await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
+        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var payload = line[5..].Trim();
@@ -355,19 +367,40 @@ public abstract class OpenAiCompatibleModelProviderBase(
     public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
     {
         request.GenerationRate?.Start();
-        using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
-        using var response = await client.PostAsJsonAsync("chat/completions", BuildToolPayload(request), ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
+        var configuration = await ProviderHttp.RequireEnabledAsync(configurations, Id, DefaultEndpoint, cancellationToken).ConfigureAwait(false);
+        using var client = await CreateClientAsync(configuration, cancellationToken).ConfigureAwait(false);
+        var payload = BuildToolPayload(request);
+        var deepSeek = !IsLocal && (request.Model.StartsWith("deepseek/", StringComparison.OrdinalIgnoreCase) ||
+            request.Model.StartsWith("deepseek-", StringComparison.OrdinalIgnoreCase));
+        if (request.Messages.Any(turn => turn.ProviderTurnKey is not null))
+        {
+            if (!deepSeek || payload is not Dictionary<string, object?> body)
+                throw new InvalidOperationException("The original tool continuation belongs to another model.");
+            body["messages"] = BuildToolMessages(request.Messages, ProviderHttp.ToolSystemPrompt(request),
+                turn => _toolContinuations.Read(configuration, request.Model, turn));
+        }
+        using var response = await client.PostAsJsonAsync("chat/completions", payload, ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
         await EnsureModelResponseAsync(client, response, request.Model, cancellationToken).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
-        var choice = document.RootElement.GetProperty("choices")[0];
+        var choices = document.RootElement.GetProperty("choices");
+        if (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1)
+            throw new InvalidDataException("The selected provider did not return a single tool response.");
+        var choice = choices[0];
         var message = choice.GetProperty("message");
         var calls = new List<OllamaToolCall>();
-        if (message.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind == JsonValueKind.Array)
+        if (message.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind != JsonValueKind.Null)
         {
+            if (toolCalls.ValueKind != JsonValueKind.Array || !ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") ||
+                !ProviderHttp.IsPublicTextChannel(choice, "assistant") || !ProviderHttp.IsPublicTextChannel(message, "assistant") ||
+                toolCalls.GetArrayLength() > 0 && choice.TryGetProperty("finish_reason", out var finish) &&
+                    (finish.ValueKind != JsonValueKind.String || finish.GetString() is not ("tool_calls" or "stop")))
+                throw new InvalidDataException("The provider returned an incomplete or private tool batch.");
             foreach (var item in toolCalls.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object
+                    || item.TryGetProperty("type", out var type) && (type.ValueKind != JsonValueKind.String || !type.ValueEquals("function"))
                     || !item.TryGetProperty("function", out var function)
                     || function.ValueKind != JsonValueKind.Object)
                 {
@@ -393,8 +426,18 @@ public abstract class OpenAiCompatibleModelProviderBase(
         }
         var answer = ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
             ProviderHttp.IsPublicTextChannel(choice, "assistant") ? ReadContent(message) : string.Empty;
+        // In DeepSeek tool mode a live follow-up may require the original
+        // provider-only field. Retain it solely behind an opaque per-turn key.
+        object? continuation = null;
+        if (deepSeek && calls.Count > 0 && message.TryGetProperty("reasoning_content", out var state) &&
+            state.ValueKind == JsonValueKind.String && state.GetString() is { } content)
+        {
+            if (content.Length > 1_048_576) throw new InvalidDataException("The provider continuation is too large.");
+            continuation = _toolContinuations.Keep(configuration, request.Model, calls, content);
+        }
         return new(answer, calls)
         {
+            ProviderTurnKey = continuation,
             HasPublicAssistantText = answer.Length > 0 && ProviderHttp.HasPublicText(request, message, calls.Count) &&
                 document.RootElement.GetProperty("choices").GetArrayLength() == 1
         };
@@ -558,7 +601,11 @@ public abstract class OpenAiCompatibleModelProviderBase(
     /// <summary>
     /// Builds tool messages from the currently available inputs.
     /// </summary>
-    public static IReadOnlyList<object> BuildToolMessages(IReadOnlyList<OllamaToolTurn> messages, string? systemPrompt)
+    public static IReadOnlyList<object> BuildToolMessages(IReadOnlyList<OllamaToolTurn> messages, string? systemPrompt) =>
+        BuildToolMessages(messages, systemPrompt, _ => null);
+
+    private static IReadOnlyList<object> BuildToolMessages(IReadOnlyList<OllamaToolTurn> messages, string? systemPrompt,
+        Func<OllamaToolTurn, string?> continuation)
     {
         var result = new List<object>();
         if (!string.IsNullOrWhiteSpace(systemPrompt)) result.Add(new { role = "system", content = systemPrompt });
@@ -568,11 +615,11 @@ public abstract class OpenAiCompatibleModelProviderBase(
             var message = correlated.Turn;
             if (correlated.Calls.Count > 0)
             {
-                result.Add(new
+                var issued = new Dictionary<string, object?>
                 {
-                    role = message.Role,
-                    content = message.Content,
-                    tool_calls = correlated.Calls.Select(value => new
+                    ["role"] = message.Role,
+                    ["content"] = message.Content,
+                    ["tool_calls"] = correlated.Calls.Select(value => new
                     {
                         id = value.Id,
                         type = "function",
@@ -582,7 +629,9 @@ public abstract class OpenAiCompatibleModelProviderBase(
                             arguments = JsonSerializer.Serialize(value.Call.Arguments)
                         }
                     })
-                });
+                };
+                if (continuation(message) is { } state) issued["reasoning_content"] = state;
+                result.Add(issued);
                 continue;
             }
 

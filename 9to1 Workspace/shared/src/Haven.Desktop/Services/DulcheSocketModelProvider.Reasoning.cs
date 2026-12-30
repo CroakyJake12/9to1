@@ -49,13 +49,16 @@ internal sealed partial class DulcheSocketModelProvider : INamedReasoningProvide
         }
     }
 
-    private async Task<object> BindReasoningAsync(string model, string? id, object payload, CancellationToken token)
+    private async Task<object> BindReasoningAsync(string model, string? id, object payload, CancellationToken token,
+        int? outputLimit)
     {
-        if (id is null) return payload;
+        if (id is null && outputLimit is not > 0) return payload;
+        var body = JsonSerializer.SerializeToNode(payload, JsonSerializerOptions.Web)!.AsObject();
+        if (outputLimit is > 0) body["max_tokens"] = outputLimit.Value;
+        if (id is null) return body;
         var controls = await ReadControlsAsync(model, token).ConfigureAwait(false);
         if (controls is null || !controls.Levels.Contains(id, StringComparer.Ordinal))
             throw new UnsupportedCapabilityException("The original model no longer offers this reasoning option.", id);
-        var body = JsonSerializer.SerializeToNode(payload, JsonSerializerOptions.Web)!.AsObject();
         if (controls.Protocol == "native_strata") body["reasoning_effort"] = id;
         else body["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = id == "enabled" };
         return body;

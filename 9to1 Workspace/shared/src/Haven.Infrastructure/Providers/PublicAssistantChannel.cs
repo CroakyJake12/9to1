@@ -48,6 +48,17 @@ public sealed class PublicAssistantChannel
         return result.ToString();
     }
 
+    public bool AllowsToolFrame(JsonElement root)
+    {
+        if (!_public || _suppressChannel || _hidden != 0 || _tag.Length != 0 ||
+            root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||
+            choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1) return false;
+        var choice = choices[0];
+        return ProviderHttp.IsPublicTextChannel(root, "assistant") &&
+            ProviderHttp.IsPublicTextChannel(choice, "assistant") && choice.TryGetProperty("delta", out var delta) &&
+            ProviderHttp.IsPublicTextChannel(delta, "assistant");
+    }
+
     public string ReadDelta(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("choices", out var choices) ||

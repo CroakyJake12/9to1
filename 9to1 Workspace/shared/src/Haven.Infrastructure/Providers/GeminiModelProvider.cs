@@ -25,6 +25,7 @@ public sealed class GeminiModelProvider(
     ProviderUsageCaptureBuffer usageCapture, DulcheCapabilityResolver? resolver = null) : IModelProvider
 {
     private readonly DulcheCapabilityResolver _capabilities = resolver ?? new();
+    private readonly ProviderToolTurnState<string?[]> _signatures = new();
     /// <summary>
     /// Stores default endpoint locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
@@ -93,7 +94,8 @@ public sealed class GeminiModelProvider(
         using var response = await client.GetAsync("models?pageSize=1000", cancellationToken).ConfigureAwait(false);
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
 
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         if (!document.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
             return [];
 
@@ -137,22 +139,29 @@ public sealed class GeminiModelProvider(
             Content = JsonContent.Create(BuildChatPayload(request), options: ProviderHttp.Json)
         };
         using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
+        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken,
+            detail => _capabilities.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, request.Model, detail)).ConfigureAwait(false);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var reader = new StreamReader(stream);
         var channel = new PublicAssistantChannel();
         ProviderUsageSnapshot? lastUsage = null;
-        while (await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
+        var finished = false;
+        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var json = line[5..].Trim();
-            if (json.Length == 0 || json == "[DONE]") continue;
-            using var document = JsonDocument.Parse(json);
+            if (json == "[DONE]") { finished = true; break; }
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (document.RootElement.TryGetProperty("candidates", out var candidates) &&
+                candidates.ValueKind == JsonValueKind.Array && candidates.GetArrayLength() == 1 &&
+                candidates[0].TryGetProperty("finishReason", out var reason) && reason.ValueKind == JsonValueKind.String)
+                finished = true;
             lastUsage = ReadUsage(document.RootElement, request.Model) ?? lastUsage;
             var text = channel.Append(ReadText(document.RootElement));
             if (text.Length > 0) yield return text;
         }
+        if (!finished) throw new EndOfStreamException("Gemini disconnected before the response finished.");
         if (lastUsage is not null)
         {
             request.GenerationRate?.ObserveUsage(lastUsage.InputTokens, lastUsage.OutputTokens);
@@ -171,8 +180,10 @@ public sealed class GeminiModelProvider(
             BuildChatPayload(request),
             ProviderHttp.Json,
             cancellationToken).ConfigureAwait(false);
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken,
+            detail => _capabilities.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, request.Model, detail)).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         if (ReadUsage(document.RootElement, request.Model) is { } usage)
         {
             request.GenerationRate?.ObserveUsage(usage.InputTokens, usage.OutputTokens);
@@ -186,24 +197,46 @@ public sealed class GeminiModelProvider(
     /// </summary>
     public async Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken)
     {
-        using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
+        var configuration = await ProviderHttp.RequireEnabledAsync(configurations, Id, DefaultEndpoint, cancellationToken).ConfigureAwait(false);
+        using var client = await CreateClientAsync(configuration, cancellationToken).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync(
             $"{GetModelResource(request.Model)}:generateContent",
-            BuildToolPayload(request),
+            BuildToolPayload(request, configuration),
             ProviderHttp.Json,
             cancellationToken).ConfigureAwait(false);
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, cancellationToken,
+            detail => _capabilities.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, request.Model, detail)).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         if (ReadUsage(document.RootElement, request.Model) is { } usage)
         {
             request.GenerationRate?.ObserveUsage(usage.InputTokens, usage.OutputTokens);
             usageCapture.Set(usage);
         }
 
+        var root = document.RootElement;
+        if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array ||
+            candidates.GetArrayLength() != 1 || !ProviderHttp.IsPublicTextChannel(root, "model") ||
+            !ProviderHttp.IsPublicTextChannel(candidates[0], "model") ||
+            !candidates[0].TryGetProperty("content", out var content) || !ProviderHttp.IsPublicTextChannel(content, "model"))
+            throw new InvalidDataException("Gemini did not return one public model response.");
         var calls = new List<OllamaToolCall>();
-        foreach (var part in EnumerateCandidateParts(document.RootElement))
+        var signatures = new List<string?>();
+        foreach (var part in EnumerateCandidateParts(root))
         {
-            if (!part.TryGetProperty("functionCall", out var functionCall) || functionCall.ValueKind != JsonValueKind.Object) continue;
+            if (!part.TryGetProperty("functionCall", out var functionCall)) continue;
+            if (!ProviderHttp.IsPublicTextChannel(part, "model") || functionCall.ValueKind != JsonValueKind.Object ||
+                candidates[0].TryGetProperty("finishReason", out var reason) && !reason.ValueEquals("STOP"))
+                throw new InvalidDataException("Gemini returned a hidden or incomplete function call.");
+            string? signature = null;
+            if (part.TryGetProperty("thoughtSignature", out var signatureElement))
+            {
+                if (signatureElement.ValueKind != JsonValueKind.String ||
+                    signatureElement.GetString() is not { Length: > 0 and <= 262144 } signed || signed.Any(char.IsControl))
+                    throw new InvalidDataException("Gemini returned an invalid function continuation.");
+                signature = signed;
+            }
+            signatures.Add(signature);
 
             string? callId = null;
             if (functionCall.TryGetProperty("id", out var idElement))
@@ -237,6 +270,8 @@ public sealed class GeminiModelProvider(
         var answer = PublicAssistantChannel.Filter(ReadText(document.RootElement));
         return new OllamaToolResponse(answer, calls)
         {
+            ProviderTurnKey = calls.Count != 0 && signatures.Any(value => value is not null)
+                ? _signatures.Keep(configuration, request.Model, calls, signatures.ToArray()) : null,
             HasPublicAssistantText = answer.Length > 0 && calls.Count > 0 && ProviderHttp.CanReportUpdates(request)
                 && document.RootElement.GetProperty("candidates").GetArrayLength() == 1
         };
@@ -273,7 +308,8 @@ public sealed class GeminiModelProvider(
             ["generationConfig"] = new
             {
                 temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-                maxOutputTokens = Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536)
+                maxOutputTokens = request.Options?.OutputTokenLimit is > 0 and var limit ? limit :
+                    Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536)
             }
         };
         if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
@@ -284,15 +320,17 @@ public sealed class GeminiModelProvider(
     /// <summary>
     /// Builds tool payload from the currently available inputs.
     /// </summary>
-    private static object BuildToolPayload(OllamaToolRequest request)
+    private object BuildToolPayload(OllamaToolRequest request, ProviderConfiguration configuration)
     {
         var payload = new Dictionary<string, object>
         {
-            ["contents"] = BuildToolContents(request.Messages),
+            ["contents"] = BuildToolContents(request.Messages,
+                message => _signatures.Read(configuration, request.Model, message)),
             ["generationConfig"] = new
             {
                 temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-                maxOutputTokens = Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536)
+                maxOutputTokens = request.Options?.OutputTokenLimit is > 0 and var limit ? limit :
+                    Math.Clamp(request.Options?.ContextLimit / 4 ?? 4096, 256, 65536)
             },
             ["tools"] = new[]
             {
@@ -334,9 +372,15 @@ public sealed class GeminiModelProvider(
     /// <summary>
     /// Builds tool contents from the currently available inputs.
     /// </summary>
-    internal static IReadOnlyList<object> BuildToolContents(IReadOnlyList<OllamaToolTurn> messages)
+    internal static IReadOnlyList<object> BuildToolContents(IReadOnlyList<OllamaToolTurn> messages) =>
+        BuildToolContents(messages, _ => null);
+
+    private static IReadOnlyList<object> BuildToolContents(IReadOnlyList<OllamaToolTurn> messages,
+        Func<OllamaToolTurn, string?[]?> continuation)
     {
         var correlated = ProviderToolTurnCorrelation.Correlate(messages, "gemini_haven");
+        var suppliedIds = correlated.SelectMany(group => group.Calls).Where(item => item.Call.Id is not null)
+            .Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var result = new List<object>(correlated.Count);
 
         for (var index = 0; index < correlated.Count; index++)
@@ -349,15 +393,20 @@ public sealed class GeminiModelProvider(
                 var parts = new List<object>();
                 if (!string.IsNullOrWhiteSpace(message.Content))
                     parts.Add(new { text = message.Content });
-                parts.AddRange(current.Calls.Select(value => (object)new
+                var signatures = continuation(message);
+                if (signatures is not null && signatures.Length != current.Calls.Count)
+                    throw new InvalidDataException("The function continuation count changed.");
+                for (var callIndex = 0; callIndex < current.Calls.Count; callIndex++)
                 {
-                    functionCall = new
-                    {
-                        id = value.Id,
-                        name = value.Call.Name,
-                        args = value.Call.Arguments
-                    }
-                }));
+                    var value = current.Calls[callIndex];
+                    var function = new Dictionary<string, object> { ["name"] = value.Call.Name, ["args"] = value.Call.Arguments };
+                    if (value.Call.Id is not null) function["id"] = value.Id;
+                    var part = new Dictionary<string, object> { ["functionCall"] = function };
+                    // Preserve the opaque signature on the exact part that issued
+                    // it. Never combine signed parts or create a substitute ID.
+                    if (signatures?[callIndex] is { } signature) part["thoughtSignature"] = signature;
+                    parts.Add(part);
+                }
                 result.Add(new { role = "model", parts });
                 continue;
             }
@@ -368,15 +417,14 @@ public sealed class GeminiModelProvider(
                 while (index < correlated.Count && correlated[index].ResultCallId is not null)
                 {
                     var toolResult = correlated[index];
-                    parts.Add(new
+                    var function = new Dictionary<string, object?>
                     {
-                        functionResponse = new
-                        {
-                            id = toolResult.ResultCallId,
-                            name = toolResult.Turn.ToolName,
-                            response = ParseToolResponse(toolResult.Turn.Content)
-                        }
-                    });
+                        ["name"] = toolResult.Turn.ToolName,
+                        ["response"] = ParseToolResponse(toolResult.Turn.Content)
+                    };
+                    if (toolResult.ResultCallId is { } originalId && suppliedIds.Contains(originalId))
+                        function["id"] = toolResult.ResultCallId;
+                    parts.Add(new { functionResponse = function });
                     index++;
                 }
                 index--;

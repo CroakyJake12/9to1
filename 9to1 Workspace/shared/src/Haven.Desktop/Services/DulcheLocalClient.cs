@@ -206,12 +206,14 @@ public sealed partial class DulcheLocalClient
         StreamDirectChatAsync(new { model, messages, stream = true }, runStarted, token);
 
     internal IAsyncEnumerable<string> StreamLocalModelAsync(object payload, CancellationToken token,
-        Func<CancellationToken, Task>? guard = null, Haven.Application.ChatGenerationRate? rate = null) =>
-        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, validatePrivate: guard, generation: rate);
+        Func<CancellationToken, Task>? guard = null, Haven.Application.ChatGenerationRate? rate = null,
+        Action<string>? observeLimit = null) =>
+        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, validatePrivate: guard, generation: rate, observeLimit: observeLimit);
 
     internal IAsyncEnumerable<string> StreamLocalToolModelAsync(object payload, Action<JsonNode> observe, CancellationToken token,
-        Func<CancellationToken, Task>? guard = null, Haven.Application.ChatGenerationRate? rate = null) =>
-        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, observe, allowToolCalls: true, validatePrivate: guard, generation: rate);
+        Func<CancellationToken, Task>? guard = null, Haven.Application.ChatGenerationRate? rate = null,
+        Action<string>? observeLimit = null) =>
+        StreamChatAsync(payload, null, ownsIncompleteRun: true, token, observe, allowToolCalls: true, validatePrivate: guard, generation: rate, observeLimit: observeLimit);
 
     private async Task<HttpClient> OpenPrivateTransportAsync(Func<CancellationToken, Task> validate, CancellationToken token)
     {
@@ -268,7 +270,7 @@ public sealed partial class DulcheLocalClient
     private async IAsyncEnumerable<string> StreamChatAsync(object payload, Action<string>? runStarted,
         bool ownsIncompleteRun, [EnumeratorCancellation] CancellationToken token,
         Action<JsonNode>? observe = null, bool allowToolCalls = false, Func<CancellationToken, Task>? validatePrivate = null,
-        Haven.Application.ChatGenerationRate? generation = null)
+        Haven.Application.ChatGenerationRate? generation = null, Action<string>? observeLimit = null)
     {
         generation?.Start();
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions")
@@ -301,7 +303,7 @@ public sealed partial class DulcheLocalClient
         {
             try
             {
-                await DemandSuccess(response, token).ConfigureAwait(false);
+                await DemandSuccess(response, token, observeLimit).ConfigureAwait(false);
                 accepted = true;
                 runId = ReadIssuedRunId(response);
                 if (runId is not null) runStarted?.Invoke(runId);
@@ -314,7 +316,7 @@ public sealed partial class DulcheLocalClient
                 string? content = null;
                 try
                 {
-                    var line = await Haven.Infrastructure.ProviderStreamDeadline.ReadLineAsync(reader!, token).ConfigureAwait(false);
+                    var line = await Haven.Infrastructure.ProviderStreamDeadline.ReadDataLineAsync(reader!, token).ConfigureAwait(false);
                     if (line is null)
                         throw new EndOfStreamException("Dulche disconnected before the response completed. Open the saved run for its outcome.");
                     if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
@@ -332,7 +334,11 @@ public sealed partial class DulcheLocalClient
                     }
                     if (data.Length == 0) continue;
                     var chunk = JsonNode.Parse(data);
-                    if (chunk?["error"] is { } error) throw new IOException(Explain(error));
+                    if (chunk?["error"] is { } error)
+                    {
+                        observeLimit?.Invoke(Explain(error));
+                        throw new IOException("Dulche could not complete this model request. Check the selected model and context limit.");
+                    }
                     if (chunk?["timings"] is JsonObject timings &&
                         timings["predicted_per_second"] is JsonValue speed && speed.TryGetValue<double>(out var rate))
                     {
@@ -346,11 +352,14 @@ public sealed partial class DulcheLocalClient
                         stats["prompt_tokens"] is JsonValue supplied && supplied.TryGetValue<long>(out var inputCount))
                         generation.ObserveUsage(inputCount, stats["completion_tokens"] is JsonValue generated &&
                             generated.TryGetValue<long>(out var outputCount) ? outputCount : null);
-                    if (chunk is not null) observe?.Invoke(chunk);
                     var choice = chunk?["choices"]?.AsArray().FirstOrDefault();
                     finishReason = choice?["finish_reason"]?.GetValue<string>() ?? finishReason;
                     using var document = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
                     content = channel.ReadDelta(document.RootElement);
+                    if (allowToolCalls && choice?["delta"]?["tool_calls"] is not null &&
+                        !channel.AllowsToolFrame(document.RootElement))
+                        throw new InvalidDataException("Dulche returned a private or ambiguous function call.");
+                    if (chunk is not null) observe?.Invoke(chunk);
                 }
                 catch (Exception failure) { streamFailure = failure; break; }
                 if (!string.IsNullOrEmpty(content)) yield return content;
@@ -403,18 +412,24 @@ public sealed partial class DulcheLocalClient
         }
     }
 
-    private static async Task DemandSuccess(HttpResponseMessage response, CancellationToken token)
+    private static async Task DemandSuccess(HttpResponseMessage response, CancellationToken token,
+        Action<string>? observeLimit = null)
     {
         if (response.IsSuccessStatusCode)
             return;
-        var text = await response.Content.ReadAsStringAsync(token);
+        var text = await Haven.Infrastructure.ProviderStreamDeadline.ReadErrorAsync(response.Content, token);
+        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+            observeLimit?.Invoke(text);
         try
         {
-            if (JsonNode.Parse(text) is { } document)
+            if (JsonNode.Parse(text) is JsonObject document)
                 text = Explain(document["error"] ?? document);
         }
         catch (JsonException) { }
-        throw new HttpRequestException($"{(int)response.StatusCode} {text[..Math.Min(text.Length, 350)]}", null, response.StatusCode);
+        // Keep model-side payloads out of any UI and process diagnostic.
+        var detail = observeLimit is not null ? "Dulche declined this model request." :
+            Haven.Application.SensitiveTextRedactor.Redact(text, 350);
+        throw new HttpRequestException($"{(int)response.StatusCode} {detail}", null, response.StatusCode);
     }
     private static string Explain(JsonNode error) => error is JsonObject obj ? (obj["message"] ?? obj["detail"] ?? obj["code"])?.ToString() ?? error.ToString() : error.ToString();
 }

@@ -217,7 +217,9 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     {
         await RequireGenerationAsync(request.Model, ToolCapability.Text, ct).ConfigureAwait(false);
         await ObserveOriginalAsync(() => OriginalPrivateContextDispatch.ValidateAsync(request.Options, true, ct)).ConfigureAwait(false);
+        request.GenerationRate?.Start();
         var result = await CompleteWireAsync(ChatPayload(request, false), ct).ConfigureAwait(false);
+        CaptureGeneration(result, request.GenerationRate);
         return ReadText(result);
     }, token);
     public Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken token) => StartOriginal(async ct =>
@@ -225,10 +227,18 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         await RequireGenerationAsync(request.Model, ToolCapability.Tools, ct).ConfigureAwait(false);
         await ObserveOriginalAsync(() => OriginalPrivateContextDispatch.ValidateAsync(request.Options, true, ct)).ConfigureAwait(false);
         DemandVision(request.Messages.Any(message => message.Images is { Count: > 0 }));
-        var payload = new { model = request.Model, messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(request.Messages, ProviderHttp.ToolSystemPrompt(request)),
-            tools = request.Tools.Select(tool => new { type = "function", function = new { name = tool.Name, description = tool.Description, parameters = ProviderHttp.ConvertToolSchema(tool) } }).ToArray(),
-            tool_choice = "auto", stream = false, temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2) };
-        return ParseTools(await CompleteWireAsync(payload, ct).ConfigureAwait(false), request);
+        request.GenerationRate?.Start();
+        var payload = Payload(request.Model, request.Options, false,
+            OpenAiCompatibleModelProviderBase.BuildToolMessages(request.Messages, ProviderHttp.ToolSystemPrompt(request)));
+        payload["tools"] = request.Tools.Select(tool => new
+        {
+            type = "function", function = new
+            { name = tool.Name, description = tool.Description, parameters = ProviderHttp.ConvertToolSchema(tool) }
+        }).ToArray();
+        payload["tool_choice"] = "auto";
+        var result = await CompleteWireAsync(payload, ct).ConfigureAwait(false);
+        CaptureGeneration(result, request.GenerationRate);
+        return ParseTools(result, request);
     }, token);
 
     public async IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, [EnumeratorCancellation] CancellationToken token)
@@ -320,8 +330,9 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             // Peer/GGUF verification can take time. Recheck the actual Home memory selection
             // after it settles and before sending any private prompt bytes to llama-server.
             await ObserveOriginalAsync(() => OriginalPrivateContextDispatch.ValidateAsync(request.Options, true, token)).ConfigureAwait(false);
+            request.GenerationRate?.Start();
             resource = await OpenStreamAsync(InvokePhysical(() => ChatPayload(request, true)), token).ConfigureAwait(false);
-            body = AcquireOriginalTask(() => ReadOriginalSseAsync(resource.Reader, writer, token));
+            body = AcquireOriginalTask(() => ReadOriginalSseAsync(resource.Reader, writer, request.GenerationRate, token));
             await ObserveAcquiredAsync(body).ConfigureAwait(false);
         }
         catch (Exception cause) { AddTask(errors, body, cause); }
@@ -337,13 +348,14 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         ThrowOriginal(errors, body?.IsCanceled == true && token.IsCancellationRequested && cleanup.Count == 0);
     }
 
-    private async Task ReadOriginalSseAsync(BoundedLineReader reader, ChannelWriter<string> writer, CancellationToken token)
+    private async Task ReadOriginalSseAsync(BoundedLineReader reader, ChannelWriter<string> writer,
+        ChatGenerationRate? generation, CancellationToken token)
     {
         var channel = new PublicAssistantChannel();
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+        idle.CancelAfter(ProviderStreamDeadline.Idle);
         while (true)
         {
-            using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
-            idle.CancelAfter(ProviderStreamDeadline.Idle);
             string? line;
             try { line = await ObserveOriginalAsync(() => reader.ReadLineAsync(idle.Token)).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && idle.IsCancellationRequested)
@@ -354,7 +366,10 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
             var data = line[5..].Trim();
             if (data == "[DONE]") return;
+            if (data.Length == 0) continue;
+            idle.CancelAfter(ProviderStreamDeadline.Idle);
             using var json = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            CaptureGeneration(json.RootElement, generation);
             var text = channel.ReadDelta(json.RootElement);
             if (text.Length > 0)
                 await ObserveOriginalAsync(() => writer.WriteAsync(text, token).AsTask()).ConfigureAwait(false);
@@ -605,11 +620,15 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         await ProviderHttp.EnsureSuccessAsync(response, DisplayName, token).ConfigureAwait(false);
         return await ReadBoundedJsonAsync(response, token).ConfigureAwait(false);
     }
+    private Task RequireCompletionSuccessAsync(HttpResponseMessage response, CancellationToken token) =>
+        ObserveOriginalAsync(() => ProviderHttp.EnsureSuccessAsync(response, DisplayName, token,
+            detail => _resolver.ObserveLimit(Id, _options.SocketPath!, _options.ModelAlias!, detail)));
+
     private async Task<JsonElement> CompleteWireAsync(object payload, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions") { Content = JsonContent.Create(payload, options: ProviderHttp.Json) };
         using var response = await ObserveOriginalAsync(() => _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)).ConfigureAwait(false);
-        await ProviderHttp.EnsureSuccessAsync(response, DisplayName, token).ConfigureAwait(false);
+        await RequireCompletionSuccessAsync(response, token).ConfigureAwait(false);
         return await ReadBoundedJsonAsync(response, token).ConfigureAwait(false);
     }
     /// <summary>Bounded readiness probe used ONLY by the readiness-facing entry points (CheckHealthAsync,
@@ -898,12 +917,21 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             using var bytes = new MemoryStream(); var buffer = new byte[8192];
             while (true)
             {
-                read = AcquireOriginalTask(() => stream.ReadAsync(buffer.AsMemory(), token).AsTask());
-                var n = await ObserveAcquiredAsync(read).ConfigureAwait(false); if (n == 0) break;
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+                idle.CancelAfter(ProviderStreamDeadline.Idle);
+                read = AcquireOriginalTask(() => stream.ReadAsync(buffer.AsMemory(), idle.Token).AsTask());
+                int n;
+                try { n = await ObserveAcquiredAsync(read).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                { token.ThrowIfCancellationRequested(); throw; }
+                catch (OperationCanceledException) when (idle.IsCancellationRequested)
+                { throw new TimeoutException("The local model stopped sending data."); }
+                if (n == 0) break;
                 if (bytes.Length + n > 262144) throw new InvalidDataException("The local JSON response exceeds its finite limit.");
                 bytes.Write(buffer, 0, n);
             }
-            using var document = JsonDocument.Parse(bytes.ToArray()); result = document.RootElement.Clone();
+            using var document = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
+            result = document.RootElement.Clone();
         }
         catch (Exception cause) { AddTask(errors, read, cause); }
         finally
@@ -926,7 +954,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         {
             responseTask = AcquireOriginalTask(() => _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token));
             response = await ObserveAcquiredAsync(responseTask).ConfigureAwait(false);
-            await ProviderHttp.EnsureSuccessAsync(response, DisplayName, token).ConfigureAwait(false);
+            await RequireCompletionSuccessAsync(response, token).ConfigureAwait(false);
             var stream = await ObserveOriginalAsync(() => response.Content.ReadAsStreamAsync(token)).ConfigureAwait(false);
             return new(this, request, response, stream);
         }
@@ -975,19 +1003,68 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         DemandVision(request.Messages.Any(message => message.Images is { Count: > 0 }));
         var messages = OpenAiCompatibleModelProviderBase.BuildToolMessages(
             request.Messages.Select(m => new OllamaToolTurn(m.Role, m.Content, Images: m.Images)).ToArray(), request.SystemPrompt);
-        return new { model = request.Model, messages, stream, temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2) };
+        return Payload(request.Model, request.Options, stream, messages);
+    }
+
+    private static Dictionary<string, object> Payload(string model, GenerationOptions? options, bool stream,
+        IReadOnlyList<object> messages)
+    {
+        var payload = new Dictionary<string, object>
+        {
+            ["model"] = model, ["messages"] = messages, ["stream"] = stream,
+            ["temperature"] = Math.Clamp(options?.Temperature ?? 0.7, 0, 2)
+        };
+        if (options?.OutputTokenLimit is > 0 and var limit) payload["max_tokens"] = limit;
+        if (stream) payload["stream_options"] = new { include_usage = true };
+        return payload;
+    }
+
+    private static void CaptureGeneration(JsonElement frame, ChatGenerationRate? generation)
+    {
+        if (generation is null || !frame.TryGetProperty("usage", out var usage) ||
+            usage.ValueKind != JsonValueKind.Object) return;
+        long? Count(string key) => usage.TryGetProperty(key, out var value) &&
+            value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var count) ? count : null;
+        var output = Count("completion_tokens");
+        generation.ObserveUsage(Count("prompt_tokens"), output);
+        generation.Observe(null, output);
     }
     private static string ReadText(JsonElement root) => PublicAssistantChannel.ReadMessage(root);
     private static OllamaToolResponse ParseTools(JsonElement root, OllamaToolRequest? request = null)
     {
-        var message = root.GetProperty("choices")[0].GetProperty("message"); var calls = new List<OllamaToolCall>();
-        if (message.TryGetProperty("tool_calls", out var all)) foreach (var item in all.EnumerateArray())
+        var choices = root.GetProperty("choices");
+        if (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1)
+            throw new InvalidDataException("The local response is ambiguous.");
+        var choice = choices[0];
+        var message = choice.GetProperty("message");
+        var calls = new List<OllamaToolCall>();
+        if (message.TryGetProperty("tool_calls", out var all) && all.ValueKind != JsonValueKind.Null)
         {
-            var function = item.GetProperty("function"); using var arguments = JsonDocument.Parse(function.GetProperty("arguments").GetString() ?? "{}");
-            if (arguments.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException("The actual local tool arguments are not an object.");
-            var values = arguments.RootElement.EnumerateObject().ToDictionary(pair => pair.Name, pair => pair.Value.Clone(), StringComparer.Ordinal);
-            calls.Add(new(function.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing tool name"),
-                new ReadOnlyDictionary<string, JsonElement>(values), item.TryGetProperty("id", out var id) ? id.GetString() : null));
+            if (all.ValueKind != JsonValueKind.Array || !ProviderHttp.IsPublicTextChannel(root, "assistant") ||
+                !ProviderHttp.IsPublicTextChannel(choice, "assistant") || !ProviderHttp.IsPublicTextChannel(message, "assistant") ||
+                all.GetArrayLength() > 0 && choice.TryGetProperty("finish_reason", out var finish) &&
+                    (finish.ValueKind != JsonValueKind.String || finish.GetString() is not ("tool_calls" or "stop")))
+                throw new InvalidDataException("The local model returned a private or incomplete tool batch.");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in all.EnumerateArray())
+            {
+                var function = item.GetProperty("function");
+                if (item.TryGetProperty("type", out var type) && !type.ValueEquals("function"))
+                    throw new InvalidDataException("The local tool type is unsupported.");
+                var encoded = function.GetProperty("arguments");
+                using var arguments = JsonDocument.Parse(encoded.ValueKind == JsonValueKind.String
+                    ? encoded.GetString()! : encoded.GetRawText(), new JsonDocumentOptions { AllowDuplicateProperties = false });
+                if (arguments.RootElement.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("The local tool arguments are not an object.");
+                var values = arguments.RootElement.EnumerateObject().ToDictionary(pair => pair.Name,
+                    pair => pair.Value.Clone(), StringComparer.Ordinal);
+                var id = item.TryGetProperty("id", out var key) ? key.GetString() : null;
+                var name = function.GetProperty("name").GetString();
+                if (string.IsNullOrWhiteSpace(name) || id is not null && (string.IsNullOrWhiteSpace(id) ||
+                    id.Length > 512 || id.Any(char.IsControl) || !ids.Add(id)))
+                    throw new InvalidDataException("Invalid or repeated local function identity.");
+                calls.Add(new(name, new ReadOnlyDictionary<string, JsonElement>(values), id));
+            }
         }
         var text = ReadText(root);
         return new(text, calls) { HasPublicAssistantText = text.Length > 0 && request is not null &&

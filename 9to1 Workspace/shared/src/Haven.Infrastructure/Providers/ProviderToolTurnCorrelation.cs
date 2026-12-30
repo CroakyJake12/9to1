@@ -97,6 +97,8 @@ internal static class ProviderToolTurnCorrelation
 
             if (turn.ToolCalls is { Count: > 0 })
             {
+                if (pending.Count != 0 || turn.Role != "assistant" || turn.ToolName is not null)
+                    throw new InvalidDataException("A new assistant action cannot interrupt an outstanding tool batch.");
                 var calls = new List<CorrelatedCall>(turn.ToolCalls.Count);
                 for (var callIndex = 0; callIndex < turn.ToolCalls.Count; callIndex++)
                 {
@@ -134,8 +136,10 @@ internal static class ProviderToolTurnCorrelation
 
             if (!string.IsNullOrWhiteSpace(turn.ToolName))
             {
+                if (turn.Role != "tool" || turn.Images is { Count: > 0 })
+                    throw new InvalidDataException("Only a tool message can provide an action result.");
                 var pendingIndex = pending.FindIndex(value =>
-                    value.Call.Name.Equals(turn.ToolName, StringComparison.OrdinalIgnoreCase));
+                    value.Call.Name.Equals(turn.ToolName, StringComparison.Ordinal));
                 if (pendingIndex < 0)
                 {
                     throw new InvalidDataException(
@@ -148,9 +152,13 @@ internal static class ProviderToolTurnCorrelation
                 continue;
             }
 
+            if (pending.Count != 0 || turn.Role == "tool" || turn.ProviderTurnKey is not null)
+                throw new InvalidDataException("An outstanding tool batch must be completed before another message.");
             result.Add(new CorrelatedTurn(turn, [], null));
         }
 
+        if (pending.Count != 0)
+            throw new InvalidDataException("A tool call has no corresponding result.");
         return result;
     }
 }

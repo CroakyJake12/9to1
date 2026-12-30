@@ -123,7 +123,7 @@ public sealed class AnthropicModelProvider(
         var publicMessage = false;
         var lastBlock = -1;
         var publicBlock = -1;
-        while (await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
+        while (await ProviderStreamDeadline.ReadDataLineAsync(reader, cancellationToken).ConfigureAwait(false) is { } line)
         {
             if (!line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
             var json = line[5..].Trim();

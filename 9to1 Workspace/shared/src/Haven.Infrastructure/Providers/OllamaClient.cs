@@ -69,9 +69,9 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
         using var response = await httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
             _capabilities.ObserveLimit("ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model, detail);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {SensitiveTextRedactor.Redact(detail, 800)}", null, response.StatusCode);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {ProviderHttp.SafeError(detail)}", null, response.StatusCode);
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -136,9 +136,9 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
         using var response = await httpClient.PostAsJsonAsync("api/chat", BuildPayload(request, stream: false), JsonOptions, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
             _capabilities.ObserveLimit("ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model, detail);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {SensitiveTextRedactor.Redact(detail, 800)}", null, response.StatusCode);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {ProviderHttp.SafeError(detail)}", null, response.StatusCode);
         }
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
@@ -167,9 +167,9 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
         using var response = await httpClient.PostAsJsonAsync("api/chat", BuildToolPayload(request), JsonOptions, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
             _capabilities.ObserveLimit("ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model, detail);
-            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {SensitiveTextRedactor.Redact(detail, 800)}", null, response.StatusCode);
+            throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {ProviderHttp.SafeError(detail)}", null, response.StatusCode);
         }
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
@@ -183,8 +183,12 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
                 ProviderHttp.IsPublicTextChannel(message, "assistant")) : string.Empty;
         content = PublicAssistantChannel.Filter(content);
         if (!message.TryGetProperty("tool_calls", out var toolCalls)) return new(content, []);
-        if (toolCalls.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("Ollama returned an invalid tool-call list.");
+        if (toolCalls.ValueKind != JsonValueKind.Array || !ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") ||
+            !ProviderHttp.IsPublicTextChannel(message, "assistant") ||
+            document.RootElement.TryGetProperty("done", out var done) && done.ValueKind != JsonValueKind.True ||
+            document.RootElement.TryGetProperty("done_reason", out var reason) && reason.ValueKind == JsonValueKind.String &&
+                reason.GetString() is "length" or "error")
+            throw new InvalidDataException("Ollama returned a private or incomplete tool-call list.");
 
         // Verify every member before publishing the batch. Native calls may omit an
         // ID, but the application must see every ID the provider actually issued.
@@ -314,6 +318,16 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
     /// <summary>
     /// Builds payload from the currently available inputs.
     /// </summary>
+    private static Dictionary<string, object> GenerationSettings(LocalInferenceRuntimeProfile runtime, GenerationOptions? options)
+    {
+        var settings = new Dictionary<string, object>
+        {
+            ["num_ctx"] = runtime.ContextLimit, ["temperature"] = Math.Clamp(options?.Temperature ?? 0.7, 0, 2)
+        };
+        if (options?.OutputTokenLimit is > 0 and var limit) settings["num_predict"] = limit;
+        return settings;
+    }
+
     private static object BuildPayload(OllamaChatRequest request, bool stream)
     {
         var runtimeProfile = LocalInferenceRuntimeProfile.Create(
@@ -327,11 +341,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             model = request.Model,
             messages,
             stream,
-            options = new
-            {
-                num_ctx = runtimeProfile.ContextLimit,
-                temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2)
-            },
+            options = GenerationSettings(runtimeProfile, request.Options),
             keep_alive = runtimeProfile.KeepAlive
         };
     }
@@ -381,7 +391,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             {
                 name = tool.Name,
                 description = tool.Description,
-                parameters = new { type = "object", properties = tool.Properties, required = tool.Required }
+                parameters = ProviderHttp.ConvertToolSchema(tool)
             }
         });
         return new
@@ -390,11 +400,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             messages,
             tools,
             stream = false,
-            options = new
-            {
-                num_ctx = runtimeProfile.ContextLimit,
-                temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2)
-            },
+            options = GenerationSettings(runtimeProfile, request.Options),
             keep_alive = runtimeProfile.KeepAlive
         };
     }

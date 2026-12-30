@@ -133,9 +133,10 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             model = request.Model, messages, stream = true,
             specialist_id = request.Options?.SpecialistId?.ToString("D"),
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken, request.Options?.OutputTokenLimit).ConfigureAwait(false);
         await foreach (var piece in client.StreamLocalModelAsync(payload, cancellationToken,
-            PrivateDispatch(request.Options), request.GenerationRate).ConfigureAwait(false)) yield return piece;
+            PrivateDispatch(request.Options), request.GenerationRate,
+            detail => _resolver.ObserveLimit(Id, client.SocketIdentity, request.Model, detail)).ConfigureAwait(false)) yield return piece;
     }
 
     public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken)
@@ -160,9 +161,12 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
         string? finish = null;
         void Observe(JsonNode frame)
         {
-            var choice = frame["choices"]?.AsArray().FirstOrDefault();
+            var entries = frame["choices"]?.AsArray();
+            if (entries is { Count: > 1 }) throw new InvalidDataException("Dulche returned multiple competing responses.");
+            var choice = entries?.FirstOrDefault();
             finish = choice?["finish_reason"]?.GetValue<string>() ?? finish;
             if (choice?["delta"]?["tool_calls"] is not JsonArray deltas) return;
+            if (deltas.Count > 64) throw new InvalidDataException("Dulche returned too many calls.");
             foreach (var delta in deltas)
             {
                 var index = delta?["index"]?.GetValue<int>() ?? -1;
@@ -172,6 +176,8 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
                 var id = delta?["id"]?.GetValue<string>();
                 if (!string.IsNullOrEmpty(id))
                 {
+                    if (id.Length > 512 || id.Trim() != id || id.Any(char.IsControl))
+                        throw new InvalidDataException("Dulche returned an invalid function identity.");
                     if (call.Id.Length != 0 && call.Id.ToString() != id)
                         throw new InvalidDataException("Dulche changed an issued tool-call identity.");
                     if (call.Id.Length == 0) call.Id.Append(id);
@@ -202,8 +208,9 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             }).ToArray(),
             tool_choice = "auto", stream = true,
             temperature = Math.Clamp(request.Options?.Temperature ?? 0.7, 0, 2),
-        }, cancellationToken).ConfigureAwait(false);
-        await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken, PrivateDispatch(request.Options), request.GenerationRate).ConfigureAwait(false))
+        }, cancellationToken, request.Options?.OutputTokenLimit).ConfigureAwait(false);
+        await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken, PrivateDispatch(request.Options), request.GenerationRate,
+            detail => _resolver.ObserveLimit(Id, client.SocketIdentity, request.Model, detail)).ConfigureAwait(false))
             content.Append(delta);
         if ((calls.Count > 0) != (finish == "tool_calls"))
             throw new InvalidDataException("Dulche's tool response and terminal reason disagree.");
@@ -215,7 +222,8 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             var name = call.Name.ToString();
             if (string.IsNullOrWhiteSpace(id) || !ids.Add(id) || !request.Tools.Any(tool => tool.Name == name))
                 throw new InvalidDataException("Dulche returned an ambiguous or unrequested tool call.");
-            using var arguments = JsonDocument.Parse(call.Arguments.ToString());
+            using var arguments = JsonDocument.Parse(call.Arguments.ToString(),
+                new JsonDocumentOptions { AllowDuplicateProperties = false });
             if (arguments.RootElement.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("Dulche tool arguments must be a complete JSON object.");
             parsed.Add(new(name, arguments.RootElement.EnumerateObject().ToDictionary(

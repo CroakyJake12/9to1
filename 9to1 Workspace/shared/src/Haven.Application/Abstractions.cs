@@ -464,6 +464,10 @@ public sealed record OllamaToolTurn(
     /// <summary>Provider correlation for a regular result in a possibly multi-call batch.
     /// The separate live question receipt remains reserved for an admitted user choice.</summary>
     public string? ToolCallId { get; init; }
+
+    // An opaque token only. No provider payload is stored with a turn.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public object? ProviderTurnKey { get; init; }
 }
 
 /// <summary>
@@ -524,6 +528,8 @@ public sealed record OllamaToolResponse(string Content, IReadOnlyList<OllamaTool
     // the SAME active transport owner against the original request and response.
     [System.Text.Json.Serialization.JsonIgnore]
     public IOriginalQuestionToolOfferReceipt? OriginalQuestionOfferReceipt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public object? ProviderTurnKey { get; init; }
     /// <summary>Only set for an opted-in call with one explicit public assistant
     /// text channel. Never infer this from a reasoning delta or tool data.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

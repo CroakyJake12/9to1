@@ -127,7 +127,8 @@ public sealed partial class ChatSessionService
                         yield break;
                     }
 
-                    var assistant = new OllamaToolTurn("assistant", response.Content ?? "", response.ToolCalls);
+                    var assistant = new OllamaToolTurn("assistant", response.Content ?? "", response.ToolCalls)
+                        { ProviderTurnKey = response.ProviderTurnKey };
                     turns.Add(assistant);
                     if (Updates is not null && Updates.TryAppend(response, out var updated) && !ReferenceEquals(Updates, updated))
                     {
