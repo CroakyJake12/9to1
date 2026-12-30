@@ -78,7 +78,7 @@
         </Container>
       </Container>
       <Container id="files-shell-split" Row="1" Type="Grid" ColumnSizes="{Binding ShellColumns}">
-        <Container id="files-sidebar" Type="Vertical Stack" IsVisible="{Binding SidebarVisible}" Width="{Binding SidebarWidth}" Padding="8 6" CellGap="3" Background="{Resource CuiPanelBrush}" VerticalScrolling="True" AccessibleName="Files locations">
+        <Container id="files-sidebar" Type="Sidebar Stack" IsVisible="{Binding SidebarVisible}" Width="{Binding SidebarWidth}" Padding="8 8" CellGap="3" VerticalScrolling="True" AccessibleName="Files locations">
           <Button id="files-home" HoverTint="Default" Action="9to1.Files.Home" Interactive="{Binding CanNavigate}" AccessibleName="This device" ToolTip="This device" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" Height="36" CornerRadius="8" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding DeviceSelected}" SelectionRole="Navigation">
             <Container id="files-home-content" Type="Horizontal Stack" CellGap="11" VerticalAlignment="Center">
               <Image id="files-home-symbol" Source="icon:monitor" Width="18" Height="18" VerticalAlignment="Center" />

@@ -719,7 +719,11 @@ public sealed class CuiCompiler
             }
 
             if (declaredType is not null && property.Name is "RowSizes" or "ColumnSizes" or "Rows" or "Columns"
-                && !declaredType.Value.Equals("Grid", StringComparison.OrdinalIgnoreCase))
+                && !declaredType.Value.Equals("Grid", StringComparison.OrdinalIgnoreCase)
+                && !declaredType.Value.Equals("Sidebar", StringComparison.OrdinalIgnoreCase)
+                && !declaredType.Value.Equals("SpacesSidebar", StringComparison.OrdinalIgnoreCase)
+                && !declaredType.Value.Equals("Spaces Sidebar", StringComparison.OrdinalIgnoreCase)
+                && !declaredType.Value.Equals("spaces_sidebar", StringComparison.OrdinalIgnoreCase))
                 diagnostics.Error("CUIC023", $"{property.Name} requires Container Type Grid.", value.Span);
 
             if (property.Name.Equals("TextSelection", StringComparison.OrdinalIgnoreCase) &&

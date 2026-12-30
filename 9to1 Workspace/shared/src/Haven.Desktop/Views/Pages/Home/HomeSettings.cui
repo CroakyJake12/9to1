@@ -37,9 +37,9 @@
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
       <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiWorkspaceMaterial}">
-        <Container id="home-settings-nav" Type="Grid" RowSizes="Auto 1fr Auto" Role="navigation" AccessibleName="Settings categories"
-                   MaxHeight="{Binding SettingsNavHeight}" Margin="10 10 0 10" CornerRadius="18" BorderWidth="0"
-                   Padding="{Binding SettingsNavPadding, fallback=12 10}" CellGap="{Binding SettingsNavGap, fallback=10}" Background="{Resource CuiPanelBrush}">
+        <Container id="home-settings-nav" Type="Sidebar" RowSizes="Auto 1fr Auto" Role="navigation" AccessibleName="Settings categories"
+                   MaxHeight="{Binding SettingsNavHeight}"
+                   Padding="{Binding SettingsNavPadding, fallback=12 10}" CellGap="{Binding SettingsNavGap, fallback=10}">
           <Container id="home-settings-nav-header" Type="Grid" ColumnSizes="{Binding SettingsNavHeaderColumns, fallback=1fr}"
                      RowSizes="{Binding SettingsNavHeaderRows, fallback=Auto Auto}" CellGap="{Binding SettingsNavGap, fallback=10}">
             <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto Auto 1fr Auto" CellGap="8" Padding="4 0 8 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">

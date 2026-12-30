@@ -16,9 +16,9 @@
       <Container id="unified-home-root" Type="Grid" ColumnSizes="{Binding rail.columns, fallback=246 1fr}" RowSizes="1fr" Background="{Resource CuiWorkspaceMaterial}">
         <Button id="home-dismiss-drawer" ColumnSpan="2" Action="home.dismiss-navigation" IsVisible="{Binding rail.drawer}" AccessibleName="Close navigation"
                 Background="#55000000" BorderWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="0" Layer="4" />
-        <Container id="home-sidebar" Type="Grid" RowSizes="Auto 1fr Auto" ColumnSpan="{Binding rail.span, fallback=1}"
-                   HorizontalAlignment="Left" Width="{Binding rail.sidebarWidth, fallback=246}" IsVisible="{Binding rail.homeVisible, fallback=true}"
-                   Role="navigation" AccessibleName="Home navigation" Padding="12 8 12 14" CellGap="14" Background="{Resource CuiChromeMaterial}" Layer="5">
+        <Container id="home-sidebar" Type="Sidebar" RowSizes="Auto 1fr Auto" ColumnSpan="{Binding rail.span, fallback=1}"
+                   HorizontalAlignment="Left" Width="{Binding rail.sidebarWidth, fallback=270}" IsVisible="{Binding rail.homeVisible, fallback=true}"
+                   Role="navigation" AccessibleName="Home navigation" Padding="12 10 12 12" CellGap="12" Layer="5">
           <Container id="home-identity" Type="Grid" ColumnSizes="1fr Auto Auto" VerticalAlignment="Center" MinHeight="48">
             <Button id="home-brand" Action="home.explore" AccessibleName="Explore" HorizontalAlignment="Left" HorizontalContentAlignment="Left"
                     MinHeight="42" Padding="10 6" Background="Transparent" BorderWidth="0" CornerRadius="10">

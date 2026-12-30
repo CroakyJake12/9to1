@@ -12,7 +12,7 @@
   </Actions>
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}" id="dev-saved-projects-page" role="main" accessible-name="Build projects">
     <Container id="dev-saved-projects-root" Type="Grid" ColumnSizes="{Binding StartColumns}" RowSizes="1fr" Background="{Resource CuiTransparentBrush}">
-      <Container Type="Vertical Stack" id="dev-start-sidebar" CellGap="27" Padding="{Binding StartSidebarPadding}" IsVisible="{Binding StartSidebarVisible}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 1 0" Background="{Resource CuiPanelBrush}">
+      <Container Type="Sidebar Stack" id="dev-start-sidebar" CellGap="27" Padding="{Binding StartSidebarPadding}" IsVisible="{Binding StartSidebarVisible}">
         <Container Type="Horizontal Stack" CellGap="12" Margin="10 0 0 0">
           <Image Source="ownerbrand:build|code" Width="32" Height="32" id="landing-icon-1" />
           <Text Text="Build" FontSize="21" FontRole="SectionTitle" VerticalAlignment="Center" IsVisible="{Binding StartSidebarLabels}" />

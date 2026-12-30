@@ -453,6 +453,10 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         }
         if (path == "spaces.layoutColumns")
         { lock (_gate) value = ResponsiveSidebarColumns; return true; }
+        if (path == "spaces.sidebarInnerColumns")
+        { lock (_gate) value = ResponsiveSidebarInnerColumns; return true; }
+        if (path == "spaces.sidebarPanelVisible")
+        { lock (_gate) value = ResponsiveSidebarPanelVisible; return true; }
         if (path is "spaces.railPadding" or "spaces.railGap" or "spaces.railButtonSize"
             or "spaces.railCornerRadius" or "spaces.navRowHeight" or "spaces.catalogueCardWidth")
         {

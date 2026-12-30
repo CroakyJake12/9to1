@@ -449,7 +449,7 @@ public partial class CuiContainerControl : CuiMaterialBorder, IDisposable
             foreach (var child in container.AuthoredChildren.OfType<CuiContainerControl>()) InvalidateCoordinates(child);
         }
     }
-    public void Dispose()
+    public virtual void Dispose()
     {
         _segment?.Detach();
         if (_compoundFocusHandler is not null) { PropertyChanged -= _compoundFocusHandler; _compoundFocusHandler = null; }

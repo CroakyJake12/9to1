@@ -10,7 +10,7 @@
   <Page id="assistants-shell" AccessibleName="Assistant" Background="{Resource CuiWorkspaceBrush}">
     <Container id="assistant-shell-layout" Type="Grid" ColumnSizes="0 1fr">
       <!-- This is the one retained contextual sidebar for every Assistant route. -->
-      <Container id="assistant-navigation" Column="0" Type="Grid" RowSizes="66 Auto 1fr Auto" Padding="14,0,14,16" Background="{Resource CuiChromeMaterial}" AccessibleName="Assistant navigation" Layer="2" Active="{Binding ShowAssistantNavigation}">
+      <Container id="assistant-navigation" Column="0" Type="Sidebar" RowSizes="66 Auto 1fr Auto" Padding="14,0,14,16" AccessibleName="Assistant navigation" Layer="2" Active="{Binding ShowAssistantNavigation}">
         <Container id="assistant-space-heading" Row="0" Type="Grid" Height="66">
           <If Condition="{Binding HasSpaceNavigation}">
             <Button id="assistant-space-browse" action="BrowseSpaces" AccessibleName="{Binding SpaceHeadingAccessibleName}" Tooltip="Browse Spaces" Interactive="{Binding CanBrowseSpaces}" Height="66" MinHeight="44" Padding="7,0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">

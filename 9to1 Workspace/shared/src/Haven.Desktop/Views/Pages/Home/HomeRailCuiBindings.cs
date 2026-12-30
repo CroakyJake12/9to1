@@ -72,7 +72,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         _values.Set("rail.drawer", visible && _narrow && _drawer);
         _values.Set("rail.homeVisible", inline || (visible && _drawer));
         _values.Set("rail.span", inline ? 1 : 2);
-        _values.Set("rail.columns", inline ? "246 1fr" : "0 1fr");
+        _values.Set("rail.columns", inline ? "280 1fr" : "0 1fr");
     }
 
     public void Refresh()
@@ -113,7 +113,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     {
         _narrow = width is > 0 and < 820;
         if (!_narrow) _drawer = false;
-        _values.Set("rail.sidebarWidth", _narrow ? Math.Clamp(width - 24, 180, 276) : 246d);
+        _values.Set("rail.sidebarWidth", _narrow ? Math.Clamp(width - 24, 180, 276) : 270d);
         _values.Set("newTab.contentPadding", _narrow ? "20 8 24 20" : "34 14 40 36");
         UpdateRail();
     }
