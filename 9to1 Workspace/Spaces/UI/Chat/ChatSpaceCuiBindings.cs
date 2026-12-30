@@ -72,7 +72,10 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
     }
 
     private string? VisibleStatus(ChatSpaceViewState state) => _sendAdvice ??
-        (state.Status.IsDiagnostic && !_showDiagnostics ? null : state.Status.Message);
+        (!_showDiagnostics && (state.Status.IsDiagnostic ||
+            state.Status.Message is "Receiving response" or "Response complete" or "Sending message" ||
+            state.PermissionCard is not null && state.Status.Message == "Permission required for the next action.")
+            ? null : state.Status.Message);
     public void BindDeliveryGate(Func<string?> refusal) =>
         _deliveryRefusal = refusal ?? throw new ArgumentNullException(nameof(refusal));
 

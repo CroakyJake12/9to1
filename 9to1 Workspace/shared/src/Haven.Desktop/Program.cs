@@ -125,6 +125,13 @@ internal static class Program
             // (owner-reported 17 November 2026). In-window overlays render reliably
             // and are positioned by the same code path that already works for tooltips.
             .With(new Avalonia.X11PlatformOptions { OverlayPopups = true })
+            // X11 can drop disjoint text and action regions while a live
+            // transcript advances. Use the compositor's single bounding
+            // rectangle on Linux and keep the platform renderer.
+            .With(new Avalonia.Rendering.Composition.CompositionOptions
+            {
+                UseRegionDirtyRectClipping = OperatingSystem.IsLinux() ? false : null
+            })
             .LogToTrace();
 
     /// <summary>

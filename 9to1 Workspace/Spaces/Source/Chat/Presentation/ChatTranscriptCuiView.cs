@@ -34,8 +34,6 @@ public class ConversationTranscriptView : ContentControl, IDisposable
     private bool _generatedReconcileRequested;
     private readonly object _gate = new();
     private ScrollViewer? _scroll;
-    private int _viewportPending;
-    private bool _updatingStream;
     private Task<CuiSceneAvailability>? _show;
     private Task? _close;
     private volatile bool _closing;
@@ -50,7 +48,6 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _isCurrent = isCurrent;
         _bindings = new ChatTranscriptBindings(dispatchAction, embedded);
-        if (!embedded) _bindings.PropertyChanged += OnTimelineChanged;
         _theme = theme;
         _generatedContentFactory = generatedContentFactory;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
@@ -112,11 +109,7 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         if (_closing) return;
         Volatile.Write(ref _publishedGeneratedIds,
             messages.Where(message => message.HasGeneratedContent).Select(message => message.Id).ToHashSet());
-        // Streaming text already invalidates itself. During a live
-        // publication only geometry changes need the viewport pass.
-        _updatingStream = messages.Any(message => message.IsStreaming);
-        try { _bindings.SetMessages(messages); }
-        finally { _updatingStream = false; }
+        _bindings.SetMessages(messages);
         // The actual repeat may remount on the same message identity. Reconcile
         // only attached authored slots, never a speculative binding-time child.
         if (_generatedContentFactory is not null)
@@ -181,7 +174,6 @@ public class ConversationTranscriptView : ContentControl, IDisposable
             if (_close is not null) return _close;
             _closing = true;
             SizeChanged -= OnEmbeddedSizeChanged;
-            _bindings.PropertyChanged -= OnTimelineChanged;
             _bindings.Retire();
             if (_scroll is not null) _scroll.ScrollChanged -= OnScrollChanged;
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -226,44 +218,8 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         }, DispatcherPriority.Loaded);
     }
 
-    // Rows and their controls are retained across keyed updates. A changed
-    // scroll extent can bring previously clipped content into view at the
-    // same local bounds. Repaint the visible branch after layout, without
-    // changing selection, scroll offset or the reader's follow policy.
-    private void OnTimelineChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
-    {
-        if (!_updatingStream && string.IsNullOrEmpty(change.PropertyName)) ScheduleViewportRefresh();
-    }
-
-    private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
-    {
+    private void OnScrollChanged(object? sender, ScrollChangedEventArgs e) =>
         ScrollPositionChanged?.Invoke(this, EventArgs.Empty);
-        if (e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0) ScheduleViewportRefresh();
-    }
-
-    private void ScheduleViewportRefresh()
-    {
-        if (_closing || Interlocked.Exchange(ref _viewportPending, 1) != 0) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            Interlocked.Exchange(ref _viewportPending, 0);
-            if (_closing || _isCurrent?.Invoke() == false || _scroll?.Presenter is not { } presenter ||
-                !presenter.IsEffectivelyVisible || !presenter.IsAttachedToVisualTree()) return;
-            RefreshVisible(presenter, 0, presenter.Bounds.Height);
-        }, DispatcherPriority.Loaded);
-    }
-
-    private static void RefreshVisible(Visual root, double top, double bottom)
-    {
-        if (!root.IsVisible || root is GeneratedContentSlot) return;
-        if (root is TextBlock or Image or Border) root.InvalidateVisual();
-        foreach (var child in root.GetVisualChildren())
-        {
-            var bounds = child.Bounds;
-            if (bounds.Bottom <= top || bounds.Top >= bottom) continue;
-            RefreshVisible(child, top - bounds.Y, bottom - bounds.Y);
-        }
-    }
 
     public static CuiMarkdownView CreateMessageBody() => new()
     {

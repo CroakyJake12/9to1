@@ -685,6 +685,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         }).GetTask().Unwrap()).ConfigureAwait(false);
     }
 
+    private ChatSpaceConversation? _shownConversation;
+    private IReadOnlyList<ChatSpaceModelChoice>? _shownModels;
+    private (bool Diagnostic, bool Copy, bool Edit, bool Branch, bool Retry, bool Delete, bool Forget) _shownActions;
+
     private void RefreshTranscript()
     {
         var snapshot = _bindings.Snapshot;
@@ -697,6 +701,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         var canRegenerate = IsActionAvailable("chat.regenerate") == true;
         var canDelete = IsActionAvailable("chat.delete") == true;
         var canForget = IsActionAvailable("chat.forget") == true;
+        // A composer keystroke publishes a new state with the same
+        // immutable transcript. Preserve its rows and browsing position.
+        var actions = (diagnostics, canCopy, canEdit, canBranch, canRegenerate, canDelete, canForget);
+        if (ReferenceEquals(_shownConversation, displayed) && ReferenceEquals(_shownModels, snapshot.Models) &&
+            _shownActions == actions) return;
         var projected = new ChatTranscriptMessage[messages.Count];
         var updateParents = messages.Any(item => item.Progress.Updates is not null)
             ? messages.Where(item => item.Role == MessageRole.User).Select(item => item.Id).ToHashSet() : null;
@@ -776,6 +785,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             };
         }
         _transcriptView.SetMessages(projected);
+        _shownConversation = displayed;
+        _shownModels = snapshot.Models;
+        _shownActions = actions;
     }
 
     private ValueTask DispatchTranscriptActionAsync(ChatTranscriptActionRequest request)
