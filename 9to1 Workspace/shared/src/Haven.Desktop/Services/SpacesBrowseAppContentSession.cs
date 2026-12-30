@@ -1237,6 +1237,18 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
     }
 
+    // The authenticated options owner rechecks the exact branch on both
+    // Single and Team surfaces before handing this navigation to the host.
+    private Func<Guid, Task, bool>? CompactionLink => _hostQueueNavigation is null ||
+        _services.GetService<V10ContextCompactionService>() is null ? null : (chat, settlement) =>
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (!IsPublicationCurrent || _spacesPage?.Controller.State.Selection?.Id != SpaceRegistry.ChatSpaceId ||
+                chat == Guid.Empty) return false;
+            var address = global::Haven.Desktop.Views.Pages.Home.HomeSettingsCatalog.CompactionAddress(chat);
+            return _hostQueueNavigation(new BrowseNavigationIntent(_request.TabId, address, OpenInNewTab: true), settlement);
+        };
+
     private HavenOS.Apps.Spaces.Chat.ChatBranchOptionsOwner CreateOptionsOwner(
         Func<HavenOS.Apps.Spaces.Chat.ChatBranchOptions, bool> originalPage)
     {
@@ -1538,7 +1550,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
             page.StorageReviewActor = _historyOriginalActor;
             page.BindHostedOptions(CreateOptionsOwner(target => ReferenceEquals(_publishedChatRoute?.Page, page) &&
-                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)));
+                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)), CompactionLink);
             page.CanReviewStorage = () =>
             {
                 lock (_gate) return IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);

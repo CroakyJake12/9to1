@@ -95,7 +95,8 @@ public sealed partial class BrowseChrome
         && ((address.Authority is "home" or "newtab" && address.ResourceSegments.Count == 0)
             || BrowseOmniboxSearchRoute.TryParseView(address, out _, out _, out _)
             || (address.Authority == "home" && address.ResourceSegments.SequenceEqual(new[] { "library", "boards" }, StringComparer.Ordinal))
-            || ((address.Authority == "home" && address.ResourceSegments is ["settings", _] or ["hubs"] or ["hubs", "customise"] or ["explore"] or ["apps"] or ["briefing"] or ["specialists"] ||
+            || ((address.Authority == "home" && address.ResourceSegments is ["settings", _] or
+                 ["settings", "settings-compaction", _] or ["hubs"] or ["hubs", "customise"] or ["explore"] or ["apps"] or ["briefing"] or ["specialists"] ||
                  address.Authority == "newtab" && address.ResourceSegments is ["customise"]) &&
                 _internalContentFactory?.RecognizesNestedCanvas(address) == true)
             || (address.Authority == "home" && address.ResourceSegments.Count == 1

@@ -25,7 +25,8 @@ internal sealed class V10ContextCompactionService
             ? await _conversations.GetAsync(id, token).ConfigureAwait(false)
             : (await _conversations.GetRecentAsync(null, 1, token).ConfigureAwait(false)).FirstOrDefault();
         if (conversation is not { IsArchived: false, IsTemporary: false } ||
-            target.HasValue && conversation.Id != target.Value) return null;
+            target.HasValue && (conversation.Id != target.Value || conversation.Mode != HavenMode.Chat ||
+                conversation.Kind != ConversationKind.Chat || conversation.SpaceId != SpaceRegistry.ChatSpaceId)) return null;
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
         var key = conversation.Id.ToString("D");
         var owner = runtime.ContextCompactions;

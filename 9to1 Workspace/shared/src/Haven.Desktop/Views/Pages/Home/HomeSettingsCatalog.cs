@@ -195,7 +195,16 @@ internal static class HomeSettingsCatalog
     internal static bool IsSettingsAddress(AppContentAddress address) =>
         address.Namespace == AppContentNamespace.Browse && address.Authority == "home" &&
         (address.ResourceSegments is ["settings"] ||
-            address.ResourceSegments is ["settings", var route] && ResolveRoute(route) is not null);
+            address.ResourceSegments is ["settings", var route] && ResolveRoute(route) is not null ||
+            CompactionTarget(address) is not null);
+
+    internal static Guid? CompactionTarget(AppContentAddress address) =>
+        address.Namespace == AppContentNamespace.Browse && address.Authority == "home" &&
+        address.ResourceSegments is ["settings", "settings-compaction", var raw] &&
+        Guid.TryParseExact(raw, "D", out var id) && id != Guid.Empty ? id : null;
+
+    internal static AppContentAddress CompactionAddress(Guid conversation) =>
+        AppContentAddress.Parse($"browse://home/settings/settings-compaction/{conversation:D}");
 
     internal static bool IsNewTabCustomisationAddress(AppContentAddress address) =>
         address.Namespace == AppContentNamespace.Browse && address.Authority == "newtab" &&

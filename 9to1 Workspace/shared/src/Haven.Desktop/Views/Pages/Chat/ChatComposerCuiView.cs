@@ -528,6 +528,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.set-approval-policy" => CanSetApproval,
             "composer.temporary" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true,
             "composer.compact-context" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanCompactContext == true,
+            "composer.compaction-settings" => CanOpenCompactionSettings,
             "composer.cancel-options" => _settingsOpen && _savingOptionsGeneration != _optionsGeneration,
             "composer.save-options" => CanSaveOptions,
             "composer.set-action-mode" or "composer.set-response-mode" => CanEditOptions,
@@ -541,7 +542,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         "composer.submit" or "composer.send" or "composer.queue" or "composer.steer" or "composer.resume" or
         "composer.voice" or "composer.add" or "composer.remove-chip" or "composer.format" or
         "composer.emoji" or "composer.emoji-toggle" or "composer.emoji-search" or "composer.emoji-group" or "composer.emoji-insert" or "composer.cancel-edit" or
-        "composer.temporary" or "composer.compact-context" or "composer.set-approval-policy";
+        "composer.temporary" or "composer.compact-context" or "composer.compaction-settings" or "composer.set-approval-policy";
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
@@ -627,6 +628,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return RunConversationOptionAsync(compact: false);
             case "composer.compact-context":
                 return RunConversationOptionAsync(compact: true);
+            case "composer.compaction-settings":
+                return OpenCompactionSettingsAsync(cancellationToken);
             case "composer.cancel-options":
                 return CancelOptions();
             case "composer.set-action-mode" when CanEditOptions && parameter is string mode &&
@@ -780,6 +783,32 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         (_openingBranchOptions is null || !_source.IsSending);
 
     private bool CanSaveOptions => CanEditOptions && PendingOptions;
+    private bool HasCompactionSettings => _openingBranchOptions?.Conversation.SpaceId == SpaceRegistry.ChatSpaceId &&
+        HostedOptions?.OpenCompaction is not null;
+    private bool CanOpenCompactionSettings => HasCompactionSettings && CanEditOptions && !PendingOptions;
+
+    private async ValueTask OpenCompactionSettingsAsync(CancellationToken token)
+    {
+        if (!CanOpenCompactionSettings || HostedOptions?.OpenCompaction is not { } open ||
+            _openingBranchOptions is not { } target) return;
+        var generation = _optionsGeneration;
+        _savingOptionsGeneration = generation;
+        bool Current() => generation == _optionsGeneration && HasCurrentOptions && !HasApprovalMenu &&
+            !_source.IsSafetyLocked && !_source.IsSending && ReferenceEquals(_openingBranchOptions, target);
+        try
+        {
+            var problem = await open(target, Current, token);
+            if (!Current()) return;
+            if (problem is not null) { _optionsSaveProblem = problem; return; }
+            DismissOptions();
+            await _source.CloseSettings();
+        }
+        finally
+        {
+            if (_savingOptionsGeneration == generation) _savingOptionsGeneration = null;
+            if (_optionsGeneration == generation) Refresh();
+        }
+    }
 
     private string OptionsSaveNote => _optionsSaveProblem ??
         (_source.IsSafetyLocked ? "This chat is locked." :

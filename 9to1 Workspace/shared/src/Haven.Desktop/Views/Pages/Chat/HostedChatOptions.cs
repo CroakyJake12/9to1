@@ -17,6 +17,27 @@ internal sealed record HostedOptionsPort(
     Func<ChatBranchOptions?> Observe,
     Func<ChatBranchOptions, ChatActionMode, GenerativeUiResponseMode, CancellationToken, Task<string?>> Save)
 {
+    internal Func<ChatBranchOptions, Func<bool>, CancellationToken, Task<string?>>? OpenCompaction { get; init; }
+
+    internal static HostedOptionsPort Create(Func<ChatBranchOptions?> observe,
+        Func<ChatBranchOptions, ChatActionMode, GenerativeUiResponseMode, CancellationToken, Task<string?>> save,
+        ChatBranchOptionsOwner owner, ChatComposerCuiView composer, Func<Guid, Task, bool>? navigate)
+    {
+        async Task<string?> OpenAsync(ChatBranchOptions target, Func<bool> current, CancellationToken token)
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (!current() || !ReferenceEquals(target, observe())) return "Reopen the original conversation.";
+            var settlement = composer.CaptureOriginalActionSettlement();
+            var issue = await AttemptAsync(() => owner.DemandCurrentAsync(target, token));
+            if (issue is not null) return issue;
+            token.ThrowIfCancellationRequested();
+            if (!current() || !ReferenceEquals(target, observe()) || navigate is null ||
+                !navigate(target.Conversation.Id, settlement)) return "Reopen the original chat before changing context settings.";
+            return null;
+        }
+        return new(observe, save) { OpenCompaction = navigate is null ? null : OpenAsync };
+    }
+
     internal static async Task<string?> AttemptAsync(Func<Task> action)
     {
         try
@@ -31,12 +52,13 @@ internal sealed record HostedOptionsPort(
 
 public sealed partial class ChatSpacePage
 {
-    internal void BindHostedOptions(ChatBranchOptionsOwner owner)
+    internal void BindHostedOptions(ChatBranchOptionsOwner owner, Func<Guid, Task, bool>? openCompaction = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _controller.BindOriginalOptions(owner);
         var source = (ChatSpaceComposerSource)_composerView.Source;
-        source.OptionsPort = new(() => _controller.State.ThreadSettings?.Original, SaveHostedOptionsAsync);
+        source.OptionsPort = HostedOptionsPort.Create(() => _controller.State.ThreadSettings?.Original,
+            SaveHostedOptionsAsync, owner, _composerView, openCompaction);
         if (_teamPolicy is not null) source.ConversationActions = new TeamPolicyOptions(this, owner, _teamPolicy);
     }
 
@@ -148,11 +170,12 @@ public sealed partial class NewChatPage
     // no-row observation. It cannot bind controls or authorise an action.
     private (OriginalConversationTarget Target, ChatBranchOptions Source)? _legacyTaskOrigin;
 
-    internal void BindHostedOptions(ChatBranchOptionsOwner owner)
+    internal void BindHostedOptions(ChatBranchOptionsOwner owner, Func<Guid, Task, bool>? openCompaction = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _chatOptionsOwner = owner;
-        _scene.ComposerSource.OptionsPort = new(CurrentHostedOptions, SaveHostedOptionsAsync);
+        _scene.ComposerSource.OptionsPort = HostedOptionsPort.Create(CurrentHostedOptions, SaveHostedOptionsAsync,
+            owner, _scene.ComposerView, openCompaction);
     }
 
     private ChatBranchOptions? CurrentHostedOptions()

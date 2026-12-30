@@ -415,6 +415,10 @@
               </Container>
             </Container>
             <Text Text="{Binding Composer.PresentationScope}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Button id="options-compaction-settings" Action="composer.compaction-settings" Content="Context compaction ↗"
+                    IsVisible="{Binding Composer.HasCompactionSettings}" IsEnabled="{Binding Composer.CanOpenCompactionSettings}"
+                    MinHeight="40" HorizontalContentAlignment="Left" AccessibleName="Open context compaction settings for this conversation"
+                    ToolTip="Open this conversation’s strategy in Settings" />
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Composer.HasConversationOptions}">
               <Container id="options-chat-divider" Height="1" Type="Vertical Stack" Background="{Resource CuiLineBrush}" />
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">

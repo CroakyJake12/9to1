@@ -16,7 +16,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _v10CompactionScheduled;
     private string? _v10CompactionMessage;
     private long _v10CompactionVisit;
-    private Guid? _compactionConversation = null;
+    private Guid? _compactionConversation;
     private bool CompactionTabSelected => _pageCommands is null || _pageCommands is { IsHosted: true, IsSelected: true };
 
     private void InvalidateCompactionView()

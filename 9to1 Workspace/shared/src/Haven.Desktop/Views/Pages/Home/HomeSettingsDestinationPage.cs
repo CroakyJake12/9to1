@@ -196,7 +196,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal Func<HomeSettingsOwner, CancellationToken, Task<HavenSharedOpenResult>>? OpenOwnerAsync { get; set; }
     internal Func<CancellationToken, Task>? OpenPermissionReviewAsync { get; set; }
     private bool CreatorOpen => _bindings.Get("HomeThemeCreatorOpen") is true;
-    internal AppContentAddress Location => AppContentAddress.Parse("browse://home/settings/" +
+    internal AppContentAddress Location =>
+        _category == "context-compaction" && _compactionConversation is { } chat
+            ? HomeSettingsCatalog.CompactionAddress(chat)
+            : AppContentAddress.Parse("browse://home/settings/" +
         (_category == "layout" && _editingSidebar ? "settings-sidebar" :
             _category == "theme" && _themePage == ThemePage.Palette
                 ? "appearance-palette" : HomeSettingsCatalog.CanonicalRoute(HomeSettingsCatalog.Get(_category))));
@@ -233,6 +236,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     internal void SetInitialRoute(AppContentAddress address)
     {
+        if (HomeSettingsCatalog.CompactionTarget(address) is { } chat)
+        {
+            _initialCategory = "context-compaction";
+            _compactionConversation = chat;
+            return;
+        }
         if (address.ResourceSegments is not ["settings", var route]) return;
         _initialCategory = HomeSettingsCatalog.ResolveRoute(route)
             ?? throw new InvalidOperationException("The requested Settings destination was not admitted.");
