@@ -240,6 +240,15 @@ public sealed partial class NewChatPage
             SetProjectionStatus("The queue changed. Review the saved draft before continuing.");
             return;
         }
+        // The queue transaction is settled. The next Send owns its resulting
+        // draft, not the transfer itself. Keep the same branch, writer and
+        // acknowledgement, and never replace a newer editor snapshot.
+        lock (_originalDraftGate)
+        {
+            if (ReferenceEquals(_originalDraftQueued, mutation) &&
+                Volatile.Read(ref _originalComposerRevision) == transfer.Revision + 1)
+                _originalDraftQueued = mutation with { QueueEdit = null, RemovePendingAttachmentIds = [] };
+        }
         if (planned is not null && _isSending && _sendCancellation is { IsCancellationRequested: false } &&
             CurrentQueueFlight(planned)) _queueFlight = planned;
         if (automatic is not null && CurrentQueueFlight(automatic, checkPayload: false) && !_isSending &&

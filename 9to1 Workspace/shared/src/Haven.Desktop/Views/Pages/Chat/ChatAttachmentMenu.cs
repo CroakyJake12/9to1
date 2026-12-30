@@ -97,6 +97,7 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
 
     internal void Show() => Open(false, "");
     internal void ShowMentionSearch(string query) => Open(true, query);
+    internal bool MatchesMention(string query) => IsOpen && _mention && _query == query;
     internal void FilterCatalogue(string query) => Open(true, query);
 
     private void Open(bool mention, string query)

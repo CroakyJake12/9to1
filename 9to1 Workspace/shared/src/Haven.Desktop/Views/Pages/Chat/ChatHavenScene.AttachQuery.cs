@@ -117,29 +117,43 @@ internal sealed partial class ChatHavenScene
 
     private bool HandleAttachQueryKey(KeyEventArgs e)
     {
-        if (_attachQuery is not { } session || !_addMenu.IsOpen) return false;
+        if (!_addMenu.IsOpen) return false;
+        var session = _attachQuery;
+        // Inline @ searches keep keyboard focus in the editor but do not open an
+        // explicit Attach session. Handle them before the editor can submit.
+        var box = session?.Box ?? (Input.IsFocused ? FindAttachQueryInput() : null);
+        if (box is null) return false;
+        bool CurrentChoice()
+        {
+            if (session is not null) return HandleAttachQueryInput() && _attachQuery is not null;
+            if (ChatMentionQueryParser.TryParse(Input.Text, Input.CaretIndex, out var mention) &&
+                _addMenu.MatchesMention(mention.Query)) return true;
+            HideAddMenu();
+            return false;
+        }
         // Enter/arrows/Escape belong to the native IME candidate interaction until
         // composition commits; match the real CUI input's submit admission rule.
-        if (session.Box.GetVisualDescendants().OfType<TextPresenter>()
+        if (box.GetVisualDescendants().OfType<TextPresenter>()
             .Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText)))
             return true; // Skip other Attach handlers without marking the native event handled.
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
             HideAddMenu();
-            if (IsAttachQueryCurrent(session)) session.Input.Focus();
+            if (session is not null && IsAttachQueryCurrent(session)) session.Input.Focus();
             return true;
         }
-        if (e.Key == Key.Enter)
+        if (e.Key == Key.Enter && (session is not null ||
+            e.KeyModifiers is KeyModifiers.None or KeyModifiers.Alt or KeyModifiers.Control))
         {
             e.Handled = true; // Includes unavailable/empty results and alternate-send chords.
-            if (HandleAttachQueryInput() && _attachQuery is not null) _addMenu.ActivateComposerAttachChoice();
+            if (CurrentChoice()) _addMenu.ActivateComposerAttachChoice();
             return true;
         }
         if (e.Key is (Key.Up or Key.Down) && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = true;
-            if (HandleAttachQueryInput() && _attachQuery is not null) _addMenu.MoveComposerAttachChoice(e.Key == Key.Down ? 1 : -1);
+            if (CurrentChoice()) _addMenu.MoveComposerAttachChoice(e.Key == Key.Down ? 1 : -1);
             return true;
         }
         if (e.Key == Key.V && e.KeyModifiers == KeyModifiers.Control) PrepareAttachQueryInsertion();
