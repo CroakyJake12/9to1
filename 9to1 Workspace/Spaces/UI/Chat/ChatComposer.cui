@@ -363,7 +363,7 @@
                    IsVisible="{Binding Composer.ShowConversationOptions}">
           <!-- Keep one focused navigation button in place. The fields below
                have independent scrolling, so opening actions starts at the choices. -->
-          <Button id="options-permissions-toggle" action="composer.toggle-permissions" MinHeight="44" Padding="4 4"
+          <Button id="options-permissions-toggle" action="composer.toggle-permissions" MinHeight="40" Padding="10 6"
                   HorizontalContentAlignment="Stretch" Chromeless="True" accessible-name="{Binding Composer.PermissionsHeading}">
             <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto" CellGap="6">
               <Image Source="icon:chevron-left" Width="14" Height="14" IsVisible="{Binding Composer.PermissionsExpanded}" VerticalAlignment="Center" />
@@ -421,14 +421,14 @@
               <Text Text="{Binding Composer.RegisterParameters}" FontSize="13" TextWrapping="Wrap" />
             </Container>
           </Container>
-          <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"
+          <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="8" MinHeight="0"
                      IsVisible="{Binding Composer.ShowMainOptions}" VerticalScrolling="True" HorizontalScrolling="False">
             <Container id="options-permissions-divider" Height="1" Type="Vertical Stack" Background="{Resource CuiLineBrush}" />
-            <Text Text="Response" FontSize="15" FontWeight="750" />
-            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-              <Text Text="Presentation" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="10 4" MinHeight="44"
+                       IsVisible="{Binding Composer.ShowPresentation}">
+              <Text Text="Reply format" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
               <Container Type="Menu" Column="1" Background="Transparent">
-                <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" IconSource="icon:layout" IconSize="16" MinWidth="160" MinHeight="36"
+                <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" MinWidth="140" MinHeight="36"
                         Padding="10 6" FontSize="14" FontWeight="600" Background="{Resource CuiInputSurfaceBrush}"
                         accessible-name="{Binding Composer.ResponseAccessibleLabel}">
                   <Button id="options-response-auto" Type="Menu Item" action="composer.set-response-mode.Auto" Content="Automatic" ToggleType="Radio" Checked="{Binding Composer.ResponseChoice.Auto}" />
@@ -439,29 +439,42 @@
                 </Button>
               </Container>
             </Container>
-            <Text Text="{Binding Composer.PresentationScope}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            <Button id="options-compaction-settings" Action="composer.compaction-settings" Content="{Binding Composer.CompactionLabel}"
-                    IsVisible="{Binding Composer.HasCompactionSettings}" IsEnabled="{Binding Composer.CanOpenCompactionSettings}"
-                    MinHeight="40" HorizontalContentAlignment="Left" AccessibleName="Open context compaction settings for this conversation"
-                    ToolTip="Open this conversation’s strategy in Settings" />
-            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Composer.HasConversationOptions}">
-              <Container id="options-chat-divider" Height="1" Type="Vertical Stack" Background="{Resource CuiLineBrush}" />
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-                <Text Text="Chat" FontSize="15" FontWeight="750" VerticalAlignment="Center" />
-                <Button id="options-temporary" Column="1" action="composer.temporary" Content="{Binding Composer.TemporaryLabel}"
-                        Selected="{Binding Composer.IsTemporary}" IsEnabled="{Binding Composer.CanChangeTemporary}" MinHeight="44"
-                        accessible-name="Change Temporary Chat setting" />
+            <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Composer.HasConversationOptions}">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="10 4" MinHeight="42">
+                <Text Text="Temporary chat" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
+                <Input id="options-temporary" Type="Switch" Column="1" Action="composer.temporary" Checked="{Binding Composer.IsTemporary}"
+                       Interactive="{Binding Composer.CanChangeTemporary}" AccessibleName="Temporary chat" Tooltip="{Binding Composer.TemporaryStatus}"
+                       VerticalAlignment="Center" />
               </Container>
-              <Text Text="{Binding Composer.TemporaryStatus}" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              <Button id="options-policy" action="composer.toggle-options-policy" Content="Policy &amp; storage"
-                      Selected="{Binding OptionsPolicyOpen}" MinHeight="40" Chromeless="True" HorizontalContentAlignment="Left" />
+              <Text Text="{Binding Composer.TemporaryStatus}" FontSize="12" Margin="10 0 10 6" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Button id="options-policy" action="composer.toggle-options-policy" MinHeight="40" Padding="10 6" BorderWidth="0"
+                      Background="Transparent" HorizontalContentAlignment="Stretch" AccessibleName="Storage details">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsHitTestVisible="False">
+                  <Text Text="Storage details" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
+                  <Image Column="1" Source="icon:chevron-down" IsVisible="{Binding OptionsPolicyOpen}" Width="14" Height="14" VerticalAlignment="Center" />
+                  <If Condition="!{Binding OptionsPolicyOpen}">
+                    <Image Column="1" Source="icon:chevron-right" Width="14" Height="14" VerticalAlignment="Center" />
+                  </If>
+                </Container>
+              </Button>
               <Text id="options-storage-status" Text="{Binding Composer.StorageStatus}" IsVisible="{Binding OptionsPolicyOpen}"
-                    FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    Margin="10 0 10 6" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Container id="options-context-divider" Height="1" Type="Vertical Stack" Background="{Resource CuiLineBrush}" />
-              <Text Text="Context" FontSize="15" FontWeight="750" />
-              <Text Text="{Binding Composer.CompactionStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+            <Button id="options-compaction-settings" Action="composer.compaction-settings"
+                    IsVisible="{Binding Composer.HasCompactionSettings}" IsEnabled="{Binding Composer.CanOpenCompactionSettings}"
+                    MinHeight="40" Padding="10 6" Background="Transparent" BorderWidth="0" HorizontalContentAlignment="Stretch"
+                    AccessibleName="Context compaction settings" Tooltip="Open context compaction settings">
+              <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="6" IsHitTestVisible="False">
+                <Text Text="Context compaction" FontSize="14" FontWeight="600" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding Composer.CompactionLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                <Image Column="2" Source="icon:chevron-right" Width="14" Height="14" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Composer.HasConversationOptions}">
+              <Text Text="{Binding Composer.CompactionStatus}" Margin="10 0" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Button id="options-compact" action="composer.compact-context" Content="Compact context"
-                      IsEnabled="{Binding Composer.CanCompactContext}" MinHeight="44" accessible-name="Compact older context with the selected model" />
+                      IsEnabled="{Binding Composer.CanCompactContext}" MinHeight="38" AccessibleName="Compact older context with the selected model" />
             </Container>
             <Button id="refresh-task-actions" action="composer.refresh-task-controls" content="Refresh task actions"
                     IsVisible="{Binding Composer.CanRefreshTaskControls}" MinHeight="44"

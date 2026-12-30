@@ -80,7 +80,9 @@ internal sealed partial class NativeAssistantsDesktopPage
                 () => binding.DispatchAsync("assistants.workspace.toggle", binding.Snapshot.SelectedAssistant?.Identity, _window.Token),
                 () => binding.CurrentTask is { State: TaskExecutionLifecycle.Running or TaskExecutionLifecycle.Suspended
                     or TaskExecutionLifecycle.WaitingSafeBoundary or TaskExecutionLifecycle.Blocked });
-            var scene = _conversation = new ChatHavenScene(resolver, content: content);
+            var permissions = _replyPermissionCard = new ChatPermissionCardCuiView(
+                new ChatPermissionCardBindings(CurrentReplyPermission, ResolveReplyPermissionAsync));
+            var scene = _conversation = new ChatHavenScene(resolver, content: content, interaction: permissions);
             source.BindInline(scene);
             var display = _provider.GetService<ConversationLayoutService>();
             scene.BindContentWidth(display?.For(_den.Actor));
@@ -89,15 +91,8 @@ internal sealed partial class NativeAssistantsDesktopPage
             scene.BindScopedTaskSummary(() => binding.CurrentTask);
             scene.BindTaskWorkspaceNavigation(_ => binding.DispatchAsync("assistants.workspace.toggle",
                 binding.Snapshot.SelectedAssistant?.Identity, _window.Token));
-            var conversation = new HavenSceneControl(new HavenAvaloniaImageResolver(), resolver) { Root = scene.Root };
-            var permissions = _replyPermissionCard = new ChatPermissionCardCuiView(
-                new ChatPermissionCardBindings(CurrentReplyPermission, ResolveReplyPermissionAsync))
-            {
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
-            };
             surface.ConversationPermissionChanged += PresentReplyPermission;
-            return new Avalonia.Controls.Grid { Children = { conversation, permissions } };
+            return new HavenSceneControl(new HavenAvaloniaImageResolver(), resolver) { Root = scene.Root };
         });
         binding.ComposerChanged += RefreshComposer;
         return _conversation!;

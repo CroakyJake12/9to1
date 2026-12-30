@@ -1,6 +1,5 @@
 <Cui id="chat.conversation-header" version="1">
   <Actions>
-    <Action name="Temporary" command="chat.header.temporary" parameter="{Binding Header.Target}" />
     <Action name="Work" command="chat.header.work" parameter="{Binding Header.Target}" />
     <Action name="Summary" command="chat.header.summary" parameter="{Binding Header.Target}" />
     <Action name="Latest" command="chat.header.latest" parameter="{Binding Header.Target}" />
@@ -29,11 +28,7 @@
         </If>
       </Container>
       <Container id="chat-conversation-controls" Type="Wrap" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" CellGap="8" Margin="{Binding Header.ControlsMargin}" HorizontalAlignment="Right" VerticalAlignment="Center">
-        <Container id="chat-conversation-temporary-group" Type="Horizontal Stack" CellGap="10" Margin="0 0 8 0" VerticalAlignment="Center" IsVisible="{Binding Header.TemporaryAvailable}">
-          <Text id="chat-conversation-temporary-label" Text="Temporary" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-          <Input id="chat-conversation-temporary" Type="Switch" Content="Temporary" Checked="{Binding Header.Temporary}" Action="Temporary" IsVisible="{Binding Header.TemporaryAvailable}" Interactive="{Binding Header.CanToggleTemporary}" AccessibleName="{Binding Header.TemporaryAccessibleName}" Tooltip="Temporary Chat changes only after its owning conversation accepts the request" />
-        </Container>
-        <Button id="chat-conversation-latest" Content="Latest ↓" Action="Latest" IsVisible="{Binding Header.ShowLatest}" MinHeight="30" Padding="9 5" AccessibleName="Return to latest message" />
+        <Button id="chat-conversation-latest" Tooltip="Return to the latest message" Content="Latest ↓" Action="Latest" IsVisible="{Binding Header.ShowLatest}" MinHeight="30" Padding="9 5" AccessibleName="Return to latest message" />
       </Container>
     </Container>
     <Container id="chat-conversation-task-controls" Margin="0 8 0 0" Type="Wrap" CellGap="8" IsVisible="{Binding Header.HasTaskControls}">

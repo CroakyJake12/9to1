@@ -174,8 +174,6 @@ internal sealed partial class ChatHavenScene : IDisposable
         ToolsView.LayoutObserved += OnMessageActionLayoutObserved;
         EmptyState = Root.DescendantsAndSelf().Single(element => element.Name == "EmptyState");
         Status = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "Status");
-        TemporaryToggle = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "TemporaryToggle");
-        TemporaryToggle.Invoked += (_, _) => TemporaryToggleRequested?.Invoke(this, EventArgs.Empty);
         AttachmentStatus = (HavenText)Root.DescendantsAndSelf().Single(element => element.Name == "AttachmentStatus");
         ManageAttachments = (HavenButton)Root.DescendantsAndSelf().Single(element => element.Name == "ManageAttachments");
         RecoveryHost = Root.DescendantsAndSelf().OfType<global::Haven.UI.Components.NativeHost>().Single(element => element.Name == "RecoveryHost");
@@ -249,23 +247,6 @@ internal sealed partial class ChatHavenScene : IDisposable
     internal HavenComposerSource ComposerSource => _composerSource;
     public HavenElement EmptyState { get; }
     public HavenText Status { get; }
-    internal HavenButton TemporaryToggle { get; }
-    internal event EventHandler? TemporaryToggleRequested;
-
-    internal void SetTemporaryControl(bool available, bool isTemporary)
-    {
-        var state = isTemporary ? "Temporary: on" : "Temporary: off";
-        // The legacy semantic port remains for compatible callers; the authored CUI header is
-        // the only visible Temporary control and projects the same accepted owner state.
-        TemporaryToggle.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        _headerBindings.SetTemporary(available, isTemporary);
-        if (TemporaryToggle.Content == state) return;
-        TemporaryToggle.Content = state;
-        TemporaryToggle.Accessibility.AccessibleName = isTemporary
-            ? "Temporary Chat, on. Select to save locally."
-            : "Temporary Chat, off. Select to turn on for a new chat.";
-        TemporaryToggle.Variant = isTemporary ? ButtonVariant.Secondary : ButtonVariant.Ghost;
-    }
     public HavenText AttachmentStatus { get; }
     public HavenButton ManageAttachments { get; }
     public global::Haven.UI.Components.NativeHost RecoveryHost { get; }
@@ -610,7 +591,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         RefreshEmptyState();
         ConversationViewport.SetValue(HavenProperties.Visibility, _content is null && hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         ResolveProblems.SetValue(HavenProperties.Visibility, hasMessages ? HavenVisibility.Visible : HavenVisibility.Collapsed);
-        _headerBindings.SetToolsClearance(hasMessages ? 176d : 132d);
+        _headerBindings.SetToolsClearance(hasMessages ? 196d : 132d);
     }
 
     public void SetAddEnabled(bool enabled)
@@ -1158,7 +1139,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                     <NativeHost Name="ConversationHeaderHost" Column="{{(_content is null ? 0 : 1)}}" MinHeight="40px" VerticalAlignment="Center" />
                   </Container>
                   <Container Name="ConversationTopActions" Column="0" Row="0" Layout="Horizontal" HorizontalAlignment="End" VerticalAlignment="Start" Margin="0px 2px 0px 0px" Gap="8px" ZIndex="2">
-                    <Button Name="ResolveProblems" Variant="Ghost" IconKey="life-ring" Width="36px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" VerticalAlignment="Center" Visibility="Collapsed" />
+                    <Button Name="ResolveProblems" Variant="Ghost" Content="Help" Width="56px" Height="36px" MinHeight="36px" Padding="0px" Radius="18px" VerticalAlignment="Center" Visibility="Collapsed" />
                     <NativeHost Name="ConversationToolsHost" Width="124px" Height="36px" VerticalAlignment="Center" />
                   </Container>
                 </Container>
@@ -1192,7 +1173,6 @@ internal sealed partial class ChatHavenScene : IDisposable
                   </Container>
                 </Container>
               </Container>
-              <Button Name="TemporaryToggle" Variant="Ghost" Content="Temporary Chat" Visibility="Collapsed" />
             </Page>
             """;
         return (Page)new HavenMarkupParser(_prefabs).Parse(markup, "ChatPage.hui");

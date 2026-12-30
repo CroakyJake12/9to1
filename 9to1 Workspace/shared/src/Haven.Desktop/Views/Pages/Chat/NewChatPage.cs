@@ -608,7 +608,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     private void PresentConversationHeader()
     {
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(),
+            _conversation.IsTemporary ? "Temporary chat" : _conversation.Title, SelectedModelLabel);
         if (_conversation.Mode == HavenMode.Study && _messages.Count == 0) _scene.SetStudyWelcome(_conversation.LessonId is not null);
         PresentTranslation();
     }
@@ -1663,10 +1664,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _dual = null;
 
         _scene.SendRequested += (_, _) => _ = SubmitCurrentInstructionAsync();
-        _scene.TemporaryToggleRequested += (_, _) => _ = ToggleTemporaryAsync();
         _scene.BindHeaderActions(
-            context => !_disposed && !_originalWork.IsRetiring && Equals(context, CaptureOriginalConversationTarget()),
-            _ => new ValueTask(ToggleTemporaryAsync()));
+            context => !_disposed && !_originalWork.IsRetiring && Equals(context, CaptureOriginalConversationTarget()));
         // The shared composer's direct send path returns the SAME admitted send task the page runs,
         // instead of discarding SubmitCurrentInstructionAsync through the legacy event.
         _scene.ComposerDirectSend = _ => new ValueTask(SubmitCurrentInstructionAsync());
@@ -3147,7 +3146,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     throw new InvalidOperationException("The original Chat permission request changed or does not offer that action.");
                 _inlinePermissionPresentation = null;
                 _inlinePermissionCard.Refresh();
-                SetProjectionStatus("Submitting permission response…");
+                ShowComposerDiagnostic("Submitting permission response…");
             }));
             try
             {
@@ -4309,8 +4308,6 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         PresentConversationHeader();
-        _scene.SetTemporaryControl(_conversation.Mode == HavenMode.Chat && _conversation.Kind == ConversationKind.Chat,
-            _conversation.IsTemporary);
         // Rebuilding the projection snapshots every message on each stream delta.
         // Mark dirty and defer that work until a consumer observes the state.
         _projectionDirty = true;

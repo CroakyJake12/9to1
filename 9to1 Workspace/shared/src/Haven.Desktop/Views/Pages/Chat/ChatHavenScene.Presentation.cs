@@ -66,10 +66,9 @@ internal sealed partial class ChatHavenScene
         ConversationViewport.Invalidated += OnTranscriptInvalidated;
     }
 
-    internal void BindHeaderActions(Func<object, bool> isCurrentContext, Func<object, ValueTask> toggleTemporary)
+    internal void BindHeaderActions(Func<object, bool> isCurrentContext)
     {
         _headerBindings.IsCurrentContext = isCurrentContext;
-        _headerBindings.ToggleTemporary = toggleTemporary;
         _headerBindings.Refresh();
     }
 

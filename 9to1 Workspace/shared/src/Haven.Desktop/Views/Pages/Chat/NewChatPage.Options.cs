@@ -155,16 +155,16 @@ public sealed partial class NewChatPage
                 var supportsCompaction = temporary || page._conversations is IConversationCompactionRepository and IConversationPromptContextRepository;
                 return new(temporary, available && !busy && (temporary || fresh),
                     busy ? "Wait for the current response, save or compaction to finish." :
-                    !temporary && !fresh ? "Start a new chat to use Temporary. This saved history stays available." :
-                    temporary && !fresh ? "Turning Temporary off asks you to save this same chat locally." :
-                    "Change this unsent chat without losing its draft or attachments.",
+                    !temporary && !fresh ? "Available before you start a new chat." :
+                    temporary && !fresh ? "Turn off to review saving this chat locally." :
+                    "Keep messages in this session only.",
                     available && !busy && page.CanUseSelectedModel && supportsCompaction && history is >= 10,
                     busy ? "Wait for the current operation before compacting context." :
                     !page.CanUseSelectedModel ? "Choose an available model to compact context." :
                     !supportsCompaction ? "This conversation store cannot retain summaries with their original history." :
                     history is null ? "The current context has changed. Reopen Options to check this branch again." :
-                    history < 10 ? "Manual compaction needs ten messages. The six newest stay in full." :
-                    "Summarise older turns while retaining the full message history.",
+                    history < 10 ? "Available after 10 messages. The latest 6 stay in full." :
+                    "Summarise older messages and keep the full history.",
                     temporary ? "Messages and summaries stay in this session until you explicitly save locally. Saving does not grant tools or transfer the chat." :
                     fresh ? "Regular drafts save automatically on this device. Choose Temporary before typing to keep a chat in this session only." :
                     "This conversation is saved locally. Compaction keeps the original messages available in history.",

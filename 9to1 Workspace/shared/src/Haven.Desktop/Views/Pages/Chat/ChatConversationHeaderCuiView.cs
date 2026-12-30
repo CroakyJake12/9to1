@@ -21,14 +21,14 @@ internal enum ChatConversationMode
 }
 
 /// <summary>Read-only presentation over the current conversation. Actions carry an issued
-/// context token and Temporary returns the original owner's task; this is not another chat store.</summary>
+/// context token and are revalidated by the original owner.</summary>
 internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, INotifyPropertyChanged
 {
     private sealed record IssuedTarget(object Context);
     private IssuedTarget _target = new(new object());
     private string _title = "New chat", _model = "No model selected", _notice = "";
-    private bool _temporaryAvailable, _temporary, _busy, _retired, _narrow = true, _compactModeWidth = true, _showLatest;
+    private bool _retired, _narrow = true, _compactModeWidth = true, _showLatest;
     private bool _modeSwitcherAvailable, _canSwitchMode = true;
     private double _toolsClearance = 132d;
     private ChatConversationMode _conversationMode = ChatConversationMode.SingleModel;
@@ -36,12 +36,10 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     private ToolActivity[] _activitySource = [];
     private IReadOnlyList<Dictionary<string, object?>> _activities = [], _summaries = [];
     internal Func<object, bool>? IsCurrentContext { get; set; }
-    internal Func<object, ValueTask>? ToggleTemporary { get; set; }
     internal Func<object, ChatConversationMode, ValueTask>? ModeSelected { get; set; }
     internal Action? ReturnToLatest { get; set; }
     internal event EventHandler<string>? RestoreFocusRequested;
     public event PropertyChangedEventHandler? PropertyChanged;
-    internal bool Temporary => _temporary;
     private bool _hostHasModelPicker;
     internal void UseHostModelPicker()
     {
@@ -70,13 +68,6 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         _title = nextTitle; _model = nextModel;
         RefreshTaskControls(false);
         RefreshScopedTaskSummary(false);
-        Refresh();
-    }
-
-    internal void SetTemporary(bool available, bool current)
-    {
-        if (_temporaryAvailable == available && _temporary == current) return;
-        _temporaryAvailable = available; _temporary = current;
         Refresh();
     }
 
@@ -160,14 +151,10 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
             "Header.ControlsColumn" => _modeSwitcherAvailable ? (_compactModeWidth ? 1 : 2) : (_narrow ? 0 : 1),
             "Header.ControlsRow" => _modeSwitcherAvailable ? (_compactModeWidth ? 1 : 0) : (_narrow ? 1 : 0),
             "Header.ShowModeSwitcher" => _modeSwitcherAvailable,
-            "Header.CanSwitchMode" => !_retired && !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
+            "Header.CanSwitchMode" => !_retired && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
             "Header.ModeIsSingleModel" => _conversationMode == ChatConversationMode.SingleModel,
             "Header.ModeIsTeam" => _conversationMode == ChatConversationMode.Team,
             "Header.ModeIsSwarm" => _conversationMode == ChatConversationMode.Swarm,
-            "Header.TemporaryAvailable" => _temporaryAvailable,
-            "Header.Temporary" => _temporary,
-            "Header.CanToggleTemporary" => !_retired && !_busy && _temporaryAvailable && ToggleTemporary is not null,
-            "Header.TemporaryAccessibleName" => _temporary ? "Temporary Chat, on. Select to save locally." : "Temporary Chat, off. Select to turn on for a new chat.",
             "Header.WorkVisible" => _panel == "work", "Header.SummaryVisible" => _panel == "summary",
             "Header.PanelVisible" => _panel is not null,
             "Header.PanelTitle" => _panel == "work" ? "Recorded work" : "Saved context summaries",
@@ -184,9 +171,8 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     public bool TrySetValue(string path, object? value) => false;
     public bool? IsActionAvailable(string command) => !_retired && (command switch
     {
-        "chat.header.temporary" => !_busy && _temporaryAvailable && ToggleTemporary is not null,
         "chat.header.mode-single" or "chat.header.mode-team" or "chat.header.mode-swarm" =>
-            !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
+            _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
         "chat.header.work" or "chat.header.summary" or "chat.header.close-panel" => true,
         "chat.header.latest" => _showLatest && ReturnToLatest is not null,
         _ => TaskControlAvailable(command) || IsToolActionAvailable(command)
@@ -210,18 +196,13 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         if (await DispatchToolActionAsync(command)) return;
         switch (command)
         {
-            case "chat.header.temporary" when !_busy && _temporaryAvailable && ToggleTemporary is { } toggle:
-                _busy = true; _notice = ""; Refresh();
-                try { await toggle(issued.Context); }
-                finally { _busy = false; Refresh(); }
-                break;
-            case "chat.header.mode-single" when !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSingle:
+            case "chat.header.mode-single" when _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSingle:
                 await selectSingle(issued.Context, ChatConversationMode.SingleModel);
                 break;
-            case "chat.header.mode-team" when !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectTeam:
+            case "chat.header.mode-team" when _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectTeam:
                 await selectTeam(issued.Context, ChatConversationMode.Team);
                 break;
-            case "chat.header.mode-swarm" when !_busy && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSwarm:
+            case "chat.header.mode-swarm" when _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSwarm:
                 await selectSwarm(issued.Context, ChatConversationMode.Swarm);
                 break;
             case "chat.header.work":
@@ -263,8 +244,7 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
     private readonly object _gate = new();
     private Task<CuiSceneAvailability>? _rawShow;
     private Task? _initialization, _close;
-    private bool _closing, _correctingToggle;
-    private ToggleSwitch? _temporarySwitch;
+    private bool _closing;
     private IDisposable? _displayScaleSubscription;
 
     internal ChatConversationHeaderCuiView(ChatConversationHeaderBindings bindings)
@@ -272,9 +252,6 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
         _bindings = bindings;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         NineToOne.Web.BrowserCanonicalIcons.Register(registry, HavenPackagedSvgResolver.Resolve);
-        // The typed native seam retains this authored switch even while the
-        // availability binding removes its cell from the visible layout.
-        registry.BindAuthoredControl("chat-conversation-temporary", _ => _temporarySwitch = new ToggleSwitch());
         _host = new CuiSceneHost(registry);
         Content = _host;
         HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -309,25 +286,12 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_closing) return;
-            if (_temporarySwitch is null)
-                throw new InvalidDataException("The authored Temporary switch was not created.");
-            // Native toggles normally flip before Click. Temporary must display the observed
-            // accepted state, including while local-save confirmation is pending or cancelled.
-            _temporarySwitch.IsCheckedChanged += OnTemporaryNativeChange;
             // Scale can change while the host keeps the same physical bounds. Observe
             // the same resource used by authored CUI metrics before applying its layout.
             _displayScaleSubscription = _host.GetResourceObservable(CuiInterfaceScale.ResourceKey)
                 .Subscribe(new DisplayScaleObserver(this));
             ApplyWidth();
         }).GetTask().ConfigureAwait(false);
-    }
-
-    private void OnTemporaryNativeChange(object? sender, EventArgs args)
-    {
-        if (_correctingToggle || _temporarySwitch is null || _temporarySwitch.IsChecked == _bindings.Temporary) return;
-        _correctingToggle = true;
-        try { _temporarySwitch.IsChecked = _bindings.Temporary; }
-        finally { _correctingToggle = false; }
     }
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs args) => ApplyWidth();
@@ -376,7 +340,6 @@ internal sealed class ChatConversationHeaderCuiView : ContentControl, IDisposabl
                 catch (Exception failure) { failures.Add(failure); }
                 SizeChanged -= OnSizeChanged;
                 _bindings.RestoreFocusRequested -= OnRestoreFocus;
-                if (_temporarySwitch is not null) _temporarySwitch.IsCheckedChanged -= OnTemporaryNativeChange;
                 _bindings.Retire();
             }).GetTask().ConfigureAwait(false);
         }

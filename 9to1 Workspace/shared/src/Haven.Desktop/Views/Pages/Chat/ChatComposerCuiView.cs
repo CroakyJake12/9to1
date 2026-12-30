@@ -1271,6 +1271,19 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         // rounded plus). This is the one registered image-source resolver for the shared composer.
         NineToOne.Web.BrowserCanonicalIcons.Register(registry, ResolveComposerImage);
         registry.BindAuthoredControl("options-popup-slot", _ => _optionsSlot);
+        // A click requests a mode change. Keep the switch on the accepted
+        // conversation state while the owner confirms saving a temporary chat.
+        registry.BindAuthoredControl("options-temporary", _ =>
+        {
+            var toggle = new ToggleSwitch();
+            toggle.IsCheckedChanged += (_, _) =>
+            {
+                if (_bindings.TryGetValue("Composer.IsTemporary", out var current) &&
+                    current is bool accepted && toggle.IsChecked != accepted)
+                    toggle.IsChecked = accepted;
+            };
+            return toggle;
+        });
         _bindings.OptionsVisibilityChanged += ShowOptions;
         DetachedFromVisualTree += (_, _) =>
         {

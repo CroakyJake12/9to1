@@ -184,13 +184,7 @@ public sealed partial class ChatComposerBindings
                     _ => "Unavailable"
                 };
                 return true;
-            case "Composer.PresentationScope":
-                value = _source is ChatSpaceComposerSource
-                    ? _openingBranchOptions is not null
-                        ? "This preference applies in Single Model. Team and Swarm use text."
-                        : "Visual replies are available in Single Model."
-                    : "Applies to future responses in this chat.";
-                return true;
+            case "Composer.ShowPresentation": value = _source is not ChatSpaceComposerSource; return true;
             case "Composer.ShowApprovalMenu": value = HasApprovalMenu && !_reviewGrants; return true;
             case "Composer.ShowConversationOptions": value = !HasApprovalMenu; return true;
             // Both views share the original staged choices and save action.
@@ -235,15 +229,19 @@ public sealed partial class ChatComposerBindings
                 };
                 return true;
             case "Composer.HasConversationOptions": value = _source is not ChatSpaceComposerSource && _source.ConversationActions?.Current is not null; return true;
-            case "Composer.TemporaryLabel": value = _source.ConversationActions?.Current?.IsTemporary == true ? "Temporary · On" : "Temporary · Off"; return true;
             case "Composer.IsTemporary": value = _source.ConversationActions?.Current?.IsTemporary == true; return true;
             case "Composer.CanChangeTemporary": value = HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true; return true;
             case "Composer.TemporaryStatus": value = _source.ConversationActions?.Current?.TemporaryStatus ?? string.Empty; return true;
             case "Composer.CanCompactContext": value = CanCompactNow; return true;
             case "Composer.HasCompactionSettings": value = HasCompactionSettings; return true;
             case "Composer.CompactionLabel":
-                value = _contextPreview is { } policy ? $"Context compaction · {policy.Strategy} ↗" :
-                    "Context compaction · Review settings ↗";
+                value = _contextPreview?.Strategy switch
+                {
+                    ChatCompactionStrategy.Cumulative => "Cumulative",
+                    ChatCompactionStrategy.Summary => "Summary",
+                    ChatCompactionStrategy.Disabled => "Off",
+                    _ => "Settings"
+                };
                 return true;
             case "Composer.CanOpenCompactionSettings": value = CanOpenCompactionSettings; return true;
             case "Composer.CompactionStatus":
