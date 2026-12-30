@@ -18,6 +18,19 @@ Evidence levels: `code` (source inspected) · `test` (focused check passes) · `
 | V8 s4.B.a.i.6,14 and s10.B.c.i.5 · `13a65d3f1`, `828e67f16` | Settings → Advanced controls optional composer notices through an actor-bound versioned preference, initially off. Chat resolves the ambient register against current Home, model and Space policy. Requested functions come only from that filtered offer. An Assistant retains its configured read scope. | **Code**. Verify cross-tab persistence, live offered and directed functions, Block All Actions and model exclusions. Register inspection opens no remote connection. |
 | V10-REQ-00458 and V10-REQ-00504 · `81f606b5a` | The native question retains its submit control across answer changes. Tool recovery budgets the archive path and both ends of a redacted excerpt together. | **Code**. Check rapid Submit, a nested approved Code Mode request, recovery after reopen, controlled Stop and audited model-backed compaction. |
 
+### Settings and Chat corrections in the same release
+
+The owner expanded this pass after the initial packaged review. All new entries below await packaged verification.
+
+| Area | Change and scope | Required observation |
+|---|---|---|
+| Shell and Professional appearance · `570efd516`, `20f42e08b` | One tab hover surface. Resource readings share the measured local source. Both Professional modes use the resolved workspace palette for a contrast-limited tint. Other themes and high contrast keep their materials. | Compare title and close hover, idle and unavailable telemetry, 0%, 18% and 100% after a restart. |
+| Settings and Models · `cfd3f12cc`, `71d87a025`, `0fcdc15b1`, `3d6918c4c` | Distinct navigation labels, one content-width control and single-line toolbar preview. Shared selection colours for lists. Route editing and session selection have separate controls. Technical grants, catalogue receipts and identifiers follow Debug Mode. | Check font choice, width, permission details and model settings in each mode. Permission failures and service errors must remain visible. |
+| Conversation controls · `d47615022`, `0ca444937`, `7e933037d`, `8d905cde2` | Temporary lives in Options. Assistant approvals share the composer dock. One public activity summary includes tool results. The reversible question choice is set on press. Team file selection stays bound to its window and draft. | Check the controls after real layout changes, a rapid answer, concurrent work, file selection and reopening. |
+| Response handling · `094e2b489`, `e511992d3`, `2327b5fe1`, `ab8377aac` | Only a completed tool-free KEEP permits cumulative replacement. Title the first admitted input, retain stopped partial text on the original branch and offer manual retry for unanswered input. Team steering addresses the displayed waiting participant, with the original time cap. | Distinguish pre-token stop, partial stop, retry, provider acknowledgement, KEEP, REJECT and incomplete reviews. |
+
+Earlier candidates reproduced a first-draft crash recovery and a nested approved tool call with both ends of a long output retained. They also exposed clipped icons, delayed layout, stale ultra-rapid choices, incomplete reviews and a retry that targeted an empty response. The source corrections have separate evidence from those earlier observations.
+
 The operator’s `Morning-Handover-20261230.md` records the exact packaged commit, hashes, original actions, verification tiers and remaining gaps. Source review alone gives no live or independent acceptance.
 
 ## Chat, Home and Dulche · 30 December 2026
