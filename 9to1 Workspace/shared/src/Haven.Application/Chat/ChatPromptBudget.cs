@@ -6,6 +6,11 @@ namespace Haven.Application;
 
 public sealed record ChatContextUsage(int Input, int Output, int Limit, bool Estimated, int Compactions)
 {
+    // One estimate for the request planner, transcript and Context panel.
+    // A provider's measured input and output still take precedence.
+    public static int EstimateTokens(string? text) => string.IsNullOrEmpty(text) ? 0 :
+        (int)Math.Ceiling(Encoding.UTF8.GetByteCount(text) / 3d);
+
     public string? Strategy { get; init; }
     public string? PolicyRevision { get; init; }
     public int ReviewedReplacements { get; init; }
@@ -49,8 +54,7 @@ internal sealed class ChatPromptBudget
         _goal = goal;
     }
 
-    private static int Tokens(string? text) => string.IsNullOrEmpty(text) ? 0 :
-        (int)Math.Ceiling(Encoding.UTF8.GetByteCount(text) / 3d);
+    private static int Tokens(string? text) => ChatContextUsage.EstimateTokens(text);
     private static int Cost(OllamaToolTurn turn) => 8 + Tokens(turn.Content) + (turn.Images?.Count ?? 0) * 1024 +
         (turn.ToolCalls is { Count: > 0 } ? Tokens(JsonSerializer.Serialize(turn.ToolCalls)) : 0);
     private static int Header(string? system, IReadOnlyList<OllamaToolDefinition> tools) =>
@@ -146,9 +150,12 @@ internal sealed class ChatPromptBudget
         foreach (var text in earlier.Where(t => !string.IsNullOrWhiteSpace(t) && t != _goal && !ReferenceEquals(t, _retainedNote)))
         {
             var item = SensitiveTextRedactor.Redact(text, 240);
-            if (!_decisions.Contains(item)) _decisions.Add(item);
+            if (!_decisions.Contains(item))
+            {
+                if (_decisions.Count == 6) _decisions.RemoveAt(0);
+                _decisions.Add(item);
+            }
         }
-        if (_decisions.Count > 6) _decisions.RemoveRange(0, _decisions.Count - 6);
         return Memory + "\n" + JsonSerializer.Serialize(new
         {
             active_goal = SensitiveTextRedactor.Redact(_goal, 420),

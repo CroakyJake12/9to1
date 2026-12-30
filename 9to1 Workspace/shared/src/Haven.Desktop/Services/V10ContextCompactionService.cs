@@ -76,7 +76,7 @@ internal sealed class V10ContextCompactionService : IChatCompactionPolicyReader
                 view = await owner.OpenAsync(key, runtime.OwnerContext, token).ConfigureAwait(false);
             }
         }
-        return Present(conversation, view);
+        return await PresentAsync(conversation, view, token).ConfigureAwait(false);
     }
 
     public async Task<ContextCompactionView?> ChangeAsync(ContextCompactionView displayed, string? draft,
@@ -93,26 +93,58 @@ internal sealed class V10ContextCompactionService : IChatCompactionPolicyReader
             var changed = draft is null
                 ? await owner.SaveObservedStrategyAsync(displayed, runtime.OwnerContext, token).ConfigureAwait(false)
                 : await owner.SelectObservedStrategyAsync(displayed, draft, runtime.OwnerContext, token).ConfigureAwait(false);
-            return Present(conversation, changed);
+            return await PresentAsync(conversation, changed, token).ConfigureAwait(false);
         }
         catch (V10Exception conflict) when (conflict.Error.Code == "compaction.changed")
         {
             var latest = await owner.OpenAsync(displayed.Header.CurrentConversationId, runtime.OwnerContext, token)
                 .ConfigureAwait(false);
-            return Present(conversation, latest) with
+            return (await PresentAsync(conversation, latest, token).ConfigureAwait(false)) with
             {
                 Message = "This conversation changed in another view. Nothing was saved. Review the current choice."
             };
         }
     }
 
-    private static ContextCompactionView Present(Conversation conversation, ContextCompactionView view)
+    private async Task<ContextCompactionView> PresentAsync(Conversation conversation, ContextCompactionView view,
+        CancellationToken token)
     {
         if (view.Header.CurrentConversationId != conversation.Id.ToString("D"))
             throw new InvalidOperationException("The saved settings do not match this conversation.");
         var title = string.IsNullOrWhiteSpace(conversation.Title) ? "Untitled conversation" : conversation.Title;
+        var rows = view.ActiveContextRows.ToList();
+        if (conversation.SpaceId == SpaceRegistry.ChatSpaceId &&
+            _conversations is IConversationPromptContextRepository contexts)
+        {
+            // Use the branch owner's already validated coverage and the
+            // ordinary transcript receipt. Keep message content out of Settings.
+            try
+            {
+                var context = await contexts.GetPromptContextAsync(conversation.Id, token).ConfigureAwait(false);
+                if (context.ConversationId != conversation.Id)
+                    throw new InvalidDataException("The current branch could not be verified.");
+                var last = context.OriginalMessages.LastOrDefault(row => row.Role == MessageRole.Assistant);
+                var usage = last is null ? null : ChatResponseProgress.For(last).Usage;
+                rows.Add(new("Last response usage", usage?.Display ?? "No usage recorded"));
+                if (usage?.Strategy is "Cumulative" or "Summary" or "Disabled")
+                {
+                    rows.Add(new("Last response strategy", usage.Strategy));
+                    if (usage.ReviewedReplacements > 0 && usage.ReviewedReplacements == usage.Compactions)
+                        rows.Add(new("Replacements reviewed", usage.ReviewedReplacements.ToString()));
+                }
+                rows.Add(new("Saved summaries on this branch", context.Compactions.Count.ToString()));
+            }
+            catch (Exception unavailable) when (unavailable is IOException or InvalidDataException or
+                System.Data.Common.DbException or System.Text.Json.JsonException or InvalidOperationException)
+            {
+                // A failure of this optional read cannot undo an acknowledged
+                // policy save or turn unverified usage into a zero measurement.
+                rows.Add(new("Last response usage", "Unavailable for this branch"));
+            }
+        }
         return view with
         {
+            ActiveContextRows = rows.AsReadOnly(),
             Header = view.Header with
             {
                 Subtitle = $"{title} · {conversation.UpdatedAt.ToLocalTime():d MMM yyyy HH:mm:ss} · {view.Header.PolicyRevision}"

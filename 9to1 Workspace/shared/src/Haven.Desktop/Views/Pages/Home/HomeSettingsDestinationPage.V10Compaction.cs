@@ -80,7 +80,8 @@ internal sealed partial class HomeSettingsDestinationPage
                         : null;
                     view = await original.AwaitAsync(service.ChangeAsync(displayed, draft, token));
                 }
-                if (!original.IsAcceptedPublicationCurrent) return;
+                if (!original.IsAcceptedPublicationCurrent || !await original.AwaitAsync(IsAdmittedAsync(token)) ||
+                    !original.IsAcceptedPublicationCurrent) return;
                 original.RunAcceptedPublicationCallback(() =>
                 {
                     _v10CompactionView = view;

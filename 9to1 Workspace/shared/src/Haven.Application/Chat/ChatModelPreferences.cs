@@ -18,7 +18,7 @@ public sealed record ChatModelPreferences(ModelProviderIdentity Identity, int? C
 
     // Share the real adapter's allocation before capturing Space sources,
     // selecting history, estimating tokens or offering schemas to a model.
-    internal static GenerationOptions ConstrainWindow(ModelDescriptor model, EffortLevel effort, GenerationOptions current)
+    public static GenerationOptions ConstrainWindow(ModelDescriptor model, EffortLevel effort, GenerationOptions current)
     {
         if (current.ContextLimit <= 0) throw new InvalidOperationException("Choose a positive context limit.");
         var limit = model.ReportedContextWindow is > 0 and var reported

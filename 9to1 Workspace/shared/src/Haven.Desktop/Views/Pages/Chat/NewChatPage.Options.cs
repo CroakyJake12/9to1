@@ -155,7 +155,7 @@ public sealed partial class NewChatPage
                     !page.CanUseSelectedModel ? "Choose an available model to compact context." :
                     !supportsCompaction ? "This conversation store cannot retain summaries with their original history." :
                     history is null ? "The current context has changed. Reopen Options to check this branch again." :
-                    history < 10 ? "Compaction becomes available after more conversation history." :
+                    history < 10 ? "Manual compaction needs ten messages. The six newest stay in full." :
                     "Summarise older turns while retaining the full message history.",
                     temporary ? "Messages and summaries stay in this session until you explicitly save locally. Saving does not grant tools or transfer the chat." :
                     fresh ? "This unsent draft has not been saved as conversation history. The first accepted message starts local history." :
