@@ -7,6 +7,9 @@
     <Action name="InsertMention" command="chat.insert-mention" parameter="{Binding mention.Id}" />
     <Action name="ToggleParticipant" command="chat.toggle-participant" parameter="{Binding choice.Id}" />
     <Action name="SelectLeader" command="chat.select-leader" parameter="{Binding choice.Id}" />
+    <Action name="EditChatModel" command="chat.edit-model" parameter="{Binding instance}" />
+    <Action name="RemoveChatModel" command="chat.remove-model" parameter="{Binding instance}" />
+    <Action name="LeadChatModel" command="chat.lead-model" parameter="{Binding instance}" />
   </Actions>
   <Page id="chat-space" accessible-name="Chat Space">
     <Container id="chat-layout" Type="Grid" ColumnSizes="{Binding Layout.Columns}" RowSizes="{Binding Layout.Rows}" CellGap="12">
@@ -64,7 +67,7 @@
         <!-- Calm, truthful empty state for 0-message Team / Swarm when the setup drawer is closed. -->
         <Container id="collab-empty-state-slot" Row="1" Layer="1" Type="Grid" RowSizes="1fr" IsVisible="{Binding EmptyState.Visible}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" accessible-name="{Binding EmptyState.Title}">
           <Container id="collab-empty-state" Type="Vertical Stack" CellGap="8" Padding="24 20" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Text id="collab-empty-title" text="{Binding EmptyState.Title}" FontSize="20" FontWeight="700" Foreground="{Resource CuiTextBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" />
+            <Text id="collab-empty-title" text="{Binding EmptyState.Title}" FontSize="17" FontWeight="700" Foreground="{Resource CuiTextBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" />
             <Text id="collab-empty-body" text="{Binding EmptyState.Body}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" />
             <If Condition="{Binding EmptyState.HasHint}">
               <Text id="collab-empty-hint" text="{Binding EmptyState.Hint}" FontSize="12" Foreground="{Resource CuiMutedBrush}" HorizontalAlignment="Center" TextWrapping="Wrap" />
@@ -89,13 +92,94 @@
                   </Container>
                   <Text id="team-setup-summary" text="{Binding Mode.SetupSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
-                <Container id="close-roster-slot" Column="1" Type="Vertical Stack" Padding="2" VerticalAlignment="Center">
+                <Container id="close-roster-slot" IsVisible="{Binding Instance.Browsing}" Column="1" Type="Vertical Stack" Padding="2" VerticalAlignment="Center">
                   <Button id="close-roster" action="chat.toggle-roster" content="Hide" MinHeight="30" Padding="10 4" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Hide roster setup" />
                 </Container>
               </Container>
 
-              <Container id="team-setup-body" Row="1" Type="Vertical Stack" CellGap="8" Padding="2 2 10 10" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" accessible-name="Assistant roster and setup details">
-                <If Condition="{Binding Roster.ShowSwarmLeader}">
+              <Container id="team-setup-body" Row="1" Type="Vertical Stack" CellGap="8" Padding="2 2 10 10" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="4" accessible-name="Models and assistants in this chat">
+                <If Condition="{Binding Instance.Visible}">
+                <If Condition="{Binding Instance.Browsing}">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="2 2">
+                    <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
+                      <Text Text="{Binding Instance.Heading}" FontSize="13" FontWeight="700" />
+                      <Text Text="Each model has its own context and stays in this chat." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </Container>
+                    <Button id="roster-add-model" Column="1" Action="chat.add-model" Interactive="{Binding Instance.CanAdd}"
+                            Content="Add model" IconSource="icon:plus" IconSize="14" FontSize="13" FontWeight="600"
+                            Padding="12 6" MinHeight="34" CornerRadius="12" VerticalAlignment="Center"
+                            Background="{Resource CuiPanel2Brush}" AccessibleName="Add one or more models to this chat" />
+                  </Container>
+                  <Repeat Source="{Binding Instance.Members}" As="instance" Key="{Binding instance.Id}">
+                    <Container id="roster-instance" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 9"
+                               CornerRadius="12" Background="{Resource CuiPanel2Brush}" AccessibleName="{Binding instance.Name}">
+                      <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
+                        <Text Text="{Binding instance.Name}" FontSize="13" FontWeight="650" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        <Text Text="{Binding instance.Model}" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding instance.Model}" />
+                        <Text Text="{Binding instance.Details}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding instance.Details}" />
+                      </Container>
+                      <Container Type="Horizontal Stack" Column="1" CellGap="4" VerticalAlignment="Center">
+                        <Button id="roster-instance-lead" Action="LeadChatModel" IsVisible="{Binding Mode.IsSwarm}"
+                                Content="{Binding instance.LeadLabel}" Selected="{Binding instance.Lead}" SelectionRole="Navigation"
+                                AccessibleName="{Binding instance.LeadName}" FontSize="12" CornerRadius="10" Padding="10 5" MinHeight="32" Background="Transparent" />
+                        <Button id="roster-instance-edit" Action="EditChatModel" Content="Edit" AccessibleName="{Binding instance.Edit}"
+                                FontSize="12" CornerRadius="10" Padding="10 5" MinHeight="32" Background="Transparent" />
+                        <Button id="roster-instance-remove" Action="RemoveChatModel" AccessibleName="{Binding instance.Remove}" Tooltip="{Binding instance.Remove}"
+                                Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="7" Background="Transparent" BorderWidth="0" CornerRadius="10">
+                          <Image Source="icon:close" Width="14" Height="14" />
+                        </Button>
+                      </Container>
+                    </Container>
+                  </Repeat>
+                </If>
+                <If Condition="{Binding Instance.Editing}">
+                  <Container id="roster-model-editor" Type="Vertical Stack" CellGap="10" Padding="2 0 2 4">
+                    <Text Text="{Binding Instance.EditorTitle}" FontSize="14" FontWeight="650" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                      <Container Type="Vertical Stack" CellGap="4">
+                        <Text Text="Model" FontSize="12" FontWeight="600" />
+                        <Input id="roster-model" Type="Select" ItemsSource="{Binding Instance.Routes}" SelectedIndex="{Binding Instance.Route, mode=TwoWay, type=int}"
+                               HorizontalAlignment="Stretch" MinHeight="34" AccessibleName="Model for this participant" />
+                      </Container>
+                      <Container Type="Vertical Stack" Column="1" CellGap="4" Width="94" IsVisible="{Binding Instance.New}">
+                        <Text Text="Copies" FontSize="12" FontWeight="600" />
+                        <Input id="roster-copies" Type="Text" Value="{Binding Instance.Copies, mode=TwoWay, type=string}" MinHeight="34" AccessibleName="Number of independent copies" />
+                      </Container>
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="10">
+                      <Container Type="Vertical Stack" CellGap="4">
+                        <Text Text="Name" FontSize="12" FontWeight="600" />
+                        <Input id="roster-model-name" Type="Text" Value="{Binding Instance.Name, mode=TwoWay, type=string}" PlaceholderText="Number automatically" MinHeight="34" AccessibleName="Name for @mentions" />
+                      </Container>
+                      <Container Type="Vertical Stack" Column="1" CellGap="4">
+                        <Text Text="Role" FontSize="12" FontWeight="600" />
+                        <Input id="roster-model-role" Type="Text" Value="{Binding Instance.Role, mode=TwoWay, type=string}" PlaceholderText="e.g. Researcher" MinHeight="34" AccessibleName="Participant role" />
+                      </Container>
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="4">
+                      <Text Text="Instructions" FontSize="12" FontWeight="600" />
+                      <Input id="roster-model-instructions" Type="Text" Value="{Binding Instance.Instructions, mode=TwoWay, type=string}" PlaceholderText="What should this participant focus on?"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="110" AccessibleName="Instructions for this model" />
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr 1fr Auto" CellGap="10">
+                      <Container Type="Vertical Stack" CellGap="4">
+                        <Text Text="Effort" FontSize="12" FontWeight="600" />
+                        <Input id="roster-model-effort" Type="Select" ItemsSource="{Binding Instance.Efforts}" SelectedIndex="{Binding Instance.Effort, mode=TwoWay, type=int}" MinHeight="34" AccessibleName="Response effort" />
+                      </Container>
+                      <Container Type="Vertical Stack" Column="1" CellGap="4">
+                        <Text Text="Tools" FontSize="12" FontWeight="600" />
+                        <Input id="roster-model-tools" Type="Select" ItemsSource="{Binding Instance.ToolChoices}" SelectedIndex="{Binding Instance.Tools, mode=TwoWay, type=int}" MinHeight="34" AccessibleName="Tool availability" />
+                      </Container>
+                      <Container Type="Vertical Stack" Column="2" CellGap="4" IsVisible="{Binding Mode.IsSwarm}">
+                        <Text Text="Position" FontSize="12" FontWeight="600" />
+                        <Input id="roster-model-position" Type="Select" ItemsSource="{Binding Instance.Positions}" SelectedIndex="{Binding Instance.Position, mode=TwoWay, type=int}" MinWidth="154" MinHeight="34" AccessibleName="Swarm position" />
+                      </Container>
+                    </Container>
+                  </Container>
+                </If>
+              </If>
+
+              <If Condition="{Binding Roster.ShowSwarmLeader}">
                   <Container id="swarm-leader-section" Type="Vertical Stack" CellGap="6">
                     <Text id="swarm-leader-heading" text="{Binding Roster.LeaderHeading}" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
                     <Container id="swarm-leader-card" Type="Wrap" CellGap="8" Padding="10 7" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiAccentSoftBrush}" BorderColor="{Resource CuiLineStrongBrush}" BorderWidth="1" HorizontalAlignment="Left" VerticalAlignment="Center" accessible-name="Current saved lead coordinator">
@@ -139,7 +223,7 @@
 
                 <If Condition="{Binding Roster.HasEligibleChoices}">
                   <Container id="roster-picker-section" Type="Vertical Stack" CellGap="8" accessible-name="Choose assistants for this chat">
-                    <Text id="roster-picker-heading" text="{Binding Roster.PickerHeading}" FontSize="11" FontWeight="700" Foreground="{Resource CuiMutedBrush}" />
+                    <Text id="roster-picker-heading" text="{Binding Roster.PickerHeading}" FontSize="13" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
                     <Container id="roster-picker-chips" Type="Wrap" CellGap="8" Padding="2">
                       <Repeat Source="{Binding Roster.EligibleChoices}" As="choice" Key="{Binding choice.Id}">
                         <Container id="roster-choice-row" Type="Horizontal Stack" CellGap="4" Padding="4" CornerRadius="{Resource CuiControlRadius}" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
@@ -174,10 +258,15 @@
                   <Text id="roster-draft-summary" text="{Binding Roster.DraftSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" accessible-name="Current selection and save state" />
                 </If>
                 <Container id="roster-actions-row" Type="Wrap" CellGap="8" Padding="2" VerticalAlignment="Center" accessible-name="Team and Swarm actions">
-                  <If Condition="{Binding Roster.ShowSaveButton}">
+                  <If Condition="{Binding Instance.Editing}">
+                  <Button id="roster-apply-model" Action="chat.apply-model" Content="{Binding Instance.Apply}" AccentRole="Primary" MinHeight="34" Padding="14 5" CornerRadius="12" FontSize="13" FontWeight="600" />
+                  <Button id="roster-cancel-model" Action="chat.cancel-model" Content="Cancel" MinHeight="34" Padding="12 5" CornerRadius="12" Background="Transparent" />
+                </If>
+                <If Condition="{Binding Roster.ShowSaveButton}">
                     <Button id="save-coordination" action="chat.save-coordination" content="{Binding Roster.SaveLabel}" Interactive="{Binding Roster.CanSaveDraft}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="32" Padding="14 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Roster.SaveAccessibleName}" />
                   </If>
-                  <Button id="toggle-advanced-editor" IsVisible="{Binding Roster.HasAdvancedEditor}" action="chat.toggle-advanced-editor" content="{Binding Roster.EditorToggleLabel}" VerticalAlignment="Center" MinHeight="32" Padding="10 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Show or hide advanced roster editor" />
+                  <Button id="roster-discard" Action="chat.discard-roster" IsVisible="{Binding Instance.CanRevert}" Content="Discard changes" MinHeight="32" Padding="10 5" CornerRadius="10" FontSize="12" Background="Transparent" />
+                <Button id="toggle-advanced-editor" IsVisible="{Binding Roster.HasAdvancedEditor}" action="chat.toggle-advanced-editor" content="{Binding Roster.EditorToggleLabel}" VerticalAlignment="Center" MinHeight="32" Padding="10 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Show or hide advanced roster editor" />
                   <If Condition="{Binding Roster.ShowManualAssignmentActions}">
                     <Container id="roster-assignment-actions" Type="Wrap" CellGap="8" VerticalAlignment="Center">
                       <Button id="execute-assignment" action="chat.execute-assignment" content="Run next assignment" MinHeight="32" Padding="10 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Execute the next assigned team task" />

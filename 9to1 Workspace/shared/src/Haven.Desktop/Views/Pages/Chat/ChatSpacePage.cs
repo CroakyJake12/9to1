@@ -350,7 +350,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
 
     public bool TrySetValue(string path, object? value)
     {
-        return HostedMutationAvailable() && _bindings.TrySetValue(path, value);
+        if (!HostedMutationAvailable()) return false;
+        if (path.StartsWith("Instance.", StringComparison.Ordinal))
+            return ReferenceEquals(_bindings.Snapshot, _controller.State) && WriteInstanceField(path, value);
+        return _bindings.TrySetValue(path, value);
     }
 
     public bool TryGetItemValue(object item, string path, out object? value) => _bindings.TryGetItemValue(item, path, out value);
@@ -530,6 +533,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     }
                 })).GetTask()).ConfigureAwait(false);
                 break;
+            case "chat.add-model" or "chat.edit-model" or "chat.remove-model" or "chat.lead-model" or
+                "chat.cancel-model" or "chat.apply-model" or "chat.discard-roster":
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+                    InvokeOriginalSource(() => EditInstance(command, parameter))).GetTask()).ConfigureAwait(false);
+                break;
             case "chat.toggle-participant" when parameter is string participantId:
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() => ToggleDraftParticipant(participantId))).GetTask()).ConfigureAwait(false);
                 break;
@@ -614,7 +622,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 throw new InvalidOperationException("Choose and save a Team or Swarm roster for this conversation before sending.");
             var catalogue = await _catalogueReader(token).ConfigureAwait(false);
             var active = ChatSpaceCollaborativeRoster.Build(snapshot.Conversation.Id, catalogue, team)
-                ?? throw new InvalidOperationException("No eligible enabled Assistants remain in this conversation's saved roster.");
+                ?? throw new InvalidOperationException("No eligible participants remain in this chat. Review its roster.");
             snapshot.DemandRoster(active);
             return active;
         }

@@ -38,6 +38,8 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         "chat.toggle-dual", "chat.select-second-model", "chat.select-dual-mode", "chat.send-collaborative",
         "chat.execute-assignment", "chat.execute-procedure",
         "chat.set-mode", "chat.toggle-roster", "chat.toggle-advanced-editor", "chat.insert-mention",
+        "chat.add-model", "chat.edit-model", "chat.remove-model", "chat.cancel-model",
+        "chat.apply-model", "chat.lead-model", "chat.discard-roster",
         "chat.toggle-participant", "chat.select-leader", "chat.save-coordination"
     };
 
@@ -322,6 +324,9 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
             "chat.cancel-edit" => snapshot.Composer.IsEditing,
             "chat.toggle-dual" => !snapshot.Composer.IsSending && snapshot.Models.Count >= 2,
             "chat.select-second-model" => snapshot.DualModel?.IsActive == true,
+            "chat.add-model" or "chat.edit-model" or "chat.remove-model" or "chat.cancel-model" or
+                "chat.apply-model" or "chat.lead-model" or "chat.discard-roster" =>
+                _extensionAvailability?.Invoke(command) == true,
             "chat.set-mode" or "chat.toggle-roster" or "chat.toggle-advanced-editor" or "chat.insert-mention" or
                 "chat.toggle-participant" or "chat.select-leader" or "chat.save-coordination" =>
                 _extensionAvailability?.Invoke(command) ?? true,
