@@ -51,6 +51,34 @@ public sealed partial class NewChatPage
                 _composerInput.Text, _pendingAttachmentIds));
     }
 
+    private void RestoreInlineAfterRefusal(OriginalAcceptedSend send)
+    {
+        if (send.Target.Id != _conversation.Id || _composerInput.Text != send.Consumed.Content ||
+            Volatile.Read(ref _originalComposerRevision) != send.Revision) return;
+        RestoreInlinePositions(send.Consumed.CatalogueReferences, send.Consumed.Content);
+        RefreshAttachmentStatus();
+    }
+
+    // Only an acknowledged new input consumes its explicit tool and app
+    // priorities. A refusal, a regeneration or a newer composer owns its
+    // own selection. Persistent specialists and instructions keep their scope.
+    private void RetireTurnSelections(OriginalAcceptedSend send, ChatInlineInput input)
+    {
+        if (send.Target.Id != _conversation.Id || OriginalDraftInputOwner.Id != send.Target.Id ||
+            Volatile.Read(ref _originalComposerRevision) != send.Revision) return;
+        var changed = false;
+        foreach (var chip in input.Items)
+        {
+            if (chip.Position.Kind == "capability") changed |= _taskAttachments.RemoveCapability(chip.Position.Id);
+            if (chip.Position.Kind == "app") changed |= _taskAttachments.RemoveApp(chip.Position.Id);
+            if (chip.Position.Kind == "tab" && WorkContext is null)
+                changed |= _appReferences.RemoveAll(item => item.TabId == chip.Position.Id) != 0;
+        }
+        if (!changed) return;
+        RefreshAttachmentStatus();
+        RefreshResponseControls();
+    }
+
     private void ResetDraftCatalogue()
     {
         lock (_originalDraftGate)

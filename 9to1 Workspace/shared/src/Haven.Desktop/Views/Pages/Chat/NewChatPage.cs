@@ -2164,6 +2164,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             : Array.Empty<ActiveCapability>();
         PersistedChatInputIntent? admittedPersistedInput = null;
         FirstChatInput? firstChatInput = null;
+        ChatInlineInput? inlineForSend = null;
         string? persistedInputRefusal = null;
         IReadOnlyList<string>? exactImages = null;
         string? exactRegisteredContext = null;
@@ -2185,7 +2186,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (exact is not null)
                 await AcknowledgeOriginalPersistedInputAttachmentsAsync(acceptedSend, exact);
             await RetireCommittedSendDraftAsync(acceptedSend);
-            if (becameDurable)
+            if (becameDurable || inlineForSend is not null)
             {
                 var owner = RequireChatOriginal();
                 await owner.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
@@ -2193,8 +2194,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     {
                         if (firstChatInput is not null && exact is not null)
                             PublishCommittedFirstChat(acceptedSend, firstChatInput, exact);
-                        else if (_conversation.Id == committedInput.ConversationId)
+                        else if (becameDurable && _conversation.Id == committedInput.ConversationId)
                             ConversationStateChanged?.Invoke(this, EventArgs.Empty);
+                        if (inlineForSend is not null) RetireTurnSelections(acceptedSend, inlineForSend);
                     })).GetTask());
             }
             if (exact is not null) questionRegistration?.RecordCommitted(exact);
@@ -2211,7 +2213,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (acceptedSend is null) return;
             if (Volatile.Read(ref _originalComposerRevision) != sendRevision) return;
             if (OriginalDraftInputOwner.Id != acceptedSend.Target.Id) return;
-            RestoreUnsentOriginalInstruction(instruction);
+            var restored = acceptedSend.Consumed.Content;
+            RestoreUnsentOriginalInstruction(string.IsNullOrEmpty(restored) ? instruction : restored);
+            RestoreInlineAfterRefusal(acceptedSend);
         }
         // The restore reads and writes the live composer control, so it must run on the UI
         // thread even though the send body executes on the original background context.
@@ -2242,7 +2246,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 {
                     bool current;
                     lock (_originalDraftGate) current = StillOwnsUnchangedInput();
-                    if (current) RestoreUnsentOriginalInstruction(restored);
+                    if (!current) return;
+                    RestoreUnsentOriginalInstruction(restored);
+                    RestoreInlineAfterRefusal(acceptedSend);
                 })).GetTask());
         }
         // Only before stream acquisition or after a cleanly joined stream.
@@ -2273,8 +2279,20 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
         {
             DemandOriginalChatPublication();
+            if (acceptedSend is not null && originalConversation.Mode == HavenMode.Chat &&
+                !_pendingInstructionPreservesDraft)
+            {
+                if (acceptedSend.Revision != Volatile.Read(ref _originalComposerRevision) ||
+                    acceptedSend.Consumed.Content != _composerInput.Text ||
+                    OriginalDraftInputOwner.Id != acceptedSend.Target.Id)
+                {
+                    exactPayloadChanged = true;
+                    return;
+                }
+                inlineForSend = ChatInlineInput.Capture(acceptedSend.Consumed.Content, instruction, _composerInput.InlineItems);
+            }
             if (acceptedSend?.InputFence is not null && originalOptions is null)
-                firstChatInput = CaptureFirstChatInput(acceptedSend, originalConversation, originalGeneration, instruction);
+                firstChatInput = CaptureFirstChatInput(acceptedSend, originalConversation, originalGeneration, instruction, inlineForSend);
             if (acceptedSend?.InputFence is not null &&
                 (firstChatInput is not null || !_unpublishedFreshChat.ContainsKey(originalConversation.Id)))
             {
@@ -2291,6 +2309,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 exactGenerationOptions = WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                 {
                     RequestedOutcome = outcome,
+                    InlineInput = inlineForSend,
                     TranslationTargets = translationTargets,
                     OfferChatSpaceMemory = _activeAgent is null && _activeInstructions.Count == 0 &&
                         _attachedImages.Count == 0 && _appReferences.Count == 0 && _attachedContext.Count == 0 &&
@@ -2579,6 +2598,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                    : WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                                {
                                    RequestedOutcome = outcome,
+                                   InlineInput = inlineForSend,
                                    ContextLimit = contextLimit,
                                    ExpectedModelProfile = ProfileContexts?.ProfileId,
                                    TranslationTargets = translationTargets,

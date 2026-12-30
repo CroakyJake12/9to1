@@ -12,7 +12,7 @@ public sealed partial class NewChatPage
     // reservation. A selected catalogue tool is allowed. Files, app references,
     // specialist instructions and other lifecycles retain their existing send.
     private FirstChatInput? CaptureFirstChatInput(OriginalAcceptedSend accepted, Conversation chat,
-        long generation, string prompt)
+        long generation, string prompt, ChatInlineInput? inline)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!_enableFreshChatTemporaryLifecycle || _originalQuestionHost is not { } host ||
@@ -45,7 +45,7 @@ public sealed partial class NewChatPage
         // This is only a proposed title. Keep the visible page and history
         // unchanged until storage acknowledges the actual message and turn.
         var title = prompt.Length > 56 ? prompt[..(char.IsHighSurrogate(prompt[52]) ? 52 : 53)] + "…" : prompt;
-        var intent = _sessions.ReserveFirstChatInput(_conversations, host.Source, chat with { Title = title }, prompt);
+        var intent = _sessions.ReserveFirstChatInput(_conversations, host.Source, chat with { Title = title }, prompt, inline);
         return new(intent, generation, _effortOverride ?? _preferences.DefaultEffort);
     }
 
