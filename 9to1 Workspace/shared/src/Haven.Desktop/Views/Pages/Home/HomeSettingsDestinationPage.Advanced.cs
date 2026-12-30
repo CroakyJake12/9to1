@@ -29,6 +29,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (!IsAlive || !_active || !ReferenceEquals(DebugPreferences?.Current, snapshot)) return;
         _debugNotice = "";
         RefreshDebugMode();
+        if (_category == "security-permissions") RefreshV10GuardianPresentation();
     }
 
     private ValueTask SetDebugModeAsync(CancellationToken caller)

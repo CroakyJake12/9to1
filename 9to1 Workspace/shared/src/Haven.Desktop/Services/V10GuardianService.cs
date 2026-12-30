@@ -25,7 +25,10 @@ internal sealed record V10GuardianGrantView(
     string DetailTimes,
     string Exclusions,
     bool IsOwnerGrant,
-    bool CanAct);
+    bool CanAct)
+{
+    internal bool HasExclusions { get; init; }
+}
 
 /// <summary>One recorded Guardian review/approval or grant decision from the audit chain.
 /// It is the receipt as recorded at the time; opening it never revives a consumed approval.</summary>
@@ -283,7 +286,7 @@ internal sealed class V10GuardianService
             times,
             exclusionsText,
             owner,
-            canAct);
+            canAct) { HasExclusions = exclusions.Count > 0 };
     }
 
     private static V10GuardianReviewView ToReviewView(AuditEvent item)

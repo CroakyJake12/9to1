@@ -205,6 +205,11 @@
               <Button id="home-settings-review-permissions" Action="SettingsReviewPermissions"
                       Content="Review pending requests" HorizontalAlignment="Left"
                       IsVisible="{Binding SettingsPermissionReviewAvailable, fallback=false}" />
+              <Button id="home-settings-v10-review-history" Action="SettingsV10GuardianHistory" Content="Review history"
+                      IsVisible="{Binding SettingsV10GuardianVisible, fallback=false}" SelectionRole="Navigation"
+                      Selected="{Binding SettingsV10GuardianHistoryOpen, fallback=false}" />
+              <Button id="home-settings-v10-refresh" Action="SettingsV10GuardianRefresh" Content="Refresh"
+                      IsVisible="{Binding SettingsV10GuardianVisible, fallback=false}" />
               <Button id="home-settings-check-tool-library" Action="ToolLibrary.Check" Content="Check tool library"
                       IsVisible="{Binding ToolLibraryVisible, fallback=false}" IsEnabled="{Binding ToolLibraryCanCheck, fallback=false}" />
             </Container>
@@ -241,23 +246,12 @@
             </Container>
             <Container id="home-settings-v10-guardian" Type="Vertical Stack" CellGap="14"
                        IsVisible="{Binding SettingsV10GuardianVisible, fallback=false}">
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
-                <Container Type="Vertical Stack" CellGap="4">
-                  <Text Text="Permissions &amp; trust" FontSize="22" FontRole="SectionTitle" TextWrapping="Wrap" />
-                  <Text Text="Access permissions" FontSize="14" FontWeight="650" />
-                  <Text Text="Review access granted to apps, Assistants and other callers. Selecting a row inspects it; the row itself does not renew or expand access."
-                        FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                </Container>
-                <Button id="home-settings-v10-review-history" Column="1" Action="SettingsV10GuardianHistory"
-                        Selected="{Binding SettingsV10GuardianHistoryOpen, fallback=false}"
-                        Content="Review history" HorizontalAlignment="Right" VerticalAlignment="Center" />
-              </Container>
               <Container id="home-settings-v10-history" Type="Vertical Stack" CellGap="10"
                          IsVisible="{Binding SettingsV10GuardianHistoryOpen, fallback=false}">
                 <Container Type="Vertical Stack" CellGap="4" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
                            BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
                   <Text Text="Review history" FontSize="16" FontRole="SectionTitle" />
-                  <Text Text="Approval decisions, grant issuance and revocations recorded by Guardian. Opening an entry shows the concrete request and receipt as recorded at that time; an already consumed approval never becomes reusable by reopening it."
+                  <Text Text="Select a decision to see who reviewed it."
                         FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Container id="home-settings-v10-history-filters" Type="Vertical Stack" CellGap="6" Margin="0 4 0 0">
                     <Text Text="Time range" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
@@ -283,21 +277,19 @@
                       <Container Type="Vertical Stack" CellGap="3">
                         <Text Text="{Binding review.Summary}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
                         <Text Text="{Binding review.Caller}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                        <Text Text="{Binding review.Decision}" FontSize="12" TextWrapping="Wrap" />
+                        <Text IsVisible="{Binding review.ShowDecision, fallback=false}" Text="{Binding review.Decision}" FontSize="12" TextWrapping="Wrap" />
                         <Text Text="{Binding review.Time}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                         <Text Text="{Binding review.Receipt}" FontSize="12" TextWrapping="Wrap"
-                              IsVisible="{Binding review.Selected, fallback=false}" Margin="0 4 0 0" />
+                              IsVisible="{Binding review.ShowReceipt, fallback=false}" Margin="0 4 0 0" />
                       </Container>
                     </Button>
                   </Repeat>
                 </Container>
               </Container>
-              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-                <Text id="home-settings-v10-status" Text="{Binding SettingsV10GuardianStatus}" FontSize="13"
-                      TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                <Button id="home-settings-v10-refresh" Column="1" Action="SettingsV10GuardianRefresh"
-                        Content="Refresh" VerticalAlignment="Center" />
-              </Container>
+              <Text id="home-settings-v10-status" Text="{Binding SettingsV10GuardianStatus}" FontSize="13" Role="status"
+                    IsVisible="{Binding SettingsV10HasStatus, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="home-settings-v10-audit" Text="{Binding SettingsV10GuardianAuditStatus}" FontSize="12"
+                    IsVisible="{Binding SettingsV10HasAudit, fallback=false}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container id="home-settings-v10-tabs" Type="Wrap" CellGap="8">
                 <Button id="home-settings-v10-tab-granted" Action="SettingsV10GuardianTabGranted" Content="Granted access"
                         Selected="{Binding SettingsV10GuardianTabGranted, fallback=false}" CornerRadius="17" Padding="14 7" />
@@ -398,8 +390,6 @@
                           IsVisible="{Binding SettingsV10GuardianNoGrants, fallback=false}" Margin="8 12"
                           FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
-                  <Text id="home-settings-v10-audit" Text="{Binding SettingsV10GuardianAuditStatus}" FontSize="12"
-                        TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
                 <Container Row="{Binding SettingsDetailRow}" Column="{Binding SettingsDetailColumn}" Type="Vertical Stack" CellGap="10">
                   <Container id="home-settings-v10-grant-detail" Type="Vertical Stack" CellGap="9"
@@ -418,14 +408,14 @@
                           TextWrapping="Wrap" />
                     <Text id="home-settings-v10-detail-condition" Text="{Binding SettingsV10DetailCondition}" FontSize="13"
                           TextWrapping="Wrap" />
-                    <Text Text="Granted scope" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 6 0 0" />
+                    <Text Text="Allowed capabilities" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 6 0 0" />
                     <Repeat id="home-settings-v10-detail-scopes" Source="{Binding SettingsV10DetailScopes}" As="detailScope" Key="{Binding detailScope.Key}">
-                      <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" Padding="0 3">
-                        <Image Source="icon:select" Width="14" Height="14" VerticalAlignment="Center" />
+                      <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" Padding="0 2">
+                        <Image Source="icon:check" Width="14" Height="14" VerticalAlignment="Center" />
                         <Text Column="1" Text="{Binding detailScope.Text}" FontSize="13" TextWrapping="Wrap" />
                       </Container>
                     </Repeat>
-                    <Text id="home-settings-v10-detail-exclusions" Text="{Binding SettingsV10DetailExclusions}" FontSize="12"
+                    <Text IsVisible="{Binding SettingsV10ShowExclusions, fallback=false}" id="home-settings-v10-detail-exclusions" Text="{Binding SettingsV10DetailExclusions}" FontSize="12"
                           TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Margin="0 4 0 0" />
                     <Container Type="Wrap" CellGap="8" Margin="0 4 0 0">
                       <Button id="home-settings-v10-narrow-open" Action="SettingsV10GuardianNarrow" Content="Narrow access"

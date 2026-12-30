@@ -237,7 +237,7 @@ internal sealed partial class HomeSettingsDestinationPage
             if (command == "SettingsV10GuardianRefresh")
             {
                 var snapshot = await original.AwaitAsync(service.InspectAsync(token));
-                outcome = new(true, V10GuardianOutcomeKind.Ok, "Inspected Guardian grants and the recorded review history.", snapshot);
+                outcome = new(true, V10GuardianOutcomeKind.Ok, string.Empty, snapshot);
             }
             else if (command == "SettingsV10GuardianRevoke")
             {
@@ -362,11 +362,15 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10DefaultsVisible", defaultsTab);
         _bindings.Set("SettingsV10GuardianHistoryOpen", _v10GuardianHistoryOpen);
         _bindings.Set("SettingsV10HistoryCanFilter", V10GuardianActionAvailable("SettingsV10GuardianReviewRange"));
-        _bindings.Set("SettingsV10GuardianStatus", _v10GuardianMessage ?? snapshot?.Status ??
-            (_v10GuardianBusy ? "Reading Guardian grants and the audit chain…" : "Granted access, blocked callers and approval defaults are read from Guardian."));
+        var debug = DebugPreferences?.Current?.Value.Enabled == true;
+        var status = _v10GuardianBusy ? "Updating permissions…" : _v10GuardianMessage ?? string.Empty;
+        _bindings.Set("SettingsV10GuardianStatus", status);
+        _bindings.Set("SettingsV10HasStatus", status.Length != 0);
+        // Verification failures are actionable even when diagnostics are off.
+        _bindings.Set("SettingsV10HasAudit", snapshot is not null && (debug || !snapshot.AuditChainValid));
         _bindings.Set("SettingsV10GuardianAuditStatus", snapshot is null ? string.Empty
-            : snapshot.AuditChainValid ? "Audit chain verified for " + snapshot.AuditTotal + " recorded event(s)."
-            : "Audit chain integrity could not be verified. Do not treat the review history as intact.");
+            : snapshot.AuditChainValid ? $"Audit chain verified for {snapshot.AuditTotal:N0} recorded events."
+            : "Review history could not be verified. Treat these records as incomplete.");
 
         const Haven.Application.ConversationApprovalLevel currentDefault = Haven.Application.ConversationApprovalPolicyService.DefaultLevel;
         var label = Haven.Application.ConversationApprovalPolicyService.Label(currentDefault);
@@ -388,9 +392,9 @@ internal sealed partial class HomeSettingsDestinationPage
                 ["Icon"] = grant.IsOwnerGrant ? "icon:settings" : "icon:shield",
                 ["Caller"] = grant.Caller,
                 ["Kind"] = grant.CallerKind,
-                ["Access"] = grant.AccessSummary,
+                ["Access"] = debug ? grant.AccessSummary : GrantSummary(grant),
                 ["Trust"] = grant.TrustSummary,
-                ["Condition"] = grant.ConditionSummary,
+                ["Condition"] = !debug && grant.IsOwnerGrant ? "This device" : grant.ConditionSummary,
                 ["State"] = grant.State
             });
         }
@@ -406,17 +410,19 @@ internal sealed partial class HomeSettingsDestinationPage
         if (selected is not null)
         {
             _bindings.Set("SettingsV10DetailTitle", selected.Caller);
-            _bindings.Set("SettingsV10DetailScope", selected.CallerDetail + " · " + selected.CallerKind + (selected.IsOwnerGrant ? " · this device" : string.Empty));
-            _bindings.Set("SettingsV10DetailTimes", selected.DetailTimes);
-            _bindings.Set("SettingsV10DetailAccess", selected.AccessDetail);
+            _bindings.Set("SettingsV10DetailScope", (debug ? selected.CallerDetail + " · " : "") +
+                selected.CallerKind + (selected.IsOwnerGrant ? " · this device" : string.Empty));
+            _bindings.Set("SettingsV10DetailTimes", debug ? selected.DetailTimes : selected.IssuedSummary);
+            _bindings.Set("SettingsV10DetailAccess", debug ? selected.AccessDetail : GrantSummary(selected));
             _bindings.Set("SettingsV10DetailTrust", selected.TrustSummary);
             _bindings.Set("SettingsV10DetailCondition", selected.ConditionSummary);
             _bindings.Set("SettingsV10DetailExclusions", selected.Exclusions);
+            _bindings.Set("SettingsV10ShowExclusions", debug || selected.HasExclusions);
             _bindings.Set("SettingsV10DetailCanAct", selected.CanAct && !_v10GuardianBusy);
             _bindings.Set("SettingsV10DetailScopes", selected.Scopes.Select(scope => new Dictionary<string, object?>
             {
                 ["Key"] = selected.GrantId + "|" + scope,
-                ["Text"] = ScopeLabel(scope) + " · " + scope + (scope == "admin" ? " (includes configuration changes)" : string.Empty)
+                ["Text"] = ScopeLabel(scope)
             }).ToArray());
         }
 
@@ -425,11 +431,11 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10NarrowVisible", showNarrow);
         if (narrow is not null)
         {
-            _bindings.Set("SettingsV10NarrowCaller", narrow.Caller + " · " + narrow.AccessDetail);
+            _bindings.Set("SettingsV10NarrowCaller", narrow.Caller + " · " + (debug ? narrow.AccessDetail : GrantSummary(narrow)));
             _bindings.Set("SettingsV10NarrowScopes", narrow.Scopes.Select(scope => new Dictionary<string, object?>
             {
                 ["Key"] = scope,
-                ["Label"] = ScopeLabel(scope) + " · " + scope,
+                ["Label"] = ScopeLabel(scope),
                 ["Selected"] = _v10GuardianNarrowScopes.Contains(scope)
             }).ToArray());
             var resources = _v10NarrowResources.Text ?? string.Empty;
@@ -467,18 +473,25 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("SettingsV10GuardianHistoryFilterClearVisible",
             _v10GuardianHistoryRange != "all" || _v10GuardianHistoryScope.Length > 0);
         _bindings.Set("SettingsV10GuardianReviewSummary", snapshot is null ? string.Empty
-            : $"Showing {history.Count} of {allHistory.Count} recorded review and grant decision(s).");
+            : $"{history.Count} of {allHistory.Count} decisions");
         _bindings.Set("SettingsV10GuardianReviewEmpty", allHistory.Count == 0
             ? "No recorded review or grant decisions yet."
             : "No recorded reviews match the current time and scope filters.");
+        var owners = snapshot?.Grants.Concat(snapshot.BlockedCallers)
+            .DistinctBy(grant => grant.PrincipalId).ToDictionary(grant => grant.PrincipalId, grant => grant.Caller);
+        string Caller(string principal) => owners?.GetValueOrDefault(principal) ??
+            (principal.Contains(':') ? principal[(principal.IndexOf(':') + 1)..] : principal);
         _bindings.Set("SettingsV10GuardianReviewRows", history.Select(review => new Dictionary<string, object?>
         {
             ["Key"] = review.EventId,
             ["Selected"] = string.Equals(review.EventId, _v10GuardianSelectedReviewId, StringComparison.Ordinal),
             ["Summary"] = (review.IsApproval ? "Approval" : "Grant") + " · " + review.RequestSummary,
-            ["Caller"] = "Caller " + review.Caller + " → " + review.Target,
-            ["Decision"] = "Decision " + review.Decision + " · decision-maker " + review.DecisionMaker + " · outcome " + review.Outcome,
-            ["Time"] = review.OccurredSummary + " · scope " + review.Scope,
+            ["Caller"] = debug ? review.Caller + " → " + review.Target : Caller(review.Caller) + " · " + review.Outcome,
+            ["ShowDecision"] = debug || review.EventId == _v10GuardianSelectedReviewId,
+            ["Decision"] = debug ? review.Decision + " · " + review.DecisionMaker + " · " + review.Outcome
+                : "Reviewed by " + Caller(review.DecisionMaker) + " · " + Caller(review.Target),
+            ["Time"] = debug ? review.OccurredSummary + " · " + review.Scope : review.OccurredSummary,
+            ["ShowReceipt"] = debug && review.EventId == _v10GuardianSelectedReviewId,
             ["Receipt"] = review.ReceiptDetail
         }).ToArray());
         _bindings.Set("SettingsV10GuardianNoReview", snapshot is not null && history.Count == 0);
@@ -593,6 +606,21 @@ internal sealed partial class HomeSettingsDestinationPage
         }, DispatcherPriority.Background);
     }
 
-    private static string ScopeLabel(string scope) => scope.Length == 0 ? scope
-        : char.ToUpperInvariant(scope[0]) + scope[1..];
+    private static string GrantSummary(V10GuardianGrantView grant)
+    {
+        if (grant.CapabilityPattern == "*" && grant.ResourcePattern == "*")
+            return grant.IsOwnerGrant ? "Full local access" : "All actions in the granted scope";
+        var action = grant.CapabilityPattern == "*" ? "All actions" : grant.CapabilityPattern;
+        var resource = grant.ResourcePattern == "*" ? "all resources" : grant.ResourcePattern;
+        return action + " · " + resource;
+    }
+
+    private static string ScopeLabel(string scope) => scope switch
+    {
+        "admin" => "Manage configuration",
+        "secret" => "Access secrets",
+        "act" => "Perform actions",
+        "" => scope,
+        _ => char.ToUpperInvariant(scope[0]) + scope[1..].Replace('_', ' ')
+    };
 }
