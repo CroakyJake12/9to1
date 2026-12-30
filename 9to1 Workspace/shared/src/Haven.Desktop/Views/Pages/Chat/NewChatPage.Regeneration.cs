@@ -190,6 +190,7 @@ public sealed partial class NewChatPage
             if (!SamePresentation()) return;
             RestoreHostedOptions(result);
             _messages.Clear();
+            _recoveredTools = result.RecoveredTools;
             _messages.AddRange(result.Messages);
             RefreshMessages();
             published = true;

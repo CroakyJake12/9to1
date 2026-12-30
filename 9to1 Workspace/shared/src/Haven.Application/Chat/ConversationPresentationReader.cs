@@ -20,6 +20,9 @@ public sealed record ConversationPresentationSnapshot(
     [System.Text.Json.Serialization.JsonIgnore]
     public ConversationComposerOptions? ComposerOptions { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RecoveredToolActivities RecoveredTools { get; init; } = RecoveredToolActivities.Empty;
+
     /// <summary>Only attachments that are part of the shown branch/ancestor's visible
     /// messages, or an exact current/unbound legacy pending attachment. Internal
     /// callers needing to preserve an outgoing branch's draft may still use the

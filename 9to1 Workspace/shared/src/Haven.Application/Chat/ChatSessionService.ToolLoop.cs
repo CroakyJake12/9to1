@@ -218,8 +218,14 @@ public sealed partial class ChatSessionService
                     {
                         // A consumer may close immediately after a preview. Join
                         // its actual worker and checkpoint before releasing the branch.
-                        if (!work.IsCompleted) await pending.CancelAsync().ConfigureAwait(false);
-                        if (!work.IsCompletedSuccessfully) await work.ConfigureAwait(false);
+                        if (!work.IsCompleted)
+                        {
+                            // A failing cancellation callback must not orphan a writer.
+                            var joined = Task.WhenAll(pending.CancelAsync(), work);
+                            try { await joined.ConfigureAwait(false); }
+                            catch (Exception) when (joined.IsFaulted) { throw joined.Exception!; }
+                        }
+                        else if (!work.IsCompletedSuccessfully) await work.ConfigureAwait(false);
                     }
                     if (Volatile.Read(ref withdrawn) != 0) yield break;
                     foreach (var item in results)

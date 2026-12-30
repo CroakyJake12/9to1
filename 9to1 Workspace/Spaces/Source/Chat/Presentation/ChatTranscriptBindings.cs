@@ -504,7 +504,9 @@ internal sealed class ChatTranscriptBindings :
         var parts = new List<string> { activities.Count == 1 ? "1 tool call" : $"{activities.Count} tool calls" };
         var running = activities.Count(item => item.IsRunning);
         if (running > 0) parts.Add($"{running} running");
-        var failed = activities.Count(item => !item.IsRunning && !item.Succeeded);
+        var unconfirmed = activities.Count(item => item.IsUnconfirmed);
+        if (unconfirmed > 0) parts.Add($"{unconfirmed} unconfirmed");
+        var failed = activities.Count(item => !item.IsRunning && !item.IsUnconfirmed && !item.Succeeded);
         var deferred = activities.Count(item => item.HasDeferredInvocations);
         if (failed > 0) parts.Add($"{failed} failed");
         if (deferred > 0) parts.Add(deferred == 1 ? "1 follow-up registered" : $"{deferred} follow-ups registered");

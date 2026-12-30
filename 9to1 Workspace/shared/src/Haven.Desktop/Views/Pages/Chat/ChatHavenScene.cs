@@ -979,7 +979,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 message.Role == MessageRole.System ? "System" : !isAssistant ? "You"
                 : namedAssistant ? agent!
                 : string.IsNullOrWhiteSpace(model) ? "Assistant" : model!;
-            var tools = (message.ToolActivities ?? []).Select(ChatTranscriptToolActivity.From).ToArray();
+            var tools = (message.ToolActivities ?? []).Select(item => ChatTranscriptToolActivity.From(item, message.IsStreaming)).ToArray();
             // For a temporary or unbound view, close the disclosure when its
             // actual presentation changes. Never infer a branch from a label.
             var scope = message.ProgressOwner is { } owner

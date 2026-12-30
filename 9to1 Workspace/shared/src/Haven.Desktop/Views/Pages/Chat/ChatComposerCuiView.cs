@@ -162,6 +162,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private readonly Func<object, bool>? _ownsSubmitSender;
     private readonly Func<ValueTask>? _focusDraft;
     private bool _settingsOpen;
+    private bool _detachingOptions;
     private bool _floatingOptionsEntryPoint;
     private object? _optionsTarget;
     private bool _optionsFormatting;
@@ -458,7 +459,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             _fileNotice = "";
             _noticeOwner = null;
             _source.Draft = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            Refresh();
             return true;
         }
         return false;
@@ -650,13 +651,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 if (_emojiOpen)
                 {
                     _emojiOpen = false;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                    Refresh();
                 }
                 return ValueTask.CompletedTask;
             case "composer.emoji" or "composer.emoji-toggle":
                 _emojiOpen = !_emojiOpen;
                 if (_emojiOpen) _expanded = true;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                Refresh();
                 return ValueTask.CompletedTask;
             case "composer.emoji-group" when _emojiOpen && _source.HasFormatting &&
                 parameter is string group && EmojiCatalogueSource.Groups.FirstOrDefault(x => x.Label == group) is { } selected:
@@ -702,6 +703,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     private async ValueTask OpenOptionsAsync(bool permissions = false)
     {
+        if (_detachingOptions) return;
         var generation = ++_optionsGeneration;
         _returnToDraft = false;
         ResetGrantReview();
@@ -804,13 +806,22 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         if (!_settingsOpen) return;
         _optionsDismissRestoresFocus = restoreFocus;
+        // Withdraw commands immediately. The overlay detaches its descendants
+        // synchronously and may return focus to this composer part way through.
+        // Rebinding then changes the visible cells under the native tree walk.
+        // Coalesce those notifications until the panel is back in its slot.
         _settingsOpen = false;
-        _optionsTarget = null;
-        _openingBranchOptions = null;
-        _optionsSaveProblem = null;
-        _optionsConversationOwner = null;
-        _openingApproval = null;
-        OptionsVisibilityChanged?.Invoke(false);
+        _detachingOptions = true;
+        try { OptionsVisibilityChanged?.Invoke(false); }
+        finally
+        {
+            _detachingOptions = false;
+            _optionsTarget = null;
+            _openingBranchOptions = null;
+            _optionsSaveProblem = null;
+            _optionsConversationOwner = null;
+            _openingApproval = null;
+        }
         Refresh();
     }
 
@@ -893,7 +904,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             _emojiOpen = false;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            Refresh();
         }).GetTask().ConfigureAwait(false);
         if (_focusDraft is not null) await _focusDraft().ConfigureAwait(false);
     }
@@ -958,7 +969,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public bool TrySetItemValue(object item, string path, object? value) => false;
 
-    public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    public void Refresh()
+    {
+        if (!_detachingOptions) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
 }
 
 /// <summary>

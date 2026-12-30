@@ -45,25 +45,32 @@ public sealed record ChatTranscriptToolActivity(
     bool HasDeferredInvocations)
 {
     public bool IsRunning { get; init; }
+    public bool IsUnconfirmed { get; init; }
     public string? Arguments { get; init; }
     public string? Output { get; init; }
     public string? Artifact { get; init; }
     public string? Permission { get; init; }
 
-    public static ChatTranscriptToolActivity From(ToolActivity item)
+    public static ChatTranscriptToolActivity From(ToolActivity item) => From(item, true);
+
+    // A preview only proves that the tool had started. The final receipt may
+    // still be in the journal if Stop or a failed stream withdrew its reader.
+    public static ChatTranscriptToolActivity From(ToolActivity item, bool responseActive)
     {
-        var status = item.IsRunning ? "Running" : item.Succeeded ? "Completed" : "Failed";
+        var unconfirmed = item.IsRunning && !responseActive;
+        var status = unconfirmed ? "Unconfirmed" : item.IsRunning ? "Running" : item.Succeeded ? "Completed" : "Failed";
         if (item.HasDeferredInvocations) status += " · follow-up registered";
         var metadata = new List<string>();
         if (item.Duration > TimeSpan.Zero) metadata.Add(item.Duration.TotalSeconds < 1
             ? $"{item.Duration.TotalMilliseconds:0} ms" : $"{item.Duration.TotalSeconds:0.#} s");
         if (item.ExitCode is { } code) metadata.Add($"Exit {code}");
         if (item.LinesAdded != 0 || item.LinesRemoved != 0) metadata.Add($"+{item.LinesAdded} -{item.LinesRemoved}");
-        return new(item.Id, status, item.Title, string.Join(" · ", metadata), item.Detail, item.Succeeded,
+        var detail = unconfirmed ? "Output stopped before the result arrived. Check the action before retrying." : item.Detail;
+        return new(item.Id, status, item.Title, string.Join(" · ", metadata), detail, item.Succeeded,
             item.HasDeferredInvocations)
         {
             Arguments = item.ArgumentSummary, Output = item.OutputExcerpt, Artifact = item.ArtifactPath,
-            IsRunning = item.IsRunning, Permission = item.PermissionBasis
+            IsRunning = item.IsRunning && responseActive, IsUnconfirmed = unconfirmed, Permission = item.PermissionBasis
         };
     }
 }

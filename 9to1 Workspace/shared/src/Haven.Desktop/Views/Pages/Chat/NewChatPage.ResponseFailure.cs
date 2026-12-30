@@ -149,7 +149,7 @@ public sealed partial class NewChatPage
                 : null;
             if (user is not null && user.ConversationId != _conversation.Id) user = null;
             var canRetry = user is not null && !_conversation.IsTemporary && !_conversation.IsArchived;
-            RemoveFailedStreamingPlaceholdersOriginalUi();
+            var receipts = RemoveFailedStreamingPlaceholdersOriginalUi();
             if (user is not null)
             {
                 var metadata = user.Metadata.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
@@ -159,7 +159,11 @@ public sealed partial class NewChatPage
                 metadata["responseFailureReason"] = JsonSerializer.SerializeToElement(reason);
                 var updated = user with { MetadataJson = JsonSerializer.Serialize(metadata) };
                 var index = _messages.FindIndex(message => message.Id == user.Id);
-                if (index >= 0) _messages[index] = updated;
+                if (index >= 0)
+                {
+                    _recoveredTools = _recoveredTools.WithFailedReply(user, updated, receipts);
+                    _messages[index] = updated;
+                }
                 persistedUpdate = updated;
             }
             _responseFailure = new ChatResponseFailure(_conversation.Id, user?.Id, modelLabel, title, reason, canRetry, review);
@@ -250,9 +254,9 @@ public sealed partial class NewChatPage
         }
     }
 
-    private void RemoveFailedStreamingPlaceholdersOriginalUi()
+    private IReadOnlyList<ToolActivity> RemoveFailedStreamingPlaceholdersOriginalUi()
     {
-        if (_streamingMessages.Count == 0 && _thinkingStartTick.Count == 0 && _progressOperations.Count == 0) return;
+        if (_streamingMessages.Count == 0 && _thinkingStartTick.Count == 0 && _progressOperations.Count == 0) return [];
         var streamingIds = _streamingMessages.ToHashSet();
         _streamingMessages.Clear();
         foreach (var id in streamingIds)
@@ -264,8 +268,15 @@ public sealed partial class NewChatPage
         // The empty AssistantStarted placeholder was never persisted or completed. Remove it
         // rather than leaving a permanent "Working…" row beside the failure state. Any genuine
         // partial text that was already streamed stays visible as text, no longer marked live.
-        _messages.RemoveAll(message => message.Role == MessageRole.Assistant &&
-            streamingIds.Contains(message.Id) && string.IsNullOrWhiteSpace(message.Content));
+        var receipts = new List<ToolActivity>();
+        _messages.RemoveAll(message =>
+        {
+            if (message.Role != MessageRole.Assistant || message.ConversationId != _conversation.Id ||
+                !streamingIds.Contains(message.Id) || !string.IsNullOrWhiteSpace(message.Content)) return false;
+            receipts.AddRange(_recoveredTools.For(message));
+            return true;
+        });
+        return receipts;
     }
 
     private static string DescribeProviderStatus(System.Net.HttpStatusCode? status) => status switch

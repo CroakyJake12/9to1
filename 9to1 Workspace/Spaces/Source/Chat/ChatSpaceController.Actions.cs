@@ -278,7 +278,7 @@ public sealed partial class ChatSpaceController
         lock (_gate)
         {
             if (_state.IsLoading || !ReferenceEquals(_state.PermissionCard, expected) ||
-                !expected.CanRespond || ObserveNavigation() != navigation ||
+                !expected.CanRespond || !remediations.CanResume(expected.RequestId) || ObserveNavigation() != navigation ||
                 !expected.Actions.Any(candidate => candidate.Equals(action, StringComparison.OrdinalIgnoreCase)) ||
                 !_submittedPermissionRequests.Add(expected.RequestId))
                 throw new InvalidOperationException("The original Team permission request is no longer current or does not offer that action.");

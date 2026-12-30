@@ -3,6 +3,46 @@ using Haven.Core;
 
 namespace Haven.Application;
 
+/// <summary>Additional receipts from the branch journal. Only the exact rows
+/// admitted by this snapshot can display them. The original chat input, message
+/// version and assistant prompt remain byte-for-byte unchanged.</summary>
+public sealed class RecoveredToolActivities
+{
+    private readonly Dictionary<ChatMessage, IReadOnlyList<ToolActivity>> _rows = new(ReferenceEqualityComparer.Instance);
+    public static RecoveredToolActivities Empty { get; } = new([]);
+
+    public RecoveredToolActivities(IEnumerable<(ChatMessage Row, ToolActivity Receipt)> entries)
+    {
+        foreach (var group in entries.GroupBy(item => item.Row, (IEqualityComparer<ChatMessage>)ReferenceEqualityComparer.Instance))
+        {
+            var stored = ChatTranscriptMetadata.ReadToolActivities(group.Key);
+            var known = stored.Select(item => item.Id).ToHashSet();
+            var missing = group.Select(item => item.Receipt).Where(item => !item.IsRunning && known.Add(item.Id))
+                .Select(item => item with { Detail = "Recorded before the reply finished. " + item.Detail }).ToArray();
+            if (missing.Length > 0) _rows.Add(group.Key, Array.AsReadOnly(stored.Concat(missing).ToArray()));
+        }
+    }
+
+    // A provider can fail after tools completed but before producing any
+    // response text. The retry marker replaces the in-memory user row. Move
+    // its display receipts without writing tool data into user metadata.
+    public RecoveredToolActivities WithFailedReply(ChatMessage original, ChatMessage updated, IEnumerable<ToolActivity> receipts)
+    {
+        if (original.Role != MessageRole.User || updated != (original with { MetadataJson = updated.MetadataJson }))
+            throw new InvalidOperationException("The failed reply no longer belongs to this input.");
+        var result = new RecoveredToolActivities([]);
+        foreach (var pair in _rows)
+            if (!ReferenceEquals(pair.Key, original)) result._rows.Add(pair.Key, pair.Value);
+        var activities = For(original);
+        foreach (var item in receipts) activities = ChatTranscriptMetadata.MergeToolActivity(activities, item);
+        if (activities.Count != 0) result._rows[updated] = activities;
+        return result;
+    }
+
+    public IReadOnlyList<ToolActivity> For(ChatMessage message) =>
+        _rows.TryGetValue(message, out var rows) ? rows : ChatTranscriptMetadata.ReadToolActivities(message);
+}
+
 /// <summary>One lossless interpretation of the canonical stored/live tool-activity
 /// receipt metadata used by both Chat presentations. It never executes a tool
 /// or invents an activity; an absent/malformed activity list is simply not shown.</summary>

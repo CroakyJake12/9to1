@@ -173,15 +173,28 @@ public sealed partial class DenAssistantCanonicalBridge
     public Task<AssistantConversationData> ReadConversationAsync(AssistantConversationBinding binding, CancellationToken token = default) => _originals.Admit(async () =>
     {
         var current = await ValidateBindingAsync(binding, token).ConfigureAwait(false);
-        var messages = await _originals.Source(() => _conversations.GetMessagesAsync(current.Conversation.Id, token)).ConfigureAwait(false);
-        var attachments = await _originals.Source(() => _production.GetAttachmentsAsync(current.Conversation.Id, null, token)).ConfigureAwait(false);
-        var branches = await _originals.Source(() => _production.GetBranchesAsync(current.Conversation.Id, token)).ConfigureAwait(false);
         var branch = await _originals.Source(() => _production.GetCurrentBranchAsync(current.Conversation.Id, token)).ConfigureAwait(false);
-        var draft = await _originals.Source(() => _production.GetDraftAsync(current.Conversation.Id, branch?.Id, token)).ConfigureAwait(false);
+        var snapshot = branch is { IsCurrent: true } && current.Conversation is
+            { IsTemporary: false, IsArchived: false, Kind: ConversationKind.Chat, Mode: HavenMode.Chat } &&
+            _conversations is IConversationPresentationSnapshotRepository source
+            ? await _originals.Source(() => source.ReadCurrentPresentationSnapshotAsync(current.Conversation, branch, token))
+                .ConfigureAwait(false) : null;
+        var messages = snapshot?.Messages ??
+            await _originals.Source(() => _conversations.GetMessagesAsync(current.Conversation.Id, token)).ConfigureAwait(false);
+        var attachments = snapshot?.VisibleAttachments() ??
+            await _originals.Source(() => _production.GetAttachmentsAsync(current.Conversation.Id, null, token)).ConfigureAwait(false);
+        var branches = snapshot?.Branches ??
+            await _originals.Source(() => _production.GetBranchesAsync(current.Conversation.Id, token)).ConfigureAwait(false);
+        var draft = snapshot is not null ? snapshot.Draft :
+            await _originals.Source(() => _production.GetDraftAsync(current.Conversation.Id, branch?.Id, token)).ConfigureAwait(false);
         var task = await _originals.Source(() => _tasks.GetByContextAsync(current.Conversation.Id, token)).ConfigureAwait(false);
         await ValidateBindingAsync(binding, token).ConfigureAwait(false);
+        if (snapshot is not null && await _originals.Source(() => _production.GetCurrentBranchAsync(
+                current.Conversation.Id, token)).ConfigureAwait(false) != snapshot.CurrentBranch)
+            throw new AssistantCommandRefusedException("The conversation branch changed. Reopen the conversation.");
         return new AssistantConversationData(current.Conversation, messages, attachments, branches, draft,
-            task is null ? null : TaskExecutionProjection.ForDisplay(task));
+            task is null ? null : TaskExecutionProjection.ForDisplay(task))
+        { RecoveredTools = snapshot?.RecoveredTools ?? RecoveredToolActivities.Empty };
     });
 
     public Task SaveConversationDraftAsync(AssistantConversationBinding binding, Guid? branchId,

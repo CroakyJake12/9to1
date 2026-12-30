@@ -50,7 +50,7 @@ public sealed partial class AssistantsNativeCuiSurface
                 StageIcon: isLiveAssistant ? progress.Symbol : null,
                 StageText: isLiveAssistant ? progress.Current : null, Rate: progress.Rate,
                 Attachments: attachments?[row.Id].Select(file => new ChatTranscriptAttachment(file.Id, file.OriginalName)).ToArray() ?? [],
-                Citations: [], ToolActivities: row.Tools.Select(ChatTranscriptToolActivity.From).ToArray(),
+                Citations: [], ToolActivities: row.Tools.Select(item => ChatTranscriptToolActivity.From(item, isLiveAssistant)).ToArray(),
                 HasGeneratedContent: false,
                 ShowCopy: false, CanCopy: false, ShowEdit: false, CanEdit: false,
                 ShowReadAloud: false, CanReadAloud: false, ReadAloudTooltip: null,

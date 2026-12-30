@@ -33,8 +33,9 @@ public sealed partial class AssistantConversationPresentation
         var row = _messages[index];
         var next = end ? default : _progress?.Read(row.Id, row.Content) ?? row.Progress;
         if (end) { _progress = null; _progressMessage = null; }
-        if (row.Progress == next) return false;
-        Upsert(row with { Progress = next });
+        var activity = end && row.Activity == "Waiting for an authorized approval." ? string.Empty : row.Activity;
+        if (row.Progress == next && row.Activity == activity) return false;
+        Upsert(row with { Progress = next, Activity = activity });
         return true;
     }
 
@@ -59,9 +60,10 @@ public sealed partial class AssistantConversationPresentation
             // Preserve the existing first-match update semantics if malformed source
             // data repeats an ID; the keyed renderer still owns duplicate-key refusal.
             _messageIndices.TryAdd(message.Id, _messages.Count);
+            var row = Project(message, data.RecoveredTools);
             _messages.Add(message.IsCompacted
-                ? Project(message) with { Activity = "Earlier message · summarized for model context." }
-                : Project(message));
+                ? row with { Activity = "Earlier message · summarized for model context." }
+                : row);
         }
         return _target;
     }
@@ -133,11 +135,11 @@ public sealed partial class AssistantConversationPresentation
         _publishedMessages = null;
     }
 
-    private static AssistantMessagePresentation Project(ChatMessage message) => new(message.Id,
+    private static AssistantMessagePresentation Project(ChatMessage message, RecoveredToolActivities? recovered = null) => new(message.Id,
         message.Role == MessageRole.User ? "You" : message.AgentName ?? message.Role.ToString(), message.Content)
         {
             IsUser = message.Role == MessageRole.User,
-            Tools = ChatTranscriptMetadata.ReadToolActivities(message),
+            Tools = recovered?.For(message) ?? ChatTranscriptMetadata.ReadToolActivities(message),
             Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
         };
 

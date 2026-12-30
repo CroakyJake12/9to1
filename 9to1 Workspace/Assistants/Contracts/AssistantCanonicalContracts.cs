@@ -104,7 +104,11 @@ public sealed record AssistantConversationSummary(Guid ConversationId, string Ti
 }
 public sealed record AssistantConversationData(Conversation Conversation, IReadOnlyList<ChatMessage> Messages,
     IReadOnlyList<MessageAttachment> Attachments, IReadOnlyList<ConversationBranch> Branches,
-    ConversationDraft? Draft, TaskExecutionSnapshot? CanonicalTask);
+    ConversationDraft? Draft, TaskExecutionSnapshot? CanonicalTask)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RecoveredToolActivities RecoveredTools { get; init; } = RecoveredToolActivities.Empty;
+}
 public sealed record AssistantWorkObservation(TaskExecutionSnapshot? CanonicalTask,
     TaskRunOriginalRunControlAvailability? Controls, IReadOnlyList<AssistantCapabilityObservation> Capabilities)
 {

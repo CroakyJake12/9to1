@@ -639,7 +639,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             var citations = message.Citations.Count == 0
                 ? Array.Empty<ChatTranscriptCitation>()
                 : message.Citations.Select(item => new ChatTranscriptCitation(item.Number, item.Title, item.Source)).ToArray();
-            var tools = message.ToolActivities.Select(ChatTranscriptToolActivity.From).ToArray();
+            var tools = message.ToolActivities.Select(item => ChatTranscriptToolActivity.From(item, message.IsStreaming)).ToArray();
             // The original producer assigns one reply ID per participant.
             // A displayed name cannot identify a participant or a branch.
             var scope = isAssistant && displayed is { CurrentBranchId: { } branch } &&

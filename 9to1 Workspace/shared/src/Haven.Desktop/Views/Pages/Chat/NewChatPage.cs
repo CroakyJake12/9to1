@@ -903,6 +903,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         RefreshResponseControls();
         _redoMessages.Clear();
         _messages.Clear();
+        _recoveredTools = RecoveredToolActivities.Empty;
         ClearResponseFailureOriginalUi();
         var presentation = UsesSharedPersistedChatSnapshot(conversation)
             ? await AwaitChatOriginalAsync(ReadOriginalPersistedChatSnapshotAsync(conversation, waitForDraftWrites: true))
@@ -934,6 +935,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             DemandOriginalChatPublication();
             _conversation = presentation.Conversation;
             RestoreHostedOptions(presentation);
+            _recoveredTools = presentation.RecoveredTools;
             _messages.AddRange(presentation.Messages);
             RestorePersistedResponseFailureOriginalUi();
         }
@@ -3225,7 +3227,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             message.AgentName ?? "Haven",
             _streamingMessages.Contains(message.Id),
             progress,
-            ChatTranscriptMetadata.ReadToolActivities(message),
+            _recoveredTools.For(message),
             MessageModelLabel(message.ModelName))
         {
             ProgressOwner = progress.Steps is { Count: > 0 } || progress.Updates is not null
@@ -4212,7 +4214,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             message.AgentName,
             message.ModelName,
             _streamingMessages.Contains(message.Id),
-            ChatTranscriptMetadata.ReadToolActivities(message)
+            _recoveredTools.For(message)
                 .Select(activity => new ChatProjectionToolActivity(
                     activity.Id,
                     activity.Title,

@@ -517,17 +517,18 @@ public sealed partial class ChatSpaceController
                 {
                     var composer = state.Composer;
                     _composerVersion++;
-                    // Cancellation can arrive after one or more streamed deltas. Do not
-                    // leave that visible partial reply looking like a live response once
-                    // the queue has been retired; retain its text and expose the actual
-                    // stopped state instead of silently discarding the activity witness.
-                    if (exception is OperationCanceledException)
+                    // A provider fault can end a stream as well as Stop. Retire
+                    // only the failed submission's overlays and permission card.
+                    if (!acknowledged && !_turns.ContainsKey(conversationId))
                     {
+                        if (state.PermissionCard is { } pendingCard &&
+                            _remediations?.CanResume(pendingCard.RequestId) != true)
+                            state = state with { PermissionCard = null };
                         foreach (var (messageId, message) in queue.Overlay.ToArray())
                             if (message.Role == MessageRole.Assistant && message.IsStreaming)
                             {
                                 queue.Overlay[messageId] = message with
-                                { IsStreaming = false, ProgressLabel = message.Content.Length > 0
+                                { IsStreaming = false, Progress = default, ProgressLabel = message.Content.Length > 0
                                     ? explicitlyStopped ? "Stopped · partial response" : "Interrupted · partial response"
                                     : explicitlyStopped ? "Stopped" : "Interrupted" };
                             }
@@ -654,7 +655,7 @@ public sealed partial class ChatSpaceController
                 value.MessageId is { } assistantId && assistantId != Guid.Empty &&
                 value.PermissionRequest is { } request && request.Id != Guid.Empty &&
                 (request.Type is RemediationType.PermissionRequest or RemediationType.Confirmation) &&
-                !_submittedPermissionRequests.Contains(request.Id))
+                !_submittedPermissionRequests.Contains(request.Id) && _remediations?.CanResume(request.Id) == true)
                 permissionCard = new ChatSpacePermissionCard(request.Id, assistantId, request.Title, request.Explanation,
                     Array.AsReadOnly(request.AllowedActions.ToArray()),
                     _remediations is not null &&
@@ -666,7 +667,8 @@ public sealed partial class ChatSpaceController
             return state with
             {
                 Conversation = conversation with { Messages = merged },
-                Status = new(status, ChatSpaceStatusTone.Progress, false),
+                Status = new(permissionCard is null ? status : "Permission required for the next action.",
+                    ChatSpaceStatusTone.Progress, false),
                 PermissionCard = permissionCard
             };
         }, submission.View);

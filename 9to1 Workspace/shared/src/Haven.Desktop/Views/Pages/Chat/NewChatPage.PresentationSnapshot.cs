@@ -5,6 +5,8 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 public sealed partial class NewChatPage
 {
+    private RecoveredToolActivities _recoveredTools = RecoveredToolActivities.Empty;
+
     // Native persisted ordinary Chat uses the same original read owner as Team
     // Chat. Temporary history, canonical Tasks, other app-specific modes and
     // expressly injected legacy repositories retain their existing owners/contracts.

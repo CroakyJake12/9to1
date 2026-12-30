@@ -1025,6 +1025,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         IAsyncEnumerator<ChatStreamEvent>? enumerator = null;
         DispatcherTimer? clock = null;
         AssistantConversationPresentation.Target? activeTarget = null;
+        Guid? pendingAction = null;
         void RefreshClock(bool end)
         {
             if (activeTarget != null && IsPresentationCurrent(binding, generation) &&
@@ -1047,9 +1048,18 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
                     if (_activeOrdinaryReply is { } reply && IsCurrentReply(reply))
                     {
                         if (observed.Kind == ChatStreamEventKind.PermissionRequired && observed.PermissionRequest is { } pending)
+                        {
+                            pendingAction = pending.ActionId;
                             ConversationPermissionChanged?.Invoke(pending);
-                        else if (observed.Kind is ChatStreamEventKind.ToolActivity or ChatStreamEventKind.AssistantCompleted)
+                        }
+                        else if (pendingAction is { } action && (observed.Kind == ChatStreamEventKind.AssistantCompleted ||
+                            observed.ToolActivity is { IsRunning: false } actual &&
+                            actual.InvocationEvidence?.Any(item => item.InvocationId == action) == true))
+                        {
+                            // Independent reads may finish while a different action waits.
+                            pendingAction = null;
                             ConversationPermissionChanged?.Invoke(null);
+                        }
                     }
                     if (observed.Kind == ChatStreamEventKind.AssistantStarted && observed.DisplayProgress != null)
                     {

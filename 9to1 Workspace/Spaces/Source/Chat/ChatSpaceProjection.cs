@@ -32,7 +32,7 @@ public static class ChatSpaceProjection
                 message.ModelName,
                 attachments.GetValueOrDefault(message.Id, []),
                 ReadCitations(message),
-                ReadToolActivities(message),
+                snapshot?.RecoveredTools.For(message) ?? ReadToolActivities(message),
                 message.Role == MessageRole.Assistant && !IsTeamReply(message),
                 null,
                 false,

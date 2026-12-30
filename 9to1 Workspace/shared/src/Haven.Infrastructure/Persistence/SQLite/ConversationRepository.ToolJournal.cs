@@ -69,41 +69,51 @@ public sealed partial class ConversationRepository
         }
     }
 
-    // Apply unmatched receipts to the visible user row only. This never creates a
-    // synthetic assistant answer, rewrites user input, or injects log data into prompts.
-    private static async Task<IReadOnlyList<ChatMessage>> WithOutstandingToolsAsync(SqliteConnection db,
+    // A stopped reply may contain partial text and only a subset of its tools.
+    // Join outstanding receipts by exact activity ID even when that reply exists.
+    // Keep this a read-only projection, independent of provider history and retries.
+    private static async Task<RecoveredToolActivities> ReadOutstandingToolsAsync(SqliteConnection db,
         SqliteTransaction tx, Guid conversation, Guid branch, IReadOnlyList<ChatMessage> messages, CancellationToken token)
     {
-        if (messages.Count == 0) return messages;
+        if (messages.Count == 0) return RecoveredToolActivities.Empty;
         await using var command = db.CreateCommand();
         command.Transaction = tx;
         command.CommandText = "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_tool_boundaries'";
-        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is null) return messages;
+        if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is null) return RecoveredToolActivities.Empty;
         command.CommandText = """
-            SELECT b.input_id,b.result_json FROM chat_tool_boundaries b
+            SELECT b.input_id,b.reply_id,b.activity_id,b.result_json FROM chat_tool_boundaries b
             JOIN conversation_turns t ON t.id=b.turn_id AND t.branch_id=b.branch_id AND t.user_message_id=b.input_id
+                AND t.conversation_id=b.conversation_id
             WHERE b.conversation_id=$chat AND b.branch_id=$branch AND b.user_visible=1
-              AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.id=b.reply_id AND m.conversation_id=b.conversation_id)
             ORDER BY b.rowid;
             """;
         command.Parameters.AddWithValue("$chat", conversation.ToString("D"));
         command.Parameters.AddWithValue("$branch", branch.ToString("D"));
-        var rows = messages.ToArray();
-        var inputs = rows.Select((message, index) => (message, index)).Where(x => x.message.Role == MessageRole.User)
-            .ToDictionary(x => x.message.Id, x => x.index);
+        var rows = messages.Where(row => row.ConversationId == conversation).ToDictionary(row => row.Id);
+        var known = new Dictionary<Guid, HashSet<Guid>>();
+        var missing = new List<(ChatMessage, ToolActivity)>();
         await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
-            if (!Guid.TryParse(reader.GetString(0), out var id) || !inputs.TryGetValue(id, out var index)) continue;
+            if (!Guid.TryParse(reader.GetString(0), out var input) || !rows.TryGetValue(input, out var row) ||
+                row.Role != MessageRole.User || !Guid.TryParse(reader.GetString(1), out var reply) ||
+                !Guid.TryParse(reader.GetString(2), out var id) || id == Guid.Empty) continue;
+            if (rows.TryGetValue(reply, out var answer))
+            {
+                if (answer.Role != MessageRole.Assistant) continue;
+                row = answer;
+            }
+            if (!known.TryGetValue(row.Id, out var ids))
+                known[row.Id] = ids = ChatTranscriptMetadata.ReadToolActivities(row).Select(item => item.Id).ToHashSet();
+            if (ids.Contains(id)) continue;
             try
             {
-                if (JsonSerializer.Deserialize<ToolActivity>(reader.GetString(1)) is { } item)
-                    rows[index] = ChatTranscriptMetadata.AppendToolActivity(rows[index], item with
-                        { Detail = "Recorded before the reply finished. " + item.Detail });
+                if (JsonSerializer.Deserialize<ToolActivity>(reader.GetString(3)) is { IsRunning: false } item &&
+                    item.Id == id && ids.Add(id)) missing.Add((row, item));
             }
             catch (JsonException) { /* Malformed optional metadata must not hide the original transcript. */ }
         }
-        return rows;
+        return missing.Count == 0 ? RecoveredToolActivities.Empty : new RecoveredToolActivities(missing);
     }
 }
 
