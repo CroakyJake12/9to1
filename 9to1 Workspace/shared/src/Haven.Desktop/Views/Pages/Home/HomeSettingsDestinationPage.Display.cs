@@ -35,7 +35,7 @@ internal sealed partial class HomeSettingsDestinationPage
             return;
         }
         if (_applyingDisplayBindings || !_active || !IsAlive || IsBusy || _unavailable ||
-            args.PropertyName is not ("HomeBrightness" or "HomeColourContrast") ||
+            args.PropertyName is not ("HomeBrightness" or "HomeColourContrast" or "HomeBackgroundTint") ||
             _bindings.Get("HomeDisplayLevelsAvailable") is not true) return;
         if (_bindings.Get("HomeCanApplyLevels") is not true)
         {
@@ -63,7 +63,8 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         if (source is not Visual visual) return false;
         return visual.GetVisualAncestors().Prepend(visual).OfType<Slider>()
-            .Any(slider => AutomationProperties.GetAutomationId(slider) is "home-brightness" or "home-colour-contrast");
+            .Any(slider => AutomationProperties.GetAutomationId(slider) is "home-brightness" or "home-colour-contrast"
+                or "home-background-tint" or "settings-background-tint");
     }
 
     private void OnDisplayPointerReleased(object? sender, PointerReleasedEventArgs args)

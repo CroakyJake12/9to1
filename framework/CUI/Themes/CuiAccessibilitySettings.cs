@@ -20,6 +20,7 @@ public sealed record CuiAccessibilitySettings
     public double DisplayScale { get; init; } = 1d;
     public int Brightness { get; init; } = 50;
     public int ColourContrast { get; init; } = 50;
+    public int BackgroundTint { get; init; } = 18;
     public string? InterfaceFontFamilyOverride { get; init; }
     public string? HeadingFontFamilyOverride { get; init; }
     public string? CodeFontFamilyOverride { get; init; }
@@ -29,7 +30,7 @@ public sealed record CuiAccessibilitySettings
         if (!double.IsFinite(DisplayScale) || DisplayScale is < 0.5d or > 5d)
             throw new ArgumentOutOfRangeException(nameof(DisplayScale), DisplayScale,
                 "Display scale must be finite and between 0.5 and 5.");
-        if (Brightness is < 0 or > 100 || ColourContrast is < 0 or > 100)
+        if (Brightness is < 0 or > 100 || ColourContrast is < 0 or > 100 || BackgroundTint is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(Brightness), "Display percentages must be between 0 and 100.");
         _ = CuiTypography.ResolveInterfaceFontFamily(InterfaceFontFamilyOverride);
         _ = CuiTypography.ResolveInterfaceFontFamily(HeadingFontFamilyOverride);

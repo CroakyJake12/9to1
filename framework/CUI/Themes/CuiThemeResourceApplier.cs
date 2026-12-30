@@ -307,13 +307,18 @@ public static class CuiThemeResourceApplier
         resources["CuiInputRadius"] = new CornerRadius(professional
             ? (34d * settings.DisplayScale) / 2d // default single-line control → full capsule
             : CuiThemeExpression.BaseControlRadius * expression.ControlRadiusScale * settings.DisplayScale);
-        resources["CuiChromeMaterial"] = resources["CuiPanelBrush"];
+        var tint = professional && !settings.HighContrast ? settings.BackgroundTint / 100d : 0;
+        resources["CuiChromeMaterial"] = tint > 0
+            ? new SolidColorBrush(AmbientSurface(palette.Panel, palette, .24, tint))
+            : resources["CuiPanelBrush"];
         // A transparent shade filters the actual chrome below each control.
         // No screen sampling, gradients, or duplicate backdrop layers.
         resources["CuiChromeInsetBrush"] = professional && !settings.HighContrast
             ? new SolidColorBrush(WithAlpha(Colors.Black, Luminance(palette.Panel) < .35 ? (byte)26 : (byte)12))
             : Brushes.Transparent;
-        resources["CuiWorkspaceBrush"] = new SolidColorBrush(professional ? palette.TideColour : palette.TideBase);
+        var workspace = professional ? palette.TideColour : palette.TideBase;
+        resources["CuiWorkspaceBrush"] = new SolidColorBrush(tint > 0
+            ? AmbientSurface(workspace, palette, .09, tint) : workspace);
         var dark = Luminance(palette.Text) > Luminance(palette.Panel);
         // A scene viewport is an editing surface, not page chrome. Derive one
         // quiet neutral from the active light/dark appearance so the themed
@@ -323,7 +328,7 @@ public static class CuiThemeResourceApplier
             dark ? Color.FromRgb(0x15, 0x17, 0x1B) : Color.FromRgb(0xF5, 0xF7, 0xF9));
         // Roles share the active palette and respect the solid contrast fallback.
         resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
-        resources["CuiShellMaterial"] = resources["CuiBackgroundBrush"];
+        resources["CuiShellMaterial"] = tint > 0 ? resources["CuiWorkspaceBrush"] : resources["CuiBackgroundBrush"];
         resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
         resources["CuiFloatingSurfaceMaterial"] = resources["CuiPanel2Brush"];
         // Popup surfaces stay layered without reading washed-out. Dark themes move the popup toward
@@ -533,6 +538,22 @@ public static class CuiThemeResourceApplier
             }
             lift /= 2;
         }
+    }
+
+    // Use the resolved underlying workspace and its active surface colour. This
+    // keeps the same material on software renderers and never samples other apps.
+    private static Color AmbientSurface(Color plane, CuiPalette palette, double ceiling, double intensity)
+    {
+        var source = Blend(palette.TideColour, palette.SurfaceAccent ?? palette.Accent, .80);
+        // Set a readable upper bound first, so the slider changes colour monotonically.
+        for (var weight = ceiling; weight > .001; weight *= .80)
+        {
+            var candidate = Blend(plane, source, weight);
+            if (CuiContrast.Ratio(palette.Text, candidate) >= 4.5 &&
+                CuiContrast.Ratio(palette.TextSoft, candidate) >= 4.5)
+                return Blend(plane, candidate, intensity);
+        }
+        return plane;
     }
 
     internal static void ApplyApplicationSurfaceRoles(IResourceDictionary resources)

@@ -1006,6 +1006,22 @@
                        HorizontalAlignment="Right" VerticalAlignment="Center" MinHeight="38" Padding="14 8"
                        IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}" />
               </Container>
+              <Container IsVisible="{Binding HomeProfessional, fallback=false}" Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 340}" CellGap="12" MinHeight="78" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
+                  <Text Text="Background tint intensity" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                  <Text Text="Blend workspace colour into the window and toolbar." FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Container Row="{Binding HomeDisplayControlRow, fallback=0}" Column="{Binding HomeDisplayControlColumn, fallback=1}" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Center">
+                  <Input id="settings-background-tint" Type="Slider" Column="0" AccessibleName="Background tint intensity" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding HomeBackgroundTint, Mode=TwoWay}" IsEnabled="{Binding HomeDisplayLevelsAvailable, fallback=false}" MinHeight="34" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                  <Text Column="1" Text="{Binding HomeBackgroundTintText}" FontWeight="700" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
+                </Container>
+              </Container>
+              <Container Type="Wrap" IsVisible="{Binding HomeDisplaySaveFailed, fallback=false}" CellGap="8">
+                <Text Text="{Binding HomeDisplayStatus}" FontSize="13" TextWrapping="Wrap" />
+                <Button Action="ApplyDisplayLevels" Content="Retry" Interactive="{Binding HomeCanApplyLevels, fallback=false}" />
+              </Container>
+              <Button Action="RefreshHomeAppearance" IsVisible="{Binding HomeDisplayConflict, fallback=false}" HorizontalAlignment="Left"
+                      Content="Reload saved display settings" />
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Container Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">

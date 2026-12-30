@@ -31,6 +31,8 @@ public enum HomeDisplayMode { Light, Dark, FollowSystem }
 
 public sealed record HomeDisplaySettings(HomeDisplayMode Mode, int Brightness = 50, int ColourContrast = 50)
 {
+    // Existing display records omit this setting and retain a subtle default.
+    public int BackgroundTint { get; init; } = 18;
     public static HomeDisplayMode FromLegacy(string? appearance) => appearance switch
     {
         "Bright" or "SuperBright" => HomeDisplayMode.Light,
@@ -40,7 +42,7 @@ public sealed record HomeDisplaySettings(HomeDisplayMode Mode, int Brightness = 
 
     public HomeDisplaySettings Validate()
     {
-        if (!Enum.IsDefined(Mode) || Brightness is < 0 or > 100 || ColourContrast is < 0 or > 100)
+        if (!Enum.IsDefined(Mode) || Brightness is < 0 or > 100 || ColourContrast is < 0 or > 100 || BackgroundTint is < 0 or > 100)
             throw new ArgumentException("Display settings require a supported mode and percentages between 0 and 100.");
         return this;
     }

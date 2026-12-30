@@ -18,7 +18,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     private readonly HomeThemeScope _scope;
     private readonly IPlatformSettings? _platform;
     private volatile PlatformThemeVariant _systemVariant;
-    private sealed record DisplayChange(object Target, int Brightness, int ColourContrast);
+    private sealed record DisplayChange(object Target, int Brightness, int ColourContrast, int BackgroundTint);
     private readonly HomeThemePreferenceService _service;
     private readonly FileBackend _backend;
     private readonly Action<Action> _dispatch;
@@ -36,7 +36,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     private readonly ScalePresentation _presentation;
     private sealed record ScalePreview(object? Owner, SettingTarget Target, double Scale);
     private ScalePreview? _scalePreview;
-    private sealed record DisplayPreview(object? Owner, SettingTarget Target, int Brightness, int ColourContrast);
+    private sealed record DisplayPreview(object? Owner, SettingTarget Target, int Brightness, int ColourContrast, int BackgroundTint);
     private DisplayPreview? _displayPreview;
     private static readonly (string Name, string Colour)[] AccentPresets =
     [
@@ -113,7 +113,11 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                     if (source._scalePreview is { } preview && preview.Target.Revision == saved.Revision)
                         accessibility = accessibility with { DisplayScale = preview.Scale };
                     if (source._displayPreview is { } display && display.Target.Revision == saved.Revision)
-                        accessibility = accessibility with { Brightness = display.Brightness, ColourContrast = display.ColourContrast };
+                        accessibility = accessibility with
+                        {
+                            Brightness = display.Brightness, ColourContrast = display.ColourContrast,
+                            BackgroundTint = display.BackgroundTint
+                        };
                     return saved with { Accessibility = accessibility };
                 }
             }
@@ -184,8 +188,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 Current.ScopeId != "device:" + _scope.OwnerId ||
                 _displayPreview is { Owner: { } activeOwner } && !ReferenceEquals(activeOwner, owner)) return false;
             if (_displayPreview is { } current && ReferenceEquals(current.Owner, owner) &&
-                current.Brightness == change.Brightness && current.ColourContrast == change.ColourContrast) return true;
-            _displayPreview = new(owner, target, change.Brightness, change.ColourContrast);
+                current.Brightness == change.Brightness && current.ColourContrast == change.ColourContrast &&
+                current.BackgroundTint == change.BackgroundTint) return true;
+            _displayPreview = new(owner, target, change.Brightness, change.ColourContrast, change.BackgroundTint);
         }
         _presentation.Notify();
         return true;
@@ -199,7 +204,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             if (_displayPreview is not { } preview || !ReferenceEquals(preview.Owner, owner)) return;
             var saved = _preference?.EffectiveDisplay();
             if (_preference is { } persisted && saved is not null && persisted.Revision > preview.Target.Revision && saved.Brightness == preview.Brightness &&
-                saved.ColourContrast == preview.ColourContrast && Current.Revision == preview.Target.Revision)
+                saved.ColourContrast == preview.ColourContrast && saved.BackgroundTint == preview.BackgroundTint &&
+                Current.Revision == preview.Target.Revision)
             {
                 _displayPreview = preview with { Owner = null };
                 return;
@@ -515,15 +521,16 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     {
         if (sender is not CuiViewModel model) return;
         var key = args.PropertyName;
-        if (key is "HomeBrightness" or "HomeColourContrast" && model.Get(key) is double number && double.IsFinite(number))
+        if (key is "HomeBrightness" or "HomeColourContrast" or "HomeBackgroundTint" && model.Get(key) is double number && double.IsFinite(number))
             model.Set(key + "Text", Math.Round(number) + "%");
-        if (key is "HomeBrightness" or "HomeColourContrast" or "HomeBrightnessSaved" or "HomeColourContrastSaved" or "HomeAppearanceAvailable" or "HomeDisplayConflict" or "HomeHighContrastActive")
+        if (key is "HomeBrightness" or "HomeColourContrast" or "HomeBackgroundTint" or "HomeBrightnessSaved" or "HomeColourContrastSaved" or "HomeBackgroundTintSaved"
+            or "HomeAppearanceAvailable" or "HomeDisplayConflict" or "HomeHighContrastActive")
         {
             bool Changed(string name) => model.Get(name) is double draft && model.Get(name + "Saved") is double saved &&
                 double.IsFinite(draft) && Math.Round(draft) != saved;
             model.Set("HomeCanApplyLevels", model.Get("HomeAppearanceAvailable") is true && model.Get("HomeDisplayConflict") is not true &&
                 model.Get("HomeHighContrastActive") is not true &&
-                (Changed("HomeBrightness") || Changed("HomeColourContrast")));
+                (Changed("HomeBrightness") || Changed("HomeColourContrast") || Changed("HomeBackgroundTint")));
         }
     }
 
@@ -531,7 +538,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     {
         var bindings = SettingsBindings(model.Get("HomeAccentAppIndex") is int index ? index : 0);
         var conflict = model.Get("HomeDisplayConflict") is true;
-        foreach (var key in new[] { "HomeBrightness", "HomeColourContrast" })
+        foreach (var key in new[] { "HomeBrightness", "HomeColourContrast", "HomeBackgroundTint" })
         {
             var incoming = (double)bindings[key]!;
             if (model.Get(key + "Saved") is double saved)
@@ -550,7 +557,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
         {
             if (key is "HomeModeChoices" or "HomeAccentModeChoices")
                 HomeSettingsInputs.SetChoices(model, key, (Dictionary<string, object?>[])value!);
-            else if (key is not ("HomeBrightness" or "HomeColourContrast" or "HomeDisplayTarget"))
+            else if (key is not ("HomeBrightness" or "HomeColourContrast" or "HomeBackgroundTint" or "HomeDisplayTarget"))
                 model.Set(key, value);
         }
         model.Set("HomeDisplayConflict", conflict);
@@ -561,6 +568,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     {
         model.Set("HomeBrightnessSaved", null);
         model.Set("HomeColourContrastSaved", null);
+        model.Set("HomeBackgroundTintSaved", null);
         model.Set("HomeDisplayConflict", false);
     }
 
@@ -570,9 +578,10 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     {
         if (target is not SettingTarget { Key: "display" }) return target;
         if (model.Get("HomeBrightness") is not double brightness || model.Get("HomeColourContrast") is not double contrast ||
+            model.Get("HomeBackgroundTint") is not double tint || !double.IsFinite(tint) || tint is < 0 or > 100 ||
             !double.IsFinite(brightness) || !double.IsFinite(contrast) ||
             brightness is < 0 or > 100 || contrast is < 0 or > 100) return null;
-        return new DisplayChange(target, (int)Math.Round(brightness), (int)Math.Round(contrast));
+        return new DisplayChange(target, (int)Math.Round(brightness), (int)Math.Round(contrast), (int)Math.Round(tint));
     }
 
     internal IReadOnlyDictionary<string, object?> SettingsBindings(int accentAppIndex = 0)
@@ -677,6 +686,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 ? Target("accent-reset", "default", app.AppId) : null,
             ["HomeAccentCanReset"] = available && app is not null && savedColour is not null,
             ["HomeAppearanceAvailable"] = available,
+            ["HomeProfessional"] = selectedPreset?.Theme == CuiTheme.Professional,
+            ["HomeBackgroundTint"] = (double)display.BackgroundTint,
             ["HomeBrightness"] = (double)display.Brightness,
             ["HomeColourContrast"] = (double)display.ColourContrast,
             ["HomeDisplayTarget"] = available ? Target("display", "levels") : null,
@@ -829,7 +840,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             var display = prior.EffectiveDisplay();
             var updatedDisplay = target.Key == "mode" ? display with { Mode = Enum.Parse<HomeDisplayMode>(target.Value) }
                 : displayChange is null ? null
-                : display with { Brightness = displayChange.Brightness, ColourContrast = displayChange.ColourContrast };
+                : display with { Brightness = displayChange.Brightness, ColourContrast = displayChange.ColourContrast,
+                    BackgroundTint = displayChange.BackgroundTint };
             var compatibleAppearance = target.Key == "mode" ? ResolveMode(updatedDisplay!.Mode).ToString() : prior.Appearance;
             var savedAccent = prior.Accent ?? HomeThemeAccentPreference.Default;
             HomeThemeAccentPreference? accent;
@@ -908,6 +920,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 resolved.UsedFallback ? Math.Max(value.Revision, Current.Revision) : value.Revision,
                 "device:" + value.Scope.OwnerId, resolved.FromCache,
                 new() { ReduceMotion = access.ReduceMotion, HighContrast = access.HighContrast,
+                    BackgroundTint = value.EffectiveDisplay().BackgroundTint,
                     Brightness = value.EffectiveDisplay().Brightness, ColourContrast = value.EffectiveDisplay().ColourContrast,
                     DisplayScale = access.DisplayScale, InterfaceFontFamilyOverride = access.InterfaceFontFamily,
                     HeadingFontFamilyOverride = access.HeadingFontFamily, CodeFontFamilyOverride = access.CodeFontFamily },
