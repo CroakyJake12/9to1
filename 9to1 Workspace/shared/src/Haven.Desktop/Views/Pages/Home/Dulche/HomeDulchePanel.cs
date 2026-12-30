@@ -51,6 +51,8 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         _run = run;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         if (theme is not null) _loader.SetThemePreferenceContext(theme);
+        _gpuConnections = new(client, () => CanUseGpuPanel() && !_operating, RunActionAsync, theme);
+        _loader.BindAuthoredControl("dulche-gpu-mount", _ => _gpuConnections);
         _swarm = new HomeDulcheSwarm(client,run);
         _loader.BindAuthoredControl("dulche-swarm-mount",_=>_swarm);
         using var stream = typeof(HomeDulchePanel).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Dulche.cui")
@@ -64,7 +66,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
             Mount(id, new TextBox());
         foreach (var id in new[] { "status", "detail", "output", "message", "catalog-detail", "resources", "benchmark-results", "inference-support", "inference-operation", "adapter-status", "recovery", "profile-status", "agent-concurrency-status", "agent-preview-status", "agent-apply-status", "metrics", "route", "adapter-identity", "optimisation-comparison", "training-status", "schedule-status" })
             Mount(id, new TextBlock());
-        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "profile-agent-preview", "profile-agent-apply", "profile-agent-retry", "profile-agent-restore", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "schedule-refresh", "schedule-enable", "schedule-disable", "schedule-check", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply", "gpu-save", "gpu-refresh" })
+        foreach (var id in new[] { "toggle", "unload", "generate", "generation-cancel", "view-chat", "view-performance", "view-adapters", "new", "manage", "swarm", "swarm-return", "find", "installed", "inspect", "remove", "download", "import", "pause", "resume", "cancel", "profile-select", "profile-save", "profile-rename", "profile-agent-preview", "profile-agent-apply", "profile-agent-retry", "profile-agent-restore", "recover", "stop", "stop-all", "agent-resume", "allow", "benchmarks", "benchmark-start", "candidates", "training", "schedule-refresh", "schedule-enable", "schedule-disable", "schedule-check", "optimise", "optimise-restore", "adapter-attach", "adapter-detach", "adapter-refresh", "load-policy-apply" })
         {
             var button = new Button();
             Mount(id, button);
@@ -203,7 +205,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         Text("detail", data is null ? "" : string.Join(" · ", new[] { Value(data, "engine"), Value(data, "gpu"), Value(data, "quantization"), state == "waiting_for_resources" ? "Suspended — Waiting for Resources" : state }.Where(v => v.Length > 0)));
         RenderModelPresentation();
         RenderInferenceManagement();
-        RenderGpuSettings();
+        _gpuConnections.Render();
         RenderCataloguePresentation();
         RenderSchedules();
     }
@@ -268,7 +270,8 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
                 _bindings.Set("ObservedLoadPolicy", policy >= 0 ? "Current service policy: " + DulcheLocalClient.PolicyNames[policy] : "The service has not reported its loading policy.");
                 Text("status", $"Connected · {models.Length} configured model{(models.Length == 1 ? "" : "s")}");
                 await RefreshInferenceManagementAsync(token);
-                await RefreshGpuSettingsAsync(token);
+                if (CanUseGpuPanel() && !_operating)
+                    await _gpuConnections.ObserveAsync(resources, token);
                 if (_showSwarm)
                 {
                     try { await _swarm.RefreshAsync(status,token); }
@@ -576,6 +579,7 @@ internal sealed partial class HomeDulchePanel : UserControl, IDisposable
         Deactivate();
         _lifetime.Cancel();
         _swarm.Dispose();
+        _gpuConnections.Dispose();
         _bindings.PropertyChanged -= OnModelBindingChanged;
         _loader.Dispose();
         _lifetime.Dispose();

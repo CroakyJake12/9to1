@@ -125,7 +125,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (connectionOwner is not null)
         {
             _connectionsEditor = new HomeModelConnections(connectionOwner, RunAuthorizedAsync,
-                IsAdmittedAsync, source.Context);
+                IsAdmittedAsync, source.Context, _dulche);
             _connectionsEditor.BusyChanged += OnConnectionEditorBusyChanged;
             _connectionsHost.Child = _connectionsEditor;
         }

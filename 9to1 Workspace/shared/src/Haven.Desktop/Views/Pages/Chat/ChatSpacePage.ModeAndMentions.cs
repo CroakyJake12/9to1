@@ -1082,7 +1082,8 @@ public sealed partial class ChatSpacePage
         "chat.set-mode" => !_controller.State.Composer.IsSending && !_savingCoordination,
         "chat.send-collaborative" => _controller.State.Conversation is not null &&
             !_controller.State.IsSafetyLocked && _controller.State.Composer.CanSend && IsModeAlignedWithSavedRoster,
-        "chat.toggle-roster" or "chat.toggle-advanced-editor" => _mode != ChatConversationMode.SingleModel,
+        "chat.toggle-roster" => _mode != ChatConversationMode.SingleModel,
+        "chat.toggle-advanced-editor" => _mode != ChatConversationMode.SingleModel && _teamEditor is not null && !_savingCoordination,
         "chat.toggle-participant" or "chat.select-leader" => _mode != ChatConversationMode.SingleModel && _catalogue is not null && !_savingCoordination,
         "chat.save-coordination" => CanSaveDraftSelection,
         "chat.insert-mention" => _mentionSuggestions.Count > 0,
@@ -1191,7 +1192,7 @@ public sealed partial class ChatSpacePage
             "Roster.IsOpen" => showPanel,
             "Roster.ToggleLabel" => hasRoster ? $"Roster ({_activeRoster!.Participants.Count})" : "Set up roster",
             "Roster.StatusBadge" => statusBadge,
-            "Roster.HasDraftSummary" => !string.IsNullOrWhiteSpace(draftSummary),
+            "Roster.HasDraftSummary" => !_advancedEditorOpen && !string.IsNullOrWhiteSpace(draftSummary),
             "Roster.DraftSummary" => draftSummary,
             "Roster.MemberRoleTag" => _mode == ChatConversationMode.Swarm ? "Worker" : "Peer",
             "Roster.HasMembers" => hasRoster,
@@ -1199,12 +1200,12 @@ public sealed partial class ChatSpacePage
             "Roster.IsEmpty" => !hasRoster,
             "Roster.ShowEmptyHint" => !hasRoster && !hasEligibleChoices && !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
             "Roster.EmptyHint" => emptyReason,
-            "Roster.HasEligibleChoices" => isCollaborative && hasEligibleChoices,
+            "Roster.HasEligibleChoices" => isCollaborative && hasEligibleChoices && !_advancedEditorOpen,
             "Roster.EligibleChoices" => _eligibleChoices,
             "Roster.PickerHeading" => _mode == ChatConversationMode.Swarm
                 ? "Choose lead coordinator and workers"
                 : "Add or remove team peers",
-            "Roster.ShowSaveButton" => isCollaborative && _catalogueReader is not null && (hasEligibleChoices || _draftDirty || !aligned || !hasRoster),
+            "Roster.ShowSaveButton" => isCollaborative && !_advancedEditorOpen && _catalogueReader is not null && (hasEligibleChoices || _draftDirty || !aligned || !hasRoster),
             "Roster.CanSaveDraft" => CanSaveDraftSelection,
             "Roster.SaveLabel" => _mode == ChatConversationMode.Swarm ? "Save swarm" : "Save team",
             "Roster.SaveAccessibleName" => _mode == ChatConversationMode.Swarm
@@ -1221,6 +1222,7 @@ public sealed partial class ChatSpacePage
                 ? (hasUnsavedDraftChanges ? "Saved workers" : "Workers")
                 : (hasUnsavedDraftChanges ? "Saved team peers" : "Team peers"),
             "Roster.Members" => _rosterMembers,
+            "Roster.HasAdvancedEditor" => _teamEditor is not null,
             "Roster.EditorToggleLabel" => _advancedEditorOpen ? "Hide advanced" : "Advanced editor",
             "Roster.ShowAdvancedEditor" => _teamEditor is not null && _advancedEditorOpen,
             "Mentions.IsOpen" => isCollaborative && _mentionSuggestions.Count > 0,

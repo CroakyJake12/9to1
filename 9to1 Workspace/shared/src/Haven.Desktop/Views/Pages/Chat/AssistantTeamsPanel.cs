@@ -249,6 +249,9 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         Select("participants").SelectedItem = members.FirstOrDefault(member => member.Id == selected) ?? members.FirstOrDefault();
         Select("leader").ItemsSource = members;
         Select("leader").SelectedItem = members.FirstOrDefault(member => member.Id == leader);
+        State(Select("available"), "PlaceholderText", available.Length > 0 ? "" :
+            members.Length == 0 ? "No enabled assistants" : "All assistants added");
+        State(Select("participants"), "PlaceholderText", members.Length == 0 ? "Add your first member" : "");
         SetCatalogue(members.Length > 0 ? string.Join(" · ", members.Select(member => member.Label)) :
             available.Length == 0 ? "Create an enabled assistant to start a roster." : "Select an assistant and press Add.");
     }
@@ -495,6 +498,8 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             State(_controls[id], "IsEnabled", !_busy);
         State(_controls["add"], "IsEnabled", !_busy && Select("available").SelectedItem is Member);
         State(_controls["remove"], "IsEnabled", !_busy && Select("participants").SelectedItem is Member);
+        State(Select("leader"), "PlaceholderText", Select("mode").SelectedIndex == 0 ?
+            "Team members are peers" : "Choose a lead");
         State(_controls["leader"], "IsEnabled", !_busy && Select("mode").SelectedIndex == 1 && _participants.Count > 0);
         State(_controls["delete"], "IsEnabled", !_busy && _editingTeamId is not null);
         State(_controls["delete"], "Content", _confirmDelete is null ? "Delete team" : "Confirm delete");

@@ -6,7 +6,8 @@
           <Text Text="Model connections" FontRole="SectionTitle" FontSize="21" FontWeight="750" />
           <Button id="connections-refresh" Column="1" Content="Refresh settings" VerticalAlignment="Center" />
         </Container>
-        <Text Text="Saved connection settings for this profile. This view does not contact model providers or inspect saved API keys." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Text Text="Review the local GPU pool or check the providers saved for this profile. Reviewing GPUs reads device status from Dulche without starting a model." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container id="connections-gpu-mount" Type="Vertical Stack" IsVisible="{Binding ShowGpuSettings, fallback=false}" AccessibleName="Dulche GPU connections" />
         <Repeat id="connections-provider-rows" Source="{Binding ConnectionRows}" As="row" Key="{Binding row.Id}" Panel="Vertical Stack">
           <Container Type="Vertical Stack" CellGap="4" Padding="12 10" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12">
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -17,10 +18,10 @@
           </Container>
         </Repeat>
         <Text id="connections-status" TextWrapping="Wrap" AccessibleName="Saved model connection status" />
-        <Text Text="Use Models and connection setup or the existing service connections panel below to edit and explicitly test connections. Editing and testing are not duplicated in this view." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Text Text="To edit a provider or test a connection, open provider and service connections below." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         <Container Type="Vertical Stack" CellGap="8" Margin="0 8 0 0" IsVisible="{Binding ShowLocalRoutes, fallback=false}">
           <Text Text="Local provider routes" FontRole="SectionTitle" FontSize="18" FontWeight="750" />
-          <Text Text="Stored or default route metadata only; GPU assignment and endpoint readiness are not verified." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="These are saved routes. A listed route does not confirm a running model." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Repeat id="connections-local-route-rows" Source="{Binding LocalRouteRows}" As="row" Key="{Binding row.Id}" Panel="Vertical Stack">
             <Container Type="Vertical Stack" CellGap="4" Padding="0 6">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -30,7 +31,7 @@
               <Text id="connections-local-route-detail" Text="{Binding row.Detail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
           </Repeat>
-          <Text Text="Use Models → Dulche for the existing local model management workflow. GPU and endpoint changes are not made here." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Manage local models and their individual settings in Models → Dulche." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>

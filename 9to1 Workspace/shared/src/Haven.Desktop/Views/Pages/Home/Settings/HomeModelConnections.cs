@@ -7,13 +7,14 @@ using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Home;
 
-/// <summary>A read-only native Connections projection. It borrows the same
-/// actor-bound metadata reader as the existing Models connection owner.
-/// No provider registry, configuration mutation, key read, health check,
-/// discovery or request is admitted by this surface.</summary>
+/// <summary>The provider overview reads actor-bound metadata only. An explicit
+/// GPU action uses that same Home lifetime and the device-local Dulche owner.
+/// No key, provider inference or engine lifecycle action is needed.</summary>
 internal sealed class HomeModelConnections : UserControl, IDisposable
 {
     private readonly DesktopCloudModels _owner;
+    private readonly DulcheGpuConnections? _gpus;
+    private bool _gpuAdmitted;
     private readonly Func<Func<CancellationToken, Task>, CancellationToken, Task> _run;
     private readonly Func<CancellationToken, Task<bool>> _admitted;
     private readonly CuiControlLoader _loader = new();
@@ -26,13 +27,18 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
 
     internal HomeModelConnections(DesktopCloudModels owner,
         Func<Func<CancellationToken, Task>, CancellationToken, Task> run,
-        Func<CancellationToken, Task<bool>> admitted, CuiThemePreferenceContext? theme)
+        Func<CancellationToken, Task<bool>> admitted, CuiThemePreferenceContext? theme, DulcheLocalClient? dulche = null)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _run = run ?? throw new ArgumentNullException(nameof(run));
         _admitted = admitted ?? throw new ArgumentNullException(nameof(admitted));
         _work = new(StopAsync, CleanupAsync);
         if (theme is not null) _loader.SetThemePreferenceContext(theme);
+        if (dulche is not null)
+        {
+            _gpus = new(dulche, CanUseGpus, RunGpuActionAsync, theme);
+            _loader.BindAuthoredControl("connections-gpu-mount", _ => _gpus);
+        }
         ClearRows();
         _loader.BindAuthoredControl("connections-refresh", _ => _refresh);
         _loader.BindAuthoredControl("connections-status", _ => _status);
@@ -61,13 +67,17 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
     private void Message(string value) => Set(_status, "Text", value);
     private void ClearRows()
     {
+        _gpuAdmitted = false;
+        _bindings.Set("ShowGpuSettings", false);
         _bindings.Set("ShowLocalRoutes", false);
         _bindings.Set("ConnectionRows", Array.Empty<Dictionary<string, object?>>());
         _bindings.Set("LocalRouteRows", Array.Empty<Dictionary<string, object?>>());
     }
     private void Render()
     {
-        if (!_disposed) Set(_refresh, "IsEnabled", _active && !_busy && !_work.IsRetiring);
+        if (_disposed) return;
+        Set(_refresh, "IsEnabled", _active && !_busy && !_work.IsRetiring);
+        _gpus?.Render();
     }
 
     internal void SetActive(bool active)
@@ -75,10 +85,66 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
         if (_disposed || _active == active || active && _work.IsRetiring) return;
         _active = active;
         ++_view;
+        _gpus?.Reset();
         ClearRows();
         Message(active ? "Reading saved connection settings…" : "");
         Render();
         if (active) _ = RefreshAsync();
+    }
+
+    private bool CanUseGpus() => _active && _gpuAdmitted && !_disposed && !_busy && !_work.IsRetiring;
+
+    private async Task RunGpuActionAsync(string command)
+    {
+        if (_gpus is not { } editor || !CanUseGpus()) return;
+        var selection = command == "gpu-save" ? editor.Capture() : null;
+        if (command == "gpu-save" && selection is null) return;
+        var view = _view;
+        bool Current() => view == _view && _active && _gpuAdmitted && !_disposed && !_work.IsRetiring;
+        _busy = true;
+        BusyChanged?.Invoke(this, EventArgs.Empty);
+        Render();
+        try
+        {
+            var entered = false;
+            await _work.RunAsync(async original =>
+            {
+                await original.AwaitAsync(_run(async token =>
+                {
+                    if (!Current()) return;
+                    entered = true;
+                    async Task<bool> StillAdmittedAsync(CancellationToken ct)
+                    {
+                        if (!Current()) return false;
+                        if (await _admitted(ct)) return Current();
+                        if (Current()) WithdrawGpuSettings();
+                        return false;
+                    }
+                    await editor.ManageAsync(command, selection, StillAdmittedAsync, token);
+                }, original.Token));
+            });
+            if (!entered && Current()) WithdrawGpuSettings();
+        }
+        catch (Exception)
+        {
+            // The original operation owns unexpected faults. Never expose raw
+            // service payloads or keep a draft belonging to a departed actor.
+            if (Current()) WithdrawGpuSettings();
+        }
+        finally
+        {
+            _busy = false;
+            BusyChanged?.Invoke(this, EventArgs.Empty);
+            Render();
+            if (_active && !_work.IsRetiring && view != _view) _ = RefreshAsync();
+        }
+    }
+
+    private void WithdrawGpuSettings()
+    {
+        _gpus?.Reset();
+        ClearRows();
+        Message("Reopen Settings to check the current profile and device.");
     }
 
     private async void OnRefresh(object? sender, EventArgs args) => await RefreshAsync();
@@ -223,7 +289,11 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
                 _bindings.Set("ConnectionRows", connectionRows);
                 _bindings.Set("LocalRouteRows", localRouteRows);
                 _bindings.Set("ShowLocalRoutes", localRouteRows.Length != 0);
-                Message("Saved metadata only. No model provider requests were sent.");
+                _gpuAdmitted = _gpus is not null && overview.LocalRoutes.Any(route =>
+                    route.Id == "dulche-local" && route.State == DesktopCloudModels.LocalConnectionState.Enabled);
+                if (!_gpuAdmitted) _gpus?.Reset();
+                _bindings.Set("ShowGpuSettings", _gpuAdmitted);
+                Message("Provider settings refreshed. No generation or credential check was requested.");
             }, original.Token));
             if (!entered && Current()) Message("The current workspace did not admit this connection metadata read.");
         }
@@ -251,6 +321,7 @@ internal sealed class HomeModelConnections : UserControl, IDisposable
     {
         _disposed = true;
         BusyChanged = null;
+        _gpus?.Dispose();
         _loader.Dispose();
         await _loader.WhenActionsIdleAsync();
         Content = null;

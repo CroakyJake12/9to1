@@ -44,7 +44,7 @@
         <Text Text="Use this roster in" FontSize="12" TextWrapping="Wrap" />
         <Input id="team-conversation" Type="Select" AccessibleName="Roster conversation" HorizontalAlignment="Stretch" MinHeight="36" />
         <Container Type="Wrap" CellGap="8">
-          <Button id="team-save" Content="Save team" AccentRole="Primary" AccessibleName="Save assistant team" MinHeight="32" Padding="12 6" />
+          <Button id="team-save" Content="Save roster" AccentRole="Primary" AccessibleName="Save assistant team" MinHeight="32" Padding="12 6" />
         </Container>
         <Text id="team-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Assistant team status" />
       </Container>
