@@ -58,6 +58,7 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         foreach (var scope in Enum.GetValues<MeshSyncScope>()) _dialog.Set("Sync" + scope, false);
         _dialog.Set("Open", false);
         _dialog.Set("Idle", true);
+        _dialog.Set("SurfaceEnabled", true);
         using var resource = GetType().Assembly.GetManifestResourceStream("Haven.Desktop.Mesh.Options.cui")
             ?? throw new InvalidDataException("The Mesh document is missing.");
         using var reader = new StreamReader(resource);
@@ -68,7 +69,6 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         if (view.Root == null || errors.Length > 0)
             throw new InvalidDataException("The Mesh options document could not open.", new InvalidDataException(string.Join(" ", errors)));
         _overlay.WireBindings(view.Root);
-        view.Root.GetVisualDescendants().OfType<CuiContainerControl>().Single(c => c.Name == "mesh-devices").AddChild(Scene);
         Content = view.Root;
         _offer.TextChanged += (_, _) =>
         {
@@ -84,14 +84,14 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         _selectedIcon = selected;
         _choosingIcon = false;
         static string Name(MeshDeviceClass kind) => kind == MeshDeviceClass.Tv ? "TV" : kind.ToString();
-        _dialog.Set("PreviewIcon", "icon:" + MeshHavenScene.IconFor(selected));
+        _dialog.Set("PreviewIcon", "icon:" + IconFor(selected));
         _dialog.Set("IconLabel", $"Change icon · {Name(selected)}");
         _dialog.Set("IconChoices", Enum.GetValues<MeshDeviceClass>().Select(kind =>
             new Dictionary<string, object?>
             {
                 ["key"] = kind.ToString(),
                 ["label"] = Name(kind),
-                ["source"] = "icon:" + MeshHavenScene.IconFor(kind),
+                ["source"] = "icon:" + IconFor(kind),
                 ["selected"] = kind == selected
             }).ToArray());
     }
@@ -114,7 +114,7 @@ public sealed partial class MeshPage : ICuiActionDispatcher
             var fingerprint = _reviewedPeer?.PublicKeyFingerprint ?? local.PublicKeyFingerprint;
             _previous = _viewModel.DeviceLabels.FirstOrDefault(item => item.DeviceId == id && item.Fingerprint == fingerprint);
             var original = _reviewedPeer?.DisplayName ?? local.DisplayName;
-            _device = _previous ?? new(id, fingerprint, original, _reviewedPeer?.DeviceClass ?? MeshHavenScene.LocalIcon(local));
+            _device = _previous ?? new(id, fingerprint, original, _reviewedPeer?.DeviceClass ?? LocalIcon(local));
             _name.Text = _device.Name;
             SetIcon(_device.Icon);
             var platform = _reviewedPeer?.Platform ?? (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid()
@@ -122,9 +122,9 @@ public sealed partial class MeshPage : ICuiActionDispatcher
             var who = remote == null ? "This device" : original;
             _dialog.Set("Tabs", remote == null ? "1fr 1fr" : "1fr 1fr 1fr");
             _dialog.Set("DetailsColumn", remote == null ? 1 : 2);
-            _dialog.Set("Summary", $"This device · {MeshHavenScene.FormatPlatform(platform)}");
-            _dialog.Set("Identity", $"{who} · {MeshHavenScene.FormatPlatform(platform)} · {id.ToString("N")[^6..]}");
-            _dialog.Set("Fingerprint", MeshHavenScene.FormatFingerprint(fingerprint));
+            _dialog.Set("Summary", $"This device · {FormatPlatform(platform)}");
+            _dialog.Set("Identity", $"{who} · {FormatPlatform(platform)} · {id.ToString("N")[^6..]}");
+            _dialog.Set("Fingerprint", FormatFingerprint(fingerprint));
             _dialog.Set("Peer", remote != null);
             if (remote != null)
             {
@@ -154,11 +154,11 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         {
             _offer.Text = _viewModel.IncomingPairingOffer;
             _dialog.Set("Nearby", string.Join("\n", _viewModel.NearbyDevices.Select(candidate =>
-                $"Nearby · {candidate.DisplayName} · {MeshHavenScene.FormatPlatform(candidate.Platform)} (unverified)\n{candidate.Endpoint}\n{MeshHavenScene.FormatFingerprint(candidate.PublicKeyFingerprint)}")));
+                $"Nearby · {candidate.DisplayName} · {FormatPlatform(candidate.Platform)} (unverified)\n{candidate.Endpoint}\n{FormatFingerprint(candidate.PublicKeyFingerprint)}")));
             _dialog.Set("Discovered", _viewModel.NearbyDevices.Count > 0);
         }
         _open = true;
-        Scene.IsEnabled = false;
+        _dialog.Set("SurfaceEnabled", false);
         UpdateDialog();
         _dialog.Set("Open", true);
         var overlay = this.GetVisualDescendants().OfType<CuiContainerControl>().Single(c => c.Name == "mesh-panel");
@@ -172,9 +172,9 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         var connected = remote.Presence.Connection == MeshConnectionState.Connected;
         _dialog.Set("Connected", connected);
         _dialog.Set("Disconnected", !connected);
-        _dialog.Set("Summary", $"{MeshHavenScene.FormatStatusLabel(remote.Presence)} · {MeshHavenScene.FormatPlatform(remote.Peer.Platform)} · {remote.Peer.DeviceId.ToString("N")[^6..]}");
+        _dialog.Set("Summary", $"{FormatStatusLabel(remote.Presence)} · {FormatPlatform(remote.Peer.Platform)} · {remote.Peer.DeviceId.ToString("N")[^6..]}");
         _dialog.Set("ConnectLabel", connected ? "Reconnect" : "Connect");
-        var details = new List<string> { MeshHavenScene.FormatStatusLabel(remote.Presence) };
+        var details = new List<string> { FormatStatusLabel(remote.Presence) };
         if (remote.Presence.LastSeenAt is { } at) details.Add($"Last seen {at.LocalDateTime:g}");
         if (remote.Peer.TrustedAt is { } since) details.Add($"Trusted {since.LocalDateTime:g}");
         if (remote.Peer.LastKnownEndpoint is { Length: > 0 } endpoint) details.Add("Address · " + endpoint);
@@ -216,7 +216,7 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         if (valid && offer != null)
         {
             _dialog.Set("Code", offer.VerificationCode);
-            _dialog.Set("Evidence", $"{offer.Endpoint} · Expires {offer.ExpiresAt.LocalDateTime:t}\n{MeshHavenScene.FormatFingerprint(offer.DeviceFingerprint)}");
+            _dialog.Set("Evidence", $"{offer.Endpoint} · Expires {offer.ExpiresAt.LocalDateTime:t}\n{FormatFingerprint(offer.DeviceFingerprint)}");
         }
     }
 
@@ -242,13 +242,53 @@ public sealed partial class MeshPage : ICuiActionDispatcher
         _viewModel.IncomingPairingOffer = _offer.Text = "";
         _dialog.Set("Code", "");
         _dialog.Set("Evidence", "");
-        Scene.IsEnabled = true;
-        Scene.Focus();
+        _dialog.Set("SurfaceEnabled", true);
+        Focus();
     }
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
-        if (!CanAdmit || !_open || _busy || cancellationToken.IsCancellationRequested) return;
+        if (!CanAdmit || _busy || cancellationToken.IsCancellationRequested) return;
+        if (!_open)
+        {
+            switch (command)
+            {
+                case "mesh.refresh":
+                    _busy = true;
+                    try
+                    {
+                        await RunOriginalAsync(async token =>
+                        {
+                            try { await _viewModel.RetryAsync(token); }
+                            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                            catch (Exception ex) { if (CanAdmit) _viewModel.SetStatus("Mesh action failed: " + ex.Message, isError: true); }
+                            finally { if (CanAdmit) PublishMeshSurface(); }
+                        });
+                    }
+                    catch (OperationCanceledException) { }
+                    finally { _busy = false; }
+                    return;
+                case "mesh.pair":
+                    OpenOptions(null);
+                    return;
+                case "mesh.open-device":
+                    if (parameter is string rawId && Guid.TryParse(rawId, out var deviceId))
+                        OpenOptions(deviceId);
+                    return;
+                case "mesh.copy-clipboard":
+                    if (parameter is string clipId && Guid.TryParse(clipId, out var clipGuid) &&
+                        _viewModel.ReceivedClipboards.FirstOrDefault(c => c.TransferId == clipGuid) is { } clip)
+                        OnClipboardApplyRequested(clip.Text);
+                    return;
+                case "mesh.copy-path":
+                    if (parameter is string fileId && Guid.TryParse(fileId, out var fileGuid) &&
+                        _viewModel.ReceivedFiles.FirstOrDefault(f => f.TransferId == fileGuid) is { } file)
+                        OnClipboardApplyRequested(file.SavedPath);
+                    return;
+                default:
+                    return;
+            }
+        }
         _busy = true;
         _dialog.Set("Idle", false);
         Feedback("");

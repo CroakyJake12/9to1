@@ -4,15 +4,13 @@ using Avalonia.Platform.Storage;
 using Haven.Application;
 using Avalonia.Threading;
 using Haven.Desktop.Services;
-using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.ViewModels;
 
 namespace Haven.Desktop.Views.Pages.Mesh;
 
-/// <summary>Thin Avalonia host for the Haven-native Mesh devices and Work Mode scene.</summary>
+/// <summary>9UI host for the Mesh devices, pairing, sync, and transfers workspace.</summary>
 public sealed partial class MeshPage : UserControl, IDisposable, IAsyncDisposable, IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard
 {
-    private readonly MeshHavenScene _scene;
     private readonly MeshPageViewModel _viewModel;
     private bool _disposed;
     private readonly DesktopOriginalWorkLifetime _work;
@@ -34,24 +32,17 @@ public sealed partial class MeshPage : UserControl, IDisposable, IAsyncDisposabl
         InvokeOriginal(() => { captureOriginalOwner?.Invoke(this); return true; });
         _work.DemandAdmission();
         _viewModel.BindOriginalPresentation(RunOriginalAsync, () => CanAdmit);
-        _scene = new MeshHavenScene(viewModel, RunOriginalAsync);
-        _scene.ClipboardApplyRequested += OnClipboardApplyRequested;
-        Scene = new HavenSceneControl { Root = _scene.Root };
+        _viewModel.PresentationChanged += OnViewModelPresentationChanged;
         AutomationProperties.SetAutomationId(this, "HavenNativeMeshPage");
         AutomationProperties.SetName(this, "9to1 Mesh");
-        AutomationProperties.SetAutomationId(Scene, "HavenNativeMeshScene");
-        AutomationProperties.SetName(Scene, "Mesh trusted devices, pairing and sharing");
         MountOptions();
-        _scene.OpenOptions += OpenOptions;
+        PublishMeshSurface();
         Loaded += OnLoaded;
         _work.DemandAdmission();
         }
         catch { _work.RequestRetirement(); throw; }
         finally { _constructed.TrySetResult(); }
     }
-
-    public HavenSceneControl Scene { get; }
-    internal MeshHavenScene HavenScene => _scene;
 
     private async Task ClipboardSendAsync(Guid deviceId, CancellationToken token)
     {
@@ -153,7 +144,7 @@ public sealed partial class MeshPage : UserControl, IDisposable, IAsyncDisposabl
     private void SetStatus(string status, bool isError = false)
     {
         _viewModel.SetStatus(status, isError);
-        _scene.RenderCurrent();
+        PublishMeshSurface();
     }
 
     internal Task? OriginalClose => _work.OriginalClose;
@@ -212,14 +203,14 @@ public sealed partial class MeshPage : UserControl, IDisposable, IAsyncDisposabl
         await _viewModel.InitialiseAsync(linked.Token);
         linked.Token.ThrowIfCancellationRequested();
         _work.Executing!.DemandPublication();
-        _scene.RenderCurrent(); _initialized = true;
+        PublishMeshSurface(); _initialized = true;
     });
     internal Task RefreshAsync() => RunOriginalAsync(async token =>
     {
         await _viewModel.RefreshAsync(token);
         token.ThrowIfCancellationRequested();
         _work.Executing?.DemandPublication();
-        _scene.RenderCurrent();
+        PublishMeshSurface();
     });
     internal void DemandOriginalInitializedDocument()
     {
@@ -265,11 +256,7 @@ public sealed partial class MeshPage : UserControl, IDisposable, IAsyncDisposabl
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             Loaded -= OnLoaded;
-            if (_scene is not null)
-            {
-                _scene.OpenOptions -= OpenOptions;
-                _scene.ClipboardApplyRequested -= OnClipboardApplyRequested;
-            }
+            _viewModel.PresentationChanged -= OnViewModelPresentationChanged;
             _viewModel.Dispose(); // Unsubscribe only; the shared MeshCoordinator stays alive.
         }).GetTask();
     }
@@ -278,8 +265,7 @@ public sealed partial class MeshPage : UserControl, IDisposable, IAsyncDisposabl
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             _disposed = true;
-            if (Scene is not null) Scene.Root = null;
-            _scene?.Dispose(); Content = null;
+            Content = null;
             _overlay.Dispose();
         }).GetTask();
         await _overlay.WhenActionsIdleAsync();

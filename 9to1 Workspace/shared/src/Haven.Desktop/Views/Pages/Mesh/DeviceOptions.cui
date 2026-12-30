@@ -1,11 +1,148 @@
 <Cui id="mesh-options" product="9-1" version="1">
   <Actions>
     <Action name="ChooseDeviceIcon" command="mesh.set-icon" parameter="{Binding icon.key}" />
+    <Action name="OpenDeviceOptions" command="mesh.open-device" parameter="{Binding device.id}" />
+    <Action name="CopyReceivedClipboard" command="mesh.copy-clipboard" parameter="{Binding clip.id}" />
+    <Action name="CopyReceivedFilePath" command="mesh.copy-path" parameter="{Binding file.id}" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Mesh and devices" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Overlay">
-        <Container id="mesh-devices" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" />
+        <Container id="mesh-devices" Type="Grid" ColumnSizes="1fr" RowSizes="Auto Auto 1fr"
+                   Padding="22 32 30 32" CellGap="12" IsEnabled="{Binding SurfaceEnabled, fallback=true}">
+          <Container id="mesh-header" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="12"
+                     MaxWidth="1120" HorizontalAlignment="Center" HorizontalContentAlignment="Stretch">
+            <Container Type="Vertical Stack" CellGap="2">
+              <Text Text="PERSONAL MESH" FontSize="11.5" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+              <Text id="mesh-title" Text="Mesh &amp; devices" FontSize="28" FontWeight="800" />
+              <Text Text="Continue work across your authorised devices." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+            <Button id="mesh-refresh" Column="1" Action="mesh.refresh" AccessibleName="Refresh Mesh" ToolTip="Refresh Mesh"
+                    VerticalAlignment="Center" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0"
+                    CornerRadius="10" Background="Transparent" BorderWidth="0">
+              <Image Source="icon:refresh" Width="16" Height="16" IsHitTestVisible="False" />
+            </Button>
+            <Button id="mesh-pair-button" Column="2" Action="mesh.pair" AccessibleName="Pair device"
+                    VerticalAlignment="Center" AccentRole="Primary" CornerRadius="19" Padding="16 9">
+              <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
+                <Image Source="icon:plus" Width="15" Height="15" VerticalAlignment="Center" />
+                <Text Text="Pair device" FontSize="12.5" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Container>
+
+          <Text id="mesh-status" Row="1" Text="{Binding SurfaceStatus}" IsVisible="{Binding ShowSurfaceStatus, fallback=false}"
+                MaxWidth="1120" HorizontalAlignment="Center" FontSize="12.5" FontWeight="550"
+                Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+
+          <Container id="mesh-content" Row="2" Type="Vertical Stack" CellGap="16"
+                     MaxWidth="1120" HorizontalAlignment="Center" Padding="0 0 4 16"
+                     VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="5">
+            <Container id="mesh-error-card" Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="18"
+                       Background="{Resource CuiSurfaceMaterial}" BorderBrush="{Resource CuiDangerBrush}" BorderWidth="1"
+                       IsVisible="{Binding SurfaceHasError, fallback=false}">
+              <Container Type="Horizontal Stack" CellGap="12">
+                <Image Source="icon:info" Width="22" Height="22" VerticalAlignment="Top" />
+                <Container Type="Vertical Stack" CellGap="4">
+                  <Text Text="Mesh needs attention" FontSize="15" FontWeight="700" />
+                  <Text Text="{Binding SurfaceErrorMessage}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text Text="{Binding SurfaceErrorDetail}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Container>
+              <Container Type="Horizontal Stack" CellGap="8">
+                <Button id="mesh-error-retry" Action="mesh.refresh" Content="Try again" AccessibleName="Try starting or refreshing Mesh again"
+                        AccentRole="Primary" CornerRadius="18" Padding="16 8" />
+              </Container>
+            </Container>
+
+            <Text Text="Pairing and trusted devices will appear here after Mesh starts successfully."
+                  FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"
+                  IsVisible="{Binding ShowUnavailableHint, fallback=false}" />
+
+            <Container Type="Vertical Stack" CellGap="14" IsVisible="{Binding ShowDevicesSection, fallback=true}">
+              <Repeat Source="{Binding Devices}" As="device" Key="{Binding device.id}" Panel="Wrap">
+                <Button Action="OpenDeviceOptions" AccessibleName="{Binding device.accessibleName}"
+                        Width="346" Padding="22" Margin="0 0 16 16" CornerRadius="20" BorderWidth="0"
+                        Background="{Resource CuiSurfaceMaterial}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                  <Container Type="Vertical Stack" CellGap="14" IsHitTestVisible="False">
+                    <Image Source="{Binding device.icon}" Width="40" Height="40" HorizontalAlignment="Left" />
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                      <Text Text="{Binding device.title}" FontSize="16" FontWeight="700" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Container Column="1" Type="Horizontal Stack" CellGap="5" Padding="9 4" CornerRadius="999"
+                                 Background="{Resource CuiWorkspaceBrush}" VerticalAlignment="Center">
+                        <Image Source="{Binding device.statusIcon}" Width="12" Height="12" VerticalAlignment="Center" />
+                        <Text Text="{Binding device.statusLabel}" FontSize="11.5" FontWeight="600" VerticalAlignment="Center" />
+                      </Container>
+                    </Container>
+                    <Text Text="{Binding device.description}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                      <Text Text="Device options" FontSize="12.5" FontWeight="650" VerticalAlignment="Center" />
+                      <Image Column="1" Source="icon:arrow-right" Width="15" Height="15" VerticalAlignment="Center" />
+                    </Container>
+                  </Container>
+                </Button>
+              </Repeat>
+
+              <Text Text="Mesh is offline. Refresh before pairing or connecting."
+                    FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"
+                    IsVisible="{Binding ShowOfflineHint, fallback=false}" />
+
+              <Container id="mesh-sync-card" Type="Vertical Stack" CellGap="10" Padding="22" CornerRadius="20"
+                         Background="{Resource CuiSurfaceMaterial}" IsVisible="{Binding HasSyncActivity, fallback=false}">
+                <Text Text="Sync activity" FontSize="16" FontWeight="700" />
+
+                <Container id="mesh-sync-conflicts" Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasSyncConflicts, fallback=false}">
+                  <Text Text="{Binding SyncConflictsHeading}" FontSize="14" FontWeight="700" />
+                  <Repeat Source="{Binding SyncConflicts}" As="item" Key="{Binding item.key}">
+                    <Text id="mesh-sync-conflict-text" Text="{Binding item.text}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="0 0 0 4" />
+                  </Repeat>
+                  <Text Text="{Binding SyncConflictsOverflow}" IsVisible="{Binding HasSyncConflictsOverflow, fallback=false}"
+                        FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+
+                <Container id="mesh-sync-pending" Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasPendingSyncs, fallback=false}">
+                  <Text Text="{Binding PendingSyncsHeading}" FontSize="14" FontWeight="700" />
+                  <Repeat Source="{Binding PendingSyncs}" As="item" Key="{Binding item.key}">
+                    <Text id="mesh-sync-pending-text" Text="{Binding item.text}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="0 0 0 4" />
+                  </Repeat>
+                  <Text Text="Only the version you chose can be retried. If it changes, choose it again."
+                        FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+
+                <Container id="mesh-sync-deliveries" Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasSyncDeliveries, fallback=false}">
+                  <Text Text="Synchronization results" FontSize="14" FontWeight="700" />
+                  <Repeat Source="{Binding SyncDeliveries}" As="item" Key="{Binding item.key}">
+                    <Text id="mesh-sync-delivery-text" Text="{Binding item.text}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="0 0 0 4" />
+                  </Repeat>
+                  <Text Text="{Binding SyncDeliveriesOverflow}" IsVisible="{Binding HasSyncDeliveriesOverflow, fallback=false}"
+                        FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+              </Container>
+
+              <Container id="mesh-transfers" Type="Vertical Stack" CellGap="12" IsVisible="{Binding HasTransfers, fallback=false}">
+                <Text Text="Transfers" FontSize="16" FontWeight="700" />
+                <Repeat Source="{Binding ClipboardTransfers}" As="clip" Key="{Binding clip.id}">
+                  <Container Type="Vertical Stack" CellGap="8" Padding="20" Margin="0 0 0 10" CornerRadius="18"
+                             Background="{Resource CuiSurfaceMaterial}">
+                    <Text Text="{Binding clip.heading}" FontSize="14" FontWeight="700" />
+                    <Text Text="{Binding clip.preview}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Text Text="{Binding clip.received}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Button Action="CopyReceivedClipboard" Content="Copy to this device" HorizontalAlignment="Left" CornerRadius="18" Padding="14 7" />
+                  </Container>
+                </Repeat>
+                <Repeat Source="{Binding FileTransfers}" As="file" Key="{Binding file.id}">
+                  <Container Type="Vertical Stack" CellGap="8" Padding="20" Margin="0 0 0 10" CornerRadius="18"
+                             Background="{Resource CuiSurfaceMaterial}">
+                    <Text Text="{Binding file.name}" FontSize="14" FontWeight="700" />
+                    <Text Text="{Binding file.summary}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Text Text="{Binding file.savedPath}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Button Action="CopyReceivedFilePath" Content="Copy inbox path" HorizontalAlignment="Left" CornerRadius="18" Padding="14 7" />
+                  </Container>
+                </Repeat>
+              </Container>
+            </Container>
+          </Container>
+        </Container>
         <Container Type="Overlay" IsVisible="{Binding Open, fallback=false}">
           <Button id="mesh-backdrop" Action="mesh.cancel" AccessibleName="Dismiss" Background="#66000000"
                   HorizontalAlignment="Stretch" VerticalAlignment="Stretch" BorderWidth="0" CornerRadius="0" />
