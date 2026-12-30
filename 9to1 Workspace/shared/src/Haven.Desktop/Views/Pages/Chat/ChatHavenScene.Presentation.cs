@@ -111,7 +111,9 @@ internal sealed partial class ChatHavenScene
     private void OnToolsLayoutObserved(object? sender, EventArgs args)
     {
         if (_headerClose is not null) return;
-        var bounds = _content is null ? ConversationViewport.Bounds : ConversationBody.Bounds;
+        // The empty chat collapses the transcript viewport. The body
+        // still owns the available width for both tools and popovers.
+        var bounds = ConversationBody.Bounds;
         // Footer sits in Grid Row 1 below ConversationViewport, so the transcript only needs a
         // light bottom margin instead of reserving the full composer height.
         var clearance = 12d;

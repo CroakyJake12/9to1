@@ -287,7 +287,7 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
     {
         var row = _rows[index];
         var selected = index == _selected;
-        var resource = selected ? "CuiAccentPrimaryForegroundBrush" : "CuiTextSoftBrush";
+        var resource = selected ? "CuiNavigationSelectionForegroundBrush" : "CuiTextSoftBrush";
         var hint = row?.Hint ?? "";
         var detail = string.IsNullOrWhiteSpace(hint) ? "" : " · " + hint;
         return new()

@@ -32,7 +32,7 @@
           <Button id="assistant-navigation-close" action="CloseAssistantNavigation" Active="{Binding ShowAssistantNavigationClose}" AccessibleName="Close assistants" Tooltip="Close assistants" HorizontalAlignment="Right" Width="44" Height="44" Padding="10" Chromeless="True">
             <Object Type="AssistantChromeIcon" id="assistant-navigation-close-icon" Text="close" Width="18" Height="18" />
           </Button>
-          <Button id="work-home" action="assistants.home" Interactive="{Binding CanOpenAssistantHome}" AccessibleName="All assistants" Selected="{Binding AssistantHomeSelected}" AccentRole="Primary" HorizontalContentAlignment="Stretch" Padding="10" MinHeight="44" CornerRadius="14" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0">
+          <Button id="work-home" SelectionRole="Navigation" action="assistants.home" Interactive="{Binding CanOpenAssistantHome}" AccessibleName="All assistants" Selected="{Binding AssistantHomeSelected}" HorizontalContentAlignment="Stretch" Padding="10" MinHeight="44" CornerRadius="14" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextSoftBrush}" BorderWidth="0">
             <Container id="assistant-home-row" Type="Grid" ColumnSizes="16 1fr" CellGap="11">
               <Object Type="AssistantChromeIcon" id="assistant-home-row-icon" Text="space-assistant" Width="16" Height="16" VerticalAlignment="Center" />
               <Text id="assistant-home-row-label" Column="1" Text="All assistants" FontSize="14" FontWeight="{Binding AssistantHomeNavigationWeight}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

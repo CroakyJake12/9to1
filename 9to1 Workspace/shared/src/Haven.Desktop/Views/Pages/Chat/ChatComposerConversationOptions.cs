@@ -201,7 +201,7 @@ public sealed partial class ChatComposerBindings
                 value = _optionsConversationOwner?.Current switch
                 {
                     { IsTemporary: true } or { ApprovalPolicy.SessionOnly: true } => "Temporary chat · this session only",
-                    { IsUnpublished: true } => "This draft stays in memory until you switch chats or close normally.",
+                    { IsUnpublished: true } => "Regular drafts save automatically on this device.",
                     { ApprovalPolicy.Revision: 0 } => "This chat uses the default permission.",
                     { ApprovalPolicy: not null } => "Permission saved for this chat.",
                     _ => "Checking this chat’s permissions…"

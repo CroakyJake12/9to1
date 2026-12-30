@@ -428,8 +428,8 @@
                        IsVisible="{Binding Composer.ShowPresentation}">
               <Text Text="Reply format" FontSize="14" FontWeight="600" VerticalAlignment="Center" />
               <Container Type="Menu" Column="1" Background="Transparent">
-                <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" MinWidth="144" MinHeight="36"
-                        IconSource="icon:chevron-down" IconSize="14"
+                <Button id="options-presentation" Type="Menu Item" Content="{Binding Composer.ResponseLabel}" MinWidth="160" MinHeight="36"
+                        IconSource="icon:layout" IconSize="14"
                         Padding="10 6" FontSize="14" FontWeight="600" Background="{Resource CuiInputSurfaceBrush}"
                         accessible-name="{Binding Composer.ResponseAccessibleLabel}">
                   <Button id="options-response-auto" Type="Menu Item" action="composer.set-response-mode.Auto" Content="Automatic" ToggleType="Radio" Checked="{Binding Composer.ResponseChoice.Auto}" />
