@@ -72,7 +72,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         _values.Set("rail.drawer", visible && _narrow && _drawer);
         _values.Set("rail.homeVisible", inline || (visible && _drawer));
         _values.Set("rail.span", inline ? 1 : 2);
-        _values.Set("rail.columns", inline ? "280 1fr" : "0 1fr");
+        _values.Set("rail.columns", inline ? "276 1fr" : "0 1fr");
     }
 
     public void Refresh()

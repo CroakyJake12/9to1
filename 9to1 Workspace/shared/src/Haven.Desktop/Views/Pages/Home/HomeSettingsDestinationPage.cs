@@ -878,14 +878,14 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsDetailRows", stackDetails ? "Auto Auto" : "Auto");
         _bindings.Set("SettingsDetailRow", stackDetails ? 1 : 0);
         _bindings.Set("SettingsDetailColumn", stackDetails ? 0 : 1);
-        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 14 14 16" : "18 22 24 44");
-        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 16 14 68" : "18 22 24 64");
+        _bindings.Set("SettingsAccessibilityPadding", shallow ? "12 6 12 8" : narrow ? "14 12 14 16" : "16 18 20 44");
+        _bindings.Set("SettingsOptionsPadding", shallow ? "12 8 12 68" : narrow ? "14 14 14 68" : "16 18 20 64");
         _bindings.Set("SideColumns", width < 620 ? "1fr" : "246 1fr");
         _bindings.Set("SideRows", width < 620 ? "Auto Auto" : "Auto");
         _bindings.Set("SideToolsColumn", width < 620 ? 0 : 1);
         _bindings.Set("SideToolsRow", width < 620 ? 1 : 0);
         _bindings.Set("SidePreviewHeight", width < 620 ? 290d : Math.Clamp(logicalHeight - 310, 320d, 580d));
-        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 14 14 24" : "18 22 24 44");
+        _bindings.Set("SettingsLayoutPadding", shallow ? "12 8 12 10" : narrow ? "14 12 14 24" : "16 18 20 44");
         _bindings.Set("FontsShowPreview", width >= 856 || narrow && width >= 590);
         _bindings.Set("FontsRoleColumns", width >= 856 || narrow && width >= 590 ? "120 1fr 196" : "86 0 1fr");
         _bindings.Set("FontsWide", width >= 516);

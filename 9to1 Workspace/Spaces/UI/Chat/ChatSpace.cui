@@ -28,7 +28,7 @@
         </If>
       </Container>
 
-      <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="10" Padding="16 20 16 12" accessible-name="Conversation">
+      <Container id="conversation" Type="Grid" RowSizes="Auto 1fr Auto Auto Auto" Column="{Binding Layout.ConversationColumn}" Row="{Binding Layout.ConversationRow}" CellGap="10" Padding="16 16 16 12" accessible-name="Conversation">
         <!-- Unified conversation header: title left, Single Model | Team | Swarm switcher centered, compact controls right -->
         <Container id="conversation-toolbar" Row="0" Type="Grid" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="10" VerticalAlignment="Center" accessible-name="Conversation controls">
           <Text id="conversation-title" IsVisible="{Binding Header.ShowTitle}" text="{Binding Conversation.Title}" FontSize="15" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" VerticalAlignment="Center" Tooltip="{Binding Conversation.Title}" />

@@ -480,7 +480,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
 
     public bool TryGetValue(string path, out object? value)
     {
-        if (TryGetPresentationValue(path, out value) || TryGetDriveValue(path, out value) || TryGetFolderTabsValue(path, out value) || TryGetSharingValue(path, out value) || TryGetTextPreviewValue(path, out value)) return true;
+        if (TryGetSidebarAndDrivesValue(path, out value) || TryGetPresentationValue(path, out value) || TryGetDriveValue(path, out value) || TryGetFolderTabsValue(path, out value) || TryGetSharingValue(path, out value) || TryGetTextPreviewValue(path, out value)) return true;
         value = path switch
         {
             "SidebarHeading" => InDrive ? "Folders" : "Libraries",
@@ -613,6 +613,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     public bool? IsActionAvailable(string command) => _havenOwnsTabs && IsFolderTabCommand(command) ? false
         : command == "9to1.Files.Name.Create"
         ? _nameEditorVisible && IsActionAvailable(RequestedCreation) == true
+        : IsSidebarTreeOrDriveCommand(command) ? SidebarTreeOrDriveActionAvailable(command)
         : IsPresentationCommand(command) ? PresentationActionAvailable(command)
         : IsDriveCommand(command) ? DriveActionAvailable(command)
         : InDrive ? DriveInPageActionAvailable(command)
@@ -835,6 +836,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 throw new ArgumentException("Choose a canonical V10 search result from the current results.");
             return new(TrackOriginalAsync(() => OpenCanonicalSearchResultAsync(result, cancellationToken)));
         }
+        if (IsSidebarTreeOrDriveCommand(command))
+            return new(TrackOriginalAsync(() => InvokeSidebarTreeOrDriveAsync(command, parameter, cancellationToken)));
         if (IsPresentationCommand(command))
         {
             if (parameter is not null) throw new ArgumentException("Files presentation commands retain the current selection.");

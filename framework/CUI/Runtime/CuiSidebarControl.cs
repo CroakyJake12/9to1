@@ -18,7 +18,7 @@ public class CuiSidebarControl : CuiContainerControl
     public CuiSidebarControl(string layoutType = "Grid") : base(layoutType)
     {
         CornerRadius = new CornerRadius(18);
-        Margin = new Thickness(10, 10, 0, 10);
+        Margin = new Thickness(6, 6, 0, 6);
         BorderThickness = new Thickness(0);
         Padding = new Thickness(12, 10);
         ClipToBounds = true;

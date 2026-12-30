@@ -1141,9 +1141,9 @@ public sealed partial class FilesNativeBrowserSurface
             "DriveSelected" => _page is { IsTrash: false } && InDrive,
             "SidebarButtonPadding" => WideSidebar ? "12 6" : "0",
             "SidebarButtonAlignment" => WideSidebar ? "Left" : "Center",
-            "ShellColumns" => Bounds.Width > 520 ? (RailWidth + 10).ToString(System.Globalization.CultureInfo.InvariantCulture) + " 1fr" : "1fr",
+            "ShellColumns" => Bounds.Width > 520 ? (RailWidth + 6).ToString(System.Globalization.CultureInfo.InvariantCulture) + " 1fr" : "1fr",
             "BodyColumns" => "1fr" + (SideBySideDetails && DetailsShown ? " 250" : ""),
-            "ListMargin" => _gridView ? "12 8 14 8" : "12 4 14 8",
+            "ListMargin" => _gridView ? "10 8 10 8" : "10 4 10 8",
             // A definite compact detail row gives its retained inner scroller a finite
             // viewport, while reserving the remaining height for the original file list.
             "BodyRows" => SideBySideDetails ? "1fr" : "1fr " +
