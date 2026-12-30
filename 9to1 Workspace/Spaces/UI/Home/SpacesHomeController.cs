@@ -67,6 +67,8 @@ public sealed record SpacesHomeConversationRow(
     string UpdatedLabel,
     bool IsCurrent)
 {
+    // Presentation only. The title, search key and open identity stay unchanged.
+    public string Detail { get; init; } = "";
     public override string ToString() => Title;
 }
 

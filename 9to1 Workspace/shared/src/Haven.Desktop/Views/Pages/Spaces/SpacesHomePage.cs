@@ -81,6 +81,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     private Guid? _conversationScopeId;
     private string _conversationQuery = string.Empty;
     private string _appliedConversationQuery = string.Empty;
+    private bool _conversationQueryPending;
     private string _conversationHistoryNotice = string.Empty;
     private string _conversationHistoryEmpty = "No chats yet";
     private long _conversationQueryRevision;
@@ -517,7 +518,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                     "spaces.conversationHistoryEmpty" => _conversationHistoryEmpty,
                     // UI-04 compact recent-chat navigation: the search row and its status text
                     // only claim space when they carry an actual state.
-                    "spaces.conversationQueryActive" => _conversationQuery.Length > 0,
+                    "spaces.conversationQueryActive" => _conversationQuery.Length > 0 || _appliedConversationQuery.Length > 0,
                     "spaces.conversationNoticeVisible" => !string.IsNullOrWhiteSpace(
                         _conversationSearchProvider is null ? "Chat title search is unavailable in this host." : _conversationHistoryNotice),
                     _ => null
@@ -771,15 +772,34 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
             case "spaces.toggle-selector-presentation":
                 await original.AwaitAsync(InvokeOriginalSource(() => ToggleSelectorPresentationAsync(token))).ConfigureAwait(false);
                 break;
-            case "spaces.toggle-space-overflow":
-                InvokeOriginalSource(_controller.ToggleSpaceOverflow);
-                break;
             case "spaces.close-space-switcher":
                 InvokeOriginalSource(_controller.CloseSpaceSwitcher);
                 break;
+            case "spaces.toggle-space-overflow":
             case "spaces.close-space-overflow":
-                InvokeOriginalSource(_controller.CloseSpaceOverflow);
+            {
+                var restore = false;
+                lock (_gate)
+                {
+                    SynchronizeConversationScope();
+                    if (_controller.State.SpaceOverflowOpen && _conversationQueryPending)
+                    {
+                        // Unsubmitted edits hid the previous rows. Re-read the
+                        // applied query through the same authority checks. Never
+                        // revive cached rows or issue the partially typed search.
+                        _conversationQuery = _appliedConversationQuery;
+                        _conversationQueryPending = false;
+                        _conversationQueryRevision++;
+                        _conversationReadSequence++;
+                        restore = true;
+                    }
+                }
+                if (command == "spaces.close-space-overflow") InvokeOriginalSource(_controller.CloseSpaceOverflow);
+                else InvokeOriginalSource(_controller.ToggleSpaceOverflow);
+                if (restore)
+                    await original.AwaitAsync(InvokeOriginalSource(() => RefreshConversationsAsync(token))).ConfigureAwait(false);
                 break;
+            }
             case "spaces.open-manager":
                 InvokeOriginalSource(_controller.OpenManage);
                 break;
@@ -801,18 +821,20 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                     var nextQuery = parameter?.ToString() ?? string.Empty;
                     if (string.Equals(nextQuery, _conversationQuery, StringComparison.Ordinal)) break;
                     _conversationQuery = nextQuery;
+                    _conversationQueryPending = true;
                     _conversationQueryRevision++;
                     _conversationReadSequence++; // A late read for earlier text cannot publish.
                     ClearConversationProjection();
-                    // UI-04: typing only drafts the query; Enter runs it. No standing instruction.
+                    // Typing alone never performs a history read.
                     _conversationHistoryNotice = string.Empty;
-                    _conversationHistoryEmpty = "Search has not run for this text.";
+                    _conversationHistoryEmpty = "Press Enter or choose Search.";
                 }
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
                     original.RunAcceptedPublicationCallback(_bindings.Refresh)).GetTask()).ConfigureAwait(false);
                 break;
             case "spaces.search-conversations":
             case "spaces.clear-conversation-search":
+                bool submit;
                 lock (_gate)
                 {
                     SynchronizeConversationScope();
@@ -830,16 +852,19 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                         _conversationQuery = string.Empty;
                         _conversationQueryRevision++;
                     }
-                    _appliedConversationQuery = _conversationQuery.Trim();
+                    var query = _conversationQuery.Trim();
                     _conversationReadSequence++;
-                    if (_appliedConversationQuery.Length > 256)
+                    submit = query.Length <= 256;
+                    _conversationQueryPending = !submit;
+                    if (submit) _appliedConversationQuery = query;
+                    else
                     {
                         ClearConversationProjection();
                         _conversationHistoryNotice = "Use at most 256 characters to search chat titles.";
-                        _conversationHistoryEmpty = "Search has not run for this text.";
+                        _conversationHistoryEmpty = "Shorten the search text and try again.";
                     }
                 }
-                if (_appliedConversationQuery.Length <= 256)
+                if (submit)
                     await original.AwaitAsync(InvokeOriginalSource(() => RefreshConversationsAsync(token))).ConfigureAwait(false);
                 else
                     await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
@@ -970,6 +995,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         _conversationScopeId = selectedId;
         ResetSidebarTasks();
         _conversationQuery = _appliedConversationQuery = string.Empty;
+        _conversationQueryPending = false;
         _conversationQueryRevision++;
         _conversationReadSequence++;
         ClearConversationProjection();
@@ -1000,7 +1026,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
             if (_work.IsRetiring || !_active) return;
             SynchronizeConversationScope();
             if (_controller.State.Selection is not { } selected) return;
-            if (!string.Equals(_conversationQuery.Trim(), _appliedConversationQuery, StringComparison.Ordinal)) return;
+            if (_conversationQueryPending || !string.Equals(_conversationQuery.Trim(), _appliedConversationQuery, StringComparison.Ordinal)) return;
             selection = selected;
             generation = _generation;
             sequence = ++_conversationReadSequence;
@@ -1056,7 +1082,7 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                             // UI-04: the heading ("Recent chats"/"Title matches") and the row list
                             // already describe what is shown; a standing count line is not kept.
                             _conversationHistoryNotice = string.Empty;
-                            _conversationHistoryEmpty = query.Length == 0 ? "No chats yet" : "No saved chat titles match this search.";
+                            _conversationHistoryEmpty = query.Length == 0 ? "No chats yet" : "No matching chat titles.";
                         }
                         else
                         {

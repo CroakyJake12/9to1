@@ -26,6 +26,7 @@
   -->
   <Actions>
     <Action name="SearchConversationTitles" command="spaces.search-conversations" parameter="{Binding Event}" />
+    <Action name="SubmitConversationSearch" command="spaces.search-conversations" parameter="{Binding spaces.conversationSearchIntent}" />
     <Action name="ClearConversationSearch" command="spaces.clear-conversation-search" parameter="{Binding spaces.conversationSearchIntent}" />
     <Action name="SelectRow" command="spaces.select" parameter="{Binding space.id}" />
     <Action name="SettingsRow" command="spaces.settings" parameter="{Binding space.id}" />
@@ -264,30 +265,35 @@
                 <Container id="space-recent-chats-heading-row" Type="Vertical Stack" Padding="9 13 9 9">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4">
                     <Text id="space-recent-chats-heading" text="{Binding spaces.conversationHistoryHeading}" font-size="12" FontRole="SectionLabel" foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                    <Button id="space-team-history-find" Column="1" IsVisible="{Binding spaces.teamChatSelected}" Interactive="{Binding spaces.canSearchConversations}" Action="ToggleOverflow" AccessibleName="Find saved Team chats" Tooltip="Find chats" Width="32" Height="32" Padding="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8">
+                    <Button id="space-team-history-find" Column="1" IsVisible="{Binding spaces.mayFindChats}" Interactive="{Binding spaces.canSearchConversations}" Action="ToggleOverflow" AccessibleName="Find saved chats by title" Tooltip="Find saved chats by title" Width="32" Height="32" Padding="6" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8">
                       <Image Source="icon:search" Width="16" Height="16" />
                     </Button>
                   </Container>
                 <Container Type="Vertical Stack" IsVisible="{Binding spaces.spaceOverflowOpen}" Padding="4 2" CellGap="4">
                   <Input id="space-history-query" Type="Text" Value="{Binding spaces.conversationQuery, mode=TwoWay}" SubmitAction="SearchConversationTitles"
-                         PlaceholderText="Find chats" AccessibleName="Find saved chats in this Space" MinHeight="34" />
-                  <Button action="CloseOverflow" Content="Done" HorizontalAlignment="Right" CornerRadius="15" MinHeight="30" Padding="10 4" />
+                         PlaceholderText="Search by title" AccessibleName="Find saved chats in this Space by title" MinHeight="34" />
+                  <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="6">
+                    <Button Action="CloseOverflow" Content="Close" AccessibleName="Close title search" CornerRadius="12" MinHeight="34" Padding="6 4" />
+                    <Button Column="1" Action="SubmitConversationSearch" Content="Search" AccessibleName="Search saved chat titles" CornerRadius="12" MinHeight="34" Padding="6 4" />
+                  </Container>
                 </Container>
                 </Container>
                 <Button id="space-history-active-clear" action="ClearConversationSearch" content="Clear title search" accessible-name="Clear chat search and show recent chats" IsVisible="{Binding spaces.conversationQueryActive}" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
                 <Repeat id="space-conversations" Source="{Binding spaces.conversations}" As="conversation" Key="{Binding conversation.id}">
                   <Container id="space-conversation-row" Margin="0 2" role="listitem" accessible-name="{Binding conversation.title}" Type="Vertical Stack" CellGap="0">
                     <Button id="open-space-conversation" HorizontalContentAlignment="Stretch" action="OpenConversation" accessible-name="{Binding conversation.openLabel}" Tooltip="{Binding conversation.tooltip}" Selected="{Binding conversation.isCurrent}" SelectionRole="Navigation" MinHeight="{Binding spaces.historyRowHeight}" Height="{Binding spaces.historyRowHeight}" Padding="9 4" Foreground="{Resource CuiTextBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8">
-                      <Container Type="Grid" ColumnSizes="16 1fr" CellGap="7">
+                      <Container Type="Grid" ColumnSizes="16 1fr Auto" CellGap="7">
                         <Image Source="icon:space-chat" Width="16" Height="16" VerticalAlignment="Center" />
                         <Text Column="1" id="space-conversation-title" Text="{Binding conversation.title}" FontSize="13" FontRole="{Binding conversation.navigationRole}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Text Column="2" IsVisible="{Binding conversation.hasDetail}" Text="{Binding conversation.detail}"
+                              FontSize="11" TextWrapping="NoWrap" VerticalAlignment="Center" />
                       </Container>
                     </Button>
                   </Container>
                 </Repeat>
                 <If Condition="!{Binding spaces.hasConversations}">
                   <Container id="space-empty-history-row" Type="Vertical Stack" Padding="8" CellGap="8">
-                    <Text id="space-conversations-empty" text="{Binding spaces.conversationHistoryEmpty}" font-size="12" foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="space-conversations-empty" text="{Binding spaces.conversationHistoryEmpty}" TextWrapping="Wrap" font-size="12" foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </If>
               </Container>

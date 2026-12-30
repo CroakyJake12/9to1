@@ -360,11 +360,15 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         {
             value = path.Equals("id", StringComparison.OrdinalIgnoreCase) ? conversation.Id
                 : path.Equals("title", StringComparison.OrdinalIgnoreCase) ? conversation.Title
+                : path.Equals("detail", StringComparison.OrdinalIgnoreCase) ? conversation.Detail
+                : path.Equals("hasDetail", StringComparison.OrdinalIgnoreCase) ? conversation.Detail.Length != 0
                 : path.Equals("updatedLabel", StringComparison.OrdinalIgnoreCase) ? conversation.UpdatedLabel
                 : path.Equals("tooltip", StringComparison.OrdinalIgnoreCase) ? $"{conversation.Title}\n{conversation.UpdatedLabel}"
                 : path.Equals("navigationRole", StringComparison.OrdinalIgnoreCase) ? (conversation.IsCurrent ? "SelectedNavigation" : "Navigation")
                 : path.Equals("isCurrent", StringComparison.OrdinalIgnoreCase) ? conversation.IsCurrent
-                : path.Equals("openLabel", StringComparison.OrdinalIgnoreCase) ? $"Open conversation {conversation.Title}"
+                : path.Equals("openLabel", StringComparison.OrdinalIgnoreCase) ? conversation.Detail.Length == 0
+                    ? $"Open conversation {conversation.Title}"
+                    : $"Open conversation {conversation.Title}, {conversation.Detail}"
                 : null;
             return value is not null;
         }

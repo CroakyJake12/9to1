@@ -1322,15 +1322,40 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             throw new SpacesHistoryAuthorityRefusal("The Team history owner changed during the read.");
         Guid? current;
         lock (_gate) current = team?.Navigation.Observe().ConversationId ?? _publishedChatRoute?.Page.CurrentConversation.Id;
-        var projection = rows
-            .Where(row => team is null ? row.SpaceId == spaceId && !row.IsArchived && !row.IsTemporary
-                : IsTeamHistoryMember(row, spaceId))
-            .Select(row => new SpacesHomeConversationRow(row.Id,
-                string.IsNullOrWhiteSpace(row.Title) ? "Untitled conversation" : row.Title,
-                row.UpdatedAt.LocalDateTime.ToString("d MMM yyyy HH:mm"),
-                row.Id == current))
-            .ToArray();
+        var projection = ProjectHistory(rows.Where(row =>
+            team is null ? row.SpaceId == spaceId && !row.IsArchived && !row.IsTemporary
+                : IsTeamHistoryMember(row, spaceId)), current);
         return new OriginalHistoryRows(this, authority, selection!, epoch, projection);
+    }
+
+    // Duplicate titles are common for chat drafts. Disambiguate only those
+    // already present in this authorised result, using existing timestamps.
+    // Do not load, preview, rename or search any draft content to do so.
+    private static SpacesHomeConversationRow[] ProjectHistory(IEnumerable<Conversation> source, Guid? current)
+    {
+        var rows = source.Select(row => (row.Id, Title: string.IsNullOrWhiteSpace(row.Title)
+            ? "Untitled conversation" : row.Title, Time: row.UpdatedAt.LocalDateTime)).ToArray();
+        var byTitle = rows.ToLookup(row => row.Title.Trim(), StringComparer.CurrentCultureIgnoreCase);
+        var today = DateTime.Today;
+        return rows.Select(row =>
+        {
+            var peers = byTitle[row.Title.Trim()];
+            var detail = "";
+            if (peers.Count() > 1)
+            {
+                var sameDay = peers.Where(peer => peer.Time.Date == row.Time.Date).ToArray();
+                var format = row.Time.Date == today ? "HH:mm" : row.Time.Year != today.Year
+                    ? "d MMM yy" : sameDay.Length > 1 ? "d MMM HH:mm" : "d MMM";
+                if (row.Time.Date == today && sameDay.Any(peer => peer.Id != row.Id && peer.Time.Hour == row.Time.Hour &&
+                    peer.Time.Minute == row.Time.Minute)) format += ":ss";
+                detail = row.Time.ToString(format);
+                var ties = sameDay.Where(peer => peer.Time.ToString(format) == detail).OrderBy(peer => peer.Time)
+                    .ThenBy(peer => peer.Id).ToArray();
+                if (ties.Length > 1) detail += $" · {Array.FindIndex(ties, peer => peer.Id == row.Id) + 1}";
+            }
+            return new SpacesHomeConversationRow(row.Id, row.Title, row.Time.ToString("d MMM yyyy HH:mm:ss"),
+                row.Id == current) { Detail = detail };
+        }).ToArray();
     }
 
     /// <summary>Searches the SAME current Space's canonical saved titles. No recent-list filtering,
@@ -1390,9 +1415,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             throw new SpacesHistoryAuthorityRefusal("The selected Space changed during chat history search.");
         Guid? activeConversation;
         lock (_gate) activeConversation = team?.Navigation.Observe().ConversationId ?? _publishedChatRoute?.Page.CurrentConversation.Id;
-        var projection = currentRows.Select(row => new SpacesHomeConversationRow(row.Id,
-            string.IsNullOrWhiteSpace(row.Title) ? "Untitled conversation" : row.Title,
-            row.UpdatedAt.LocalDateTime.ToString("d MMM yyyy HH:mm"), row.Id == activeConversation)).ToArray();
+        var projection = ProjectHistory(currentRows, activeConversation);
         return new OriginalHistoryRows(this, authority, selection!, epoch, projection);
     }
 
