@@ -1537,6 +1537,12 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         CuiPopupPresentation.RequestTransparency(popup);
         _optionsSlot.Children.Remove(panel);
         _optionsPopup = popup;
+        // A page switch can unmount the invoking button before the next page
+        // appears. Keep the input method for this popup until focus is handed
+        // to its next control. Observe events before the button consumes them.
+        var focusMethod = anchor.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Unspecified;
+        void OnOptionsKey(object? sender, KeyEventArgs e) => focusMethod = NavigationMethod.Tab;
+        void OnOptionsPointer(object? sender, PointerPressedEventArgs e) => focusMethod = NavigationMethod.Unspecified;
         void OnKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape || e.Handled) return;
@@ -1564,7 +1570,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
                     AutomationProperties.GetAutomationId(c) == "register-filter");
                 foreach (var target in new[] { "approval-cancel-clear", "approval-back", "approval-manage", "options-permissions-toggle" })
                     next ??= controls.OfType<Button>().FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == target);
-                next?.Focus(NavigationMethod.Unspecified);
+                next?.Focus(focusMethod);
             }, DispatcherPriority.Input);
         }
         void OnPresentationChoiceClick(object? sender, RoutedEventArgs args)
@@ -1600,7 +1606,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             {
                 if (generation != responseFocusGeneration || !CanReturnPresentationFocus() ||
                     !ReferenceEquals(TopLevel.GetTopLevel(presentation)?.FocusManager?.GetFocusedElement(), focused)) return;
-                presentation!.Focus(NavigationMethod.Unspecified);
+                presentation!.Focus(focusMethod);
             }, DispatcherPriority.Input);
         }
         bool CanReturnPresentationFocus() => !_closing && ReferenceEquals(_optionsPopup, popup) && popup.IsOpen &&
@@ -1617,6 +1623,8 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             popup.Closed -= OnClosed;
             owner.SizeChanged -= OnOwnerSizeChanged;
             panel.KeyDown -= OnKeyDown;
+            panel.RemoveHandler(InputElement.KeyDownEvent, OnOptionsKey);
+            panel.RemoveHandler(InputElement.PointerPressedEvent, OnOptionsPointer);
             _bindings.OptionsPageChanged -= OnOptionsPageChanged;
             foreach (var choice in presentationChoices) choice.Click -= OnPresentationChoiceClick;
             if (presentationMenu is not null) presentationMenu.Closed -= OnPresentationMenuClosed;
@@ -1662,7 +1670,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
                         _input.Focus();
                     }, DispatcherPriority.Background);
                 }
-                else anchor.Focus(NavigationMethod.Unspecified);
+                else anchor.Focus(explicitClose ? focusMethod : NavigationMethod.Unspecified);
             }
         }
         try
@@ -1671,6 +1679,8 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             popup.Child = panel;
             popup.Closed += OnClosed;
             panel.KeyDown += OnKeyDown;
+            panel.AddHandler(InputElement.KeyDownEvent, OnOptionsKey, RoutingStrategies.Tunnel, handledEventsToo: true);
+            panel.AddHandler(InputElement.PointerPressedEvent, OnOptionsPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
             _bindings.OptionsPageChanged += OnOptionsPageChanged;
             owner.SizeChanged += OnOwnerSizeChanged;
             popup.Open();
@@ -1685,7 +1695,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             if (presentationMenu is not null) presentationMenu.Closed += OnPresentationMenuClosed;
             if (presentation is not null) presentation.PropertyChanged += OnPresentationMenuTransition;
             panel.GetVisualDescendants().OfType<Button>().FirstOrDefault(control =>
-                AutomationProperties.GetAutomationId(control) == "options-close")?.Focus();
+                AutomationProperties.GetAutomationId(control) == "options-close")?.Focus(focusMethod);
         }
         catch
         {
