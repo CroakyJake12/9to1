@@ -496,6 +496,7 @@ public static class CuiThemeResourceApplier
         ApplyGlowSurfaceResources(resources, palette, settings);
         ApplyPopupRowSurface(resources, settings);
         ApplyApplicationSurfaceRoles(resources);
+        CuiPresetSurfaceResources.ApplyNavigationSelection(resources, palette, settings.HighContrast);
     }
 
     internal static void ApplyTextSelectionResources(
@@ -861,6 +862,7 @@ public static class CuiThemeResourceApplier
         // without competing with the brighter primary accent on tabs and primary CTAs.
         resources["CuiNavigationSelectionBrush"] = resources["CuiAccentSecondaryBrush"];
         resources["CuiNavigationSelectionForegroundBrush"] = resources["CuiAccentSecondaryForegroundBrush"];
+        CuiPresetSurfaceResources.ApplyNavigationSelection(resources, palette, highContrast: false);
     }
 
     private static void ApplyPlayfulActionInk(IResourceDictionary resources, string role, string state, Color preferred)

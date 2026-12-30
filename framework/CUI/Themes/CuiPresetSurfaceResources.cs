@@ -12,9 +12,29 @@ internal static class CuiPresetSurfaceResources
         if (settings.HighContrast) return;
         if (palette.Theme == CuiTheme.Bubble)
         {
-            // Final Bubble's 112deg CSS field is a restrained 1% → 7% accent wash.
-            resources["CuiWorkspaceBrush"] = Gradient(22,
-                (0, Mix(palette.TideBase, palette.Accent, .01)), (1, Mix(palette.TideBase, palette.Accent, .07)));
+            var bubbleDark = palette.TideBase.ToHsl().L < .5;
+            // Bubble: airy diagonal pastel-sky gradient in Light, deep twilight-blue gradient in Dark,
+            // with soft top-lit milky panel sheen.
+            resources["CuiWorkspaceBrush"] = bubbleDark
+                ? Gradient(125, (0, Color.Parse("#101827")), (.52, Mix(palette.TideBase, palette.Accent, .05)), (1, Mix(palette.TideColour, palette.Accent, .10)))
+                : Gradient(125, (0, Color.Parse("#EEF5FC")), (.5, Mix(palette.TideBase, palette.Accent, .04)), (1, Mix(Color.Parse("#D5E6F8"), palette.Accent, .08)));
+            resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
+            resources["CuiPanelBrush"] = bubbleDark
+                ? Gradient(90, (0, Color.FromArgb(0xD8, 0x24, 0x34, 0x50)), (1, Color.FromArgb(0xC8, 0x1B, 0x28, 0x3E)))
+                : Gradient(90, (0, Color.FromArgb(0xEC, 0xFF, 0xFF, 0xFF)), (1, Color.FromArgb(0xD4, 0xF3, 0xF8, 0xFE)));
+            resources["CuiShellMaterial"] = resources["CuiPanelBrush"];
+            resources["CuiChromeMaterial"] = resources["CuiPanelBrush"];
+            resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
+            resources["CuiFloatingSurfaceMaterial"] = resources["CuiPanel2Brush"];
+            return;
+        }
+        if (palette.Theme == CuiTheme.Cinematic)
+        {
+            var comicDark = palette.TideBase.ToHsl().L < .5;
+            // Comic: high-energy saturated diagonal backdrop (deep comic indigo in Dark, warm sunlit paper in Light).
+            resources["CuiWorkspaceBrush"] = comicDark
+                ? Gradient(135, (0, Mix(Color.Parse("#37238A"), palette.Accent, .08)), (.55, palette.TideBase), (1, Color.Parse("#170E3B")))
+                : Gradient(135, (0, Color.Parse("#FFF9EA")), (.55, palette.TideBase), (1, Mix(Color.Parse("#FFDF9A"), palette.Accent, .06)));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
             return;
         }
@@ -24,13 +44,24 @@ internal static class CuiPresetSurfaceResources
         var dark = palette.TideBase.ToHsl().L < .5;
         if (palette.Theme == CuiTheme.FrostedGlass)
         {
-            resources["CuiWorkspaceBrush"] = Gradient(40, (0, palette.TideColour), (1, palette.TideBase));
+            // Frosted Glass: luminous pastel-aurora backdrop in Light (Chats reference),
+            // warm atmospheric smoked-bokeh gradient in Dark (Hi Robbie reference).
+            resources["CuiWorkspaceBrush"] = dark
+                ? Gradient(135,
+                    (0, Mix(Color.Parse("#2B1F1B"), palette.Accent, .10)),
+                    (.45, Mix(Color.Parse("#443025"), palette.Accent, .16)),
+                    (1, Mix(Color.Parse("#191414"), palette.Accent, .06)))
+                : Gradient(135,
+                    (0, Mix(Color.Parse("#ECE3FA"), palette.Accent, .06)),
+                    (.50, Mix(Color.Parse("#FAF0E8"), palette.Accent, .04)),
+                    (1, Mix(Color.Parse("#E7E2FA"), palette.Accent, .08)));
             resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
             // V6 asks for 38px diffusion; the native material contract supports
             // at most 32px. Keep that capability limit explicit and renderable.
             var blur = Math.Min(38, CuiMaterialBrush.MaximumBlurRadius);
             var pane = new CuiMaterialBrush(palette.Panel, 1, blur);
             var floating = new CuiMaterialBrush(palette.Panel2, 1, blur);
+            resources["CuiPanelBrush"] = new SolidColorBrush(palette.Panel);
             resources["CuiShellMaterial"] = pane;
             resources["CuiChromeMaterial"] = pane;
             resources["CuiSurfaceMaterial"] = pane;
@@ -72,6 +103,70 @@ internal static class CuiPresetSurfaceResources
         IBrush Metal(Color colour) => Gradient(90, (0, Mix(colour, white, .10)), (.43, colour),
             (.47, Mix(colour, black, .08)), (1, Mix(colour, white, .035)));
         IBrush Leather(Color colour) => Gradient(90, (0, Mix(colour, white, .04)), (1, Mix(colour, black, .065)));
+    }
+
+    public static void ApplyNavigationSelection(IResourceDictionary resources, CuiPalette palette, bool highContrast)
+    {
+        if (highContrast) return;
+        var dark = palette.TideBase.ToHsl().L < .5;
+        switch (palette.Theme)
+        {
+            case CuiTheme.Bubble:
+                // Glossy bubble selection pill matching the "Difficult to Mastered" reference:
+                // soft lavender-blue to sky-cyan wash with deep navy ink in Light, luminous sky-indigo in Dark.
+                if (!dark)
+                {
+                    var left = Mix(Color.Parse("#D4E1FF"), palette.Accent, .16);
+                    var right = Mix(Color.Parse("#DCF4FC"), palette.Accent, .10);
+                    var pill = Gradient(0, (0, left), (1, right));
+                    var ink = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(Color.Parse("#13345B"), left, 7));
+                    resources["CuiNavigationSelectionBrush"] = pill;
+                    resources["CuiNavigationSelectionForegroundBrush"] = ink;
+                    resources["CuiSelectionBrush"] = pill;
+                    resources["CuiSelectionForegroundBrush"] = ink;
+                }
+                else
+                {
+                    var left = Mix(Color.Parse("#2B497D"), palette.Accent, .28);
+                    var right = Mix(Color.Parse("#255A7C"), palette.Accent, .20);
+                    var pill = Gradient(0, (0, left), (1, right));
+                    var ink = new SolidColorBrush(Color.Parse("#F4F9FF"));
+                    resources["CuiNavigationSelectionBrush"] = pill;
+                    resources["CuiNavigationSelectionForegroundBrush"] = ink;
+                    resources["CuiSelectionBrush"] = pill;
+                    resources["CuiSelectionForegroundBrush"] = ink;
+                }
+                break;
+            case CuiTheme.FrostedGlass:
+                if (dark)
+                {
+                    // Luminous solid white active pill on smoked glass (Hi Robbie "Living Room" reference).
+                    var pill = new SolidColorBrush(Color.FromArgb(0xF6, 0xFF, 0xFF, 0xFF));
+                    var ink = new SolidColorBrush(Color.Parse("#181414"));
+                    resources["CuiNavigationSelectionBrush"] = pill;
+                    resources["CuiNavigationSelectionForegroundBrush"] = ink;
+                    resources["CuiSelectionBrush"] = pill;
+                    resources["CuiSelectionForegroundBrush"] = ink;
+                }
+                else
+                {
+                    // Crisp luminous frosted violet/accent active pill in Light (Chats reference).
+                    var fill = Mix(palette.Accent, Color.Parse("#A873F5"), .25);
+                    var pill = new SolidColorBrush(fill);
+                    var ink = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(Colors.White, fill, 4.5));
+                    resources["CuiNavigationSelectionBrush"] = pill;
+                    resources["CuiNavigationSelectionForegroundBrush"] = ink;
+                }
+                break;
+            case CuiTheme.Cinematic:
+                // Punchy comic highlight pill (like "NEW!" yellow badge with heavy dark ink).
+                var comicInk = new SolidColorBrush(CuiContrast.EnsureForegroundContrast(Color.Parse("#11131D"), palette.Accent, 7));
+                resources["CuiNavigationSelectionBrush"] = resources["CuiAccentPrimaryBrush"];
+                resources["CuiNavigationSelectionForegroundBrush"] = comicInk;
+                resources["CuiSelectionBrush"] = resources["CuiAccentPrimaryBrush"];
+                resources["CuiSelectionForegroundBrush"] = comicInk;
+                break;
+        }
     }
 
     public static void ApplyForeground(IResourceDictionary resources, CuiPalette palette)

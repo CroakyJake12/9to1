@@ -405,10 +405,12 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                     tile = palette.Panel2;
                     break;
                 case CuiTheme.FrostedGlass:
-                    background = PreviewGradient(palette.TideBase, palette.TideColour, panel);
+                    background = (IBrush)resources["CuiWorkspaceMaterial"]!;
+                    tile = PreviewSurface(palette.TideBase, palette.Panel);
                     break;
                 case CuiTheme.Bubble:
-                    background = PreviewGradient(panel, PreviewSurface(palette.TideBase, palette.Panel), palette.TideBase);
+                    background = (IBrush)resources["CuiWorkspaceMaterial"]!;
+                    tile = PreviewSurface(palette.TideBase, palette.Panel2);
                     break;
                 case CuiTheme.Metallic:
                     background = PreviewGradient(palette.Line, palette.LineStrong, panel);
@@ -423,8 +425,8 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                     background = (IBrush)resources["CuiPanel2Brush"]!;
                     break;
                 case CuiTheme.Cinematic:
-                    background = PreviewGradient(palette.Panel3, palette.TideBase, palette.Panel2);
-                    tile = palette.Panel3;
+                    background = (IBrush)resources["CuiWorkspaceMaterial"]!;
+                    tile = palette.Panel;
                     break;
             }
         }
@@ -611,9 +613,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             var selected = custom is null ? selectedPreset?.Theme == theme : selectedCustom?.Id == custom.Id;
             var option = Option(name, "theme", key, selected);
             option["HasPreview"] = true;
-            var unfinished = custom == null && theme is CuiTheme.Bubble or CuiTheme.FrostedGlass or CuiTheme.Cinematic;
+            var unfinished = false;
             option["Unfinished"] = unfinished;
-            option["Hint"] = unfinished ? "This theme is still under construction" : name;
+            option["Hint"] = name;
             option["ShowSelectionCheck"] = modernGallery && selected;
             option["TileBorderWidth"] = Current.Accessibility.HighContrast ? 2d : !modernGallery && selected ? 3d : 0d;
             option["TitleWeight"] = selected ? 750 : 700;
