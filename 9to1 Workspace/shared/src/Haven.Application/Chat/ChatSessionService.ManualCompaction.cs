@@ -119,14 +119,24 @@ public sealed partial class ChatSessionService
                 if (!await CurrentAsync().ConfigureAwait(false)) return new(null, changed);
                 var review = new ChatContextReview(summary, "Preserve the original goals and decisions without adding facts.",
                     rows.ToArray(), [], [], [], []);
-                if (!await review.CheckAsync(model, settings, effort, audit =>
-                    sources.AwaitAsync(sources.Invoke(() => ollama.CompleteAsync(audit, token))), token).ConfigureAwait(false))
-                    return new(null, "The review did not confirm the summary. The original history was retained.");
+                var verdict = await review.ReviewAsync(model, settings, effort, audit =>
+                    sources.AwaitAsync(sources.Invoke(() => ollama.CompleteAsync(audit, token))), token).ConfigureAwait(false);
+                if (verdict != ChatReviewVerdict.Keep)
+                {
+                    var reason = verdict switch
+                    {
+                        ChatReviewVerdict.Reject => "The independent review rejected this summary.",
+                        ChatReviewVerdict.InsufficientRoom => "There was no room for the independent review.",
+                        ChatReviewVerdict.Ineligible => "The selected model cannot review this summary under the current policy.",
+                        _ => "The review did not return a confirmed decision."
+                    };
+                    return new(null, reason + " The original history was retained.");
+                }
             }
             if (!await CurrentAsync().ConfigureAwait(false)) return new(null, changed);
             var now = DateTimeOffset.UtcNow;
             var evidence = $"Retained {selected.Count} original messages at {now:O}." +
-                (cumulative ? " The selected model confirmed the separate context review." : "");
+                (cumulative ? " The selected model returned KEEP in a separate review with tools disabled." : "");
             var entry = new ConversationContextEntry(Guid.NewGuid(), chat.Id, ContextEntryKind.CompactSummary,
                 "Manual context summary", summary, evidence, now);
             var replacement = chat.IsTemporary
