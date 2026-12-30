@@ -323,7 +323,14 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         switch (path)
         {
             case "Composer.ResponseLabel": value = ResponsePresentationLabel; return true;
-            case "Composer.OptionsScope": value = _openingBranchOptions is not null ? "This branch" : "This session"; return true;
+            case "Composer.OptionsScope":
+                value = _optionsConversationOwner?.Current switch
+                {
+                    { IsTemporary: true } => "Temporary · this session",
+                    { IsUnpublished: true } => "New draft · in memory",
+                    _ => _openingBranchOptions is not null ? "This branch" : "This session"
+                };
+                return true;
             case "Composer.OptionsSaveNote": value = OptionsSaveNote; return true;
             case "Composer.OptionsSaveLabel": value = _savingOptionsGeneration == _optionsGeneration
                 ? "Saving…" : _openingBranchOptions is not null ? "Save changes" : "Apply"; return true;

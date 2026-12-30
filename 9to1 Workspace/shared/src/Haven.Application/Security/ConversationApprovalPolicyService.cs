@@ -101,6 +101,7 @@ public sealed class ConversationApprovalPolicyService(
     {
         internal readonly SemaphoreSlim Gate = new(1, 1);
         internal ConversationApprovalSnapshot? Current;
+        internal ConversationApprovalSnapshot? BeforeTemporary;
         internal CancellationTokenSource Changed = new();
     }
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
@@ -145,19 +146,34 @@ public sealed class ConversationApprovalPolicyService(
         ConversationApprovalSnapshot value;
         if (conversation.IsTemporary)
         {
-            value = entry.Current is { SessionOnly: true } temporary ? temporary :
-                new(conversation.Id, DefaultLevel, 0, SessionOnly: true);
+            if (entry.Current is { SessionOnly: true } session) value = session;
+            else
+            {
+                // Retain the exact saved revision, including the absence of a
+                // choice. Temporary never inherits unattended access, and a
+                // blocked conversation must not switch to asking for approval.
+                entry.BeforeTemporary = entry.Current;
+                value = new(conversation.Id, entry.Current?.Level == ConversationApprovalLevel.BlockAllActions
+                    ? ConversationApprovalLevel.BlockAllActions : DefaultLevel, 0, SessionOnly: true);
+            }
         }
         else
         {
             value = await store.ReadAsync(conversation.Id, cancellationToken).ConfigureAwait(false);
             if (entry.Current is { SessionOnly: true } temporary)
             {
-                // This same temporary chat has been explicitly saved by its existing owner.
-                // A different durable revision cannot be overwritten by an old session.
-                if (value.Revision != 0)
-                    throw new InvalidOperationException("A durable approval policy already exists for this saved chat. Reopen it before changing policy.");
-                value = await store.CompareExchangeAsync(conversation.Id, 0, temporary.Level, cancellationToken).ConfigureAwait(false);
+                var baseline = entry.BeforeTemporary;
+                if (baseline is not null ? baseline != value : value.Revision != 0)
+                    throw new InvalidOperationException("The saved permission changed during Temporary chat. Reopen the original chat.");
+                // A chat created as Temporary keeps its choice on explicit
+                // save. Returning to an observed regular draft must not
+                // broaden the saved permission, even if it was the default.
+                if (temporary.Revision > 0 && value.Level != temporary.Level &&
+                    (baseline is null || temporary.Level == ConversationApprovalLevel.BlockAllActions ||
+                     temporary.Level == ConversationApprovalLevel.AlwaysAsk && value.Level != ConversationApprovalLevel.BlockAllActions))
+                    value = await store.CompareExchangeAsync(conversation.Id, value.Revision, temporary.Level, cancellationToken)
+                        .ConfigureAwait(false);
+                entry.BeforeTemporary = null;
             }
         }
         if (value.ConversationId != conversation.Id || !Enum.IsDefined(value.Level) || value.Revision < 0)

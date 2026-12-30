@@ -166,11 +166,12 @@ public sealed partial class NewChatPage
                     history < 10 ? "Manual compaction needs ten messages. The six newest stay in full." :
                     "Summarise older turns while retaining the full message history.",
                     temporary ? "Messages and summaries stay in this session until you explicitly save locally. Saving does not grant tools or transfer the chat." :
-                    fresh ? "This unsent draft has not been saved as conversation history. The first accepted message starts local history." :
+                    fresh ? "Switch chats or close normally to save an unsent draft on this device. The first accepted message starts local history." :
                     "This conversation is saved locally. Compaction keeps the original messages available in history.",
                     SupportsApprovalPolicy: page._sessions.ConversationApprovalPolicies is not null,
                     ApprovalPolicy: ObservedApproval,
-                    CanChangeApprovalPolicy: available && page._sessions.ConversationApprovalPolicies is not null);
+                    CanChangeApprovalPolicy: available && page._sessions.ConversationApprovalPolicies is not null)
+                    { IsUnpublished = fresh && !temporary };
             }
         }
 

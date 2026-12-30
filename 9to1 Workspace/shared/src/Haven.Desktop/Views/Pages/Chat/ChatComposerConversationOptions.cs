@@ -13,7 +13,10 @@ public sealed record ChatComposerConversationOptions(
     string StorageStatus,
     bool SupportsApprovalPolicy = false,
     ConversationApprovalSnapshot? ApprovalPolicy = null,
-    bool CanChangeApprovalPolicy = false);
+    bool CanChangeApprovalPolicy = false)
+{
+    public bool IsUnpublished { get; init; }
+}
 
 /// <summary>Optional operations supplied by the actual conversation. A shared composer without
 /// this owner does not manufacture Temporary Chat or compaction controls.</summary>
@@ -201,8 +204,14 @@ public sealed partial class ChatComposerBindings
             case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 390d : 400d; return true;
             case "Composer.CanSetApproval": value = CanSetApproval; return true;
             case "Composer.ApprovalStatus":
-                value = _optionsConversationOwner?.Current?.ApprovalPolicy is { SessionOnly: true }
-                    ? "This temporary conversation · session only" : "This conversation · saved locally";
+                value = _optionsConversationOwner?.Current switch
+                {
+                    { IsTemporary: true } or { ApprovalPolicy.SessionOnly: true } => "Temporary chat · this session only",
+                    { IsUnpublished: true } => "This draft stays in memory until you switch chats or close normally.",
+                    { ApprovalPolicy.Revision: 0 } => "This chat uses the default permission.",
+                    { ApprovalPolicy: not null } => "Permission saved for this chat.",
+                    _ => "Checking this chat’s permissions…"
+                };
                 return true;
             case "Composer.ApprovalLevels": value = ApprovalLevels; return true;
             case "Composer.PermissionIcon":

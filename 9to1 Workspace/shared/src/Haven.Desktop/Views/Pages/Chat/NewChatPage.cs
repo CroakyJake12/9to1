@@ -1431,6 +1431,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var generation = _originalPresentationGeneration;
         var unpublished = _unpublishedFreshChat.ContainsKey(id);
         var started = _startedTemporaryLifecycle.ContainsKey(id) || _messages.Count != 0;
+        if (isTemporary && unpublished && !started)
+        {
+            // Capture even the unset regular policy before the first Temporary
+            // observation, including a switch made before Options ever opened.
+            await RefreshLifecycleApprovalAsync(id, generation, false);
+        }
         // An existing regular record might have had all visible messages undone,
         // branched away or removed on a previous page instance. Unknown history
         // is not evidence that retroactive Temporary conversion is safe.
@@ -1463,12 +1469,29 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
             // The new unsent chat retains its identity, draft and attachments.
             // Only its in-memory lifecycle changes, not storage or navigation.
-            _conversation = _conversation with { IsTemporary = isTemporary, UpdatedAt = DateTimeOffset.UtcNow };
+            // An unsent lifecycle switch is not a history edit. Keep the
+            // original timestamp so switching back preserves eligibility for
+            // the atomic first-input path, without normalising any earlier edit.
+            _conversation = _conversation with
+            {
+                IsTemporary = isTemporary,
+                UpdatedAt = unpublished && !started ? _conversation.UpdatedAt : DateTimeOffset.UtcNow
+            };
             if (OriginalDraftInputOwner.Id == id) _originalDraftInputOwner = _conversation;
-            SetProjectionStatus(isTemporary ? "Temporary chat is on. New messages remain only in this session."
-                : "Temporary chat is off for this unsent chat.");
+            SetProjectionStatus(isTemporary ? "Temporary chat · this session only" : "Temporary chat is off.");
             ConversationStateChanged?.Invoke(this, EventArgs.Empty);
         }));
+        await RefreshLifecycleApprovalAsync(id, generation, isTemporary);
+    }
+
+    private async Task RefreshLifecycleApprovalAsync(Guid id, long generation, bool temporary)
+    {
+        // The header and Options share this transition. The user should not
+        // have to reopen Permissions to commit or see the actual choice.
+        if (_conversation.Id != id || _originalPresentationGeneration != generation ||
+            _conversation.IsTemporary != temporary || _scene.ComposerSource.ConversationActions is not NativeConversationOptions options)
+            return;
+        await options.ObserveApprovalOriginalAsync();
     }
 
     private async Task SaveTemporaryOriginalAsync(Guid id, long generation)
@@ -1554,6 +1577,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 SetProjectionStatus("This chat is saved locally.");
                 ConversationStateChanged?.Invoke(this, EventArgs.Empty);
             }));
+            await RefreshLifecycleApprovalAsync(id, generation, false);
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException or System.Data.Common.DbException)
         {
