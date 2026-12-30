@@ -313,7 +313,10 @@
                 <Button id="files-contents-tab" Content="Contents" Action="9to1.Files.OrganisationTab.Contents" Selected="{Binding OrganisationContentsSelected}" Interactive="{Binding CanSwitchOrganisationTab}" />
               </Container>
               <Container id="files-list-header" Row="3" Type="Grid" ColumnSizes="{Binding ItemColumns}" IsVisible="{Binding ListHeaderVisible}" Height="30" Padding="24 0 42 0" CellGap="12">
-                <Text id="files-name-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Text="Name" VerticalAlignment="Center" FontWeight="SemiBold" Margin="33 0 0 0" />
+                <Container id="files-name-heading-cell" Type="Grid" ColumnSizes="23 1fr" CellGap="10" VerticalAlignment="Center">
+                  <Image id="files-icon-heading" Source="icon:image" Width="15" Height="15" Opacity="0.65" HorizontalAlignment="Center" VerticalAlignment="Center" AccessibleName="Icon" />
+                  <Text id="files-name-heading" Column="1" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Text="Name" VerticalAlignment="Center" FontWeight="SemiBold" />
+                </Container>
                 <Text id="files-modified-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Column="1" Text="Modified" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" FontWeight="SemiBold" />
                 <Text id="files-size-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Column="2" Text="Size" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" FontWeight="SemiBold" />
                 <Text id="files-availability-heading" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Column="3" Text="Availability" IsVisible="{Binding AvailabilityHeadingVisible}" VerticalAlignment="Center" FontWeight="SemiBold" />
