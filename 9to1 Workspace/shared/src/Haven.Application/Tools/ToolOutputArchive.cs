@@ -1,0 +1,160 @@
+using System.Diagnostics;
+using System.Text;
+using Haven.Core;
+
+namespace Haven.Application;
+
+/// <summary>Drain both pipes concurrently. Keep bounded memory even for one very long line.
+/// Artifacts belong to the profile and branch and contain redacted public output only.</summary>
+public sealed class ToolOutputArchive(IAppPaths paths)
+{
+    public const int Excerpt = 4096;
+
+    internal string PathFor(Guid conversation, Guid branch)
+    {
+        var directory = Path.Combine(paths.DataDirectory, "Artifacts", "ToolRuns", conversation.ToString("N"),
+            branch == Guid.Empty ? "workspace" : branch.ToString("N"));
+        if (OperatingSystem.IsLinux())
+            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        else Directory.CreateDirectory(directory);
+        return Path.Combine(directory, $"{Guid.NewGuid():N}.log");
+    }
+
+    internal ToolOutputCapture Capture(Guid conversation, Guid branch, Action<string>? progress = null) =>
+        new(() => PathFor(conversation, branch), progress);
+
+    public async Task<string> LimitAsync(string output, Guid conversation, Guid branch, CancellationToken token)
+    {
+        var text = SensitiveTextRedactor.Redact(output, int.MaxValue);
+        if (text.Length <= Excerpt) return text;
+        var path = PathFor(conversation, branch);
+        await using var file = OpenLog(path);
+        await file.WriteAsync(Encoding.UTF8.GetBytes(text), token).ConfigureAwait(false);
+        return ExcerptFor(text[..(Excerpt / 2)], text[^(Excerpt / 2)..], path);
+    }
+
+    internal static FileStream OpenLog(string path)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, options);
+    }
+
+    internal static string ExcerptFor(string head, string tail, string path) =>
+        $"{head.TrimEnd()}\n\n[Middle omitted. Full session log: {path}]\n\n{tail.TrimStart()}";
+}
+
+/// <summary>Shared incremental capture for Workspace, Ritz and Sandbox.
+/// Chunks are redacted on line boundaries before they can reach disk or UI.
+/// A large result keeps only two bounded ends in memory.</summary>
+public sealed class ToolOutputCapture : IDisposable
+{
+    private readonly object _gate = new();
+    private readonly Func<string> _path;
+    private readonly Action<string>? _progress;
+    private readonly StringBuilder _stdout = new(), _stderr = new();
+    private readonly StringBuilder _head = new(), _tail = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private StreamWriter? _writer;
+    private long _totalBytes;
+    private bool _published, _finished;
+    private const int MaximumBytes = 64 * 1024 * 1024;
+    private const int Half = ToolOutputArchive.Excerpt / 2;
+
+    internal ToolOutputCapture(Func<string> path, Action<string>? progress)
+    {
+        _path = path;
+        _progress = progress;
+    }
+
+    internal string? Artifact { get; private set; }
+    internal bool Observed { get; private set; }
+
+    public void Append(bool error, ReadOnlySpan<char> chunk)
+    {
+        lock (_gate)
+        {
+            if (_finished) return;
+            Observed = true;
+            var lines = error ? _stderr : _stdout;
+            lines.Append(chunk);
+            var end = chunk.LastIndexOfAny('\n', '\r');
+            if (end < 0 && lines.Length < 32768) return;
+            var count = end < 0 ? lines.Length : lines.Length - chunk.Length + end + 1;
+            // Keep complete UTF-16 characters at a long-line boundary.
+            if (count > 0 && char.IsHighSurrogate(lines[count - 1])) count--;
+            Write(error, lines.ToString(0, count));
+            lines.Remove(0, count);
+        }
+    }
+
+    public void CompletePipe(bool error)
+    {
+        lock (_gate)
+        {
+            if (_finished) return;
+            Observed = true;
+            var lines = error ? _stderr : _stdout;
+            if (lines.Length == 0) return;
+            Write(error, lines.ToString());
+            lines.Clear();
+        }
+    }
+
+    private void Write(bool error, string text)
+    {
+        var safe = (error ? "[stderr] " : "") + SensitiveTextRedactor.Redact(text, int.MaxValue);
+        _totalBytes += Encoding.UTF8.GetByteCount(safe);
+        if (_totalBytes > MaximumBytes)
+            throw new IOException("The session log reached its 64 MiB safety limit.");
+        if (_writer is null && _head.Length + safe.Length > ToolOutputArchive.Excerpt)
+        {
+            var path = _path();
+            _writer = new(ToolOutputArchive.OpenLog(path), new UTF8Encoding(false));
+            Artifact = path;
+            _writer.Write(_head.ToString());
+            _tail.Append(_head.ToString());
+            _head.Length = Math.Min(_head.Length, Half);
+        }
+        if (_writer is null) _head.Append(safe);
+        else
+        {
+            _writer.Write(safe);
+            if (_head.Length < Half) _head.Append(safe.AsSpan(0, Math.Min(safe.Length, Half - _head.Length)));
+            _tail.Append(safe);
+            if (_tail.Length > Half) _tail.Remove(0, _tail.Length - Half);
+        }
+        if (_progress is null || _published && _clock.ElapsedMilliseconds < 200) return;
+        _published = true;
+        _clock.Restart();
+        var displayed = (_writer is null ? _head : _tail).ToString();
+        _progress(displayed.Length > 1200 ? displayed[^1200..] : displayed);
+    }
+
+    internal string Finish()
+    {
+        lock (_gate)
+        {
+            CompletePipe(false);
+            CompletePipe(true);
+            _finished = true;
+            if (_writer is null) return _head.ToString();
+            _writer.Flush();
+            var head = _head.ToString();
+            var tail = _tail.ToString();
+            if (head.Length > 0 && char.IsHighSurrogate(head[^1])) head = head[..^1];
+            if (tail.Length > 0 && char.IsLowSurrogate(tail[0])) tail = tail[1..];
+            return ToolOutputArchive.ExcerptFor(head, tail, Artifact!);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _finished = true;
+            _writer?.Dispose();
+            _writer = null;
+        }
+    }
+}

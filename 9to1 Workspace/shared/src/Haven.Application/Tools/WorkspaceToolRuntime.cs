@@ -102,6 +102,10 @@ public sealed class WorkspaceToolRuntime(
     public Task<WorkspaceToolResult> ExecuteAsync(string workspaceRoot, OllamaToolCall call, CancellationToken cancellationToken, Guid? conversationId = null, Guid? containerId = null)
         => ExecuteCoreAsync(workspaceRoot, call, cancellationToken, conversationId, containerId, originalOwned: false);
 
+    internal Task<WorkspaceToolResult> ExecuteOnBranchAsync(string workspaceRoot, OllamaToolCall call,
+        CancellationToken token, Guid conversation, Guid? container, Guid? branch, Action<string>? preview) =>
+        ExecuteCoreAsync(workspaceRoot, call, token, conversation, container, false, branch, preview);
+
     public Task<WorkspaceToolResult> ExecuteOriginalAsync(string workspaceRoot, OllamaToolCall call,
         ITaskRunToolActionPreparation originalPreparation, CancellationToken cancellationToken,
         Guid? conversationId = null, Guid? containerId = null)
@@ -126,12 +130,15 @@ public sealed class WorkspaceToolRuntime(
     }
 
     private async Task<WorkspaceToolResult> ExecuteCoreAsync(string workspaceRoot, OllamaToolCall call,
-        CancellationToken cancellationToken, Guid? conversationId, Guid? containerId, bool originalOwned)
+        CancellationToken cancellationToken, Guid? conversationId, Guid? containerId, bool originalOwned,
+        Guid? branch = null, Action<string>? preview = null)
     {
         var started = Stopwatch.GetTimestamp();
         var originalEffectBodyCompleted = false;
         Task? originalHistoryTask = null;
-        var originalProcess = new ProcessObservation();
+        using var capture = outputs is not null && call.Name is "run_command" or "run_tests"
+            ? outputs.Capture(conversationId ?? Guid.NewGuid(), branch ?? Guid.Empty, preview) : null;
+        var originalProcess = new ProcessObservation { Capture = capture };
         var originalRead = new ReadObservation();
         var originalTraversal = new TraversalObservation();
         try
@@ -186,15 +193,37 @@ public sealed class WorkspaceToolRuntime(
                 }
             }
 
-            output = originalProcess.Result is not null && outputs is not null && conversationId is { } owner
-                ? await outputs.LimitAsync(output, owner, Guid.Empty, cancellationToken).ConfigureAwait(false)
-                : Truncate(output, MaxToolOutputCharacters);
+            var process = originalProcess.Result;
+            var success = process is null || !process.TimedOut && process.ExitCode == 0;
+            if (process is not null && capture is not null)
+            {
+                // Fall back to the returned process streams only when the process
+                // owner did not supply a complete pipe observation.
+                if (!capture.Observed)
+                {
+                    capture.Append(false, process.StandardOutput);
+                    capture.CompletePipe(false);
+                    capture.Append(true, process.StandardError);
+                    capture.CompletePipe(true);
+                }
+                var summary = process.TimedOut ? "Command timed out" :
+                    $"Exit code {process.ExitCode} · {process.Duration.TotalSeconds:0.0}s";
+                output = summary + "\n" + capture.Finish();
+            }
+            else output = Truncate(output, MaxToolOutputCharacters);
             var added = mutations.Sum(item => item.LinesAdded);
             var removed = mutations.Sum(item => item.LinesRemoved);
-            return new WorkspaceToolResult(
-                new ToolActivity(Guid.NewGuid(), HumanLabel(call.Name), FirstLine(output), true, Stopwatch.GetElapsedTime(started), DateTimeOffset.UtcNow, added, removed),
-                output) { OriginalEffectBodyCompleted = originalOwned && originalEffectBodyCompleted,
-                    OriginalProcessResult = originalProcess.Result, OriginalReadText = originalOwned ? originalRead.Text : null };
+            var activity = new ToolActivity(Guid.NewGuid(), HumanLabel(call.Name), FirstLine(output),
+                success, Stopwatch.GetElapsedTime(started), DateTimeOffset.UtcNow, added, removed)
+            {
+                ExitCode = process?.ExitCode, ArtifactPath = capture?.Artifact,
+                OutputExcerpt = capture is null ? null : output
+            };
+            return new WorkspaceToolResult(activity, output)
+            {
+                OriginalEffectBodyCompleted = originalOwned && originalEffectBodyCompleted,
+                OriginalProcessResult = process, OriginalReadText = originalOwned ? originalRead.Text : null
+            };
         }
         catch (Exception ex) when (ex is not OperationCanceledException || originalOwned &&
             (originalHistoryTask?.IsFaulted == true || originalProcess.Task?.IsFaulted == true || originalTraversal.Task?.IsFaulted == true))
@@ -395,6 +424,7 @@ public sealed class WorkspaceToolRuntime(
     /// </summary>
     private sealed class ProcessObservation
     {
+        internal ToolOutputCapture? Capture;
         internal Task<ProcessResult>? Task;
         internal ProcessResult? Result;
     }
@@ -408,7 +438,8 @@ public sealed class WorkspaceToolRuntime(
         commandActivity?.Publish(new TerminalCommandActivity(executionId, TerminalCommandOrigin.Agent, TerminalExecutionState.Running, command, root, null, null, DateTimeOffset.UtcNow));
         try
         {
-            var originalRequest = WorkspaceToolProcessRequestFactory.CreateOriginal(root, command, timeoutSeconds);
+            var originalRequest = WorkspaceToolProcessRequestFactory.CreateOriginal(root, command, timeoutSeconds)
+                with { OutputCapture = observation.Capture };
             observation.Task = tools.RunProcessAsync(originalRequest, cancellationToken);
             var result = await observation.Task.ConfigureAwait(false);
             observation.Result = result; // Retain known process outcome before observer/formatting work.

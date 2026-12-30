@@ -609,6 +609,11 @@ public sealed record ProcessRequest(string FileName, string Arguments, string Wo
     // Exact host argument vector. Positional constructor/legacy Arguments remain unchanged.
     // Maintained process owners copy it and refuse simultaneous nonempty Arguments.
     public IReadOnlyList<string>? ArgumentList { get; init; }
+
+    // Same-process observation only. It supplies no command, environment,
+    // authority or effect callback and cannot be injected through JSON.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ToolOutputCapture? OutputCapture { get; internal init; }
 }
 /// <summary>
 /// Represents process result and keeps its related state and behavior together.

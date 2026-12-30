@@ -500,14 +500,14 @@ public sealed partial class ChatSessionService
                                 publish(inner.Activity);
                                 return inner;
                             }, ChatToolRound.Preview(call, invocationId, approval.Basis,
-                                visible ? publish : null)),
+                                visible ? publish : null), token),
                             execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Plugin when pluginTools is not null => await ExecutePluginAsync(),
                     _ => Fail(toolContext.Plan?.GetUnavailableReason(call.Name) ?? "Tool unavailable."),
                 };
                 approval?.Complete(result);
                 return ChatToolRound.Trace(call, result, approval?.Basis ?? "Role policy",
-                    runtime == ToolRuntimeKind.Platform ? invocationId : null);
+                    runtime is ToolRuntimeKind.Platform or ToolRuntimeKind.Workspace ? invocationId : null);
             }
             finally
             {
@@ -519,6 +519,12 @@ public sealed partial class ChatSessionService
                 var catalogue = await team!.ValidateAsync(current).ConfigureAwait(false) ??
                     throw new UnauthorizedAccessException("This team has no original tool selection.");
                 await selection!.ValidateAsync(conversation, team.Input, team.Branch, current, catalogue).ConfigureAwait(false);
+                if (call.Name == "blitz_invoke_ritz")
+                {
+                    var screen = await modelPermissions!.EvaluateAsync(actual!, RestrictedModelCapability.ComputerUse,
+                        acrossMesh: actual!.ProviderId == MeshRemoteModelProvider.MeshProviderId, current).ConfigureAwait(false);
+                    if (!screen.Allowed) throw new UnauthorizedAccessException("This assistant model cannot use Blitz.");
+                }
                 if (ModelToolPermissionMap.Map(call.Name) is { } restricted)
                 {
                     var permission = await modelPermissions!.EvaluateAsync(actual!, restricted,
@@ -535,8 +541,9 @@ public sealed partial class ChatSessionService
                     await checkpoints.EnsureBeforeMutationAsync(
                         participantOperationId, conversation.Id, conversation.ContainerId,
                         toolContext.WorkspaceRoot!, checkpoints.Mode, execToken).ConfigureAwait(false);
-                return await workspaceTools.ExecuteAsync(
-                    toolContext.WorkspaceRoot!, call, execToken, conversation.Id, conversation.ContainerId).ConfigureAwait(false);
+                return await workspaceTools.ExecuteOnBranchAsync(toolContext.WorkspaceRoot!, call, execToken,
+                    conversation.Id, conversation.ContainerId, team?.Branch.BranchId, visible && approval is not null
+                        ? ChatToolRound.Preview(call, invocationId, approval.Basis, publish) : null).ConfigureAwait(false);
             }
 
             async Task<WorkspaceToolResult> ExecutePluginAsync()

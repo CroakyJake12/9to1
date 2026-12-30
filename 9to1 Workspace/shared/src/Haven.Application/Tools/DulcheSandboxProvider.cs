@@ -20,7 +20,8 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
 
     public string Domain => "dulche-sandbox";
 
-    public IReadOnlyList<PlatformToolDescriptor> Tools { get; } = !File.Exists("/usr/bin/bwrap") || !File.Exists("/usr/bin/python3") ? [] :
+    public IReadOnlyList<PlatformToolDescriptor> Tools { get; } = !File.Exists("/usr/bin/bwrap") || !File.Exists("/usr/bin/python3") ||
+        !File.Exists("/usr/bin/prlimit") || !File.Exists("/bin/bash") ? [] :
     [
         new(PlatformToolRuntime.Def("sandbox_session_start", "Start or reuse an isolated session on this conversation branch.",
             new() { ["session_id"] = PlatformToolRuntime.Str("Optional session name.") }), IsMutating: true),
@@ -78,7 +79,7 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
         CancellationToken token)
     {
         var start = Stopwatch.GetTimestamp();
-        var name = PlatformToolRuntime.TextArg(call, "session_id", "default");
+        var name = PlatformToolRuntime.TextArg(call, "session_id", call.Name == "code_mode_execute" ? "codemode" : "default");
         if (name.Length is 0 or > 64 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
             throw new ArgumentException("Use a short session name containing only letters, numbers, - or _.");
         var key = (invocation.Scope, name);
@@ -107,7 +108,14 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
                 "--chdir", "/work", "--setenv", "HOME", "/work", "--setenv", "LANG", "C.UTF-8",
                 "--setenv", "PATH", "/usr/bin:/bin" }) args.Add(arg);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var timeout = Math.Clamp(PlatformToolRuntime.IntArg(call, "timeout_seconds") ?? 60, 1, 180);
+            var (usual, maximum) = call.Name switch
+            {
+                "sandbox_exec" => (30, 120),
+                "sandbox_run_python" => (45, 120),
+                "code_mode_execute" => (60, 180),
+                _ => (30, 60)
+            };
+            var timeout = Math.Clamp(PlatformToolRuntime.IntArg(call, "timeout_seconds") ?? usual, 1, maximum);
             await using var bridge = call.Name == "code_mode_execute"
                 ? await CodeModeBridge.OpenAsync(invocation, PlatformToolRuntime.RequiredTextArg(call, "script"), deadline.Token)
                     .ConfigureAwait(false) : null;

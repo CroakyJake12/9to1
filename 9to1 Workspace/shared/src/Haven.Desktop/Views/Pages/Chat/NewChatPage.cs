@@ -299,6 +299,14 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     public Exception? ModelAvailabilityCause => _modelAvailabilityCause;
     internal void UseHostModelPicker() => _scene.UseHostModelPicker();
     public Guid ConversationId => _conversation.Id;
+    internal bool DisplaysToolBranch(Guid conversation, Guid branch)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_disposed || _originalWork.IsRetiring || _safetyLocked || conversation != _conversation.Id ||
+            _conversation.IsTemporary || branch == Guid.Empty) return false;
+        lock (_originalDraftGate)
+            return _originalDraftBranches.GetValueOrDefault(conversation) == branch;
+    }
     public Conversation CurrentConversation => _conversation;
     internal bool IsAssistantCatalogueOpen => !_disposed && !_originalWork.IsRetiring && _scene.IsAssistantCatalogueOpen;
     internal long AssistantCatalogueRequestGeneration => _scene.AssistantCatalogueRequestGeneration;

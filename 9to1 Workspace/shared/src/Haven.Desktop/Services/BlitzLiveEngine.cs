@@ -74,9 +74,12 @@ internal sealed class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolPr
                 throw new InvalidOperationException("Choose the visible Chat or Canvas surface.");
             var window = (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
                 .Windows.FirstOrDefault(w => w.IsActive && w.IsVisible) ?? throw new InvalidOperationException("No active 9to1 window.");
-            var target = window.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.IsEffectivelyVisible &&
-                (canvas ? c is CanvasNativeViewport : c is NewChatPage page && page.ConversationId == context.ConversationId));
-            if (target is null) throw new InvalidOperationException("The requested surface is not visible.");
+            var candidates = window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible &&
+                (canvas ? c is CanvasNativeViewport : MatchesChat(c, context.ConversationId, context.BranchId))).Take(2).ToArray();
+            if (candidates.Length != 1)
+                throw new InvalidOperationException("Show exactly one matching Chat or Canvas surface to start Blitz.");
+            var target = candidates[0];
+            if (_current is { } prior && !StillVisible(prior)) Retire();
             if (_current is not null && (_current.Branch != context.BranchId || _current.Conversation != context.ConversationId))
                 throw new InvalidOperationException("Another conversation owns the visible surface.");
             Retire();
@@ -122,11 +125,22 @@ internal sealed class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolPr
                 sequence = ++_sequence }), start);
     }
 
+    private static bool MatchesChat(Control surface, Guid conversation, Guid branch) => surface switch
+    {
+        NewChatPage page => page.DisplaysToolBranch(conversation, branch),
+        ChatSpacePage team => team.DisplaysToolBranch(conversation, branch),
+        _ => false
+    };
+
+    private static bool StillVisible(Session session) => session.Surface.IsAttachedToVisualTree() &&
+        session.Surface.IsEffectivelyVisible && TopLevel.GetTopLevel(session.Surface) is Window { IsVisible: true, IsActive: true } &&
+        (session.Name == "canvas" ? session.Surface is CanvasNativeViewport :
+            MatchesChat(session.Surface, session.Conversation, session.Branch));
+
     private Session DemandLive(PlatformToolInvocation context)
     {
-        if (_current is not { } session || session.Branch != context.BranchId || session.Conversation != context.ConversationId ||
-            !session.Surface.IsAttachedToVisualTree() || !session.Surface.IsEffectivelyVisible ||
-            session.Surface is NewChatPage page && page.ConversationId != session.Conversation)
+        if (_current is { } prior && !StillVisible(prior)) Retire();
+        if (_current is not { } session || session.Branch != context.BranchId || session.Conversation != context.ConversationId)
             throw new InvalidOperationException("Start Blitz on the visible surface of this branch first.");
         return session;
     }

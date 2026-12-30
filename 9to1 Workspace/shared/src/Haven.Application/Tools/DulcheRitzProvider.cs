@@ -138,7 +138,7 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
         var jobId = Guid.NewGuid().ToString("N");
         var background = new Job(session);
         var scoped = new PlatformToolInvocation(invocation.ConversationId, invocation.BranchId, [],
-            invocation.InvokeNestedAsync, line => background.Tail = line);
+            invocation.InvokeNestedAsync, line => background.Tail = line, invocation.TurnLifetime);
         background.Completion = StartBackgroundAsync();
         _jobs[(scope, jobId)] = background;
         if (background.Completion.IsCompleted) return await background.Completion.ConfigureAwait(false);
@@ -146,7 +146,10 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
 
         async Task<WorkspaceToolResult> StartBackgroundAsync()
         {
-            using var lease = CancellationTokenSource.CreateLinkedTokenSource(token, background.Stop.Token);
+            // A per-call permit is disposed once the start is acknowledged.
+            // Stop on the still-running original turn must continue to reach the child.
+            using var lease = CancellationTokenSource.CreateLinkedTokenSource(
+                token, background.Stop.Token, invocation.TurnLifetime);
             try { return await _runner.RunAsync(call.Name, info, 300, scoped, lease.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { return PlatformToolRuntime.Fail(call.Name, "Command stopped", "Cancelled", start); }
             catch (Exception ex) { return PlatformToolRuntime.Fail(call.Name, "Command failed", SensitiveTextRedactor.Redact(ex.Message), start); }

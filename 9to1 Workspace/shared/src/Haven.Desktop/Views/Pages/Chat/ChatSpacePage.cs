@@ -127,6 +127,14 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     public Guid? InitialConversationId { get; }
     public CuiDocument Document { get; }
     public ChatSpaceController Controller => _controller;
+    internal bool DisplaysToolBranch(Guid conversation, Guid branch)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+            return _active && !_work.IsRetiring && branch != Guid.Empty &&
+                _controller.State is { IsSafetyLocked: false, IsLoading: false, Conversation: { } displayed } &&
+                displayed.Id == conversation && displayed.CurrentBranchId == branch;
+    }
     internal CuiSceneHost OriginalHost => _host;
     public new event PropertyChangedEventHandler? PropertyChanged;
 

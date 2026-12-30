@@ -233,8 +233,8 @@ public sealed partial class WorkspaceToolService(IWorkspaceToolFinalFenceAuthori
             if (!request.DetachGui)
             {
                 originalExit = process.WaitForExitAsync(CancellationToken.None);
-                originalStdout = ReadLimitedAsync(process.StandardOutput, CancellationToken.None);
-                originalStderr = ReadLimitedAsync(process.StandardError, CancellationToken.None);
+                originalStdout = ReadLimitedAsync(process.StandardOutput, request.OutputCapture, false, CancellationToken.None);
+                originalStderr = ReadLimitedAsync(process.StandardError, request.OutputCapture, true, CancellationToken.None);
                 originalJoined = Task.WhenAll(originalExit, originalStdout, originalStderr);
             }
             }
@@ -376,19 +376,29 @@ public sealed partial class WorkspaceToolService(IWorkspaceToolFinalFenceAuthori
     /// <summary>
     /// Performs read limited asynchronously so I/O does not block the caller's thread.
     /// </summary>
-    private static async Task<string> ReadLimitedAsync(StreamReader reader, CancellationToken cancellationToken)
+    private static async Task<string> ReadLimitedAsync(StreamReader reader, ToolOutputCapture? capture,
+        bool error, CancellationToken cancellationToken)
     {
         var buffer = new char[4096];
         var builder = new StringBuilder();
         var truncated = false;
+        Exception? archiveFailure = null;
         while (true)
         {
             var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
             if (read == 0) break;
+            // Never abandon a live pipe if storage fails. Keep the child and
+            // its original exit/drain receipts under the original owner.
+            if (capture is not null && archiveFailure is null)
+                try { capture.Append(error, buffer.AsSpan(0, read)); }
+                catch (Exception failure) { archiveFailure = failure; }
             var remaining = MaxOutputCharacters - builder.Length;
             if (remaining > 0) builder.Append(buffer, 0, Math.Min(read, remaining));
             if (read > remaining) truncated = true;
         }
+        if (archiveFailure is not null)
+            throw new IOException("The full command log could not be retained.", archiveFailure);
+        capture?.CompletePipe(error);
         if (truncated) builder.AppendLine("\n[output truncated]");
         return builder.ToString();
     }

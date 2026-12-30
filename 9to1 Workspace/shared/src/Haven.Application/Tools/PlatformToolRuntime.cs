@@ -25,7 +25,8 @@ public interface IPlatformToolProvider
 public sealed class PlatformToolInvocation
 {
     internal PlatformToolInvocation(Guid conversation, Guid branch, IReadOnlyList<OllamaToolDefinition> offered,
-        Func<OllamaToolCall, CancellationToken, Task<WorkspaceToolResult>> nested, Action<string>? progress = null)
+        Func<OllamaToolCall, CancellationToken, Task<WorkspaceToolResult>> nested, Action<string>? progress = null,
+        CancellationToken turnLifetime = default)
     {
         if (conversation == Guid.Empty || branch == Guid.Empty) throw new InvalidOperationException("No selected chat branch.");
         ConversationId = conversation;
@@ -33,6 +34,7 @@ public sealed class PlatformToolInvocation
         Register = new ToolRegister(offered);
         InvokeNestedAsync = nested;
         Progress = progress;
+        TurnLifetime = turnLifetime;
     }
     public Guid ConversationId { get; }
     public Guid BranchId { get; }
@@ -40,6 +42,7 @@ public sealed class PlatformToolInvocation
     internal string Scope => $"{ConversationId:N}-{BranchId:N}";
     public Func<OllamaToolCall, CancellationToken, Task<WorkspaceToolResult>> InvokeNestedAsync { get; }
     internal Action<string>? Progress { get; }
+    internal CancellationToken TurnLifetime { get; }
 }
 
 public sealed class PlatformToolRuntime

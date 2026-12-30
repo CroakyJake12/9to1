@@ -1804,7 +1804,8 @@ public sealed partial class ChatSessionService(
                 ToolRuntimeKind runtime,
                 PermissionMode permission,
                 CancellationToken token,
-                ITaskRunToolActionPreparation? originalPreparation = null)
+                ITaskRunToolActionPreparation? originalPreparation = null,
+                Action<string>? commandProgress = null)
             {
                 if (runtime == ToolRuntimeKind.NativeClock && !RuntimeSafetyState.IsSafeMode && !canonicalIntent
                     && toolDefinitions.Any(definition => definition.Name == NativeClock.ToolName))
@@ -1872,7 +1873,8 @@ public sealed partial class ChatSessionService(
                                 checkpoint.Id, cancellationToken).ConfigureAwait(false);
                     }
                     return originalPreparation is null
-                        ? await workspaceTools.ExecuteAsync(workspaceRoot, call, token, conversation.Id, conversation.ContainerId).ConfigureAwait(false)
+                        ? await workspaceTools.ExecuteOnBranchAsync(workspaceRoot, call, token, conversation.Id,
+                            conversation.ContainerId, originalBranch?.BranchId, commandProgress).ConfigureAwait(false)
                         : await workspaceTools.ExecuteOriginalAsync(workspaceRoot, call, originalPreparation, token,
                             conversation.Id, conversation.ContainerId).ConfigureAwait(false);
                 }
@@ -2105,7 +2107,7 @@ public sealed partial class ChatSessionService(
                                     assistantId, nested, inner).ConfigureAwait(false);
                                 nestedActivity?.Invoke(inner.Activity);
                                 return inner;
-                            }, ChatToolRound.Preview(call, invocationId, approval.Basis, nestedActivity));
+                            }, ChatToolRound.Preview(call, invocationId, approval.Basis, nestedActivity), cancellationToken);
                         observed = await ordinaryOriginal.WriteResult(() => _platformTools.ExecuteAsync(call, context, token))
                             .ConfigureAwait(false);
                     }
@@ -2114,13 +2116,15 @@ public sealed partial class ChatSessionService(
                         // A runtime can have effects. Never classify its cancellation as a harmless read.
                         observed = await (ordinaryOriginal is null
                             ? ExecuteRuntimeAsync(call, selectedRuntime, permission, token)
-                            : ordinaryOriginal.WriteResult(() => ExecuteRuntimeAsync(call, selectedRuntime, permission, token)))
+                            : ordinaryOriginal.WriteResult(() => ExecuteRuntimeAsync(call, selectedRuntime, permission, token,
+                                commandProgress: selectedRuntime == ToolRuntimeKind.Workspace && approval is not null
+                                    ? ChatToolRound.Preview(call, invocationId, approval.Basis, nestedActivity) : null)))
                             .ConfigureAwait(false);
                     }
                     approval?.Complete(observed);
                     if (chatTools is not null && approval is not null)
                         observed = ChatToolRound.Trace(call, observed, approval.Basis,
-                            selectedRuntime == ToolRuntimeKind.Platform ? invocationId : null);
+                            selectedRuntime is ToolRuntimeKind.Platform or ToolRuntimeKind.Workspace ? invocationId : null);
                     invocationEvidence.Enqueue(new(invocationId, call.Name, selectedRuntime.ToString(),
                         available ? ToolInvocationObservationStatus.RuntimeReturned : ToolInvocationObservationStatus.UnavailableBeforeDispatch,
                         available ? observed.Activity.Succeeded : null, startedAt, DateTimeOffset.UtcNow, retryOf, observed.Failure?.Code));
