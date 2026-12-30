@@ -75,6 +75,40 @@ public sealed record ProviderModelDescriptor(string ProviderId, bool IsLocal, Mo
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string RequestName => RequestNameFor(ProviderId, Name);
+
+    /// <summary>Prefer an exact qualified key. A native ID is usable only
+    /// when it identifies one catalogue row. Labels never select a provider.</summary>
+    public static ProviderModelDescriptor? FindUnique(IEnumerable<ProviderModelDescriptor> models, string? requested)
+    {
+        if (string.IsNullOrWhiteSpace(requested)) return null;
+        var key = requested.Trim();
+        var exact = models.Where(row => row.Key == key || row.RequestName == key).Take(2).ToArray();
+        if (exact.Length > 0) return exact.Length == 1 ? exact[0] : null;
+        var bare = models.Where(row => row.Name == key).Take(2).ToArray();
+        return bare.Length == 1 ? bare[0] : null;
+    }
+
+    /// <summary>Project the native catalogue row for Chat exactly once. Keep
+    /// the native ID, locality and provider independent from the display label.</summary>
+    public ModelDescriptor ToRequestDescriptor() => Model with
+    {
+        Name = RequestName, DisplayName = Label, ProviderIdentity = new(ProviderId, Name, IsLocal),
+        ReportedContextWindow = ContextWindow ?? Model.ReportedContextWindow,
+        Family = string.IsNullOrWhiteSpace(Model.Family) ? ProviderId : Model.Family
+    };
+
+    /// <summary>Do not split a native ID at a colon to infer a provider or
+    /// locality. Tool policy uses the same identity as the selected route.</summary>
+    public static ProviderModelDescriptor FromRequestDescriptor(ModelDescriptor request)
+    {
+        if (request.ProviderIdentity is not { } identity || string.IsNullOrWhiteSpace(identity.ProviderId) ||
+            string.IsNullOrWhiteSpace(identity.ModelId) ||
+            request.Name != RequestNameFor(identity.ProviderId, identity.ModelId))
+            throw new InvalidOperationException("Choose a current model before requesting an action.");
+        return new(identity.ProviderId, identity.IsLocal, request with { Name = identity.ModelId },
+            request.ReportedContextWindow, request.DisplayName);
+    }
+
     /// <summary>
     /// Gets or updates label, the bindable or domain state represented by this property.
     /// </summary>

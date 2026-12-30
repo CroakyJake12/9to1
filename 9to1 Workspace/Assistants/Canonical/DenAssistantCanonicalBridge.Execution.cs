@@ -37,13 +37,14 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
         var selected = available.Where(choice => choice.ProviderId == input.ProviderId && SameModel(choice.Model, input.Model)).ToArray();
         if (selected.Length != 1) throw new AssistantCommandRefusedException("The selected provider/model is no longer uniquely available under the effective canonical policy.");
         var model = selected[0].Model;
-        // The SAME Chat owner recognizes provider-qualified keys and applies shared routing/permissions.
-        var name = input.ProviderId == "ollama" ? model.Name : model.Name.StartsWith(input.ProviderId + ":", StringComparison.Ordinal)
-            ? model.Name : input.ProviderId + ":" + model.Name;
-        return model with { Name = name };
+        if (model.ProviderIdentity is not { } identity || identity.ProviderId != input.ProviderId ||
+            model.Name != ProviderModelDescriptor.RequestNameFor(identity.ProviderId, identity.ModelId))
+            throw new AssistantCommandRefusedException("Refresh the original provider selection before sending.");
+        return model;
     }
     private static bool SameModel(ModelDescriptor first, ModelDescriptor second) =>
-        first.Name == second.Name && first.Capabilities.SetEquals(second.Capabilities);
+        first.ProviderIdentity == second.ProviderIdentity && first.Name == second.Name &&
+        first.Capabilities.SetEquals(second.Capabilities);
 
     public Task<MessageAttachment> ImportAttachmentOriginalAsync(AssistantConversationBinding binding, string selectedPath,
         Guid? branchId, CancellationToken token = default) => _originals.Admit(async () =>

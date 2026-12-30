@@ -17,7 +17,7 @@ namespace Haven.Infrastructure;
 
 /// <summary>
 /// Represents resilient provider routing model client and keeps its related state and behavior together.
-/// Honours the user's ordered fallback preference ahead of automatic ranking and records real
+/// Honours the user's configured fallback routes in priority order and records real
 /// model switches in the Action Graph.
 /// </summary>
 public sealed partial class ResilientProviderRoutingModelClient(
@@ -266,12 +266,9 @@ public sealed partial class ResilientProviderRoutingModelClient(
                     while (channel.Reader.TryRead(out var chunk))
                     {
                         emitted = true;
-                        // An empty activity from these adapters (including a
-                        // primary route without a catalogue descriptor) pins
-                        // the original attempt but is never public answer text.
-                        if (chunk.Length == 0 && (selected.Descriptor is null ||
-                            selected.Descriptor.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ||
-                            selected.Descriptor.ProviderId.Equals("anthropic", StringComparison.OrdinalIgnoreCase))) continue;
+                        // A private activity pins this attempt for every adapter.
+                        // It never becomes public text or contributes to its rate.
+                        if (chunk.Length == 0) continue;
                         request.GenerationRate?.ObservePublicOutput(chunk);
                         yield return chunk;
                     }
@@ -550,8 +547,10 @@ public sealed partial class ResilientProviderRoutingModelClient(
             requirePrivateContextProvider: OriginalPrivateContextDispatch.RequiresGuard(privateContextOptions)).ConfigureAwait(false);
         var descriptors = availability.Models;
         var identity = ResolveRequestedIdentity(requestedModel);
-        var requested = descriptors.SingleOrDefault(item => item.ProviderId.Equals(identity.ProviderId, StringComparison.OrdinalIgnoreCase)
-            && item.Name.Equals(identity.ModelName, StringComparison.Ordinal));
+        var exactRows = descriptors.Where(item => item.ProviderId.Equals(identity.ProviderId, StringComparison.OrdinalIgnoreCase)
+            && item.Name.Equals(identity.ModelName, StringComparison.Ordinal)).Take(2).ToArray();
+        if (exactRows.Length > 1) throw new InvalidDataException("The selected model has duplicate provider registrations.");
+        var requested = exactRows.SingleOrDefault();
 
         if (requested is null && context is not null && taskCoordinator is not null && routeCapture is not null)
         {
@@ -577,12 +576,12 @@ public sealed partial class ResilientProviderRoutingModelClient(
         availability.Failures.TryGetValue(selectedProviderId, out var firstCatalogueFailure);
         var result = new List<SelectedProvider> { new(firstKey, requested, firstCatalogueFailure) };
 
-        // The user's ordered fallback preference always outranks per-provider chains and automatic ranking.
+        // The user's ordered fallback preference always outranks per-provider chains.
         if (constraints?.AllowFallback != false && fallbackOrder is not null)
         {
             foreach (var key in await fallbackOrder.GetOrderAsync(cancellationToken).ConfigureAwait(false))
             {
-                var descriptor = compatible.FirstOrDefault(item => item.Matches(key));
+                var descriptor = ProviderModelDescriptor.FindUnique(compatible, key);
                 if (descriptor is not null) Add(descriptor);
             }
         }
@@ -591,17 +590,14 @@ public sealed partial class ResilientProviderRoutingModelClient(
         {
             foreach (var key in chain.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                var descriptor = compatible.FirstOrDefault(item => item.Matches(key));
+                var descriptor = ProviderModelDescriptor.FindUnique(compatible, key);
                 if (descriptor is not null) Add(descriptor);
             }
         }
 
-        foreach (var descriptor in compatible.Where(_ => constraints?.AllowFallback != false)
-                     .OrderByDescending(item => item.IsLocal)
-                     .ThenByDescending(item => item.Capabilities.Count)
-                     .ThenByDescending(item => item.ContextWindow ?? 0)
-                     .ThenBy(item => item.Label, StringComparer.OrdinalIgnoreCase))
-            Add(descriptor);
+        // This client requests ManualFallback. A compatible entry in the
+        // catalogue is not approval to send this prompt to another provider.
+        // Automatic selection is owned by ModelRouter's explicit Automatic mode.
         var ordered = result.DistinctBy(candidate => candidate.Key, StringComparer.OrdinalIgnoreCase)
             .Where(candidate => !requireObservedLocalStreaming || (candidate.Descriptor?.ProviderId ?? ResolveRequestedProviderId(candidate.Key)) != "llama-cpp"
                 || candidate.Descriptor?.Capabilities.Contains(ToolCapability.Streaming) == true).ToArray();
@@ -1074,8 +1070,9 @@ public sealed partial class ResilientProviderRoutingModelClient(
             }
         }
 
-        return new(models.GroupBy(model => model.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.First()).ToArray(), failures);
+        // Keep exact observations for the selected-row check above. A
+        // duplicate may not silently win or disable unrelated providers.
+        return new(models, failures);
     }
 
     /// <summary>

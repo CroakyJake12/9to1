@@ -72,11 +72,11 @@ public sealed partial class AgentTaskRuntimeService(
             ?? throw new InvalidOperationException("The selected Agent is disabled or no longer exists.");
 
         var installed = await operation.AwaitAsync(() => models.GetModelsAsync(cancellationToken)).ConfigureAwait(false);
-        var model = ResolveModel(agent, installed)
-            ?? throw new InvalidOperationException("No text-capable model is installed for this Agent.");
+        var model = ChatModelInventoryCache.SelectAgent(agent, installed)
+            ?? throw new InvalidOperationException("Choose an available text model for this Agent.");
 
         var policy = AgentExecutionPolicy.Parse(agent.PermissionsJson);
-        var discovered = await operation.AwaitAsync(() => capabilityRegistry.DiscoverAsync(OperatingSystem.IsAndroid() ? CapabilityPlatform.Android : CapabilityPlatform.Windows, cancellationToken))
+        var discovered = await operation.AwaitAsync(() => capabilityRegistry.DiscoverAsync(CapabilityRegistryCatalog.CurrentPlatform, cancellationToken))
             .ConfigureAwait(false);
         var allowedDefinitions = discovered
             .Where(item => item.IsAgentUsable)
@@ -359,31 +359,6 @@ public sealed partial class AgentTaskRuntimeService(
             foreach (Action<AgentRun> observer in observers.GetInvocationList())
                 try { TaskRunProcessProducerContext.Invoke(operation.OriginalProcessOwner, () => { observer(run); return true; }); }
                 catch (Exception actualObserverFailure) { _observerFailures.Enqueue((run.Id, actualObserverFailure)); }
-    }
-
-    private static ModelDescriptor? ResolveModel(
-        AgentDefinition agent,
-        IReadOnlyList<ModelDescriptor> installed)
-    {
-        var textModels = installed.Where(item => item.Supports(ToolCapability.Text)).ToArray();
-        if (textModels.Length == 0) return null;
-
-        if (!string.IsNullOrWhiteSpace(agent.PreferredModel) &&
-            !agent.PreferredModel.Equals("default", StringComparison.OrdinalIgnoreCase))
-        {
-            var preferred = textModels.FirstOrDefault(item =>
-                item.Name.Equals(agent.PreferredModel, StringComparison.OrdinalIgnoreCase));
-            if (preferred is not null) return preferred;
-        }
-
-        if (!string.IsNullOrWhiteSpace(agent.FallbackModel))
-        {
-            var fallback = textModels.FirstOrDefault(item =>
-                item.Name.Equals(agent.FallbackModel, StringComparison.OrdinalIgnoreCase));
-            if (fallback is not null) return fallback;
-        }
-
-        return textModels.OrderByDescending(item => item.ModifiedAt).First();
     }
 
     private static string BuildExecutionTask(AgentRun run)

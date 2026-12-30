@@ -103,8 +103,8 @@ public static class ChatCapabilityIntentClassifier
 }
 
 /// <summary>
-/// Selects the closest installed model that satisfies a turn's requirements while preserving user effort level.
-/// The caller is expected to restore the user's selected model after the capability-specific turn completes.
+/// Suggests a compatible alternative for a preflight message. The hint cannot
+/// change a user's selection or authorise a fallback request.
 /// </summary>
 public static class ChatModelFallbackSelector
 {
@@ -123,8 +123,15 @@ public static class ChatModelFallbackSelector
             .FirstOrDefault();
     }
 
+    public static bool SupportsRequirement(ModelDescriptor model, ToolCapability capability) => capability switch
+    {
+        ToolCapability.Browser or ToolCapability.ComputerUse or ToolCapability.WebSearch =>
+            model.Supports(ToolCapability.Tools) || model.Supports(capability),
+        _ => model.Supports(capability)
+    };
+
     private static bool SupportsAll(ModelDescriptor model, IEnumerable<ToolCapability> required) =>
-        required.All(model.Supports);
+        required.All(capability => SupportsRequirement(model, capability));
 
     private static int FamilyDistance(ModelDescriptor selected, ModelDescriptor candidate) =>
         string.Equals(selected.Family, candidate.Family, StringComparison.OrdinalIgnoreCase) ? 0 : 1;

@@ -49,6 +49,25 @@ public sealed class ChatModelInventoryCache(IOllamaClient ollama, TimeSpan? life
         return matches.Length == 1 ? matches[0] : null;
     }
 
+    /// <summary>Resolve an explicitly ordered agent choice exactly. An
+    /// unavailable saved primary and fallback require a new selection. A
+    /// default-only agent uses the same local default path as a new Chat.</summary>
+    public static ModelDescriptor? SelectAgent(AgentDefinition agent, IReadOnlyList<ModelDescriptor> inventory)
+    {
+        var text = inventory.Where(item => item.Supports(ToolCapability.Text)).ToArray();
+        var choices = new[] { agent.PreferredModel, agent.FallbackModel }
+            .Where(key => !string.IsNullOrWhiteSpace(key) && !key.Equals("default", StringComparison.OrdinalIgnoreCase))
+            .Select(key => key!.Trim()).ToArray();
+        if (choices.Length == 0) return Select(text, null, null);
+        foreach (var key in choices)
+        {
+            var candidates = text.Where(item => item.Name == key ||
+                item.ProviderIdentity is { } id && $"{id.ProviderId}:{id.ModelId}" == key).Take(2).ToArray();
+            if (candidates.Length == 1) return candidates[0];
+        }
+        return null;
+    }
+
     public static string Describe(IReadOnlyList<ModelDescriptor> inventory, ModelDescriptor? selected) =>
         inventory.Count == 0 ? "Connect a provider or add a model in Settings." :
         selected is null ? "Choose an available model to continue." :

@@ -479,11 +479,16 @@ public sealed partial class UserPreferencesService
     // The authenticated Home route has its own durable owner. Legacy consumers
     // read that same choice while its host is alive. Never copy a personal
     // model or its identity into the shared device preferences on every tab.
-    private sealed record HomeSelection(object Owner, string? Name);
+    private sealed record HomeSelection(object Owner, string? Name, AuthenticatedResourceActor Actor,
+        ModelProviderIdentity? Identity);
     private HomeSelection? _homeSelection;
 
-    internal void ProjectHomeSelection(object owner, string? name) =>
-        Volatile.Write(ref _homeSelection, new HomeSelection(owner, name));
+    internal void ProjectHomeSelection(object owner, string? name, AuthenticatedResourceActor actor,
+        ModelProviderIdentity? identity) =>
+        Volatile.Write(ref _homeSelection, new HomeSelection(owner, name, actor, identity));
+
+    internal ModelProviderIdentity? CurrentHomeModel(AuthenticatedResourceActor actor) =>
+        Volatile.Read(ref _homeSelection) is { } selection && selection.Actor == actor ? selection.Identity : null;
 
     internal void WithdrawHomeSelection(object owner)
     {

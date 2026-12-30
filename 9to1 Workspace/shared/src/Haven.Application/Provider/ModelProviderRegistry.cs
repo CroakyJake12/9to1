@@ -72,7 +72,7 @@ public sealed class ModelRouter(IModelProviderRegistry providers) : IModelRouter
 
         if (request.SelectedModel is { } selected)
         {
-            var eligibleSelection = candidates.FirstOrDefault(model => model.Key.Equals(selected.Key, StringComparison.OrdinalIgnoreCase));
+            var eligibleSelection = ProviderModelDescriptor.FindUnique(candidates, selected.Key);
             if (eligibleSelection is not null)
                 return new(eligibleSelection, "The selected model supports the required capabilities and routing policy.", false);
 
@@ -81,7 +81,7 @@ public sealed class ModelRouter(IModelProviderRegistry providers) : IModelRouter
         }
 
         foreach (var key in request.Policy.PreferredModelKeys)
-            if (candidates.FirstOrDefault(model => model.Matches(key)) is { } preferred)
+            if (ProviderModelDescriptor.FindUnique(candidates, key) is { } preferred)
                 return new(preferred, request.SelectedModel is null
                     ? $"Selected the highest-priority eligible model in the configured route: {preferred.Label}."
                     : $"The explicit selection was ineligible; selected the next eligible model in the configured fallback chain: {preferred.Label}.", request.SelectedModel is not null);

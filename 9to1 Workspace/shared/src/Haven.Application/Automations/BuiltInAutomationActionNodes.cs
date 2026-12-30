@@ -111,7 +111,7 @@ public sealed class BuiltInAutomationActionNodeExecutor : IAutomationGraphNodeEx
     private async Task<AutomationGraphNodeExecutionResult> ExecuteAppAsync(AutomationGraphNodeDefinition node, CancellationToken cancellationToken)
     {
         if (_deviceActions is null) return new(false, "The app-launch capability is unavailable. 9to1 did not perform a substitute action.");
-        var platform = OperatingSystem.IsAndroid() ? CapabilityPlatform.Android : CapabilityPlatform.Windows;
+        var platform = CapabilityRegistryCatalog.CurrentPlatform;
         var target = new DeviceTargetDescriptor("current", "Current device", platform, DeviceTargetKind.CurrentDevice,
             platform == CapabilityPlatform.Windows ? WindowsComputerDeviceActionProvider.NativeProviderId : null);
         var request = new DeviceActionRequest(target, "applications.launch", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

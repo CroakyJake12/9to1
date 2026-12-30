@@ -89,6 +89,7 @@ internal sealed partial class SpacesBrowseAppContentSession
         // The host now recognises the exact conversation. An earlier observation
         // during Activate or Navigate would ask Home to validate the previous route.
         route.Page.ObserveTeamPolicy();
+        RefreshInheritedTeamModel();
         _spacesPage?.NotifyNavigationPublished();
         PublishStateChanged();
         return publishedEpoch;

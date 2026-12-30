@@ -25,7 +25,9 @@ public sealed partial class App
                 snapshot.AuthenticationRevision != actor.AuthenticationRevision || snapshot.RouteRevision <= 0 ||
                 string.IsNullOrWhiteSpace(snapshot.RouteId))) return;
 
-            _services.GetService<UserPreferencesService>()?.ProjectHomeSelection(_homeSelectionOwner, name);
+            var identity = snapshot is { LocalityKnown: true, ProviderId: { } provider, ModelId: { } model }
+                ? new ModelProviderIdentity(provider, model, snapshot.IsLocal) : null;
+            _services.GetService<UserPreferencesService>()?.ProjectHomeSelection(_homeSelectionOwner, name, actor, identity);
             _workWidget?.ApplyRoute(snapshot, actor);
             foreach (var tab in chrome.State.Tabs.ToArray())
             {

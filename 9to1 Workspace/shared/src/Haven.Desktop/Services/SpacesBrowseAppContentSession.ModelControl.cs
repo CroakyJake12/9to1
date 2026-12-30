@@ -21,6 +21,11 @@ internal sealed partial class SpacesBrowseAppContentSession
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!CanUseModelControls(actor)) return;
+#if !ANDROID
+        if (_assistantPage?.OriginalSurface is { IsRetiring: false } assistants)
+            assistants.Bindings.RefreshToolbarSelection();
+#endif
+        RefreshInheritedTeamModel();
         var targets = _ownedChats.Where(page => page.CanRestoreWorkspace)
             .Select(page => new OriginalModelTarget(page, page.ConversationId, page.ModelSelectionRevision)).ToArray();
         foreach (var target in targets)
@@ -29,6 +34,21 @@ internal sealed partial class SpacesBrowseAppContentSession
             if (!_ownedChats.Contains(target.Page) || target.Page.ConversationId != target.ConversationId) continue;
             target.Page.ApplyCommittedHomeModelRoute(snapshot, actor, target.SelectionRevision);
         }
+    }
+
+    // The current team's inventory and the authenticated toolbar snapshot
+    // can arrive in either order at startup. Reconcile only their exact owners
+    // after publication. This is a selection, never a send or a model load.
+    private void RefreshInheritedTeamModel()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_publishedTeamRoute is not { } route || !CanUseModelControls(route.Authority.Actor) ||
+            !ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, route.Page) ||
+            _spacesPage.Controller.State.Selection?.Id != route.Space.Id ||
+            route.Page.ObserveHostedModel() is not { } target ||
+            route.PublishedConversationId != target.Navigation.ConversationId ||
+            _services.GetService<UserPreferencesService>()?.CurrentHomeModel(route.Authority.Actor) is not { } model) return;
+        route.Page.ApplyHostedDefault(target, model);
     }
 
     internal IReadOnlyList<ModelWorkSnapshot> ObserveModelWork(AuthenticatedResourceActor actor)

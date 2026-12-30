@@ -57,17 +57,13 @@ internal sealed partial class NativeAppContentRegistry
                 }
             }
 
-            private static string Key(AssistantModelChoice choice) =>
-                choice.Model.Name.StartsWith(choice.ProviderId + ":", StringComparison.Ordinal)
-                    ? choice.Model.Name : ProviderModelDescriptor.RequestNameFor(choice.ProviderId, choice.Model.Name);
-
             public HavenTopBarModelInfo? ReadPresentation(AuthenticatedResourceActor actor,
                 HavenModelProjectionSnapshot? homeSnapshot = null)
             {
                 if (Current(actor)?.SelectedModel is not { } choice) return null;
                 if (homeSnapshot is { RouteRevision: > 0 } && homeSnapshot.Actor == actor &&
                     homeSnapshot.AuthenticationRevision == actor.AuthenticationRevision &&
-                    homeSnapshot.ProviderId == choice.ProviderId && NewChatPage.HomeRequestName(homeSnapshot) == Key(choice))
+                    homeSnapshot.ProviderId == choice.ProviderId && NewChatPage.HomeRequestName(homeSnapshot) == choice.Model.Name)
                     return homeSnapshot.ToPresentation();
                 var provider = choice.Model.ProviderIdentity;
                 var known = provider?.ProviderId == choice.ProviderId;
@@ -82,7 +78,7 @@ internal sealed partial class NativeAppContentRegistry
                     NewChatPage.HomeRequestName(snapshot) is not { } name ||
                     Current(actor) is not { } bindings || bindings.IsActionAvailable("assistants.model.choose") != true) return;
                 var matches = bindings.Snapshot.Models.Where(choice => choice.ProviderId == snapshot.ProviderId &&
-                    Key(choice) == name).Take(2).ToArray();
+                    choice.Model.Name == name).Take(2).ToArray();
                 if (matches.Length == 1) bindings.SelectModel(matches[0]);
                 else bindings.SetConversationStatus("This model is unavailable to the assistant. Its previous choice is unchanged.");
             }
@@ -102,7 +98,7 @@ internal sealed partial class NativeAppContentRegistry
                             return new(false, "AssistantTargetChanged", "Reopen the model picker in the current conversation.");
                         return new(true, "AssistantModel", "Current assistant model",
                             new(conversationId, target.Revision,
-                                current.SelectedModel is { } model ? Key(model) : null,
+                                current.SelectedModel?.Model.Name,
                                 null, null, null, current.IsResponding, []));
                     }).GetTask();
 

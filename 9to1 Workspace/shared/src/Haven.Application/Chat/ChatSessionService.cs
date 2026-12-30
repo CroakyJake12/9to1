@@ -1250,9 +1250,9 @@ public sealed partial class ChatSessionService(
             requiredCapabilities.Remove(ToolCapability.Streaming);
         }
 
-        var turnModel = constrainedSelection
-            ? model
-            : ChatModelFallbackSelector.Select(model, installed, requiredCapabilities) ?? model;
+        // Preflight can suggest another model. Only the shared router may
+        // choose a fallback under the actual request policy.
+        var turnModel = model;
         if (originalSpacePolicy is not null)
             SpaceRequestPolicyConstraints.ValidateModel(originalSpacePolicy.Snapshot, turnModel);
         etaModel = turnModel;
@@ -1497,7 +1497,8 @@ public sealed partial class ChatSessionService(
             : null;
         var canUseTools = toolDefinitions.Length > 0;
         if (!blockActions && !canUseTools && ordinaryOriginal?.ChatCapabilityRegistry is not null && !translating &&
-            (capabilities.Any(item => item.Key is "web-search" or "browser-use" or "current-time" ||
+            (capabilities.Any(item => item.Key is "web-search" or "browser-use" or "current-time" or
+                "tool-register" or "dulche-sandbox" or "blitz-surface" or "dulche-ritz" ||
                 ExternalConnectionNaming.IsConnectionCapability(item.Key) ||
                 item.ImplementationKey.StartsWith(PluginToolRuntime.ImplementationKeyPrefix, StringComparison.Ordinal)) ||
              prompt.Contains("web_search", StringComparison.Ordinal) || prompt.Contains("web_fetch", StringComparison.Ordinal) ||
@@ -2104,7 +2105,7 @@ public sealed partial class ChatSessionService(
                             throw new UnauthorizedAccessException("This turn has no live platform tool owner.");
                         if (call.Name == "blitz_invoke_ritz")
                         {
-                            var check = await modelPermissions!.EvaluateAsync(effectivePermissionModel ?? DescriptorForPermission(turnModel),
+                            var check = await modelPermissions!.EvaluateAsync(effectivePermissionModel ?? ProviderModelDescriptor.FromRequestDescriptor(turnModel),
                                 RestrictedModelCapability.ComputerUse, acrossMesh: false, token).ConfigureAwait(false);
                             if (!check.Allowed) throw new UnauthorizedAccessException("This model cannot use Blitz.");
                         }
@@ -2146,7 +2147,7 @@ public sealed partial class ChatSessionService(
                 if (modelPermissions is not null && ModelToolPermissionMap.Map(call.Name) is { } restrictedCapability)
                 {
                     var permissionDecision = await modelPermissions.EvaluateAsync(
-                        effectivePermissionModel ?? DescriptorForPermission(turnModel), restrictedCapability, acrossMesh: false, cancellationToken).ConfigureAwait(false);
+                        effectivePermissionModel ?? ProviderModelDescriptor.FromRequestDescriptor(turnModel), restrictedCapability, acrossMesh: false, cancellationToken).ConfigureAwait(false);
                     if (!permissionDecision.Allowed)
                     {
                         PublishBoundEvent(new ExecutionEvent(
@@ -3397,18 +3398,6 @@ public sealed partial class ChatSessionService(
         call.Arguments.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
             ? value.GetString()!
             : fallback;
-
-    /// <summary>
-    /// Builds the provider descriptor used for model-permission evaluation of the active turn model.
-    /// Provider-qualified keys ("openai:gpt-4o") are honoured so cloud rules apply to cloud models.
-    /// </summary>
-    private static ProviderModelDescriptor DescriptorForPermission(ModelDescriptor model)
-    {
-        var separator = model.Name.IndexOf(':');
-        if (separator > 0 && model.Name[..separator] is not ("ollama"))
-            return new ProviderModelDescriptor(model.Name[..separator], false, model);
-        return new ProviderModelDescriptor("ollama", true, model);
-    }
 
     /// <summary>Resolves the exact selected reasoning binding for the ACTUAL dispatch target through the
     /// Home-scoped typed read owner (when one is wired). Missing/unverified canonical selection returns

@@ -44,16 +44,14 @@ public sealed class CapabilityPreflightService
         var missing = requirements.Where(r => !Supports(activeModel, r.Capability)).ToList();
         if (missing.Count == 0) return CapabilityPreflightResult.Compatible(requirements);
 
-        var suggested = installedModels.FirstOrDefault(model => missing.All(m => Supports(model, m.Capability)));
+        var suggested = ChatModelFallbackSelector.Select(activeModel, installedModels.ToArray(),
+            requirements.Select(item => item.Capability).ToHashSet());
         return new(false, requirements, missing, suggested);
     }
 
     /// <summary>
     /// Performs the supports step owned by this component.
     /// </summary>
-    private static bool Supports(ModelDescriptor model, ToolCapability capability) => capability switch
-    {
-        ToolCapability.Browser or ToolCapability.ComputerUse or ToolCapability.WebSearch => model.Supports(ToolCapability.Tools) || model.Supports(capability),
-        _ => model.Supports(capability)
-    };
+    private static bool Supports(ModelDescriptor model, ToolCapability capability) =>
+        ChatModelFallbackSelector.SupportsRequirement(model, capability);
 }

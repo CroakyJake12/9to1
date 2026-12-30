@@ -63,9 +63,8 @@ public sealed partial class AssistantOriginalModelSelectionOwner : IAssistantOri
             if (ModelPermissionEvaluator.IsBlockedForAny(permissionPolicy, observed, restricted,
                 acrossMesh: observed.ProviderId.Equals(MeshRemoteModelProvider.MeshProviderId, StringComparison.OrdinalIgnoreCase))) continue;
             var compatible = _toCompatibilityDescriptor(observed);
-            var expectedName = observed.ProviderId.Equals("ollama", StringComparison.OrdinalIgnoreCase)
-                ? observed.Name : observed.Key;
-            if (compatible.Name != expectedName)
+            if (compatible.Name != observed.RequestName ||
+                compatible.ProviderIdentity != new ModelProviderIdentity(observed.ProviderId, observed.Name, observed.IsLocal))
                 throw new InvalidOperationException("The maintained model conversion did not preserve its actual provider-qualified identity.");
             choices.Add(new(compatible, observed.ProviderId));
         }

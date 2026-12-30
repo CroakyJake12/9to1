@@ -497,6 +497,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 }
                 _page = _root;
                 _published = true;
+                RefreshInheritedTeamModel();
                 await TryRestoreRequestedOrganisationAsync(token);
                 // An ordinary Spaces location is a workspace entry, never its management form.
                 // Do this after genuine Home/route admission, and only when no explicit saved,

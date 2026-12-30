@@ -215,17 +215,15 @@ public sealed partial class UsageTrackingConversationRepository(
 
             decimal? cost = null;
             string? currency = null;
-            if (!providerId.Equals("ollama", StringComparison.OrdinalIgnoreCase))
+            // Only configured pricing establishes a cost, regardless of where
+            // the model runs or which adapter captured its usage.
+            var configuration = await configurations.GetAsync(providerId, cancellationToken).ConfigureAwait(false);
+            if (configuration is not null && pricingService.ReadPricing(configuration) is { } pricing)
             {
-                var configuration = await configurations.GetAsync(providerId, cancellationToken).ConfigureAwait(false);
-                var pricing = configuration is null ? null : pricingService.ReadPricing(configuration);
-                if (pricing is not null)
-                {
-                    var pricedUsage = captured ?? new ProviderUsageSnapshot(
-                        providerId, modelName, inputTokens, outputTokens, null, null, measurement, DateTimeOffset.UtcNow);
-                    cost = pricingService.CalculateCost(pricedUsage, pricing);
-                    currency = cost is null ? null : pricing.Currency;
-                }
+                var pricedUsage = captured ?? new ProviderUsageSnapshot(
+                    providerId, modelName, inputTokens, outputTokens, null, null, measurement, DateTimeOffset.UtcNow);
+                cost = pricingService.CalculateCost(pricedUsage, pricing);
+                currency = cost is null ? null : pricing.Currency;
             }
 
             await usageRepository.RecordAsync(new ResponseUsageEntry(

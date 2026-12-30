@@ -195,7 +195,7 @@ public sealed class HavenChatSpaceTurnExecutor(
             if (matches.Length != 1) return new ChatSpaceToolReference(id, "", "Unavailable tool", false);
             var row = matches[0];
             var available = row.IsEnabled && row.IsAttachable && row.IsAgentUsable &&
-                (row.Platforms & HostPlatform) != 0 &&
+                (row.Platforms & CapabilityRegistryCatalog.CurrentPlatform) != 0 &&
                 row.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired;
             return new ChatSpaceToolReference(id, row.Key, row.Name, available);
         }).ToArray());
@@ -213,7 +213,7 @@ public sealed class HavenChatSpaceTurnExecutor(
         var definitions = await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);
         var eligible = definitions.Where(row => row.IsEnabled && row.IsAgentUsable &&
             row.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
-            (row.Platforms & HostPlatform) != 0 &&
+            (row.Platforms & CapabilityRegistryCatalog.CurrentPlatform) != 0 &&
             (request.ActionMode == ChatActionMode.AllowAllActions || row.RiskClass <= CapabilityRiskClass.Low)).ToArray();
         var selected = eligible.Where(row => row.IsAttachable && ids.Contains(row.Id)).ToArray();
         if (selected.Length != ids.Count || selected.Select(item => item.Id).Distinct().Count() != ids.Count)
@@ -225,10 +225,6 @@ public sealed class HavenChatSpaceTurnExecutor(
         return (available, selected.Select(ActiveCapability.FromDefinition).ToArray());
     }
 
-    private static CapabilityPlatform HostPlatform => OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
-        OperatingSystem.IsWindows() ? CapabilityPlatform.Windows :
-        OperatingSystem.IsLinux() ? CapabilityPlatform.Linux : CapabilityPlatform.None;
-
     private async Task<IReadOnlyCollection<ActiveCapability>> ResolveActiveCapabilitiesAsync(
         Conversation conversation,
         ChatActionMode actionMode,
@@ -238,7 +234,7 @@ public sealed class HavenChatSpaceTurnExecutor(
             return Array.Empty<ActiveCapability>();
 
         var definitions = await _capabilities.GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-        var platform = HostPlatform;
+        var platform = CapabilityRegistryCatalog.CurrentPlatform;
 
         var allowedRisk = actionMode switch
         {

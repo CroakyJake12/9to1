@@ -64,11 +64,11 @@ public sealed partial class AgentTaskRuntimeService
             .SingleOrDefault(value => value.Id == original.AgentId)
             ?? throw new InvalidOperationException("The actual saved child Agent is unavailable.");
         var installed = await operation.AwaitAsync(() => models.GetModelsAsync(token)).ConfigureAwait(false);
-        var selected = ResolveModel(agent, installed)
+        var selected = ChatModelInventoryCache.SelectAgent(agent, installed)
             ?? throw new InvalidOperationException("No actual text-capable child model is available.");
         var policy = AgentExecutionPolicy.Parse(agent.PermissionsJson);
         var discovered = await operation.AwaitAsync(() => capabilityRegistry.DiscoverAsync(
-            OperatingSystem.IsAndroid() ? CapabilityPlatform.Android : CapabilityPlatform.Windows, token)).ConfigureAwait(false);
+            CapabilityRegistryCatalog.CurrentPlatform, token)).ConfigureAwait(false);
         var definitions = discovered.Where(value => value.IsAgentUsable && policy.CapabilityKeys.Contains(value.Key))
             .Where(value => operation.Invoke(() => permissionEngine.Evaluate("capability:" + value.Key, value.RiskClass,
                 value.Availability == CapabilityAvailability.PermissionRequired || value.RiskClass >= CapabilityRiskClass.Consequential,

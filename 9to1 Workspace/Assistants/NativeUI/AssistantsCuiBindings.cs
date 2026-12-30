@@ -19,6 +19,30 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     private readonly HashSet<AssistantIdentity> _openAssistantWorkspaces = [];
     private AssistantConfigurationDraft? _draft;
     private AssistantModelChoice? _selectedModel;
+    private Func<ModelProviderIdentity?>? _toolbarModel;
+    private ModelProviderIdentity? _appliedToolbarModel;
+
+    public void BindToolbarSelection(Func<ModelProviderIdentity?> read)
+    {
+        if (_toolbarModel is not null) throw new InvalidOperationException("The toolbar is already bound.");
+        _toolbarModel = read ?? throw new ArgumentNullException(nameof(read));
+    }
+
+    // Only future turns follow a changed Home default. The model that owns
+    // an active response keeps its original permissions and continuation.
+    public void RefreshToolbarSelection()
+    {
+        if (!Current || _streaming || _toolbarModel is null) return;
+        var selected = _toolbarModel();
+        if (selected == _appliedToolbarModel) return;
+        _appliedToolbarModel = selected;
+        if (!string.IsNullOrWhiteSpace(_snapshot.SelectedAssistant?.Configuration.Model.ModelId)) return;
+        var next = ChooseConfiguredModel(_snapshot);
+        if (next == _selectedModel) return;
+        _selectedModel = next;
+        _buildReview = null;
+        Refresh();
+    }
     private string _prompt = "";
     private Guid? _promptConversation;
     private string _route = "home";
@@ -115,7 +139,14 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         // Discovery can replace a descriptor's metadata without changing the user's
         // selected model. Rebind to the SAME current owner-returned provider/name.
         var currentChoice = !selectionChanged && _selectedModel is { } selected
-            ? snapshot.Models.FirstOrDefault(choice => SameModelIdentity(choice, selected)) : null;
+            ? Unique(snapshot.Models.Where(choice => SameModelIdentity(choice, selected))) : null;
+        if (!_streaming)
+        {
+            var toolbar = _toolbarModel?.Invoke();
+            if (toolbar != _appliedToolbarModel && string.IsNullOrWhiteSpace(snapshot.SelectedAssistant?.Configuration.Model.ModelId))
+                currentChoice = null;
+            _appliedToolbarModel = toolbar;
+        }
         _selectedModel = currentChoice ?? ChooseConfiguredModel(snapshot);
         if (snapshot.Conversation is { } data && _promptConversation != data.Conversation.Id)
         {
@@ -243,8 +274,11 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
     }
 
     private static bool SameModelIdentity(AssistantModelChoice left, AssistantModelChoice right) =>
-        left.ProviderId.Equals(right.ProviderId, StringComparison.OrdinalIgnoreCase) &&
-        left.Model.Name.Equals(right.Model.Name, StringComparison.OrdinalIgnoreCase);
+        left.ProviderId == right.ProviderId && left.Model.ProviderIdentity == right.Model.ProviderIdentity &&
+        left.Model.Name == right.Model.Name;
+
+    private static AssistantModelChoice? Unique(IEnumerable<AssistantModelChoice> candidates) =>
+        candidates.Take(2).ToArray() is [var choice] ? choice : null;
 
     internal static string DisplayModel(AssistantModelChoice choice)
     {
@@ -254,19 +288,23 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         return name.StartsWith(choice.ProviderId + ":", StringComparison.Ordinal) ? name[(choice.ProviderId.Length + 1)..] : name;
     }
 
-    private static AssistantModelChoice? ChooseConfiguredModel(AssistantsWorkspaceSnapshot snapshot)
+    private AssistantModelChoice? ChooseConfiguredModel(AssistantsWorkspaceSnapshot snapshot)
     {
         var preference = snapshot.SelectedAssistant?.Configuration.Model;
         var provider = preference?.ProviderId;
         var name = preference?.ModelId;
-        var candidates = snapshot.Models.Where(choice => string.IsNullOrWhiteSpace(provider) ||
-            choice.ProviderId.Equals(provider, StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrWhiteSpace(name)) return candidates.FirstOrDefault();
-        // A missing configured primary is visible and requires an explicit choice.
-        // UI discovery does not grant fallback routing or replace saved intent.
-        return candidates.FirstOrDefault(choice => choice.Model.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ||
-            choice.Model.Name.Equals(choice.ProviderId + ":" + name, StringComparison.OrdinalIgnoreCase));
+        var candidates = snapshot.Models.Where(choice => choice.Model.Supports(ToolCapability.Text) &&
+            (string.IsNullOrWhiteSpace(provider) || choice.ProviderId == provider));
+        if (!string.IsNullOrWhiteSpace(name))
+            return Unique(candidates.Where(choice => choice.Model.Name == name || choice.Model.ProviderIdentity?.ModelId == name));
+        if (_appliedToolbarModel is { } toolbar)
+            return Unique(candidates.Where(choice => choice.ProviderId == toolbar.ProviderId &&
+                choice.Model.ProviderIdentity == toolbar));
+        // With no toolbar preference yet, only an available local model is
+        // eligible. Never silently fall back from a missing named selection.
+        return candidates.FirstOrDefault(choice => choice.Model.ProviderIdentity?.IsLocal == true);
     }
+
     internal void BeginProjectSelection(bool openDevelopment)
     { _projectChooserVisible = true; _projectOpensDevelopment = openDevelopment; _projectRows = []; _projectLibraryAction = null; _projectStatus = "Reading saved projects…"; SetConversationStatus(""); _hasMoreProjects = false; Refresh(); }
     internal void SetProjectSubmission(bool pending, bool canRetry, string title, bool settledPreEffectRefusal = false)
@@ -318,7 +356,12 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         return row.Original;
     }
 
-    public void SetStreaming(bool streaming) { _streaming = streaming; Refresh(); }
+    public void SetStreaming(bool streaming)
+    {
+        _streaming = streaming;
+        if (!streaming) RefreshToolbarSelection();
+        Refresh();
+    }
     internal void SetOriginalChatStopObservation(AssistantOriginalConversationObservation? actual)
     { _originalChatStopObservation = actual; _replyStopPending = false; _replyStopStatus = ""; Refresh(); }
     internal void SetOriginalChatStopRequest(AssistantOriginalConversationObservation actual, bool pending, string status)
@@ -951,7 +994,9 @@ public sealed partial class AssistantsCuiBindings : ICuiWritableBindingContext, 
         Set("SelectedModelLabel", _selectedModel is null
             ? !string.IsNullOrWhiteSpace(selected?.Configuration.Model.ModelId)
                 ? $"Configured model unavailable: {selected.Configuration.Model.ModelId}. Choose an available model explicitly."
-                : "No authorized model is currently available."
+                : _appliedToolbarModel is not null
+                    ? "The toolbar model is unavailable to this assistant. Choose an authorised model."
+                    : "No authorised model is currently available."
             : DisplayModel(_selectedModel));
         Set("Prompt", Prompt); Set("CanEditPrompt", usable && _snapshot.ConversationBinding is not null && !_branchBusy);
         Set("OriginalChatStopInput", _originalChatStopObservation);

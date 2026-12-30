@@ -87,7 +87,8 @@ public sealed record ModelCataloguePolicy(bool AllowLocal = true, bool AllowRemo
             .Select(model => provider.IsLocal ? model : model with { IsLocal = false });
 
     internal static ProviderModelDescriptor[] FirstObservedByKey(IEnumerable<ProviderModelDescriptor> models) =>
-        models.GroupBy(model => model.Key, StringComparer.OrdinalIgnoreCase).Select(group => group.First()).ToArray();
+        models.GroupBy(model => model.Key, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
 }
 
 public interface IModelProviderRegistry

@@ -10,9 +10,6 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
     internal IReadOnlyList<ActiveCapability> Capabilities { get; } =
         Array.AsReadOnly(sources.Select(ActiveCapability.FromDefinition).ToArray());
 
-    internal static CapabilityPlatform CurrentPlatform => OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
-        OperatingSystem.IsWindows() ? CapabilityPlatform.Windows : CapabilityPlatform.Linux;
-
     // A list of the actual function names is useful on models whose chat
     // templates do not describe tools to the assistant. Never list the raw
     // catalogue, a blocked capability, an account name or a connection secret.
@@ -38,7 +35,7 @@ internal sealed class ChatToolSelection(CapabilityRegistryService registry, Capa
         CancellationToken token, CapabilityOriginalCatalogueObservation? original = null,
         bool offerBuiltIns = false, Func<CancellationToken, Task>? revalidate = null)
     {
-        var platform = CurrentPlatform;
+        var platform = CapabilityRegistryCatalog.CurrentPlatform;
         var policy = space?.Policy;
         var mayUseConnections = policy is null || policy.Context.WebAccess == SpaceWebAccessPolicy.Allowed &&
             !policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.ConnectedApp) &&

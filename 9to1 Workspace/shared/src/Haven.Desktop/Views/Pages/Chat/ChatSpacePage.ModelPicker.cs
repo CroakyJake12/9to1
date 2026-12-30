@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using Haven.Application.Haven;
+using Haven.Core;
 using HavenOS.Apps.Spaces.Chat;
 
 namespace Haven.Desktop.Views.Pages.Chat;
@@ -32,6 +33,17 @@ public sealed partial class ChatSpacePage
         model.ProviderIdentity is { } identity && identity.ProviderId == route.ProviderId &&
         identity.ModelId == route.ModelId && (!route.LocalityKnown || identity.IsLocal == route.IsLocal) &&
         model.Name == NewChatPage.HomeRequestName(route);
+
+    internal void ApplyHostedDefault(ModelPickerTarget original, ModelProviderIdentity identity)
+    {
+        if (original.SafetyLocked || ObserveHostedModel() != original ||
+            _controller.State.Composer.IsModelSelectionExplicit || original.Model?.ProviderIdentity == identity) return;
+        var key = ProviderModelDescriptor.RequestNameFor(identity.ProviderId, identity.ModelId);
+        var matches = _controller.State.Models.Where(item => item.ProviderIdentity == identity && item.Name == key)
+            .Take(2).ToArray();
+        InvokeOriginalSource(() => _controller.TryApplyHomeDefault(original.Navigation, original.Revision,
+            matches.Length == 1 ? matches[0] : null));
+    }
 
     internal bool ApplyHostedModel(ModelPickerTarget original, HavenModelProjectionSnapshot? route)
     {

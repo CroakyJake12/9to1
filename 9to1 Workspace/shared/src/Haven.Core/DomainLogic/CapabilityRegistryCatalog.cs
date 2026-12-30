@@ -5,6 +5,10 @@ public static class CapabilityRegistryCatalog
 {
     public const string GeneralOwner = "general";
 
+    public static CapabilityPlatform CurrentPlatform => OperatingSystem.IsAndroid() ? CapabilityPlatform.Android :
+        OperatingSystem.IsWindows() ? CapabilityPlatform.Windows :
+        OperatingSystem.IsLinux() ? CapabilityPlatform.Linux : CapabilityPlatform.None;
+
     public static IReadOnlyList<CapabilityDefinition> BuiltIns { get; } =
     [
         BuiltIn("duo", "Duo", "Coordinate two agents in the current task.", GeneralOwner, "duo", "duo.configure", "[\"configure\",\"coordinate\"]", CapabilityPlatform.All, CapabilityRiskClass.Low),

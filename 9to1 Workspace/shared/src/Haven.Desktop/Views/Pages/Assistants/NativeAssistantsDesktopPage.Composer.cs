@@ -68,6 +68,8 @@ internal sealed partial class NativeAssistantsDesktopPage
         if (_outcomeSession is { } session)
             surface.BindOutcomes(id => session.Owner.Read(_den.Actor, session.Tab, id),
                 (id, choice) => session.Owner.Choose(_den.Actor, session.Tab, id, choice));
+        if (_provider.GetService<UserPreferencesService>() is { } preferences)
+            surface.Bindings.BindToolbarSelection(() => preferences.CurrentHomeModel(_den.Actor));
         var source = new AssistantComposer(this, surface);
         var binding = surface.Bindings;
         _portrait = new AssistantAvatarIcon(key => _portraits?.Resolve(key));

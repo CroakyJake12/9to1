@@ -81,48 +81,24 @@ public sealed class MeshInboundRuntimeExecutor(IServiceProvider services) : IMes
         return services.GetRequiredService<IModelProviderRegistry>().GetRequired(providerId);
     }
 
-    private static async Task<ModelDescriptor> ResolveAgentModelAsync(IModelProviderRegistry registry, AgentDefinition agent, CancellationToken cancellationToken)
+    private async Task<ModelDescriptor> ResolveAgentModelAsync(IModelProviderRegistry registry, AgentDefinition agent,
+        CancellationToken cancellationToken)
     {
-        foreach (var candidate in new[] { agent.PreferredModel, agent.FallbackModel }.Where(value => !string.IsNullOrWhiteSpace(value)))
-        {
-            if (await TryResolveModelAsync(registry, candidate!, cancellationToken).ConfigureAwait(false) is { } resolved) return resolved;
-        }
-        if (registry.Find("ollama") is { } ollama)
-        {
-            var first = (await ollama.GetModelsAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
-            if (first is not null) return ToCompatibilityDescriptor(first, ollama.Id);
-        }
-        throw new InvalidOperationException($"Agent '{agent.Name}' has no available non-Mesh model on this device.");
-    }
-
-    private static async Task<ModelDescriptor?> TryResolveModelAsync(IModelProviderRegistry registry, string candidate, CancellationToken cancellationToken)
-    {
-        var trimmed = candidate.Trim();
-        if (trimmed.StartsWith(MeshRemoteModelProvider.MeshProviderId + ":", StringComparison.OrdinalIgnoreCase)) return null;
-        var separator = trimmed.IndexOf(':');
-        IModelProvider provider;
-        string modelName;
-        if (separator > 0 && registry.Find(trimmed[..separator]) is { } qualified)
-        {
-            provider = qualified;
-            modelName = trimmed[(separator + 1)..];
-        }
-        else
-        {
-            var localOllama = registry.Find("ollama");
-            if (localOllama is null) return null;
-            provider = localOllama;
-            modelName = trimmed;
-        }
-        if (string.Equals(provider.Id, MeshRemoteModelProvider.MeshProviderId, StringComparison.OrdinalIgnoreCase)) return null;
-        var descriptor = (await provider.GetModelsAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(item => item.Name.Equals(modelName, StringComparison.OrdinalIgnoreCase) || item.Key.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
-        return descriptor is null ? null : ToCompatibilityDescriptor(descriptor, provider.Id);
-    }
-
-    private static ModelDescriptor ToCompatibilityDescriptor(ProviderModelDescriptor descriptor, string providerId)
-    {
-        var requestName = providerId.Equals("ollama", StringComparison.OrdinalIgnoreCase) ? descriptor.Name : $"{providerId}:{descriptor.Name}";
-        return descriptor.Model with { Name = requestName, Family = string.IsNullOrWhiteSpace(descriptor.DisplayName) ? descriptor.Model.Family : descriptor.DisplayName! };
+        var configured = new[] { agent.PreferredModel, agent.FallbackModel }
+            .Where(key => !string.IsNullOrWhiteSpace(key) && !key.Equals("default", StringComparison.OrdinalIgnoreCase))
+            .Select(key => ProviderModelKey.Resolve(registry, key).ProviderId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var allowed = registry.Providers.Where(provider =>
+                !provider.Id.Equals(MeshRemoteModelProvider.MeshProviderId, StringComparison.OrdinalIgnoreCase) &&
+                (configured.Count == 0 ? provider.IsLocal : configured.Contains(provider.Id)))
+            .Select(provider => provider.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var remote = configured.Count > 0 && !RuntimeSafetyState.IsSafeMode &&
+            services.GetService<IPrivacyPreferenceStore>()?.Current.LocalOnlyMode == false;
+        var catalogue = await registry.GetModelsAsync(new ModelCataloguePolicy(AllowRemote: remote, AllowedProviderIds: allowed),
+            cancellationToken).ConfigureAwait(false);
+        var inventory = catalogue.Where(row => allowed.Contains(row.ProviderId) &&
+                (row.IsLocal || remote) && registry.Find(row.ProviderId)?.IsLocal == row.IsLocal)
+            .Select(row => row.ToRequestDescriptor()).ToArray();
+        return ChatModelInventoryCache.SelectAgent(agent, inventory)
+            ?? throw new InvalidOperationException("The agent has no eligible non-Mesh model. Review its selection.");
     }
 }

@@ -80,7 +80,8 @@ public sealed class ProviderRoutingModelClient(
             .Where(item => (!RuntimeSafetyState.IsSafeMode || item.IsLocal) && (!privacy.Current.LocalOnlyMode || item.IsLocal))
             .Select(ToCompatibilityDescriptor)
             .GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.First())
+            .Where(group => group.Count() == 1)
+            .Select(group => group.Single())
             .OrderByDescending(item => item.ProviderIdentity is { IsLocal: true })
             .ThenBy(item => item.Family, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
@@ -149,24 +150,8 @@ public sealed class ProviderRoutingModelClient(
     /// <summary>
     /// Performs the to compatibility descriptor step owned by this component.
     /// </summary>
-    public ModelDescriptor ToCompatibilityDescriptor(ProviderModelDescriptor descriptor)
-    {
-        var requestName = descriptor.RequestName;
-        var family = descriptor.IsLocal
-            ? descriptor.Model.Family
-            : string.IsNullOrWhiteSpace(descriptor.DisplayName)
-                ? descriptor.ProviderId
-                : descriptor.DisplayName;
-        return descriptor.Model with
-        {
-            Name = requestName,
-            DisplayName = descriptor.Label,
-            ProviderIdentity = new(descriptor.ProviderId, descriptor.Name, descriptor.IsLocal),
-            ReportedContextWindow = descriptor.ContextWindow,
-            Family = family,
-            Capabilities = descriptor.Capabilities
-        };
-    }
+    public ModelDescriptor ToCompatibilityDescriptor(ProviderModelDescriptor descriptor) =>
+        descriptor.ToRequestDescriptor();
 
     /// <summary>
     /// Validates an explicit named-reasoning binding against the ACTUAL resolved primary identity

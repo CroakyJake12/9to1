@@ -814,7 +814,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
     public async Task RefreshCatalogAsync(CancellationToken cancellationToken)
     {
         var selectedAgentName = SelectedAgent?.Name;
-        var platform = OperatingSystem.IsAndroid() ? CapabilityPlatform.Android : CapabilityPlatform.Windows;
+        var platform = CapabilityRegistryCatalog.CurrentPlatform;
         var activePrompts = Prompts.Where(item => item.IsActive).Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Agents.Clear();
         Plugins.Clear();
@@ -877,7 +877,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
     {
         SelectedEffort = effort;
         if (!string.IsNullOrWhiteSpace(modelName))
-            SelectedModel = Models.FirstOrDefault(model => model.Name.Equals(modelName, StringComparison.OrdinalIgnoreCase)) ?? SelectedModel;
+            SelectedModel = ChatModelInventoryCache.Select(Models.ToArray(), null, modelName);
     }
 
     public void AddAttachment(string path)
@@ -1014,10 +1014,13 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
             var active = Array.Empty<ActiveCapability>();
             var activePrompts = Prompts.Where(x => x.IsActive).Select(x => new ActivePrompt(x.Name, x.IconKey, x.Persists, x.Instructions)).ToArray();
             var check = _preflight.Evaluate(SelectedModel, active, prepared.Images is { Count: > 0 }, Models);
-            if (!check.IsCompatible && _preferences.AutoSwitchCompatibleModels && check.SuggestedModel is not null)
+            if (!check.IsCompatible && _preferences.AutoSwitchCompatibleModels &&
+                SelectedModel.ProviderIdentity is { } original && check.SuggestedModel?.ProviderIdentity is { } proposed &&
+                original.ProviderId == proposed.ProviderId && original.IsLocal == proposed.IsLocal &&
+                ChatModelInventoryCache.Select(Models.ToArray(), check.SuggestedModel, null) is { } replacement)
             {
                 var previous = SelectedModel.Name;
-                SelectedModel = Models.FirstOrDefault(model => model.Name.Equals(check.SuggestedModel.Name, StringComparison.OrdinalIgnoreCase)) ?? check.SuggestedModel;
+                SelectedModel = replacement;
                 Messages.Add(MessageBubbleViewModel.SystemNotice($"Switched from {previous} to {SelectedModel.Name} because the active tools require {string.Join(", ", check.Missing.Select(item => item.Capability))}."));
                 RaiseMessageStateChanged();
             }
