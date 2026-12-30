@@ -228,6 +228,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         _focusDraft = focusDraft;
     }
 
+    private bool CanOpenVoiceWorkspace => !_source.IsSafetyLocked && !_source.IsSending && !_source.IsEditing &&
+        _source.HasSettings && HostedOptions?.OpenVoice is not null;
+
     private IReadOnlyList<CuiActionShelfItem> EligibleShelfActions()
     {
         var actions = new List<CuiActionShelfItem>(4);
@@ -269,7 +272,10 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (canStop && !stopFirst) actions.Add(Item("stop", "composer.stop", _source.StopAccessibleName, "stop", _source.StopTooltip));
         if (!_source.IsSafetyLocked && _source.CanEnterVoice)
             actions.Add(new("voice", "composer.voice", "Voice", "avares://Haven/Assets/composer-voice.svg",
-                "Open Voice in this same conversation; capture starts only with its Start command", ContextIdentity: _source.ActionIdentity));
+                "Open Voice in this conversation. Start controls capture.", ContextIdentity: _source.ActionIdentity));
+        else if (CanOpenVoiceWorkspace)
+            actions.Add(Item("voice-workspace", "composer.open-voice", "Voice & Vision", "voice",
+                "Open Voice & Vision in a new tab. Recording stays off until you start it."));
         return actions;
     }
 
@@ -308,7 +314,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         var shift = Math.Clamp((expansion - .43) / .57, 0d, 1d);
         var side = 1d - shift * shift * (3 - 2 * shift);
-        return new Thickness(4 + left * side, 0, 4 + right * side, (ControlSize + 1) * expansion);
+        return new Thickness(4 + left * side, 0, 4 + right * side, (ControlSize + (EligibleShelfActions().Count > 1 ? 9 : 1)) * expansion);
     }
 
     private bool ShowFormatting => !_source.IsSafetyLocked && _source.HasFormatting && _expanded && (_focused || _emojiOpen);
@@ -370,9 +376,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.IsExpanded": value = IsLayoutExpanded; return true;
             case "Composer.ControlSize": value = ControlSize; return true;
             case "Composer.ActionRadius": value = new CornerRadius(ControlSize / 2); return true;
-            case "Composer.ActionWidth": value = EligibleShelfActions().Count > 1 ? ControlSize + 56 : ControlSize; return true;
+            case "Composer.ActionWidth": value = EligibleShelfActions().Count > 1 ? ControlSize + 78 : ControlSize; return true;
             case "Composer.ActionInset": value = EligibleShelfActions().Count > 1 ? 28d : 0d; return true;
-            case "Composer.NextInset": value = ControlSize + 30; return true;
+            case "Composer.PreviewInset": value = ControlSize + 22; return true;
+            case "Composer.PreviewTop": value = (ControlSize - 26) / 2; return true;
+            case "Composer.DotsTop": value = ControlSize - 2; return true;
+            case "Composer.ShelfHeight": value = ControlSize + (EligibleShelfActions().Count > 1 ? 8 : 0); return true;
+            case "Composer.NextInset": value = ControlSize + 52; return true;
             case "Composer.InitialInsets": value = EditorInsets(IsLayoutExpanded ? 1 : 0,
                 _source.HasAdd ? ControlSize : 0, _compactPermissionSummary ? 88 : 210); return true;
             case "Composer.SurfacePadding": value = new Thickness(6, 4, 6, 4); return true;
@@ -556,6 +566,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.send" => !_source.IsSending && _source.HasPendingMessage && _source.CanSend,
             "composer.queue" => _source.HasPendingMessage && _source.CanQueue,
             "composer.voice" => _source.CanEnterVoice,
+            "composer.open-voice" => CanOpenVoiceWorkspace,
             "composer.end-pass" => _source.CanEndPass,
             "composer.stop" => _source.CanStop,
             "composer.steer" => _source.HasPendingMessage && _source.CanSteer,
@@ -628,6 +639,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return _source.RefreshTaskControls();
             case "composer.end-pass" when _source.CanEndPass:
                 return _source.EndPass();
+            case "composer.open-voice" when CanOpenVoiceWorkspace && HostedOptions?.OpenVoice is { } openVoice:
+                if (!openVoice()) DisplayDiagnostic("Voice could not open from this tab. Reopen the chat.");
+                return ValueTask.CompletedTask;
             case "composer.voice" when _source.CanEnterVoice:
                 return _source.EnterVoice();
             case "composer.stop" when _source.CanStop:

@@ -1240,7 +1240,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
 
     // The authenticated options owner rechecks the exact branch on both
     // Single and Team surfaces before handing this navigation to the host.
-    private ChatOptionsLinks? OptionsLinks => _hostQueueNavigation is null ||
+    private ChatOptionsLinks? OptionsLinks(Control owner) => _hostQueueNavigation is null ||
         _services.GetService<IChatCompactionPolicyReader>() is null ? null : new((destination, chat, settlement) =>
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -1256,7 +1256,21 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }, (chat, token) => _services.GetRequiredService<ChatSessionService>()
             .ReadCompactionPolicyAsync(chat, _request.ProfileId, token),
             OperatingSystem.IsLinux() && _services.GetService<PlatformToolRuntime>() is not null
-                ? InspectRegisterAsync : null);
+                ? InspectRegisterAsync : null,
+        settlement =>
+        {
+            // Only queue the registered workspace in a new tab. No prompt,
+            // conversation ID or capture permission crosses this boundary.
+            Dispatcher.UIThread.VerifyAccess();
+            if (!IsPublicationCurrent || OriginalClose is not null || _request.Privacy != BrowserTabPrivacy.Standard ||
+                _historyOriginalActor?.ProfileId != _request.ProfileId ||
+                _spacesPage?.Controller.State.Selection?.Id != SpaceRegistry.ChatSpaceId ||
+                !ReferenceEquals(_spacesPage.SpaceWorkspaceContent, owner) ||
+                !(ReferenceEquals(_publishedChatRoute?.Page, owner) || ReferenceEquals(_publishedTeamRoute?.Page, owner)))
+                return false;
+            return _hostQueueNavigation(new(_request.TabId, AppContentAddress.Parse("9to1://vision"),
+                OpenInNewTab: true), settlement);
+        });
 
     private async Task<ChatToolRegisterPreview> InspectRegisterAsync(Conversation chat, ModelDescriptor model,
         ChatActionMode mode, ConversationApprovalSnapshot policy, CancellationToken caller)
@@ -1574,7 +1588,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
             page.StorageReviewActor = _historyOriginalActor;
             page.BindHostedOptions(CreateOptionsOwner(target => ReferenceEquals(_publishedChatRoute?.Page, page) &&
-                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)), OptionsLinks);
+                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)), OptionsLinks(page));
             page.CanReviewStorage = () =>
             {
                 lock (_gate) return IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);

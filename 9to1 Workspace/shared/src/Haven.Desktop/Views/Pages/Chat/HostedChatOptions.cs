@@ -12,7 +12,8 @@ internal delegate Task<ChatToolRegisterPreview> InspectChatRegister(Conversation
 internal enum ChatOptionsDestination { Compaction, Permissions }
 
 internal sealed record ChatOptionsLinks(Func<ChatOptionsDestination, Guid, Task, bool> OpenSettings,
-    Func<Conversation, CancellationToken, Task<ChatCompactionPolicy>> ReadCompaction, InspectChatRegister? Inspect);
+    Func<Conversation, CancellationToken, Task<ChatCompactionPolicy>> ReadCompaction, InspectChatRegister? Inspect,
+    Func<Task, bool>? OpenVoice = null);
 
 internal interface IHostedOptionsSource
 {
@@ -28,6 +29,7 @@ internal sealed record HostedOptionsPort(
     internal Func<ChatOptionsDestination, ChatBranchOptions, Func<bool>, CancellationToken, Task<string?>>? OpenSettings { get; init; }
     internal Func<ChatBranchOptions, CancellationToken, Task<ChatCompactionPolicy?>>? ReadCompaction { get; init; }
 
+    internal Func<bool>? OpenVoice { get; init; }
     internal Func<ChatBranchOptions, ModelDescriptor?>? ToolModel { get; init; }
     internal Func<ChatBranchOptions, ChatActionMode, ConversationApprovalSnapshot, CancellationToken,
         Task<ChatToolRegisterPreview>>? Inspect { get; init; }
@@ -79,6 +81,7 @@ internal sealed record HostedOptionsPort(
         {
             OpenSettings = link is null ? null : OpenAsync,
             ReadCompaction = link is null ? null : ReadAsync,
+            OpenVoice = link?.OpenVoice is { } open ? () => open(composer.CaptureOriginalActionSettlement()) : null,
             ToolModel = selected,
             Inspect = link?.Inspect is null ? null : InspectAsync
         };

@@ -235,7 +235,15 @@
         <Button id="cancel-edit-button" action="composer.cancel-edit" content="Cancel" MinHeight="{Binding Composer.ControlSize}" IsVisible="{Binding Composer.IsEditing}" accessible-name="Cancel editing" />
         <!-- The two arrow targets only browse. Only the centre action executes. -->
         <Container id="conversation-actions" Type="ActionShelf" Source="{Binding Composer.ActionShelf}"
-                   Width="{Binding Composer.ActionWidth}" Height="{Binding Composer.ControlSize}" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
+                   Width="{Binding Composer.ActionWidth}" Height="{Binding Composer.ShelfHeight}" IsVisible="{Binding Composer.HasActionShelf}" accessible-name="Conversation actions">
+          <Layer ZIndex="0" Interactive="false">
+            <Container id="action-shelf-preview" Type="Overlay" IsVisible="{Binding Shelf.HasNext}" IsHitTestVisible="False"
+                       Width="28" Height="26" TranslateX="{Binding Composer.PreviewInset}" TranslateY="{Binding Composer.PreviewTop}"
+                       CornerRadius="13" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{Resource CuiPanelBrush}"
+                       BorderColor="{Resource CuiLineBrush}" BorderWidth="1" AccessibleName="{Binding Shelf.RearAnnouncement}">
+              <Image Source="{Binding Shelf.RearIcon}" Width="14" Height="14" Margin="4 0 0 0" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Container>
+          </Layer>
           <Layer ZIndex="1">
             <Button id="action-shelf-previous" action="shelf.previous" IsVisible="{Binding Shelf.HasNext}"
                     Width="26" Height="{Binding Composer.ControlSize}" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="12"
@@ -257,6 +265,11 @@
                     accessible-name="Next action" tooltip="Next action · Browse without activating">
               <Image Source="avares://Haven/Assets/SpacesRail/spaces-rail-chevron-right.svg" Width="13" Height="13" />
             </Button>
+          </Layer>
+          <Layer ZIndex="2" Interactive="false">
+            <Text id="action-shelf-position" Text="{Binding Shelf.Dots}" IsVisible="{Binding Shelf.HasNext}"
+                  TranslateY="{Binding Composer.DotsTop}" FontSize="8" FontWeight="600" TextAlignment="Center"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" Foreground="{Resource CuiTextSoftBrush}" IsHitTestVisible="False" />
           </Layer>
         </Container>
       </Container>
