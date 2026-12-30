@@ -54,25 +54,32 @@ public sealed partial class HomeModelPickerCuiSurface
             // Ollama names can themselves contain a colon. Match the real provider key;
             // never infer a provider by splitting an arbitrary model label.
             var matches = Catalogue.Where(entry => string.Equals(selected,
-                string.Equals(entry.ProviderId, "ollama", StringComparison.OrdinalIgnoreCase)
-                    ? entry.ModelId : entry.ProviderId + ":" + entry.ModelId, StringComparison.Ordinal)).ToArray();
+                global::Haven.Core.ProviderModelDescriptor.RequestNameFor(entry.ProviderId, entry.ModelId),
+                StringComparison.Ordinal)).Take(2).ToArray();
             return matches.Length == 1 ? matches[0] : null;
         }
     }
 
-    private string ConversationContext => SessionModel?.IsLocal == false
-        ? "Token usage is unavailable for this conversation."
-        : ConversationModel is { ContextWindow: > 0 } model
-        ? string.Equals(model.ProviderId, "dulche-local", StringComparison.Ordinal)
-            ? $"Configured context: {model.ContextWindow.Value:N0} tokens."
-            : $"Selected Chat model capacity: {model.ContextWindow.Value:N0} tokens."
-        : _conversation is null ? "Conversation usage is unavailable outside the originating Chat."
-        : "The selected Chat model has no current context observation in this catalogue.";
+    private string ConversationContext => _savedContextPolicy is { } saved
+        ? $"Next response · {saved.EffectiveTokens:N0} tokens ({(saved.Mode == HomeModelContextPolicyMode.Manual ? "User Override" : "Auto")})"
+        : SessionModel?.InitialCloudBudget is > 0 and var initial ? $"Your limit · {initial:N0} tokens"
+        : "No custom context limit saved for this model.";
 
-    private string ContextChangeMessage => ConversationModel is { ProviderId: "dulche-local" }
-        ? "Context is pinned to Dulche's configured profile here. Changing it needs a guarded runtime transaction; this picker cannot reload it. Conversation usage is not reported here."
-        : SessionModel?.IsLocal == false ? "Edit this model’s limit in Models → Model profile."
-        : "Context changes and conversation usage are not available from this model's current owner.";
+    private string ContextChangeMessage
+    {
+        get
+        {
+            const string edit = "Change the limit in Models → Model profile.";
+            var note = SessionModel?.ProviderId == "dulche-local"
+                ? edit + " This leaves the engine allocation unchanged." : edit;
+            if (_conversation is not { ObservesUsage: true } chat || SessionModel is not { } model ||
+                !ReferenceEquals(ConversationModel, model)) return note;
+            var reading = chat.Usage is { } usage
+                ? (chat.IsReplyActive ? "In progress when opened" : "Last reply") + " · " + usage.Display
+                : chat.IsReplyActive ? "Waiting for usage from this reply." : "No usage recorded for this model on this branch.";
+            return reading + Environment.NewLine + note;
+        }
+    }
 
     private bool TryGetConversationValue(string path, out object? value)
     {

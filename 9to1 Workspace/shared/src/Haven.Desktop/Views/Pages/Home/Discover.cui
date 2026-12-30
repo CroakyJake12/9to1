@@ -477,7 +477,7 @@
             </Container>
             <Container Type="Vertical Stack" CellGap="10" Padding="20" CornerRadius="19" Background="{Resource CuiPanelBrush}">
               <Text Text="Context window" FontSize="18" FontWeight="750" />
-              <Text Text="{Binding profile.contextCapacity}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextVisible, fallback=false}" />
+              <Text Text="{Binding profile.contextCapacity}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextVisible, fallback=false}" />
               <Text Text="{Binding profile.contextUnavailableReason}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.contextUnavailable, fallback=false}" />
               <Container Type="Grid" ColumnSizes="Auto Auto" HorizontalAlignment="Left" CellGap="6" IsVisible="{Binding profile.showContextModes, fallback=false}">
                 <Button id="profile-context-auto" Action="ProfileContextAuto" Content="Auto" AccentRole="{Binding profile.contextAutoAccent}" IsEnabled="{Binding profile.contextVisible, fallback=false}" MinHeight="34" />
@@ -492,7 +492,7 @@
                 <Text Text="Allocation" FontSize="12" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                 <Text id="profile-context-effective" Column="1" Text="{Binding profile.contextEffective}" FontSize="12" FontWeight="650" TextAlignment="Right" />
               </Container>
-              <Text id="profile-context-explanation" Text="{Binding profile.contextExplanation}" FontSize="12" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.showContextError, fallback=false}" />
+              <Text id="profile-context-explanation" Text="{Binding profile.contextExplanation}" FontSize="12" FontWeight="550" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding profile.showContextExplanation, fallback=false}" />
               <Text id="profile-context-policy" Text="{Binding profile.confirmedContext}" IsVisible="{Binding profile.hasConfirmedContext, fallback=false}" FontSize="12" TextWrapping="Wrap" />
               <Text id="profile-context-status" Text="{Binding profile.contextStatus}" IsVisible="{Binding profile.contextHasStatus, fallback=false}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Role="status" />
               <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.contextVisible, fallback=false}">

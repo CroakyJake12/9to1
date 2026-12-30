@@ -27,12 +27,15 @@ public sealed partial class HomeDiscoverPage
     private string ContextSummary(HomeDiscoverModel model)
     {
         var key = new ModelIdentity(model.Identity.ProviderId, model.Identity.ModelId).StableKey;
+        var estimated = model.Evidence?.Context == global::Haven.Core.ModelEvidenceSource.Estimated;
         if (_catalogueLimits.TryGetValue(key, out var policy) &&
-            HomeModelContextPolicy.AppliesTo(policy, model.ContextLimit, model.Locality == HomeDiscoverLocality.Cloud))
-            return $"{policy.EffectiveTokens:N0} token limit";
-        return model.ContextLimit is > 0 and var capacity ? $"{capacity:N0} token capacity" :
-            model.Locality == HomeDiscoverLocality.Cloud && model.InitialCloudBudget is > 0 and var budget
-                ? $"{budget:N0} token budget" : "Context unreported";
+            HomeModelContextPolicy.ForCurrentWindow(policy, model.ContextLimit, model.Locality == HomeDiscoverLocality.Cloud,
+                estimated) is { } allocation)
+            return $"{allocation.EffectiveTokens:N0} token limit";
+        if (model.InitialCloudBudget is > 0 and var supplied && model.Locality == HomeDiscoverLocality.Cloud)
+            return $"{supplied:N0} token budget";
+        if (estimated && model.ContextLimit is > 0 and var working) return $"{working:N0} tokens · Estimated";
+        return model.ContextLimit is > 0 and var capacity ? $"{capacity:N0} token capacity" : "Context unreported";
     }
 
     private async Task ReadSavedProfilesAsync(long epoch, CancellationToken token)

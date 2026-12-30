@@ -206,10 +206,13 @@ public sealed partial class HomeModelPickerCuiSurface
     };
 
     private string SessionContextHint => _savedContextPolicy is { } saved
-        ? saved.CloudBudgetOnly ? $"Your limit · {saved.EffectiveTokens:N0} tokens. Provider capacity unreported."
-            : $"Configured context · {saved.EffectiveTokens:N0} tokens"
+        ? saved.Mode == HomeModelContextPolicyMode.Manual ? $"User Override · {saved.EffectiveTokens:N0} tokens"
+            : $"Auto · {saved.EffectiveTokens:N0} tokens" + (SessionModel?.ContextEstimated == true ? " · Estimated" : "")
+        : SessionModel?.InitialCloudBudget is > 0 and var initial
+            ? $"Your limit · {initial:N0} tokens"
         : SessionModel?.ContextWindow is > 0 and var capacity
-            ? $"Context limit · {capacity:N0} tokens" : SessionModel?.IsLocal == false
+            ? SessionModel.ContextEstimated ? $"Estimated working limit · {capacity:N0} tokens"
+                : $"Context limit · {capacity:N0} tokens" : SessionModel?.IsLocal == false
                 ? "The provider manages context. Set a token limit in the model profile." : "Waiting for model context information";
 
     private bool TryGetRuntimeValue(string path, out object? value)
@@ -239,7 +242,9 @@ public sealed partial class HomeModelPickerCuiSurface
             case "CompactRuntimeBusy": value = _preparationWaiting || CurrentRuntime?.IsBusy == true; return true;
             case "SessionContext":
                 value = _savedContextPolicy is { } saved ? $"{saved.EffectiveTokens:N0}" :
-                    SessionModel?.ContextWindow is > 0 and var capacity ? $"{capacity:N0}" :
+                    SessionModel?.InitialCloudBudget is > 0 and var initial ? $"{initial:N0}" :
+                    SessionModel?.ContextWindow is > 0 and var capacity
+                        ? (SessionModel.ContextEstimated ? "≈" : "") + $"{capacity:N0}" :
                     SessionModel?.IsLocal == false ? "Provider" : "Auto";
                 return true;
             case "SessionContextHint": value = SessionContextHint; return true;

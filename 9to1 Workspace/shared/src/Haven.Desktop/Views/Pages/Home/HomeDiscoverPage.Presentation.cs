@@ -120,7 +120,10 @@ public sealed partial class HomeDiscoverPage : ICuiWritableBindingContext, ICuiR
             "capabilities" => model.Capabilities is { Count: > 0 }
                 ? string.Join(" · ", model.Capabilities.Order(StringComparer.OrdinalIgnoreCase)) : "Capabilities not reported",
             "requirements" => model.ContextLimit is { } context
-                ? $"Reported context capacity: {context:N0} tokens" : "Context capacity not reported",
+                ? model.Evidence?.Context == global::Haven.Core.ModelEvidenceSource.Estimated
+                    ? $"Estimated working limit · {context:N0} tokens"
+                    : $"Reported context capacity · {context:N0} tokens"
+                : "Context capacity not reported",
             "detailslabel" => "Details for " + (model.DisplayName ?? model.Name),
             "comparelabel" => SelectedModels().Any(selected => selected.Identity == model.Identity) ? "Remove from comparison" : "Compare",
             "selected" => SelectedModels().Any(selected => selected.Identity == model.Identity),

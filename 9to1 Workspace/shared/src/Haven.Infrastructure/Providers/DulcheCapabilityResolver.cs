@@ -37,8 +37,10 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
         public bool CanRequestRepetitionPenalty { get; init; }
         public bool UsesEffortContext { get; init; }
     }
-    private sealed class Reading
+    private sealed class Reading(string provider, string model)
     {
+        internal readonly string Provider = provider;
+        internal readonly string Model = model;
         internal readonly SemaphoreSlim Gate = new(1, 1);
         internal DateTimeOffset Due;
         internal bool? Accepted;
@@ -46,7 +48,7 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
         internal DateTimeOffset LimitDue;
     }
 
-    private readonly ConcurrentDictionary<(string Provider, string Endpoint, string Model), Reading> _cache = new();
+    private readonly ConcurrentDictionary<string, Reading> _cache = new(StringComparer.Ordinal);
 
     // Exact catalogue IDs only. These conservative ceilings are estimates for a
     // compatible host; a measured endpoint limit takes precedence.
@@ -71,7 +73,25 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
     }
 
     private Reading For(string provider, string endpoint, string model) =>
-        _cache.GetOrAdd((provider, endpoint.TrimEnd('/'), model), _ => new Reading());
+        _cache.GetOrAdd(RouteKey(provider, endpoint, model), _ => new Reading(provider, model));
+
+    // An open chat may still hold the catalogue row from before a length
+    // refusal. Consult its exact route again only when admitting a new turn.
+    public int? LearnedContext(ModelDescriptor model)
+    {
+        if (model.ProviderIdentity is not { } id || model.Evidence?.Route is not { Length: 64 } route ||
+            !_cache.TryGetValue(route, out var reading) || id.ProviderId != reading.Provider ||
+            id.ModelId != reading.Model || model.Name != ProviderModelDescriptor.RequestNameFor(id.ProviderId, id.ModelId))
+            return null;
+        return CurrentLimit(reading, model.ReportedContextWindow, model.Evidence.Context);
+    }
+
+    private static int? CurrentLimit(Reading reading, int? context, ModelEvidenceSource source)
+    {
+        lock (reading)
+            return reading.Limit > 0 && reading.LimitDue > DateTimeOffset.UtcNow &&
+                (source == Estimated || context is null || reading.Limit <= context) ? reading.Limit : null;
+    }
 
     public async Task<ModelDescriptor> ResolveAsync(string provider, string endpoint, ModelDescriptor input, Report report,
         bool local, Func<CancellationToken, Task<bool?>>? probe, CancellationToken token, bool verifiedTools = false,
@@ -134,14 +154,10 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             context = known.Context > 0 ? known.Context : 8192;
             contextSource = Estimated;
         }
-        lock (reading)
+        if (CurrentLimit(reading, context, contextSource) is { } limit)
         {
-            if (reading.Limit > 0 && reading.LimitDue > DateTimeOffset.UtcNow &&
-                (contextSource == Estimated || reading.Limit <= context))
-            {
-                context = reading.Limit;
-                contextSource = Probed;
-            }
+            context = limit;
+            contextSource = Probed;
         }
         var detectedTools = tools;
         var detectedVision = vision;

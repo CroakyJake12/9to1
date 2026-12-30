@@ -2098,7 +2098,7 @@ public sealed partial class App
                     case "SelectFirstTimeContextPolicy":
                         RefuseMalformed(command);
                         return;
-                    case "StepFirstTimeContextTokens" when TryDirection(parameter, out var direction):
+                    case "StepFirstTimeContextTokens" when HomeModelContextPolicy.TryReadStep(parameter, out var direction):
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
                             HomeModelPickerAction.StepFirstTimeContextTokens, StepDirection: direction), cancellationToken));
                         return;
@@ -2141,16 +2141,6 @@ public sealed partial class App
 
             private void RefuseMalformed(string command)
                 => _host.PublishSharedRefusal("MalformedCommand", $"The model-picker command '{command}' received a malformed parameter.");
-
-            private static bool TryDirection(object? parameter, out int direction)
-            {
-                direction = 0;
-                if (parameter is int value) { direction = value; return value is 1 or -1; }
-                if (parameter is long wide && wide is >= int.MinValue and <= int.MaxValue) { direction = (int)wide; return direction is 1 or -1; }
-                if (parameter is string text && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
-                { direction = parsed; return parsed is 1 or -1; }
-                return false;
-            }
 
             private ValueTask Dispatch(Func<Task> action)
             {

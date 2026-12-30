@@ -38,10 +38,12 @@ internal sealed class DesktopCapabilityPreferences(IServiceProvider services) : 
         if (actor != await actors.GetCurrentAsync(token).ConfigureAwait(false) ||
             settings is not null && (settings.ProfileId != profile || settings.ModelStableKey != key))
             throw new UnauthorizedAccessException("The current model profile changed during the read.");
-        var limit = context is not null && HomeModelContextPolicy.AppliesTo(context,
-            model.ReportedContextWindow, remote: !id.IsLocal) ? context.EffectiveTokens : (int?)null;
-        return new(id, limit, checked((int?)settings?.OutputLimitTokens), (double?)settings?.Temperature,
-            (double?)settings?.RepetitionPenalty, settings?.RepeatReasoning == true);
+        var learned = services.GetService<DulcheCapabilityResolver>()?.LearnedContext(model);
+        var allocation = HomeModelContextPolicy.ForCurrentWindow(context, learned ?? model.ReportedContextWindow,
+            remote: !id.IsLocal, estimated: learned is null && model.Evidence?.Context == ModelEvidenceSource.Estimated);
+        return new ChatModelPreferences(id, allocation?.EffectiveTokens, checked((int?)settings?.OutputLimitTokens),
+            (double?)settings?.Temperature, (double?)settings?.RepetitionPenalty, settings?.RepeatReasoning == true)
+            { LearnedContextLimit = learned };
     }
 
     public async Task<IReadOnlyDictionary<string, ModelCapabilityPreference>> ReadAsync(CancellationToken token)

@@ -285,6 +285,7 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
     internal sealed record Choice(AppAiModelOption Option, string Name, string Endpoint, DateTimeOffset Revision)
     {
         internal int? Capacity { get; init; }
+        internal bool Estimated { get; init; }
         internal int? Budget { get; init; }
     }
 
@@ -295,8 +296,8 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
             new ModelIdentity(choice.Option.ProviderId, choice.Name).StableKey);
         var repository = new HomeModelContextPolicyRepository(services.GetRequiredService<IHomeCoreStateStore>());
         var saved = await repository.GetAsync(key, ct);
-        var limit = saved is not null && HomeModelContextPolicy.AppliesTo(saved, choice.Capacity, true)
-            ? saved.EffectiveTokens : choice.Budget ?? choice.Capacity;
+        var allocation = HomeModelContextPolicy.ForCurrentWindow(saved, choice.Capacity, true, choice.Estimated);
+        var limit = allocation?.EffectiveTokens ?? choice.Budget ?? choice.Capacity;
         // A conservative byte bound also reserves space for instructions and
         // the function schema. Do not infer the provider maximum from a budget.
         if (limit.HasValue && (long)System.Text.Encoding.UTF8.GetByteCount(prompt) + outputTokens + 1800 > limit.Value)
@@ -315,7 +316,10 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
             .DistinctBy(m => m.Key).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
             .Select(m => new Choice(new(m.Key, m.Label + " · " + host, m.ProviderId, false, true),
                 m.Name, cfg.Endpoint, cfg.UpdatedAt)
-                { Capacity = m.ContextWindow, Budget = m.Model.InitialCloudBudget }).ToArray();
+                {
+                    Capacity = m.ContextWindow, Budget = m.Model.InitialCloudBudget,
+                    Estimated = m.Model.Evidence?.Context == ModelEvidenceSource.Estimated
+                }).ToArray();
     }
 
     internal async Task<bool> CheckToolsAsync(string id, string model, CancellationToken ct)

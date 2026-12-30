@@ -7,24 +7,48 @@ namespace Haven.Application;
 public sealed record ChatModelPreferences(ModelProviderIdentity Identity, int? ContextLimit,
     int? OutputLimit, double? Temperature, double? RepetitionPenalty, bool Review)
 {
+    public int? LearnedContextLimit { get; init; }
+
     public int ContextFor(ModelDescriptor model, int fallback)
     {
         if (model.ProviderIdentity != Identity || fallback <= 0 || ContextLimit <= 0 ||
             model.Name != ProviderModelDescriptor.RequestNameFor(Identity.ProviderId, Identity.ModelId))
             throw new InvalidOperationException("The saved chat preferences no longer match this model.");
-        var requested = ContextLimit ?? (!Identity.IsLocal ? model.InitialCloudBudget : null) ?? fallback;
+        var saved = ContextLimit ?? (!Identity.IsLocal ? model.InitialCloudBudget : null);
+        var requested = saved ?? fallback;
+        if (LearnedContextLimit is > 0 and var measured)
+        {
+            requested = Math.Min(requested, measured);
+            if (!Identity.IsLocal) saved = requested;
+        }
+        return Bound(model, requested, saved);
+    }
+
+    private static int Bound(ModelDescriptor model, int requested, int? saved)
+    {
+        if (requested <= 0) throw new InvalidOperationException("Choose a positive context limit.");
+        if (saved is > 0 && model.ProviderIdentity is { IsLocal: false } &&
+            model.Evidence?.Context == ModelEvidenceSource.Estimated)
+            return Math.Min(requested, saved.Value);
         return model.ReportedContextWindow is > 0 and var window ? Math.Min(requested, window) : requested;
     }
+
+    internal static int WindowFor(ModelDescriptor model, GenerationOptions? options)
+    {
+        var saved = options?.CloudContextBudget is { } budget && budget.Model == model.ProviderIdentity
+            ? budget.Limit : model.InitialCloudBudget;
+        return Bound(model, options?.ContextLimit ?? 32768, saved);
+    }
+
+    public static int ApplyEffort(ModelDescriptor model, EffortLevel effort, int validatedLimit) =>
+        model.Evidence?.UsesEffortContext == true
+            ? LocalInferenceRuntimeProfile.Create(effort, validatedLimit).ContextLimit : validatedLimit;
 
     // Share the real adapter's allocation before capturing Space sources,
     // selecting history, estimating tokens or offering schemas to a model.
     public static GenerationOptions ConstrainWindow(ModelDescriptor model, EffortLevel effort, GenerationOptions current)
     {
-        if (current.ContextLimit <= 0) throw new InvalidOperationException("Choose a positive context limit.");
-        var limit = model.ReportedContextWindow is > 0 and var reported
-            ? Math.Min(current.ContextLimit, reported) : current.ContextLimit;
-        if (model.Evidence?.UsesEffortContext == true)
-            limit = LocalInferenceRuntimeProfile.Create(effort, limit).ContextLimit;
+        var limit = ApplyEffort(model, effort, WindowFor(model, current));
         return limit == current.ContextLimit ? current : current with { ContextLimit = limit };
     }
 
@@ -38,6 +62,8 @@ public sealed record ChatModelPreferences(ModelProviderIdentity Identity, int? C
         return current with
         {
             ContextLimit = ContextFor(model, current.ContextLimit),
+            CloudContextBudget = !Identity.IsLocal && (ContextLimit ?? model.InitialCloudBudget ?? LearnedContextLimit) is > 0 and var budget
+                ? (Identity, Math.Min(budget, LearnedContextLimit ?? int.MaxValue)) : null,
             OutputTokenLimit = output,
             Temperature = Temperature ?? current.Temperature,
             ProfileRepetitionPenalty = model.Evidence?.CanRequestRepetitionPenalty == true ? RepetitionPenalty : null

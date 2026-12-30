@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace HavenOS.Home;
 
 /// <summary>V7 first-time context policy. Auto prefers the generous 128,000-token target when the
@@ -80,10 +82,19 @@ public static class HomeModelContextPolicy
     // The user may impose a budget on a provider without published metadata.
     // This is never a capacity observation or permission to resize a local runtime.
     public static HomeModelContextPolicyDecision EvaluateProfile(HomeModelContextPolicyRequest request,
-        long? reportedCapacity, bool remote)
+        long? reportedCapacity, bool remote, bool estimated = false)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!remote || reportedCapacity is > 0 || request.Mode != HomeModelContextPolicyMode.Manual)
+        if (remote && estimated && request.Mode == HomeModelContextPolicyMode.Auto && reportedCapacity is > 0)
+        {
+            var working = Evaluate(request, reportedCapacity);
+            return working with
+            {
+                Code = "CloudEstimate",
+                Explanation = "Auto uses the estimated working limit. The provider may accept fewer tokens."
+            };
+        }
+        if (!remote || !estimated && reportedCapacity is > 0 || request.Mode != HomeModelContextPolicyMode.Manual)
             return Evaluate(request, reportedCapacity);
         if (request.RequestedTokens is not > 0)
             return new(false, "ContextTokensRequired", "Enter a positive whole number of tokens.",
@@ -92,11 +103,27 @@ public static class HomeModelContextPolicy
             request.Mode, request.RequestedTokens, request.RequestedTokens, null);
     }
 
-    public static bool AppliesTo(HomeModelContextPolicyRecord saved, long? currentCapacity, bool remote) =>
-        saved.EffectiveTokens > 0 &&
-        (!saved.CloudBudgetOnly || remote) &&
-        (currentCapacity is > 0 ? saved.EffectiveTokens <= currentCapacity :
-            remote && saved.CloudBudgetOnly && saved.Mode == HomeModelContextPolicyMode.Manual);
+    // Auto follows the current catalogue without rewriting the user's
+    // record. The original revision remains the only basis for a later save.
+    public static HomeModelContextPolicyRecord? ForCurrentWindow(HomeModelContextPolicyRecord? saved,
+        long? capacity, bool remote, bool estimated = false)
+    {
+        if (saved is null || !saved.ValidAllocation || saved.CloudBudgetOnly && !remote) return null;
+        if (saved.Mode == HomeModelContextPolicyMode.Auto)
+        {
+            if (capacity is not > 0) return null;
+            var decision = EvaluateProfile(new(HomeModelContextPolicyMode.Auto), capacity, remote, estimated);
+            return decision.EffectiveTokens is { } limit
+                ? saved with { ModelCapacity = capacity.Value, EffectiveTokens = limit } : null;
+        }
+        // A user budget may exceed an estimate but never a measured ceiling.
+        if (remote && estimated) return saved;
+        if (capacity is > 0) return saved.EffectiveTokens <= capacity ? saved : null;
+        return remote && saved.CloudBudgetOnly ? saved : null;
+    }
+
+    public static bool AppliesTo(HomeModelContextPolicyRecord saved, long? currentCapacity, bool remote,
+        bool estimated = false) => ForCurrentWindow(saved, currentCapacity, remote, estimated) is not null;
 
     /// <summary>The starting manual allocation for a model: the highest common supported level that
     /// its actual capacity can admit, or the capacity itself when it is below the smallest common
@@ -108,6 +135,20 @@ public static class HomeModelContextPolicy
         for (var index = CommonSupportedLevels.Count - 1; index >= 0; index--)
             if (CommonSupportedLevels[index] <= capacity) return CommonSupportedLevels[index];
         return (int)Math.Min(capacity, int.MaxValue);
+    }
+
+    // Authored CUI arguments can be strings. Native action producers can
+    // pass either integer representation. Both surfaces accept just one step.
+    public static bool TryReadStep(object? parameter, out int direction)
+    {
+        direction = parameter switch
+        {
+            int number => number,
+            long number when number is 1 or -1 => (int)number,
+            string text when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) => value,
+            _ => 0
+        };
+        return direction is 1 or -1;
     }
 
     /// <summary>Moves to the next higher (+1) or lower (-1) common supported context level within

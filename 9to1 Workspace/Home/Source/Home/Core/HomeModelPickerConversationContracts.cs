@@ -16,6 +16,11 @@ public sealed record HomeModelPickerConversationSnapshot(
     IReadOnlyList<HomeModelPickerSpecialist> Specialists)
 {
     public bool UsesTeamRoster { get; init; }
+    // Snapshot of numeric usage only. The originating chat retains all text,
+    // provider state and tool receipts.
+    public bool ObservesUsage { get; init; }
+    public bool IsReplyActive { get; init; }
+    public global::Haven.Application.ChatContextUsage? Usage { get; init; }
 }
 
 /// <summary>Issued by a displayed row with its observed Chat/model/participant state.

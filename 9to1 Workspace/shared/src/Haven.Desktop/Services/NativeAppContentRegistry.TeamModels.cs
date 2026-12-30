@@ -98,9 +98,10 @@ internal sealed partial class NativeAppContentRegistry
                 if (!Current(actor) || ConversationId is not { } chat)
                     return new(false, "TeamTargetUnavailable", "Open a saved chat to view its current model.");
                 var target = _original.Target;
+                var usage = owner.WithinOriginal(() => _original.Page.ObservePickerUsage(target));
                 return new(true, "TeamModel", "Current chat model",
                     new(chat, target.Revision, target.Model?.Name, null, null, null, target.SafetyLocked, [])
-                    { UsesTeamRoster = true });
+                    { UsesTeamRoster = true, ObservesUsage = !target.SafetyLocked, IsReplyActive = usage.Live, Usage = usage.Usage });
             }
 
             // The picker may observe this conversation, but a Specialist row

@@ -235,7 +235,9 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
             case "CompactDetails":
                 value = !_available ? "Saved selection · unavailable in the current catalogue" :
                     (_entry.IsLocal == true ? "This device" : _entry.ProviderName) +
-                    (_entry.ContextWindow is > 0 ? $" · {_entry.ContextWindow:N0} context" : ""); return true;
+                    (_entry.ContextWindow is > 0
+                        ? _entry.ContextEstimated ? $" · {_entry.ContextWindow:N0} estimated context" : $" · {_entry.ContextWindow:N0} context"
+                        : ""); return true;
             case "CompactChooseName": value = $"Use {_entry.DisplayName} from {_entry.ProviderName}"; return true;
             case "Locality": value = Locality; return true;
             case "Capabilities": value = Capabilities; return true;

@@ -29,7 +29,7 @@ internal sealed record ChatContextReview(string Candidate, string Goal, string[]
             !target.IsLocal && routing.AllowCloud != true || !routing.PermitsProvider(target.ProviderId) ||
             model.Name != ProviderModelDescriptor.RequestNameFor(target.ProviderId, target.ModelId)) return false;
         var payload = JsonSerializer.Serialize(this);
-        var available = Math.Min(original.ContextLimit, model.ReportedContextWindow ?? original.ContextLimit);
+        var available = ChatModelPreferences.WindowFor(model, original);
         var output = Math.Min(original.OutputTokenLimit ?? 256, 256);
         // Use a conservative byte bound. An oversized audit is inconclusive.
         if (output <= 0 || Encoding.UTF8.GetByteCount(payload) + Instructions.Length + output + 128 > available)

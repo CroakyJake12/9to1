@@ -4017,8 +4017,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var generation = _preferences.GenerationOptions;
                 var savedLimit = await AwaitChatOriginalAsync(profiles.ContextLimitAsync(selected, generation.ContextLimit,
                     RequireChatOriginal().Token));
-                observedWindow = ChatModelPreferences.ConstrainWindow(selected, _effortOverride ?? _preferences.DefaultEffort,
-                    generation with { ContextLimit = savedLimit }).ContextLimit;
+                observedWindow = ChatModelPreferences.ApplyEffort(selected, _effortOverride ?? _preferences.DefaultEffort, savedLimit);
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or System.Data.Common.DbException)

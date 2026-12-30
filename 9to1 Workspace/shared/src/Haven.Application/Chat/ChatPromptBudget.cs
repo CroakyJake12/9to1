@@ -45,8 +45,7 @@ internal sealed class ChatPromptBudget
     {
         _policy = policy;
         _review = review;
-        var configured = options?.ContextLimit is > 0 and var tokens ? tokens : 32768;
-        _limit = Math.Min(configured, model.ReportedContextWindow is > 0 and var window ? window : configured);
+        _limit = ChatModelPreferences.WindowFor(model, options);
         var reserve = Math.Max(Math.Min(512, _limit / 4), _limit / 5);
         if (options?.OutputTokenLimit is > 0 and var output) reserve = Math.Max(reserve, Math.Min(output, _limit / 2));
         _inputTarget = Math.Max(1, _limit - reserve);

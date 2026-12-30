@@ -1546,9 +1546,8 @@ public sealed partial class ChatSessionService(
         var originalPromptContext = await (ordinaryOriginal is null ? ReadOriginalContextAsync()
             : ordinaryOriginal.Read(ReadOriginalContextAsync, cancellationToken)).ConfigureAwait(false);
 
-        var requestedWindow = generationOptions?.ContextLimit ?? 32768;
         var contextBudget = (int)Math.Clamp(
-            (long)Math.Min(requestedWindow, turnModel.ReportedContextWindow ?? requestedWindow) * 4L,
+            (long)ChatModelPreferences.WindowFor(turnModel, generationOptions) * 4L,
             1L, canonicalIntent ? 131_072L : 4_194_304L);
         // Read branch history and its replacements from the SAME original source. Configured
         // Space context may replace opaque page strings, but cannot discard ordinary history.

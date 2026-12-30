@@ -29,6 +29,14 @@ public sealed partial class ChatSpacePage
             _mode, _draftDirty, _coordination?.Roster?.TeamId, _coordination?.Roster?.Revision, selected, state.IsSafetyLocked);
     }
 
+    internal (bool Live, global::Haven.Application.ChatContextUsage? Usage) ObservePickerUsage(ModelPickerTarget expected)
+    {
+        if (expected.SafetyLocked || ObserveHostedModel() != expected || expected.Model is not { } model ||
+            _controller.State.Conversation is not { } displayed) return default;
+        var latest = displayed.Messages.LastOrDefault(row => row.Role == MessageRole.Assistant && row.ModelName == model.Name);
+        return (latest?.IsStreaming == true, latest?.Progress.Usage);
+    }
+
     internal static bool MatchesPickerModel(ChatSpaceModelChoice model, HavenModelProjectionSnapshot route) =>
         model.ProviderIdentity is { } identity && identity.ProviderId == route.ProviderId &&
         identity.ModelId == route.ModelId && (!route.LocalityKnown || identity.IsLocal == route.IsLocal) &&

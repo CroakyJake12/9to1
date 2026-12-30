@@ -93,7 +93,12 @@
                   <Text id="compact-model-picker-selection" Column="1" Text="{Binding CompactModelName}" FontWeight="700" FontSize="15"
                         MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Tooltip="{Binding CompactModelName}" />
                   <Text Column="2" Text="{Binding SessionContext}" FontSize="12" FontWeight="550" VerticalAlignment="Center"
-                        Foreground="{Resource CuiTextSoftBrush}" Tooltip="{Binding SessionContextHint}" />
+                        IsVisible="{Binding ContextReadOnly, fallback=true}" Foreground="{Resource CuiTextSoftBrush}"
+                        Tooltip="{Binding SessionContextHint}" />
+                  <Button id="compact-context-value" Column="2" Content="{Binding SessionContext}" Action="BeginContextPolicyEdit"
+                          IsVisible="{Binding HasSavedContextPolicyEdit, fallback=false}" FontSize="12" FontWeight="650"
+                          VerticalAlignment="Center" CornerRadius="13" Padding="8 4" MinHeight="28" BorderWidth="0"
+                          AccessibleName="{Binding ContextEditName}" Tooltip="{Binding ContextEditName}" />
                   <Text Column="3" Text="{Binding SessionLoadState}" FontSize="12" FontWeight="650" VerticalAlignment="Center"
                         Foreground="{Resource CuiTextSoftBrush}" Tooltip="{Binding CompactRuntimeStatus}" />
                 </Container>
@@ -236,7 +241,6 @@
                         <Text Text="{Binding CompactContextDetails}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         <Text id="compact-model-configured-context" Text="{Binding CompactConversationContext}" TextWrapping="Wrap" />
                         <Text id="compact-model-context-availability" Text="{Binding CompactContextChangeMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-                        <Text id="compact-model-context-policy" IsVisible="{Binding HasCompactContextPolicy, fallback=false}" Text="{Binding CompactContextPolicy}" TextWrapping="Wrap" />
                         <Text id="compact-model-context-policy-status" IsVisible="{Binding HasContextPolicyStatus, fallback=false}" Text="{Binding ContextPolicyStatus}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                         <Button id="compact-model-context-edit" Action="BeginContextPolicyEdit" Content="Edit context policy"
                                 IsVisible="{Binding HasSavedContextPolicyEdit, fallback=false}" HorizontalAlignment="Left" MinHeight="32" Padding="10 6"

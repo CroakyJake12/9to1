@@ -38,6 +38,7 @@ public sealed partial class HomeDiscoverPage
     private int? _profileContextTokens;
     private string? _typedContextTokens;
     private bool CanSetRemoteBudget => _profileModel?.Locality == HomeDiscoverLocality.Cloud;
+    private bool ContextIsEstimated => _profileModel?.Evidence?.Context == EvidenceSource.Estimated;
     private bool CanConfigureContext => _profileModel?.ContextLimit is > 0 || CanSetRemoteBudget;
     private string _profileName = string.Empty;
     private string _profileDescription = string.Empty;
@@ -182,7 +183,6 @@ public sealed partial class HomeDiscoverPage
             retry.HasUnresolved,
         "models.profile-context-auto" => ProfileContextChoiceAvailable && _profileModel?.ContextLimit is > 0,
         "models.profile-context-manual" => ProfileContextChoiceAvailable,
-        "models.profile-context-tokens" => ProfileContextTokensAvailable,
         "models.profile-context-step" => ProfileContextTokensAvailable && _profileModel?.ContextLimit is { } stepCapacity &&
             (HomeModelContextPolicy.CanStep(ProfileContextTokensValue, stepCapacity, 1) ||
              HomeModelContextPolicy.CanStep(ProfileContextTokensValue, stepCapacity, -1)),
@@ -266,7 +266,7 @@ public sealed partial class HomeDiscoverPage
         if (_profileModel is null || !CanConfigureContext || _profileContextMode is not { } mode) return null;
         return HomeModelContextPolicy.EvaluateProfile(new(mode,
             mode == HomeModelContextPolicyMode.Manual ? ProfileContextTokensValue : null),
-            _profileModel.ContextLimit, CanSetRemoteBudget);
+            _profileModel.ContextLimit, CanSetRemoteBudget, ContextIsEstimated);
     }
 
     private HomeModelProfileValidation EvaluateProfile() =>
@@ -339,11 +339,8 @@ public sealed partial class HomeDiscoverPage
                 case "models.profile-context-manual":
                     SelectProfileContextMode(HomeModelContextPolicyMode.Manual);
                     break;
-                case "models.profile-context-tokens":
-                    if (parameter is int tokens) SetProfileContextTokens(tokens);
-                    break;
                 case "models.profile-context-step":
-                    if (parameter is int direction) StepProfileContext(direction);
+                    if (HomeModelContextPolicy.TryReadStep(parameter, out var direction)) StepProfileContext(direction);
                     break;
                 case "models.profile-context-save":
                     await SaveProfileContextAsync(cancellation);
@@ -1570,8 +1567,9 @@ public sealed partial class HomeDiscoverPage
     {
         var capacity = model.ContextLimit;
         _typedContextTokens = null;
-        if (_profileContext is { } saved && HomeModelContextPolicy.AppliesTo(saved, capacity, CanSetRemoteBudget))
+        if (HomeModelContextPolicy.ForCurrentWindow(_profileContext, capacity, CanSetRemoteBudget, ContextIsEstimated) is { } saved)
         {
+            _profileContext = saved;
             _profileContextMode = saved.Mode;
             _profileContextTokens = saved.Mode == HomeModelContextPolicyMode.Manual ? saved.EffectiveTokens : null;
             _profileContextEditing = false;
@@ -1619,9 +1617,7 @@ public sealed partial class HomeDiscoverPage
     {
         if (_profileModel?.ContextLimit is not > 0 || _profileContextMode != HomeModelContextPolicyMode.Manual) return;
         if (!HomeModelContextPolicy.TryStep(ProfileContextTokensValue, _profileModel.ContextLimit, direction, out var next)) return;
-        _typedContextTokens = null;
-        _profileContextTokens = next;
-        RefreshModelProfile();
+        SetProfileContextTokens(next);
     }
 
     private void BeginProfileContextEdit()
@@ -1990,7 +1986,7 @@ public sealed partial class HomeDiscoverPage
         var nicknames = EvaluateProfileNicknames();
         var context = EvaluateProfileContext();
         var confirmed = _profileContext is { } saved &&
-            HomeModelContextPolicy.AppliesTo(saved, capacity, CanSetRemoteBudget) && !_profileContextEditing;
+            HomeModelContextPolicy.AppliesTo(saved, capacity, CanSetRemoteBudget, ContextIsEstimated) && !_profileContextEditing;
         _bindings.Set("models.profileVisible", visible);
         _bindings.Set("profile.canCheckTools", visible && _cloud is not null &&
             model is { Locality: HomeDiscoverLocality.Cloud } && DesktopCloudModels.Ids.Contains(model.Identity.ProviderId));
@@ -1999,7 +1995,8 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.showApplication", _profileApplicationAvailable || _profileApplication is not null);
         _bindings.Set("profile.hasValidation", !validation.Succeeded || !nicknames.Succeeded);
         _bindings.Set("profile.summary", capacity is > 0
-            ? $"{capacity:N0} tokens" : model?.Locality == HomeDiscoverLocality.Cloud ? "Provider managed" : "Auto");
+            ? $"{capacity:N0} tokens" + (ContextIsEstimated ? " · Estimated" : "")
+            : model?.Locality == HomeDiscoverLocality.Cloud ? "Provider managed" : "Auto");
         _bindings.Set("profile.name", _profileName);
         _bindings.Set("profile.model", model is null ? string.Empty
             : $"{model.DisplayName ?? model.Name} · {model.Identity.ProviderId} · {model.Identity.ModelId}");
@@ -2100,13 +2097,18 @@ public sealed partial class HomeDiscoverPage
                 ? " · User Override" : " · Auto")
             : context is { Succeeded: true, EffectiveTokens: { } effective } ? $"{effective:N0} tokens" : "Not chosen");
         _bindings.Set("profile.contextExplanation", confirmed
-            ? $"Confirmed {(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "User Override")} allocation. Device and runtime admission remain separate."
+            ? CanSetRemoteBudget && ContextIsEstimated
+                ? _profileContext!.Mode == HomeModelContextPolicyMode.Manual
+                    ? "Your saved limit takes precedence over the estimate. A measured provider limit still applies."
+                    : "Auto uses the estimated working limit. The provider may accept fewer tokens."
+                : $"Confirmed {(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "User Override")} allocation. Device and runtime admission remain separate."
             : context?.Explanation ?? _profileContextStatus ?? "Choose Auto or Set Manually to set this model's context policy.");
         _bindings.Set("profile.contextHasStatus", !string.IsNullOrWhiteSpace(_profileContextStatus));
         _bindings.Set("profile.contextStatus", _profileContextStatus ?? "");
         _bindings.Set("profile.hasConfirmedContext", confirmed);
-        _bindings.Set("profile.showContextError", !confirmed && context is { Succeeded: false } &&
-            (_typedContextTokens is not null || _profileContextTokens.HasValue));
+        _bindings.Set("profile.showContextExplanation",
+            CanSetRemoteBudget && ContextIsEstimated ||
+            !confirmed && context is { Succeeded: false } && (_typedContextTokens is not null || _profileContextTokens.HasValue));
         _bindings.Set("profile.showAllocation", !confirmed && capacity is > 0 && HasProfileRepositories);
         _bindings.Set("profile.confirmedContext", confirmed
             ? $"{(_profileContext!.Mode == HomeModelContextPolicyMode.Auto ? "Auto" : "User Override")} · {_profileContext.EffectiveTokens:N0} tokens"

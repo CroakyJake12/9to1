@@ -72,11 +72,21 @@ public sealed partial class NewChatPage
                 }
             }
 
+            if (!original.IsPublicationCurrent || _modelSelectionRevision != modelRevision || !ownerCurrent() ||
+                observerToken.IsCancellationRequested) return Refused();
+            var latest = !_safetyLocked && _selectedModel is { } model
+                ? _messages.LastOrDefault(row => row.ConversationId == conversationId &&
+                    row.Role == MessageRole.Assistant && row.ModelName == model.Name) : null;
+            var live = latest is not null && _streamingMessages.Contains(latest.Id);
+            var usage = latest is null ? null : live
+                ? _liveBudget is { } budget && budget.Reply == latest.Id ? budget.Clock.Usage : null
+                : ChatResponseProgress.For(latest).Usage;
             return new(true, selection is null ? "ConversationObserved" : "SpecialistSelected",
                 selection is null ? "Current Chat and Specialist catalogue." : "Specialist selection updated for future messages.",
                 new(conversationId, modelRevision, _selectedModel?.Name, _activeAgent?.Id, _activeAgent?.Name,
                     SpecialistVersion(_activeAgent), _safetyLocked, Array.AsReadOnly(enabled.Select(item =>
-                        new HomeModelPickerSpecialist(item.Id, item.Name, item.Description, SpecialistVersion(item)!)).ToArray())));
+                        new HomeModelPickerSpecialist(item.Id, item.Name, item.Description, SpecialistVersion(item)!)).ToArray()))
+                { ObservesUsage = !_safetyLocked, IsReplyActive = live, Usage = usage });
         });
     }
 

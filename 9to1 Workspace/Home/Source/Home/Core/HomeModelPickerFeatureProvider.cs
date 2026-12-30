@@ -101,7 +101,11 @@ public sealed class HomeModelPickerFeatureProvider(HomeLocalProfileIdentity prof
                 providers.Find(model.ProviderId)?.DisplayName ?? model.ProviderId, model.IsLocal,
                 model.Capabilities.Select(value => value.ToString()).ToHashSet(StringComparer.Ordinal),
                 model.ContextWindow, null, null, null, presentation,
-                HomeModelProviderReportedMetadata.From(model.Model.SizeBytes, model.Model.Quantization)));
+                HomeModelProviderReportedMetadata.From(model.Model.SizeBytes, model.Model.Quantization))
+            {
+                ContextEstimated = model.Model.Evidence?.Context == global::Haven.Core.ModelEvidenceSource.Estimated,
+                InitialCloudBudget = model.IsLocal ? null : model.Model.InitialCloudBudget
+            });
         }
         if (!await CatalogueActorIsCurrentAsync(actor, cancellationToken).ConfigureAwait(false)) return Denied<HomeModelCataloguePage>();
         if (string.IsNullOrWhiteSpace(query))

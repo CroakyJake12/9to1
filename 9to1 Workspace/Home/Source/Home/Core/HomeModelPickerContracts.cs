@@ -48,7 +48,11 @@ public sealed record HomeModelPickerCatalogueEntry(string ProviderId, string Mod
     string DisplayName, string ProviderName, bool? IsLocal, IReadOnlySet<string>? Capabilities,
     int? ContextWindow, string? LifecycleState, string? PrivacyResidency, string? Alias,
     HomeModelPickerPresentation? Presentation = null,
-    HomeModelProviderReportedMetadata? ReportedMetadata = null);
+    HomeModelProviderReportedMetadata? ReportedMetadata = null)
+{
+    public bool ContextEstimated { get; init; }
+    public int? InitialCloudBudget { get; init; }
+}
 
 public sealed record HomeModelCataloguePage(IReadOnlyList<HomeModelPickerCatalogueEntry> Items, int Offset,
     int Limit, bool HasMore, long Revision, HomeModelFamilyReleaseContext? FamilyRelease = null);

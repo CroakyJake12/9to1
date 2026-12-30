@@ -310,6 +310,11 @@ public sealed record GenerationOptions(double Temperature = 0.7, int ContextLimi
     // Live host checks only. A captured profile ID never supplies authority.
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ExpectedModelProfile { get; init; }
+
+    // A live numeric ceiling for this exact catalogue identity. Only a
+    // profile read can replace a cloud estimate, never a measured limit.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal (ModelProviderIdentity Model, int Limit)? CloudContextBudget { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public double? ProfileRepetitionPenalty { get; init; }
 

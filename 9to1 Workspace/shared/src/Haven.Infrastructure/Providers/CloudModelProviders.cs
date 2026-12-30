@@ -303,7 +303,11 @@ public abstract class OpenAiCompatibleModelProviderBase(
             var capacity = descriptor.ReportedContextWindow;
             // The Add model form supplies an initial budget, not a provider capability.
             if (int.TryParse(configuration.Metadata.GetValueOrDefault("contextBudget"), out var budget) && budget > 0)
-                descriptor = descriptor with { InitialCloudBudget = Math.Min(budget, capacity ?? int.MaxValue) };
+                descriptor = descriptor with
+                {
+                    InitialCloudBudget = descriptor.Evidence?.Context == ModelEvidenceSource.Estimated
+                        ? budget : Math.Min(budget, capacity ?? int.MaxValue)
+                };
             return [new ProviderModelDescriptor(Id, false, descriptor, capacity, title)];
         }
         using var response = await client.GetAsync("models", cancellationToken).ConfigureAwait(false);
