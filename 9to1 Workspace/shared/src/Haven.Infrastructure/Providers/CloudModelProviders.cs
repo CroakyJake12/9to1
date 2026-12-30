@@ -195,7 +195,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
     IHttpClientFactory httpClients,
     IProviderConfigurationStore configurations,
     IProviderSecretStore secrets,
-    ProviderUsageCaptureBuffer usageCapture) : IModelProvider
+    ProviderUsageCaptureBuffer usageCapture, DulcheCapabilityResolver? resolver = null) : IModelProvider
 {
     /// <summary>
     /// Gets or updates default endpoint, the bindable or domain state represented by this property.
@@ -204,7 +204,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
     protected virtual bool RequiresApiKey => true;
     protected virtual void ValidateConfiguration(ProviderConfiguration configuration) { }
     protected IProviderConfigurationStore ConfigurationStore => configurations;
-    protected DulcheCapabilityResolver CapabilityResolver { get; } = new();
+    protected DulcheCapabilityResolver CapabilityResolver { get; } = resolver ?? new();
 
     private async Task EnsureModelResponseAsync(HttpClient client, HttpResponseMessage response, string model, CancellationToken token)
     {
@@ -273,6 +273,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         try { configuration = await ProviderHttp.RequireEnabledAsync(configurations, Id, DefaultEndpoint, cancellationToken).ConfigureAwait(false); }
         catch (InvalidOperationException) { return []; }
         using var client = await CreateClientAsync(configuration, cancellationToken).ConfigureAwait(false);
+        var choices = await CapabilityResolver.ReadPreferencesAsync(cancellationToken).ConfigureAwait(false);
         // Some compatible providers offer chat completions with no listing API.
         // An explicitly supplied ID remains the wire identity. The title is presentation only.
         if (!IsLocal && configuration.Metadata.TryGetValue("specifiedModel", out var specified) &&
@@ -281,7 +282,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
             var title = configuration.Metadata.TryGetValue("specifiedTitle", out var label) &&
                 !string.IsNullOrWhiteSpace(label) ? label : specified;
             var reported = await ReadConfiguredModelAsync(client, configuration, specified, cancellationToken).ConfigureAwait(false);
-            var descriptor = await ResolveReportAsync(client, configuration, specified, reported, true, cancellationToken)
+            var descriptor = await ResolveReportAsync(client, configuration, specified, reported, true, choices, cancellationToken)
                 .ConfigureAwait(false);
             var capacity = descriptor.ReportedContextWindow;
             // The Add model form supplies an initial budget, not a provider capability.
@@ -295,7 +296,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         var result = new List<ProviderModelDescriptor>();
         foreach (var (name, report) in ReadModelReports(document.RootElement))
         {
-            var descriptor = await ResolveReportAsync(client, configuration, name, report, false, cancellationToken)
+            var descriptor = await ResolveReportAsync(client, configuration, name, report, false, choices, cancellationToken)
                 .ConfigureAwait(false);
             result.Add(new ProviderModelDescriptor(Id, false, descriptor, descriptor.ReportedContextWindow, name));
         }
@@ -724,7 +725,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
     protected readonly record struct ModelReport(int? Capacity, bool? Tools, bool? Vision);
 
     private Task<ModelDescriptor> ResolveReportAsync(HttpClient client, ProviderConfiguration row, string model,
-        ModelReport report, bool configured, CancellationToken token)
+        ModelReport report, bool configured,
+        IReadOnlyDictionary<string, ModelCapabilityPreference> choices, CancellationToken token)
     {
         if (!configured && model.Contains("embed", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(new ModelDescriptor(model, 0, DisplayName, "", "",
@@ -740,7 +742,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         return CapabilityResolver.ResolveAsync(Id, client.BaseAddress!.AbsoluteUri, descriptor,
             new(report.Capacity, report.Tools, report.Vision), IsLocal,
             probe ? ct => CapabilityResolver.ProbeAsync(client, Id, model, ct) : null,
-            token, ProviderConfigurationStore.HasToolCheck(row, model));
+            token, ProviderConfigurationStore.HasToolCheck(row, model), choices);
     }
 
     private static Dictionary<string, ModelReport> ReadModelReports(JsonElement root, string? exactId = null)
@@ -836,8 +838,8 @@ public sealed class OpenAiModelProvider(
     IHttpClientFactory clients,
     IProviderConfigurationStore configurations,
     IProviderSecretStore secrets,
-    ProviderUsageCaptureBuffer usageCapture)
-    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture)
+    ProviderUsageCaptureBuffer usageCapture, DulcheCapabilityResolver? resolver = null)
+    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture, resolver)
 {
     /// <summary>
     /// Gets or updates id, the bindable or domain state represented by this property.
@@ -864,8 +866,8 @@ public sealed class OpenRouterModelProvider(
     IHttpClientFactory clients,
     IProviderConfigurationStore configurations,
     IProviderSecretStore secrets,
-    ProviderUsageCaptureBuffer usageCapture)
-    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture)
+    ProviderUsageCaptureBuffer usageCapture, DulcheCapabilityResolver? resolver = null)
+    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture, resolver)
 {
     /// <summary>
     /// Gets or updates id, the bindable or domain state represented by this property.
@@ -896,8 +898,8 @@ public sealed class CustomOpenAiCompatibleModelProvider(
     IHttpClientFactory clients,
     IProviderConfigurationStore configurations,
     IProviderSecretStore secrets,
-    ProviderUsageCaptureBuffer usageCapture)
-    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture)
+    ProviderUsageCaptureBuffer usageCapture, DulcheCapabilityResolver? resolver = null)
+    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture, resolver)
 {
     /// <summary>
     /// Gets or updates id, the bindable or domain state represented by this property.

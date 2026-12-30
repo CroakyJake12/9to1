@@ -10,10 +10,27 @@ using static Haven.Core.ModelEvidenceSource;
 
 namespace Haven.Infrastructure;
 
+/// <summary>One read per catalogue, scoped to the current Home actor. The
+/// adapter receives preferences, never the original profile or credentials.</summary>
+public interface IDulcheCapabilityPreferences
+{
+    Task<IReadOnlyDictionary<string, ModelCapabilityPreference>> ReadAsync(CancellationToken token);
+}
+
 /// <summary>Resolve facts for an exact route. Never copy one model's report to a
 /// sibling, or treat successful schema admission as a completed tool invocation.</summary>
-public sealed class DulcheCapabilityResolver
+public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? preferences = null)
 {
+    private static readonly IReadOnlyDictionary<string, ModelCapabilityPreference> Automatic =
+        new Dictionary<string, ModelCapabilityPreference>(StringComparer.Ordinal);
+
+    public Task<IReadOnlyDictionary<string, ModelCapabilityPreference>> ReadPreferencesAsync(CancellationToken token) =>
+        preferences?.ReadAsync(token) ?? Task.FromResult(Automatic);
+
+    private static string RouteKey(string provider, string endpoint, string model) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(new[] { provider, endpoint.TrimEnd('/'), model })));
+
     public sealed record Report(int? Context = null, bool? Tools = null, bool? Vision = null,
         int? Loaded = null, int? Trained = null);
     private sealed class Reading
@@ -53,9 +70,15 @@ public sealed class DulcheCapabilityResolver
         _cache.GetOrAdd((provider, endpoint.TrimEnd('/'), model), _ => new Reading());
 
     public async Task<ModelDescriptor> ResolveAsync(string provider, string endpoint, ModelDescriptor input, Report report,
-        bool local, Func<CancellationToken, Task<bool?>>? probe, CancellationToken token, bool verifiedTools = false)
+        bool local, Func<CancellationToken, Task<bool?>>? probe, CancellationToken token, bool verifiedTools = false,
+        IReadOnlyDictionary<string, ModelCapabilityPreference>? choices = null,
+        bool? estimatedTools = null, bool? estimatedVision = null)
     {
         token.ThrowIfCancellationRequested();
+        var route = RouteKey(provider, endpoint, input.Name);
+        var choice = (choices ?? await ReadPreferencesAsync(token).ConfigureAwait(false)).GetValueOrDefault(route);
+        if (choice is not null && (!choice.IsValid() || choice.Route != route))
+            throw new InvalidDataException("The saved capabilities belong to a different route.");
         var reading = For(provider, endpoint, input.Name);
         var source = local ? Runtime : Provider;
         var known = Baseline(input.Name);
@@ -71,7 +94,7 @@ public sealed class DulcheCapabilityResolver
             toolSource = Probed;
         }
         bool? accepted = null;
-        if (tools is null && probe is not null && !RuntimeSafetyState.IsSafeMode)
+        if (tools is null && probe is not null && choice?.Tools != false && !RuntimeSafetyState.IsSafeMode)
         {
             await reading.Gate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -95,8 +118,10 @@ public sealed class DulcheCapabilityResolver
         }
         if (!local)
         {
-            if (tools is null && known.Tools.HasValue) { tools = known.Tools; toolSource = Estimated; }
-            if (vision is null && known.Vision.HasValue) { vision = known.Vision; visionSource = Estimated; }
+            if (tools is null && (known.Tools ?? estimatedTools) is { } toolHint)
+            { tools = toolHint; toolSource = Estimated; }
+            if (vision is null && (known.Vision ?? estimatedVision) is { } visionHint)
+            { vision = visionHint; visionSource = Estimated; }
         }
         if (context is null)
         {
@@ -113,6 +138,16 @@ public sealed class DulcheCapabilityResolver
                 contextSource = Probed;
             }
         }
+        var detectedTools = tools;
+        var detectedVision = vision;
+        var reportedToolSource = toolSource;
+        var reportedVisionSource = visionSource;
+        // An explicit negative from the adapter or probe wins over a stale
+        // positive override. Unknown local engines still need runtime evidence.
+        if (choice?.Tools is { } toolChoice && (!toolChoice || tools == true || tools is null && !local))
+        { tools = toolChoice; toolSource = UserOverride; }
+        if (choice?.Vision is { } visionChoice && (!visionChoice || vision == true || vision is null && !local))
+        { vision = visionChoice; visionSource = UserOverride; }
         var caps = new HashSet<ToolCapability>(input.Capabilities);
         if (tools == true) caps.Add(ToolCapability.Tools); else caps.Remove(ToolCapability.Tools);
         if (vision == true) caps.Add(ToolCapability.Vision); else caps.Remove(ToolCapability.Vision);
@@ -120,6 +155,10 @@ public sealed class DulcheCapabilityResolver
         {
             Capabilities = caps, ReportedContextWindow = context,
             Evidence = new(contextSource, toolSource, visionSource, report.Loaded, report.Trained, accepted)
+            {
+                Route = route, DetectedTools = detectedTools, DetectedVision = detectedVision,
+                DetectedToolSource = reportedToolSource, DetectedVisionSource = reportedVisionSource
+            }
         };
     }
 

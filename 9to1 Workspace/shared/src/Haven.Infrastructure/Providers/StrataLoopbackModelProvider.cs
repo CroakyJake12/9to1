@@ -30,8 +30,8 @@ internal sealed class StrataRequestLengthHandler : DelegatingHandler
 /// server, weights or private-context authority. Passive discovery never loads a model.</summary>
 public sealed class StrataLoopbackModelProvider(
     IHttpClientFactory clients, IProviderConfigurationStore configurations,
-    IProviderSecretStore secrets, ProviderUsageCaptureBuffer usageCapture)
-    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture)
+    IProviderSecretStore secrets, ProviderUsageCaptureBuffer usageCapture, DulcheCapabilityResolver? resolver = null)
+    : OpenAiCompatibleModelProviderBase(clients, configurations, secrets, usageCapture, resolver)
 {
     public const string ProviderId = "strata-local";
     public const string DefaultUrl = "http://127.0.0.1:8081/v1/";
@@ -125,6 +125,7 @@ public sealed class StrataLoopbackModelProvider(
         }
         var primaryUnambiguous = !ambiguous.Contains(status.Model) &&
             status.Models.Count(name => name.Equals(status.Model, StringComparison.OrdinalIgnoreCase)) == 1;
+        var choices = await CapabilityResolver.ReadPreferencesAsync(cancellationToken).ConfigureAwait(false);
         var models = new List<ProviderModelDescriptor>();
         foreach (var item in data.EnumerateArray())
         {
@@ -149,7 +150,7 @@ public sealed class StrataLoopbackModelProvider(
             var descriptor = await CapabilityResolver.ResolveAsync(Id, client.BaseAddress!.AbsoluteUri,
                 new(id, 0, "Strata", "", "", caps, DateTimeOffset.UtcNow), facts, true,
                 primary && status.InFlight == 0 ? ct => CapabilityResolver.ProbeAsync(client, Id, id, ct) : null,
-                cancellationToken, proven).ConfigureAwait(false);
+                cancellationToken, proven, choices).ConfigureAwait(false);
             models.Add(new(Id, true, descriptor, descriptor.ReportedContextWindow, id));
         }
         return models;

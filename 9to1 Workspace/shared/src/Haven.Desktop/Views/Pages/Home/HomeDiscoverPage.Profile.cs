@@ -45,6 +45,18 @@ public sealed partial class HomeDiscoverPage
     private string _profileModelNickname = string.Empty;
     private string _profileUserNickname = string.Empty;
     private bool _profileShowInPicker = true;
+    private bool? _profileTools, _profileVision;
+    private bool HasCapabilityRoute => _profileModel?.Evidence?.Route is { Length: 64 };
+    private bool CanRequestCapability(bool? detected) => detected == true ||
+        detected is null && _profileModel?.Locality == HomeDiscoverLocality.Cloud;
+
+    private global::Haven.Core.ModelCapabilityPreference? CapabilityDraft()
+    {
+        if (_profileModel?.Evidence?.Route is not { Length: 64 } key)
+            return _profileRecord?.CapabilityPreference;
+        if (!_profileTools.HasValue && !_profileVision.HasValue) return null;
+        return new(key, _profileTools, _profileVision);
+    }
     private bool _profileRoleSettingsOpen;
     private string _profilePage = "general";
     private bool _profileContextEditing;
@@ -150,6 +162,12 @@ public sealed partial class HomeDiscoverPage
             => IsProfileView && !_profileBusy,
         "models.profile-role-settings" => IsProfileView && ProfileModelCurrent && !_profileBusy,
         "models.profile-show-in-picker" => ProfileSaveAvailable,
+        "models.profile-tools-on" => ProfileSaveAvailable && HasCapabilityRoute &&
+            CanRequestCapability(_profileModel?.Evidence?.DetectedTools),
+        "models.profile-vision-on" => ProfileSaveAvailable && HasCapabilityRoute &&
+            CanRequestCapability(_profileModel?.Evidence?.DetectedVision),
+        "models.profile-tools-auto" or "models.profile-tools-off" or "models.profile-vision-auto" or
+            "models.profile-vision-off" => ProfileSaveAvailable && HasCapabilityRoute,
         "models.profile-save" => ProfileSaveAvailable && EvaluateProfile().Succeeded &&
             EvaluateProfileNicknames().Succeeded,
         "models.profile-apply" => IsProfileView && ProfileModelCurrent && !_profileBusy &&
@@ -295,6 +313,16 @@ public sealed partial class HomeDiscoverPage
                     break;
                 case "models.profile-role-settings":
                     _profileRoleSettingsOpen = !_profileRoleSettingsOpen;
+                    RefreshModelProfile();
+                    break;
+                case "models.profile-tools-auto" or "models.profile-tools-on" or "models.profile-tools-off":
+                case "models.profile-vision-auto" or "models.profile-vision-on" or "models.profile-vision-off":
+                    if (ModelProfileActionAvailable(command) != true) break;
+                    bool? choice = command.EndsWith("-auto", StringComparison.Ordinal) ? null :
+                        command.EndsWith("-on", StringComparison.Ordinal);
+                    if (command.StartsWith("models.profile-tools-", StringComparison.Ordinal)) _profileTools = choice;
+                    else _profileVision = choice;
+                    _profileStatus = "Choose Save profile to apply these preferences for this connection.";
                     RefreshModelProfile();
                     break;
                 case "models.profile-show-in-picker":
@@ -566,6 +594,7 @@ public sealed partial class HomeDiscoverPage
         _profileModelNickname = string.Empty;
         _profileUserNickname = string.Empty;
         _profileShowInPicker = true;
+        _profileTools = _profileVision = null;
         _profileStatus = null;
         _profileContextStatus = null;
         _profileMesh = null;
@@ -949,6 +978,10 @@ public sealed partial class HomeDiscoverPage
         _profileModelNickname = _profileRecord?.ModelNickname ?? string.Empty;
         _profileUserNickname = _profileRecord?.UserNickname ?? string.Empty;
         _profileShowInPicker = _profileRecord?.ShowInPicker ?? true;
+        var choice = _profileRecord?.CapabilityPreference;
+        if (choice?.Route != model.Evidence?.Route) choice = null;
+        _profileTools = choice?.Tools;
+        _profileVision = choice?.Vision;
         _profileContextEditing = false;
         _profileStatus = null;
     }
@@ -1673,7 +1706,8 @@ public sealed partial class HomeDiscoverPage
             var record = new HomeModelProfileRecord(stableKey, profileId, modelKey,
                 validation.DisplayName!, validation.Description ?? string.Empty,
                 validation.RoleDescription ?? string.Empty, _profileShowInPicker, expected + 1,
-                nicknames.ModelNickname, nicknames.UserNickname);
+                nicknames.ModelNickname, nicknames.UserNickname)
+                { CapabilityPreference = CapabilityDraft() };
             var saved = await AwaitDiscoverSourceAsync(
                 _modelProfiles!.SaveAsync(record, expected, token));
             if (!_active) return;
@@ -1684,7 +1718,7 @@ public sealed partial class HomeDiscoverPage
             }
             _profileRecord = saved;
             ApplyProfileDraft(model);
-            _profileStatus = "Profile saved.";
+            _profileStatus = "Profile saved. Refresh the catalogue to see the updated model capabilities.";
             await ReadSavedProfilesAsync(++_savedProfilesEpoch, token);
         }
         catch (OperationCanceledException) { throw; }
@@ -1961,11 +1995,32 @@ public sealed partial class HomeDiscoverPage
         _bindings.Set("profile.contextAutoAccent", _profileContextMode == HomeModelContextPolicyMode.Auto ? "Secondary" : "None");
         _bindings.Set("profile.contextManualAccent", _profileContextMode == HomeModelContextPolicyMode.Manual ? "Secondary" : "None");
         var evidence = model?.Evidence;
+        _bindings.Set("profile.canChooseCapabilities", HasCapabilityRoute);
+        _bindings.Set("profile.canRequestTools", CanRequestCapability(evidence?.DetectedTools));
+        _bindings.Set("profile.canRequestVision", CanRequestCapability(evidence?.DetectedVision));
+        void PublishChoice(string name, bool? choice)
+        {
+            _bindings.Set($"profile.{name}.auto", !choice.HasValue);
+            _bindings.Set($"profile.{name}.on", choice == true);
+            _bindings.Set($"profile.{name}.off", choice == false);
+        }
+        PublishChoice("tools", _profileTools);
+        PublishChoice("vision", _profileVision);
         var defaultSource = model?.Locality == HomeDiscoverLocality.Local
             ? EvidenceSource.Runtime : EvidenceSource.Provider;
         string Capability(string label, string key, EvidenceSource? source)
         {
             var supported = model?.Capabilities?.Contains(key) == true;
+            if (HasCapabilityRoute && evidence is not null && key is "Tools" or "Vision")
+            {
+                var preset = key == "Tools" ? _profileTools : _profileVision;
+                var raw = key == "Tools" ? evidence.DetectedTools : evidence.DetectedVision;
+                source = key == "Tools" ? evidence.DetectedToolSource : evidence.DetectedVisionSource;
+                if (preset == false) return $"{label} · Off (User Override)";
+                if (preset == true) return CanRequestCapability(raw) ?
+                    $"{label} · On (User Override)" : $"{label} · Override unavailable ({CapabilityFacts.Label(source.Value)})";
+                supported = raw == true;
+            }
             var origin = source ?? (supported ? defaultSource : EvidenceSource.Unknown);
             var availability = origin == EvidenceSource.Unknown ? "Unknown" :
                 supported ? key == "Tools" && evidence?.ToolFormatAccepted == true ? "Schema accepted" : "Supported" : "Unavailable";

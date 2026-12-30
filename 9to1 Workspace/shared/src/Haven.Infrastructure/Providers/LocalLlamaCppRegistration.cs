@@ -62,7 +62,7 @@ public static class LocalLlamaCppRegistration
             return new LlamaCppModelProvider(
                 state.Endpoint,
                 provider.GetRequiredService<IProviderConfigurationStore>(),
-                state);
+                state, provider.GetService<DulcheCapabilityResolver>());
         });
         services.AddSingleton<IModelProvider>(provider => provider.GetRequiredService<LlamaCppModelProvider>());
         services.AddSingleton<ILocalModelEndpointObservationSource>(provider => provider.GetRequiredService<LlamaCppModelProvider>());

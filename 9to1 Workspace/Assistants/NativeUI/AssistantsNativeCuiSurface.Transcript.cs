@@ -34,6 +34,7 @@ public sealed partial class AssistantsNativeCuiSurface
         var attachments = data?.Attachments.Where(file => file.ConversationId == conversation &&
             file.MessageId.HasValue && (file.BranchId is null || file.BranchId == _displayedBranch))
             .ToLookup(file => file.MessageId!.Value);
+        var inputs = rows.Where(row => row.IsUser).Select(row => row.Id).ToHashSet();
         var messages = new List<ChatTranscriptMessage>(rows.Count);
         foreach (var row in rows)
         {
@@ -49,7 +50,8 @@ public sealed partial class AssistantsNativeCuiSurface
                 StageIcon: isLiveAssistant ? progress.Symbol : null,
                 StageText: isLiveAssistant ? progress.Current : null, Rate: progress.Rate,
                 Attachments: attachments?[row.Id].Select(file => new ChatTranscriptAttachment(file.Id, file.OriginalName)).ToArray() ?? [],
-                Citations: [], ToolActivities: [], HasGeneratedContent: false,
+                Citations: [], ToolActivities: row.Tools.Select(ChatTranscriptToolActivity.From).ToArray(),
+                HasGeneratedContent: false,
                 ShowCopy: false, CanCopy: false, ShowEdit: false, CanEdit: false,
                 ShowReadAloud: false, CanReadAloud: false, ReadAloudTooltip: null,
                 ShowRegenerate: false, CanRegenerate: false, ShowBranch: original, CanBranch: original && canBranch,
@@ -58,6 +60,11 @@ public sealed partial class AssistantsNativeCuiSurface
             {
                 OriginalRow = row,
                 ActivityStatus = row.Activity,
+                Usage = row.IsUser ? null : progress.Usage,
+                SteeringNote = row.IsUser ? null : progress.SteeringNote,
+                AssistantUpdates = !row.IsUser && conversation is { } owner &&
+                    (row.Updates ?? progress.Updates) is { } batch && inputs.Contains(batch.UserMessageId)
+                    ? batch.Display(owner, _displayedBranch, row.Id, row.Content) : null,
                 ScopeKey = scope,
                 ProgressSteps = !row.IsUser ? ChatTranscriptProgressStep.From(progress, canExpand: scope is not null) : [],
                 ActiveStage = isLiveAssistant ? progress.ActiveStage : null

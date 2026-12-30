@@ -19,7 +19,8 @@ namespace Haven.Infrastructure;
 /// <summary>
 /// Represents ollama client and keeps its related state and behavior together.
 /// </summary>
-public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuffer usageCapture) : IOllamaClient
+public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCaptureBuffer usageCapture,
+    DulcheCapabilityResolver? resolver = null) : IOllamaClient
 {
     /// <summary>
     /// Stores json options locally so this component can preserve the dependency, cache, or state between member calls.

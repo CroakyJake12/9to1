@@ -12,6 +12,7 @@ public sealed partial class DulcheLocalClient
 {
     private readonly HttpClient _http;
     private readonly bool _useInstalledService;
+    internal string SocketIdentity { get; }
     private readonly Guid _session = Guid.NewGuid();
     private readonly SemaphoreSlim _connection = new(1);
     private readonly SemaphoreSlim _policyWrites = new(1);
@@ -67,6 +68,10 @@ public sealed partial class DulcheLocalClient
     {
         _preferences = preferences;
         _useInstalledService = socketPath is null && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DULCHE_SOCKET"));
+        var configured = socketPath ?? Environment.GetEnvironmentVariable("DULCHE_SOCKET");
+        var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        SocketIdentity = !string.IsNullOrWhiteSpace(configured) ? configured :
+            !string.IsNullOrWhiteSpace(runtime) ? Path.Combine(runtime, "9to1-dulche", "api.sock") : string.Empty;
         var handler = new SocketsHttpHandler
         {
             UseProxy = false,
@@ -76,14 +81,7 @@ public sealed partial class DulcheLocalClient
             {
                 if (!OperatingSystem.IsLinux())
                     throw new PlatformNotSupportedException("Dulche requires its local Linux service.");
-                var path = socketPath ?? Environment.GetEnvironmentVariable("DULCHE_SOCKET");
-                if (string.IsNullOrWhiteSpace(path))
-                {
-                    var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-                    if (string.IsNullOrWhiteSpace(runtime))
-                        throw new IOException("The user runtime directory is unavailable.");
-                    path = Path.Combine(runtime, "9to1-dulche", "api.sock");
-                }
+                var path = SocketIdentity;
                 if (!Path.IsPathFullyQualified(path))
                     throw new IOException("Dulche requires an absolute Unix socket path.");
                 var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
@@ -101,6 +99,9 @@ public sealed partial class DulcheLocalClient
     internal DulcheLocalClient(UserPreferencesService preferences, HttpMessageHandler handler)
     {
         _preferences = preferences;
+        // An externally supplied handler has no verified socket identity.
+        // It must never inherit the installed daemon's profile overrides.
+        SocketIdentity = $"dulche://session/{_session:N}";
         _http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/"), Timeout = Timeout.InfiniteTimeSpan };
     }
 

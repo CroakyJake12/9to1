@@ -22,8 +22,9 @@ public sealed class GeminiModelProvider(
     IHttpClientFactory httpClients,
     IProviderConfigurationStore configurations,
     IProviderSecretStore secrets,
-    ProviderUsageCaptureBuffer usageCapture) : IModelProvider
+    ProviderUsageCaptureBuffer usageCapture, DulcheCapabilityResolver? resolver = null) : IModelProvider
 {
+    private readonly DulcheCapabilityResolver _capabilities = resolver ?? new();
     /// <summary>
     /// Stores default endpoint locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
@@ -96,6 +97,7 @@ public sealed class GeminiModelProvider(
         if (!document.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
             return [];
 
+        var choices = await _capabilities.ReadPreferencesAsync(cancellationToken).ConfigureAwait(false);
         var result = new List<ProviderModelDescriptor>();
         foreach (var item in models.EnumerateArray())
         {
@@ -109,15 +111,15 @@ public sealed class GeminiModelProvider(
                 && methodsElement.EnumerateArray().Any(value => string.Equals(value.GetString(), "generateContent", StringComparison.OrdinalIgnoreCase));
             if (!supportsGenerateContent) continue;
             var displayName = item.TryGetProperty("displayName", out var displayElement) ? displayElement.GetString() : modelName;
-            int? contextWindow = item.TryGetProperty("inputTokenLimit", out var contextElement) && contextElement.TryGetInt32(out var contextValue)
-                ? contextValue
-                : null;
-            result.Add(new ProviderModelDescriptor(
-                Id,
-                false,
-                new ModelDescriptor(modelName, 0, "Google Gemini", string.Empty, string.Empty, InferCapabilities(modelName), DateTimeOffset.UtcNow),
-                contextWindow,
-                displayName));
+            var contextWindow = item.TryGetProperty("inputTokenLimit", out var contextElement)
+                ? DulcheCapabilityResolver.Positive(contextElement) : null;
+            var hints = InferCapabilities(modelName);
+            var descriptor = await _capabilities.ResolveAsync(Id, client.BaseAddress!.AbsoluteUri,
+                new(modelName, 0, "Google Gemini", "", "", hints, DateTimeOffset.UtcNow),
+                new(contextWindow), false, null, cancellationToken, choices: choices,
+                estimatedTools: hints.Contains(ToolCapability.Tools) ? true : null,
+                estimatedVision: hints.Contains(ToolCapability.Vision) ? true : null).ConfigureAwait(false);
+            result.Add(new(Id, false, descriptor, descriptor.ReportedContextWindow, displayName));
         }
         return result;
     }

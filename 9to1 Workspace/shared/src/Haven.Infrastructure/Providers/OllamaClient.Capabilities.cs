@@ -7,7 +7,7 @@ namespace Haven.Infrastructure;
 
 public sealed partial class OllamaClient
 {
-    private readonly DulcheCapabilityResolver _capabilities = new();
+    private readonly DulcheCapabilityResolver _capabilities = resolver ?? new();
     private readonly ConcurrentDictionary<string,
         (DateTimeOffset Modified, DateTimeOffset Until, DulcheCapabilityResolver.Report Report)> _details = new(StringComparer.Ordinal);
 
@@ -24,6 +24,7 @@ public sealed partial class OllamaClient
                     key.ValueKind == JsonValueKind.String && key.GetString() is { Length: > 0 } name &&
                     item.TryGetProperty("context_length", out var length) && DulcheCapabilityResolver.Positive(length) is { } ctx)
                     loaded[name] = ctx;
+        var choices = await _capabilities.ReadPreferencesAsync(token).ConfigureAwait(false);
         var result = new ModelDescriptor[models.Count];
         await Parallel.ForEachAsync(Enumerable.Range(0, models.Count), new ParallelOptions
             { MaxDegreeOfParallelism = 3, CancellationToken = token }, async (index, ct) =>
@@ -45,7 +46,7 @@ public sealed partial class OllamaClient
             result[index] = await _capabilities.ResolveAsync("ollama", httpClient.BaseAddress!.AbsoluteUri, descriptor,
                 reported, true, reported.Loaded.HasValue
                     ? probe => _capabilities.ProbeAsync(httpClient, "ollama", name, probe, "v1/chat/completions")
-                    : null, ct).ConfigureAwait(false);
+                    : null, ct, choices: choices).ConfigureAwait(false);
         }).ConfigureAwait(false);
         return result;
     }

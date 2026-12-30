@@ -12,10 +12,11 @@ using HavenOS.Apps.Dev.Autonomous;
 namespace Haven.Desktop.Services;
 
 /// <summary>Catalogue and inference through the same supervised device-local Dulche owner.</summary>
-internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client) : IDulcheQuestionTransport
+internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client,
+    DulcheCapabilityResolver? resolver = null) : IDulcheQuestionTransport
 {
     internal const string ProviderId = "dulche-local";
-    private readonly DulcheCapabilityResolver _resolver = new();
+    private readonly DulcheCapabilityResolver _resolver = resolver ?? new();
     private static readonly IReadOnlySet<ToolCapability> TextCapabilities =
         new[] { ToolCapability.Text, ToolCapability.Streaming }.ToFrozenSet();
 
@@ -37,6 +38,7 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             .GroupBy(model => model.Id, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() == 1)
             .Select(group => group.Single());
+        var choices = await _resolver.ReadPreferencesAsync(cancellationToken).ConfigureAwait(false);
         var result = new List<ProviderModelDescriptor>();
         foreach (var model in eligible)
         {
@@ -52,8 +54,8 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
                 declared ? caps.Contains(ToolCapability.Tools) : runtime.Tools,
                 declared ? caps.Contains(ToolCapability.Vision) : runtime.Vision,
                 model.IsLoaded ? runtime.Loaded ?? context : null);
-            var descriptor = await _resolver.ResolveAsync(Id, "dulche://local",
-                new(model.Id, 0, DisplayName, "", "", caps, DateTimeOffset.UnixEpoch), report, true, null, cancellationToken)
+            var descriptor = await _resolver.ResolveAsync(Id, client.SocketIdentity,
+                new(model.Id, 0, DisplayName, "", "", caps, DateTimeOffset.UnixEpoch), report, true, null, cancellationToken, choices: choices)
                 .ConfigureAwait(false);
             result.Add(new(Id, IsLocal, descriptor, descriptor.ReportedContextWindow, model.Name));
         }

@@ -452,6 +452,21 @@
                 <Input id="profile-description" Type="Text" Text="{Binding profile.description}" PlaceholderText="Optional description" AccessibleName="Profile description" />
               </Container>
               <Text id="profile-capability-evidence" Text="{Binding profile.capabilityEvidence}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding profile.canChooseCapabilities, fallback=false}">
+                <Container Type="Wrap" CellGap="6">
+                  <Text Text="Tool calling" FontSize="13" FontWeight="600" Width="116" VerticalAlignment="Center" />
+                  <Button id="profile-tools-auto" Action="models.profile-tools-auto" Content="Auto" AccessibleName="Tool calling · Auto" Selected="{Binding profile.tools.auto}" SelectionRole="Navigation" MinHeight="34" Padding="13 6" CornerRadius="12" />
+                  <Button id="profile-tools-on" Action="models.profile-tools-on" Content="On" AccessibleName="Tool calling · On" Selected="{Binding profile.tools.on}" SelectionRole="Navigation" IsEnabled="{Binding profile.canRequestTools, fallback=false}" MinHeight="34" Padding="13 6" CornerRadius="12" />
+                  <Button id="profile-tools-off" Action="models.profile-tools-off" Content="Off" AccessibleName="Tool calling · Off" Selected="{Binding profile.tools.off}" SelectionRole="Navigation" MinHeight="34" Padding="13 6" CornerRadius="12" />
+                </Container>
+                <Container Type="Wrap" CellGap="6">
+                  <Text Text="Image input" FontSize="13" FontWeight="600" Width="116" VerticalAlignment="Center" />
+                  <Button id="profile-vision-auto" Action="models.profile-vision-auto" Content="Auto" AccessibleName="Image input · Auto" Selected="{Binding profile.vision.auto}" SelectionRole="Navigation" MinHeight="34" Padding="13 6" CornerRadius="12" />
+                  <Button id="profile-vision-on" Action="models.profile-vision-on" Content="On" AccessibleName="Image input · On" Selected="{Binding profile.vision.on}" SelectionRole="Navigation" IsEnabled="{Binding profile.canRequestVision, fallback=false}" MinHeight="34" Padding="13 6" CornerRadius="12" />
+                  <Button id="profile-vision-off" Action="models.profile-vision-off" Content="Off" AccessibleName="Image input · Off" Selected="{Binding profile.vision.off}" SelectionRole="Navigation" MinHeight="34" Padding="13 6" CornerRadius="12" />
+                </Container>
+                <Text Text="Auto follows the reported capabilities. An override applies to this model and connection only. Permissions still apply." FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
               <Container Type="Wrap" CellGap="8" IsVisible="{Binding profile.canCheckTools, fallback=false}">
                 <Button id="profile-check-tools" Action="CheckProfileTools" Content="Check tool calling" MinHeight="34" CornerRadius="17" Padding="13 6" />
                 <Text Text="Sends one short test to this model. Provider charges may apply. No chat content is shared." FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />

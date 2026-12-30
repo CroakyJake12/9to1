@@ -65,14 +65,15 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     private int? _context;
     private GgufRuntimeMetadata? _fileMetadata;
     private ModelCapabilityEvidence? _evidence;
-    private readonly DulcheCapabilityResolver _resolver = new();
+    private readonly DulcheCapabilityResolver _resolver;
     private Task? _close;
     private bool _closing;
     private Exception? _capacityRefusal;
 
     public LlamaCppModelProvider(LlamaCppLocalEndpointOptions options, IProviderConfigurationStore configurations,
-        LlamaCppPreviewBootstrapState? verifiedPreviewState = null)
+        LlamaCppPreviewBootstrapState? verifiedPreviewState = null, DulcheCapabilityResolver? resolver = null)
     {
+        _resolver = resolver ?? new();
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
         _verifiedPreviewState = verifiedPreviewState;

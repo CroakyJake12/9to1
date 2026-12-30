@@ -6,11 +6,25 @@ public sealed record ModelProviderIdentity(string ProviderId, string ModelId, bo
 
 public enum ModelEvidenceSource { Unknown, Runtime, Probed, Provider, Estimated, UserOverride }
 
+/// <summary>One exact route in a local model profile. Null means automatic.
+/// A user capability preference is never a tool permission or a model grant.</summary>
+public sealed record ModelCapabilityPreference(string Route, bool? Tools, bool? Vision)
+{
+    public bool IsValid() => Route is { Length: 64 } && Route.All(char.IsAsciiHexDigit) &&
+        (Tools.HasValue || Vision.HasValue);
+}
+
 /// <summary>Source tags describe a capability observation, not a tool or device permission.</summary>
 public sealed record ModelCapabilityEvidence(
     ModelEvidenceSource Context, ModelEvidenceSource Tools, ModelEvidenceSource Vision,
     int? LoadedContext = null, int? TrainedContext = null, bool? ToolFormatAccepted = null)
 {
+    public string? Route { get; init; }
+    public bool? DetectedTools { get; init; }
+    public bool? DetectedVision { get; init; }
+    public ModelEvidenceSource DetectedToolSource { get; init; }
+    public ModelEvidenceSource DetectedVisionSource { get; init; }
+
     public static string Label(ModelEvidenceSource source) => source switch
     {
         ModelEvidenceSource.UserOverride => "User Override",

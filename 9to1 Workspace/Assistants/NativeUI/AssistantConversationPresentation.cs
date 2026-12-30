@@ -10,6 +10,8 @@ public sealed record AssistantMessagePresentation(Guid Id, string RoleLabel, str
 {
     public bool IsUser { get; init; }
     public ChatResponseProgress Progress { get; init; }
+    public IReadOnlyList<ToolActivity> Tools { get; init; } = [];
+    public ChatAssistantUpdates? Updates { get; init; }
     public bool HasThinking => Thinking.Length != 0;
     public bool HasActivity => Activity.Length != 0;
 }
@@ -103,8 +105,14 @@ public sealed partial class AssistantConversationPresentation
             // Reasoning deltas are signals. Only the producer's public stage
             // and duration are display data.
             ChatStreamEventKind.ThinkingDelta => current with { Progress = new(null, "🧠", "Thinking") { ActiveStage = ChatExecutionStage.Thinking } },
-            ChatStreamEventKind.ToolActivity when observed.ToolActivity is { } activity => current with
-            { Activity = $"{activity.Title}: {activity.Detail}" },
+            ChatStreamEventKind.ToolActivity when observed.ToolActivity is { } activity && !current.IsUser => current with
+            {
+                Activity = string.Empty,
+                Tools = ChatTranscriptMetadata.MergeToolActivity(current.Tools, activity)
+            },
+            ChatStreamEventKind.AssistantUpdate when observed.Updates is { } note && !current.IsUser &&
+                note.MessageId == id && note.OperationId == observed.ProgressOperation &&
+                current.Progress.LiveOperation == note.OperationId => current with { Updates = note },
             ChatStreamEventKind.PermissionRequired => current with { Activity = "Waiting for an authorized approval." },
             _ => null
         };
@@ -129,6 +137,7 @@ public sealed partial class AssistantConversationPresentation
         message.Role == MessageRole.User ? "You" : message.AgentName ?? message.Role.ToString(), message.Content)
         {
             IsUser = message.Role == MessageRole.User,
+            Tools = ChatTranscriptMetadata.ReadToolActivities(message),
             Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
         };
 

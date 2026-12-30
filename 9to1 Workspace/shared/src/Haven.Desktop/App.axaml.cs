@@ -83,6 +83,7 @@ public sealed partial class App : Avalonia.Application
         collection.AddHavenOriginalTaskExecutionServices();
         collection.AddSingleton<UserPreferencesService>();
         collection.AddSingleton<DulcheLocalClient>();
+        collection.AddSingleton<Haven.Infrastructure.IDulcheCapabilityPreferences, Services.DesktopCapabilityPreferences>();
         collection.AddSingleton<DulcheMediaPackages>();
         collection.AddSingleton<DulcheSdxs>();
         collection.AddSingleton<DulcheKokoro>();

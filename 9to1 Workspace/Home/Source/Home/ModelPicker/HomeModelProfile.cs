@@ -33,7 +33,11 @@ public sealed record HomeModelProfileRecord(
     bool ShowInPicker,
     long Revision,
     string ModelNickname = "",
-    string UserNickname = "");
+    string UserNickname = "")
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public global::Haven.Core.ModelCapabilityPreference? CapabilityPreference { get; init; }
+}
 
 public sealed record HomeModelProfileValidation(
     bool Succeeded,
@@ -252,7 +256,7 @@ public sealed class HomeModelProfileRepository(IHomeCoreStateStore store) : IHom
         ArgumentNullException.ThrowIfNull(record);
         var validation = HomeModelProfileEditor.Validate(record.DisplayName, record.Description, record.RoleDescription);
         var nicknames = HomeModelNicknameEditor.Validate(record.ModelNickname, record.UserNickname);
-        if (!validation.Succeeded || !nicknames.Succeeded) return null;
+        if (!validation.Succeeded || !nicknames.Succeeded || record.CapabilityPreference?.IsValid() == false) return null;
         if (string.IsNullOrWhiteSpace(record.StableKey) || string.IsNullOrWhiteSpace(record.ProfileId)
             || string.IsNullOrWhiteSpace(record.ModelStableKey) || record.Revision != expectedRevision + 1
             || !string.Equals(record.StableKey, ProfileKey(record.ProfileId, record.ModelStableKey), StringComparison.Ordinal))
@@ -282,7 +286,7 @@ public sealed class HomeModelProfileRepository(IHomeCoreStateStore store) : IHom
             ?? throw new InvalidDataException("Home model-profile payload is invalid.");
         var expectedKey = ProfileKey(record.ProfileId, record.ModelStableKey);
         if (string.IsNullOrWhiteSpace(record.StableKey) || envelope.RecordId != RecordId(record.StableKey)
-            || envelope.Revision != record.Revision || record.Revision < 1
+            || envelope.Revision != record.Revision || record.Revision < 1 || record.CapabilityPreference?.IsValid() == false
             || !string.Equals(record.StableKey, expectedKey, StringComparison.Ordinal)
             || !HomeModelProfileEditor.Validate(record.DisplayName, record.Description, record.RoleDescription).Succeeded
             || !HomeModelNicknameEditor.Validate(record.ModelNickname, record.UserNickname).Succeeded)

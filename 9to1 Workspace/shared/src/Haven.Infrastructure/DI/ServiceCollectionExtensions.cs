@@ -202,6 +202,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Haven.Application.Automations.DeviceAutomationNodeExecutor>();
         services.AddSingleton<Haven.Application.Automations.BuiltInAutomationActionNodeExecutor>();
         services.AddSingleton<Haven.Application.Automations.IAutomationGraphAiEditor, Haven.Application.Automations.AutomationGraphAiEditor>();
+        services.AddSingleton<DulcheCapabilityResolver>();
         services.AddHttpClient<OllamaClient>(client =>
         {
             var endpoint = Environment.GetEnvironmentVariable("OLLAMA_HOST")?.Trim();
