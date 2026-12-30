@@ -368,7 +368,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var cancellation = _sendCancellation;
         if (cancellation is null || cancellation.IsCancellationRequested) return false;
 
-        SetProjectionStatus("Stopping response...");
+        SetProjectionStatus("Stopping response…");
+        _requestedResponseStop = cancellation;
         cancellation.Cancel();
         return true;
     }
@@ -2148,6 +2149,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // The GENUINELY COMMITTED canonical user message. The real owning session acknowledges
         // this only after its actual conversation write and user-message write both succeeded;
         // the earlier UserMessage stream event is presentation-only and is never acceptance.
+        ChatMessage? admittedUser = regeneration?.UserInput;
+        Guid? acceptedBranch = regeneration?.BranchId;
+        bool replyFinished = false;
         Guid? committedUserMessageId = regeneration?.UserInput.Id;
         var titleFirst = _messages.Count == 0 && originalConversation.Title == "New chat" &&
             originalConversation.CreatedAt == originalConversation.UpdatedAt;
@@ -2184,6 +2188,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             // This is the actual storage owner's acknowledgement, never the earlier
             // presentation event. Set the durable identity before any UI/source cleanup.
             committedUserMessageId = committedInput.Id;
+            admittedUser = committedInput;
+            acceptedBranch = exact?.BranchId;
             var becameDurable = firstChatInput is null
                 ? _unpublishedFreshChat.TryRemove(committedInput.ConversationId, out _)
                 : BindCommittedFirstChat(acceptedSend, firstChatInput,
@@ -2494,7 +2500,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                         ApplyStreamEvent(actual);
                         if (actual.Kind == ChatStreamEventKind.AssistantCompleted &&
                             actual.Message is { Role: MessageRole.Assistant } reply && reply.ConversationId == originalConversation.Id)
-                            completedReply = actual.QueueContinuationModel is { } finished && finished == _queueFlight?.Model;
+                        {
+                        replyFinished = true;
+                        completedReply = actual.QueueContinuationModel is { } finished && finished == _queueFlight?.Model;
+                    }
                         if (firstChatInput is not null && actual.Kind == ChatStreamEventKind.UserMessage &&
                             actual.Message is { Role: MessageRole.User } user && user.Id == committedUserMessageId &&
                             user.ConversationId == firstChatInput.Intent.Conversation.Id)
@@ -2729,7 +2738,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 try { await original.AwaitAsync(FinishOriginalInitialTaskObservationAsync(initialTaskObservation)); }
                 catch (Exception cause) { original.Retain(cause); }
             }
-            await original.AwaitAsync(FinishOriginalSendAsync(originalSendCancellation, advanceQueue));
+            try
+            {
+                if (!replyFinished && initialTaskObservation is null && admittedUser is not null && acceptedBranch is { } branch &&
+                    originalConversation.Mode == HavenMode.Chat && originalConversation.SpaceId == SpaceRegistry.ChatSpaceId &&
+                    originalSendCancellation is { IsCancellationRequested: true } stopped &&
+                    ReferenceEquals(Volatile.Read(ref _requestedResponseStop), stopped) && !_originalWork.IsRetiring)
+                    await original.AwaitAsync(FinishStoppedReplyAsync(stopped, originalGeneration, branch, admittedUser));
+            }
+            finally { await original.AwaitAsync(FinishOriginalSendAsync(originalSendCancellation, advanceQueue)); }
         }
     }
 
@@ -3305,7 +3322,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 var offset = Math.Max(0, live.Log.TakeWhile(stage => stage.Timestamp <= message.CreatedAt).Count() - 1);
                 live = live with { Log = live.Log.Skip(offset).ToArray() };
             }
-            progress = _stoppedResponses.Contains(message.Id) ? new("Response stopped", null, null) :
+            progress = _stoppedResponses.Contains(message.Id) ? default :
                 ChatProgressText.ForMessage(message, live, isStreaming, elapsed);
             if (isStreaming && _liveBudget is { } meter && meter.Reply == message.Id)
                 progress = progress with { Usage = meter.Clock.Usage };
@@ -3325,6 +3342,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             MessageModelLabel(message.ModelName))
         {
             InlineChips = display == message.Content ? ChatInlineInput.Read(message) : [],
+            TerminalStatus = HavenOS.Apps.Spaces.Chat.ChatSpaceProjection.ReadResponseProgressLabel(message) ??
+                (_stoppedResponses.Contains(message.Id) ? "Response stopped" : null),
             ProgressOwner = progress.Steps is { Count: > 0 } || progress.Updates is not null
                 ? DisplayedProgressOwner(message) : null
         };

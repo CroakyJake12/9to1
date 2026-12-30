@@ -65,7 +65,7 @@ public static class ChatSpaceProjection
         catch (JsonException) { return true; }
     }
 
-    private static string? ReadResponseProgressLabel(ChatMessage message)
+    public static string? ReadResponseProgressLabel(ChatMessage message)
     {
         if (message.Role != MessageRole.Assistant) return null;
         try

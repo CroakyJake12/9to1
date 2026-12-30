@@ -327,6 +327,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
                     ObserveQueueOutcome(advanceQueue && actualCancellation is { IsCancellationRequested: false });
                     EndSteering(actualCancellation);
                     FinishInterruptedResponses(actualCancellation?.IsCancellationRequested == true);
+                    if (ReferenceEquals(_requestedResponseStop, actualCancellation)) _requestedResponseStop = null;
                     _sendCancellation = null;
                 }
                 try { actualCancellation?.Dispose(); } catch (Exception error) { failures.Add(error); }

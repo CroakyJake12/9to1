@@ -205,7 +205,16 @@ public sealed partial class NewChatPage
         if (_messages.Skip(userIndex + 1).Any(message => message.Role == MessageRole.Assistant)) return;
         var user = _messages[userIndex];
         if (!user.Metadata.TryGetValue("responseFailure", out var marker) ||
-            marker.ValueKind != JsonValueKind.True) return;
+            marker.ValueKind != JsonValueKind.True)
+        {
+            // A stopped or disconnected reply can end before its first public
+            // token. Never manufacture a response or rewrite an older input.
+            if (_conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false }
+                && _conversation.SpaceId == SpaceRegistry.ChatSpaceId && CurrentHostedOptions() is not null &&
+                userIndex == _messages.Count - 1 && !user.IsCompacted && !user.Metadata.ContainsKey("teamId"))
+                OfferUnansweredRetry(user, "No reply saved");
+            return;
+        }
         string ReadMetadata(string key) =>
             user.Metadata.TryGetValue(key, out var element) && element.ValueKind == JsonValueKind.String
                 ? element.GetString() ?? string.Empty
