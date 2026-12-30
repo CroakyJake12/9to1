@@ -33,6 +33,10 @@ public sealed class HavenChatSpaceTurnExecutor(
     private readonly ChatSessionService _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
     private readonly UserPreferencesService _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
     private readonly ICapabilityRepository? _capabilities = capabilities;
+    internal Func<CancellationToken, Task<IReadOnlyList<CapabilityDefinition>>>? ReadChatChoices { get; init; }
+    private Task<IReadOnlyList<CapabilityDefinition>> ChatChoicesAsync(CancellationToken token) =>
+        ReadChatChoices?.Invoke(token) ?? _capabilities?.GetCapabilitiesAsync(token) ??
+        Task.FromResult<IReadOnlyList<CapabilityDefinition>>([]);
     private readonly IMessageAttachmentService? _attachments = attachments;
 
     public async Task<CollaborativeConversation> ResolveRosterAsync(Conversation conversation, AssistantTeam roster,
@@ -186,8 +190,7 @@ public sealed class HavenChatSpaceTurnExecutor(
     public async Task<IReadOnlyList<ChatSpaceToolReference>> ResolveDraftToolsAsync(IReadOnlyList<Guid> ids,
         CancellationToken token)
     {
-        var definitions = _capabilities is null ? [] :
-            await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);
+        var definitions = await ChatChoicesAsync(token).ConfigureAwait(false);
         var lookup = definitions.ToLookup(row => row.Id);
         return Array.AsReadOnly(ids.Select(id =>
         {
@@ -204,13 +207,12 @@ public sealed class HavenChatSpaceTurnExecutor(
     private async Task<(ActiveCapability[] Available, ActiveCapability[] Selected)> ResolveChatToolsAsync(
         ChatSpaceTurnRequest request, CancellationToken token)
     {
-        if (request.ActionMode == ChatActionMode.JustChat || request.AttachmentIds.Count != 0 ||
-            _capabilities is null)
+        if (request.ActionMode == ChatActionMode.JustChat || request.AttachmentIds.Count != 0)
             return ([], []);
         var references = request.ExistingUserInput is null && request.CatalogueReferencesJson is { } json ? ChatDraftCatalogue.Read(json) ??
             throw new InvalidOperationException("Review the attached tools in the original chat.") : null;
         var ids = references?.Capabilities.ToHashSet() ?? [];
-        var definitions = await _capabilities.GetCapabilitiesAsync(token).ConfigureAwait(false);
+        var definitions = await ChatChoicesAsync(token).ConfigureAwait(false);
         var eligible = definitions.Where(row => row.IsEnabled && row.IsAgentUsable &&
             row.Availability is CapabilityAvailability.Available or CapabilityAvailability.PermissionRequired &&
             (row.Platforms & CapabilityRegistryCatalog.CurrentPlatform) != 0 &&

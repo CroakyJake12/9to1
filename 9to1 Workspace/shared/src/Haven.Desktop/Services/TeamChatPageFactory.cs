@@ -38,9 +38,14 @@ internal static class TeamChatPageFactory
         var production = services.GetRequiredService<IConversationProductionRepository>();
         var attachments = services.GetRequiredService<IMessageAttachmentService>();
         var models = new HavenChatSpaceModelCatalog(modelClient, preferences);
+        Func<CancellationToken, Task<IReadOnlyList<CapabilityDefinition>>>? choices = null;
+#if !ANDROID
+        if (global::Avalonia.Application.Current is global::Haven.Desktop.App activeApp)
+            choices = activeApp.ReadChatToolChoicesAsync;
+#endif
         var turns = new HavenChatSpaceTurnExecutor(sessions, preferences,
             capabilities: services.GetService<ICapabilityRepository>(), attachments: attachments)
-            { Production = production };
+            { Production = production, ReadChatChoices = choices };
         var backend = new HavenChatSpaceBackend(conversations, production, versioning, attachments, models, turns, safety,
             admittedContext, registry);
 
@@ -71,7 +76,7 @@ internal static class TeamChatPageFactory
                 teamEditor: teamEditor, remediations: services.GetService<RemediationCoordinator>(),
                 catalogueReader: catalogueReader);
             page.SetApprovalOwner(sessions.ConversationApprovalPolicies);
-            page.UseAttachmentCatalogue(services.GetService<ICapabilityRepository>());
+            page.UseAttachmentCatalogue(choices);
             return page;
         }
         catch

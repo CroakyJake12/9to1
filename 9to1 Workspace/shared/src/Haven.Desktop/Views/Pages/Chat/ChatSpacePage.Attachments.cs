@@ -9,7 +9,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 public sealed partial class ChatSpacePage
 {
-    private ICapabilityRepository? _attachmentCatalogue;
+    private Func<CancellationToken, Task<IReadOnlyList<CapabilityDefinition>>>? _attachmentCatalogue;
     private ChatAttachmentMenu? _teamAttachments;
     private ChatAttachmentMenuPopup? _teamAttachmentPopup;
     private CapabilityDefinition[] _teamChoices = [];
@@ -48,7 +48,7 @@ public sealed partial class ChatSpacePage
         });
     }
 
-    internal void UseAttachmentCatalogue(ICapabilityRepository? catalogue)
+    internal void UseAttachmentCatalogue(Func<CancellationToken, Task<IReadOnlyList<CapabilityDefinition>>>? catalogue)
     {
         if (catalogue is null || _composerView.Source is not ChatSpaceComposerSource composer) return;
         _attachmentCatalogue = catalogue;
@@ -91,7 +91,7 @@ public sealed partial class ChatSpacePage
     private async Task RefreshTeamChoicesAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
     {
         if (_attachmentCatalogue is not { } catalogue) return;
-        var rows = await original.AwaitAsync(InvokeOriginalSource(() => catalogue.GetCapabilitiesAsync(token)))
+        var rows = await original.AwaitAsync(InvokeOriginalSource(() => catalogue(token)))
             .ConfigureAwait(false);
         original.DemandPublication();
         _teamChoices = rows.Where(row => row.IsEnabled && row.IsAgentUsable && row.IsAttachable &&

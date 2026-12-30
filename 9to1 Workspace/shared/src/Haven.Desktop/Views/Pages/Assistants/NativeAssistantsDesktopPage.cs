@@ -174,9 +174,9 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
             });
             Acquire(original, () => { actualSurface.BindLibraryReview(ReviewLibraryAsync, PresentToolSetupAsync); return true; });
             await MountSetupBarAsync(original, actualSurface, token);
-            if (_provider.GetService<ICapabilityRepository>() is { } catalogue)
+            if (global::Avalonia.Application.Current is global::Haven.Desktop.App activeApp)
             {
-                var entries = await original.AwaitAsync(Acquire(original, () => catalogue.GetCapabilitiesAsync(token)));
+                var entries = await original.AwaitAsync(Acquire(original, () => activeApp.ReadChatToolChoicesAsync(token)));
                 Acquire(original, () =>
                 {
                     actualSurface.Bindings.SetDisplayCatalogue(entries.Where(AssistantCapabilityPreferences.PublicChatRead).ToArray());

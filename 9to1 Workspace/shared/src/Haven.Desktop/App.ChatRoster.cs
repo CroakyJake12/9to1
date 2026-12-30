@@ -1,5 +1,6 @@
 #if !ANDROID
 using Haven.Application;
+using Haven.Core;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Assistants.Canonical;
 using HavenOS.Apps.Assistants.Contracts;
@@ -25,18 +26,32 @@ public sealed partial class App
                 var roster = await DenAssistantCanonicalBridge.ReadRosterAsync(factory, actor, scope, retain, token)
                     .ConfigureAwait(false);
                 if (!includeTools) return (roster, null);
-                var services = _services ?? throw new InvalidOperationException("Home closed while resolving tools.");
-                var registry = services.GetRequiredService<CapabilityRegistryService>();
-                var catalogue = services.GetRequiredService<ICapabilityOriginalRepositoryReadSource>();
-                var platform = OperatingSystem.IsWindows() ? global::Haven.Core.CapabilityPlatform.Windows :
-                    OperatingSystem.IsLinux() ? global::Haven.Core.CapabilityPlatform.Linux :
-                    throw new InvalidOperationException("Team tools are unavailable on this platform.");
-                var actual = await registry.DiscoverWithinOriginalSourceAsync(catalogue, actor, platform,
-                    scope, retain, token).ConfigureAwait(false);
-                if (!registry.IsIssuedOriginalCatalogue(actual) || actual.Actor != actor)
-                    throw new UnauthorizedAccessException("The current profile did not issue this tool catalogue.");
+                var actual = await ReadProtectedChatToolsAsync(actor, scope, retain, token).ConfigureAwait(false);
                 return (roster, actual);
             }, _ => throw new InvalidOperationException("Open the Assistants catalogue in the current Home profile."));
+
+    // Composer discovery borrows the existing read-only Home lease even
+    // when there is no active team. Do not initialize a missing store or
+    // inspect unrelated Assistant definitions to populate an Add menu.
+    internal Task<IReadOnlyList<CapabilityDefinition>> ReadChatToolChoicesAsync(CancellationToken caller) =>
+        ReadAssistantDataAsync<IReadOnlyList<CapabilityDefinition>>(caller, async (_, actor, scope, retain, token) =>
+        {
+            var catalogue = await ReadProtectedChatToolsAsync(actor, scope, retain, token).ConfigureAwait(false);
+            return catalogue.Definitions;
+        }, _ => []);
+
+    private async Task<CapabilityOriginalCatalogueObservation> ReadProtectedChatToolsAsync(
+        AuthenticatedResourceActor actor, Action<Action> scope, Action<Task> retain, CancellationToken token)
+    {
+        var services = _services ?? throw new InvalidOperationException("Home closed while resolving tools.");
+        var registry = services.GetRequiredService<CapabilityRegistryService>();
+        var catalogue = services.GetRequiredService<ICapabilityOriginalRepositoryReadSource>();
+        var actual = await registry.DiscoverWithinOriginalSourceAsync(catalogue, actor,
+            CapabilityRegistryCatalog.CurrentPlatform, scope, retain, token).ConfigureAwait(false);
+        if (!registry.IsIssuedOriginalCatalogue(actual) || actual.Actor != actor)
+            throw new UnauthorizedAccessException("The current profile did not issue this tool catalogue.");
+        return actual;
+    }
 
     internal Task<IReadOnlySet<Guid>> ReadAssistantChatIdsAsync(CancellationToken caller) =>
         ReadAssistantDataAsync<IReadOnlySet<Guid>>(caller, DenAssistantCanonicalBridge.ReadReservedChatsAsync,
