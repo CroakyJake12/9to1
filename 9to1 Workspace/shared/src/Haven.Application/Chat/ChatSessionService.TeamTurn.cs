@@ -389,6 +389,8 @@ public sealed partial class ChatSessionService
                     // Each role compacts against its own limit before dispatch.
                     historyLimit = Math.Max(historyLimit, member.Options.ContextLimit);
                 }
+                if (options.InlineInput is { } inline)
+                    message = message with { MetadataJson = inline.MetadataFor(message.Content, message.MetadataJson) };
                 var admission = await branch.CommitInputAsync(message, token).ConfigureAwait(false);
                 var receipt = admission.Receipt ?? throw new InvalidOperationException(admission.RefusalMessage);
                 if (!ReferenceEquals(message, receipt.Message) || turn.Coordination.BranchId != receipt.BranchId ||

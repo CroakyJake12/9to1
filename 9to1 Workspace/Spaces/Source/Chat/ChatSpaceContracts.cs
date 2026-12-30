@@ -117,6 +117,7 @@ public sealed record ChatSpaceComposer(
     bool IsModelSelectionExplicit = false)
 {
     public IReadOnlyList<ChatSpaceToolReference> Tools { get; init; } = [];
+    public IReadOnlyList<ChatInlinePosition> Inline { get; init; } = [];
     public bool CanSend =>
         !string.IsNullOrWhiteSpace(SelectedModelName) &&
         (!string.IsNullOrWhiteSpace(Draft) || Attachments.Count > 0);
@@ -187,6 +188,8 @@ public sealed record ChatSpaceTurnRequest(
     [System.Text.Json.Serialization.JsonIgnore]
     public Action<Action>? OriginalSource { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
+    public ChatInlineInput? InlineInput { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
     public ChatBranchOptions? Options { get; init; }
     public string? CatalogueReferencesJson { get; init; }
 }
@@ -211,6 +214,8 @@ public sealed record ChatSpaceCollaborativeTurnRequest(
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public Action<Action>? OriginalSource { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatInlineInput? InlineInput { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatBranchOptions? Options { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -361,6 +366,9 @@ public interface IChatSpaceDraftWriteOwner
         Guid toolId, CancellationToken token) =>
         throw new NotSupportedException("This host cannot remove a saved tool.");
     bool SupportsExactDraftWrites { get; }
+    Task<ConversationDraftWriteReceipt> SaveInlineDraftAsync(ConversationDraftWriteOwner owner, string content,
+        IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, ChatInlineDraftEdit edit,
+        CancellationToken token) => SaveOwnedDraftAsync(owner, content, attachmentIds, removePendingAttachmentIds, token);
     Task<ConversationDraftWriteReceipt> SaveOwnedDraftAsync(ConversationDraftWriteOwner owner, string content,
         IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, CancellationToken cancellationToken);
 }

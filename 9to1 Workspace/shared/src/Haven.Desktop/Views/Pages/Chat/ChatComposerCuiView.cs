@@ -109,6 +109,7 @@ public interface IChatComposerSource
     bool CanEnterVoice => false;
     ValueTask EnterVoice() => ValueTask.FromException(new NotSupportedException("No actual Voice workflow owner is bound."));
     string Draft { get; set; }
+    IReadOnlyList<ChatInlinePosition>? InlinePositions => null;
     void SetEditorDraft(string text, IReadOnlyList<ChatInlineChip> items) => Draft = text;
     string Placeholder { get; }
     bool IsSending { get; }

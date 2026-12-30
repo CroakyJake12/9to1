@@ -410,6 +410,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.open" when parameter is Guid conversationId:
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.OpenChatAsync(conversationId, token))).ConfigureAwait(false);
                 break;
+            case "chat.update-draft" when parameter is ChatSpaceComposerSource.DraftEdit edit:
+                InvokeOriginalSource(() => _controller.UpdateDraft(edit.Text, edit.Inline));
+                break;
             case "chat.update-draft" when parameter is string draft:
                 InvokeOriginalSource(() => _controller.UpdateDraft(draft));
                 break;
@@ -428,6 +431,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.RegenerateFromOriginalAsync(messageId, original.RunAcceptedSourceCallback, token))).ConfigureAwait(false);
                 break;
             case "chat.attach":
+                var anchor = _composerView.Input.Insertion;
                 var paths = parameter switch
                 {
                     DroppedFiles files => files.Paths,
@@ -435,7 +439,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     _ => await PickOriginalAttachmentPathsAsync(original, token).ConfigureAwait(false)
                 };
                 foreach (var candidate in paths)
-                    await original.AwaitAsync(InvokeOriginalSource(() => _controller.AddAttachmentAsync(candidate, token))).ConfigureAwait(false);
+                {
+                    await original.AwaitAsync(InvokeOriginalSource(() => _controller.AddAttachmentAsync(candidate, token, anchor))).ConfigureAwait(false);
+                    anchor = anchor with { Preceding = anchor.Preceding + 1 };
+                }
                 break;
             case "chat.remove-tool" when parameter is ChatSpaceToolReference tool:
                 await original.AwaitAsync(InvokeOriginalSource(() => _controller.RemoveSelectedToolAsync(tool, token))).ConfigureAwait(false);

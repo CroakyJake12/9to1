@@ -53,7 +53,7 @@ public sealed class HavenChatSpaceTurnExecutor(
         if (admittedInput is not null) request = request with { AttachmentIds = admittedInput.AttachmentIds };
         var originalSource = request.OriginalSource ??
             throw new InvalidOperationException("The original send is no longer active. Reopen the conversation.");
-        var options = _preferences.GenerationOptions;
+        var options = _preferences.GenerationOptions with { InlineInput = request.InlineInput };
         var files = await ResolveAttachmentsAsync(request, options, cancellationToken).ConfigureAwait(false);
         var (available, selected) = await ResolveChatToolsAsync(request, cancellationToken).ConfigureAwait(false);
         if (files is not null) options = files.Bind(options);
@@ -112,7 +112,7 @@ public sealed class HavenChatSpaceTurnExecutor(
         var coordination = request.Coordination ?? throw new InvalidOperationException("Open the saved roster first.");
         coordination.DemandRoster(collaboration);
         var ids = Array.AsReadOnly(request.AttachmentIds.ToArray());
-        var options = _preferences.GenerationOptions;
+        var options = _preferences.GenerationOptions with { InlineInput = request.InlineInput };
         var files = await ResolveAttachmentsAsync(new ChatSpaceTurnRequest(request.Conversation, request.Prompt,
             request.Model, ids, BranchId: request.BranchId), options, cancellationToken).ConfigureAwait(false);
         if (files is not null) options = files.Bind(options);

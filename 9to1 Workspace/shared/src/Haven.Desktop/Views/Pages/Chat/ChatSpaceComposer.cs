@@ -1,4 +1,5 @@
 using Haven.Core;
+using Haven.Application;
 using HavenOS.Apps.Spaces.Chat;
 
 namespace Haven.Desktop.Views.Pages.Chat;
@@ -50,6 +51,11 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
         set => _dispatch("chat.update-draft", value ?? string.Empty, CancellationToken.None);
     }
 
+    internal sealed record DraftEdit(string Text, IReadOnlyList<ChatInlinePosition> Inline);
+    public IReadOnlyList<ChatInlinePosition>? InlinePositions => Snapshot.Composer.IsEditing ? null : Snapshot.Composer.Inline;
+    public void SetEditorDraft(string text, IReadOnlyList<ChatInlineChip> items) =>
+        _ = _dispatch("chat.update-draft", new DraftEdit(text, items.Select(chip => chip.Position).ToArray()), CancellationToken.None);
+
     public object? ActionIdentity
     {
         get { var state = Snapshot; return (state.Conversation?.Id, state.Conversation?.CurrentBranchId, _coordinationIdentity?.Invoke()); }
@@ -83,6 +89,7 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
         get
         {
             var state = Snapshot;
+            if (state.Composer.IsEditing) return [];
             // The draft retains selected tools even when this message cannot
             // offer them. Keep the reason visible on a narrow chip. A normal
             // label says nothing about the model or a participant's grants.

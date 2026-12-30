@@ -239,12 +239,17 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         CancellationToken cancellationToken) =>
         ChangeDraftAsync(owner, content, attachmentIds, removePendingAttachmentIds, null, cancellationToken);
 
+    public Task<ConversationDraftWriteReceipt> SaveInlineDraftAsync(ConversationDraftWriteOwner owner, string content,
+        IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, ChatInlineDraftEdit edit,
+        CancellationToken token) =>
+        ChangeDraftAsync(owner, content, attachmentIds, removePendingAttachmentIds, null, token, edit);
+
     public Task<ConversationDraftWriteReceipt> RemoveSelectedToolAsync(ConversationDraftWriteOwner owner,
         Guid toolId, CancellationToken token) => ChangeDraftAsync(owner, "", [], [], toolId, token);
 
     private async Task<ConversationDraftWriteReceipt> ChangeDraftAsync(ConversationDraftWriteOwner owner, string content,
         IReadOnlyList<Guid> attachmentIds, IReadOnlyList<Guid> removePendingAttachmentIds, Guid? removeTool,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ChatInlineDraftEdit? edit = null)
     {
         if (production is not IConversationDraftCompareExchangeRepository exact)
             throw new InvalidOperationException("The original persisted draft exchange is unavailable.");
@@ -260,7 +265,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         if (removeTool is { } tool)
             return await owner.RemoveSelectedToolAsync(exact, tool, Admit, RequireActiveSpaceAsync, cancellationToken).ConfigureAwait(false);
         return await owner.CommitAsync(exact, content, attachmentIds, null, preserveCatalogueReferences: true,
-            removePendingAttachmentIds, Admit, RequireActiveSpaceAsync, cancellationToken).ConfigureAwait(false);
+            removePendingAttachmentIds, Admit, RequireActiveSpaceAsync, cancellationToken, inline: edit).ConfigureAwait(false);
     }
 
     public async Task SaveDraftAsync(

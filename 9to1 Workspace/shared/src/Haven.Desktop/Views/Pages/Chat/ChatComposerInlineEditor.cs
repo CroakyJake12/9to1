@@ -73,11 +73,22 @@ internal sealed partial class CuiComposerInputPort
         return prior?.Display == raw ? prior.Plain : raw;
     }
 
-    public void RestoreInline(IReadOnlyList<ChatInlinePosition> positions)
+    public ChatInlineAnchor Insertion
+    {
+        get
+        {
+            var offset = CaretIndex;
+            var before = _document?.DisplayPosition(offset, afterPills: false) ?? offset;
+            return new(offset, Math.Max(0, (_attached?.CaretIndex ?? offset) - before));
+        }
+    }
+
+    public void RestoreInline(IReadOnlyList<ChatInlinePosition> positions) => RestoreInline(positions, Text);
+
+    private void RestoreInline(IReadOnlyList<ChatInlinePosition> positions, string text)
     {
         if (_released || _withdrawn) return;
         _move = null;
-        var text = Text;
         _restoreText = text;
         _restored = positions.Where(p => p is not null && p.IsValidFor(text))
             .DistinctBy(p => p.Key).OrderBy(p => p.Offset).ToArray();
@@ -106,6 +117,9 @@ internal sealed partial class CuiComposerInputPort
     internal object Project(string plain, IReadOnlyList<ChatComposerChip> chips)
     {
         if (_released || _withdrawn) return (object?)_document ?? plain;
+        if (_bindings?.Source.InlinePositions is { } positions &&
+            !positions.SequenceEqual(InlineItems.Select(item => item.Position)))
+            RestoreInline(positions, plain);
         if (!_resetPositions && _slots.Length == 0 && chips.Count == 0) return plain;
         if (_document is { } before && before.Plain != plain && !_resetPositions)
             RebasePlain(before.Plain, plain);
@@ -149,10 +163,29 @@ internal sealed partial class CuiComposerInputPort
         if (restoring) { offset = plain.Length; insert = next.Count; }
         var added = index.Count > 0;
         foreach (var chip in index.Values) next.Insert(insert++, new(chip, offset));
+        var prior = _slots;
         SetLayout(plain, next.ToArray());
         var display = _document?.Display ?? plain;
-        if (_attached is { } box && box.Text != display && (previous?.Plain == plain || added && previous is null))
-            _move = (display, restoring ? display.Length : offset + insert);
+        if (_attached is { } box && box.Text != display)
+        {
+            if (restoring)
+            {
+                var placed = next.FindLastIndex(slot => prior.All(old => old.Chip.Id != slot.Chip.Id));
+                var position = display.Length;
+                if ((previous?.Plain ?? box.Text) == plain)
+                {
+                    if (placed >= 0) position = next[placed].Offset + placed + 1;
+                    else if (previous is not null)
+                    {
+                        var retained = prior.Where((slot, i) => previous.DisplayIndex(i) < caret &&
+                            next.Any(current => current.Chip.Id == slot.Chip.Id)).Count();
+                        position = previous.PlainPosition(caret) + retained;
+                    }
+                }
+                _move = (display, position);
+            }
+            else if (previous?.Plain == plain || added && previous is null) _move = (display, offset + insert);
+        }
         return (object?)_document ?? plain;
     }
 

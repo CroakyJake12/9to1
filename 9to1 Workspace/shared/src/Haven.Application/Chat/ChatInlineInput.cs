@@ -7,6 +7,20 @@ using Haven.Core;
 
 namespace Haven.Application;
 
+/// <summary>One insertion point including the side of adjacent items.</summary>
+public readonly record struct ChatInlineAnchor(int Offset, int Preceding)
+{
+    public ChatInlinePosition[] Insert(IReadOnlyList<ChatInlinePosition> items, string text, string kind, Guid id)
+    {
+        var offset = ChatInlinePosition.Boundary(text, Offset);
+        var ordered = items.Where(p => p.Kind != kind || p.Id != id).ToList();
+        var index = ordered.Count(p => p.Offset < offset) +
+            Math.Clamp(Preceding, 0, ordered.Count(p => p.Offset == offset));
+        ordered.Insert(index, new(kind, id, offset));
+        return ordered.ToArray();
+    }
+}
+
 /// <summary>An ordered position in the plain draft, never a capability or grant.
 /// The same position is used on both sides of a transfer between Chat and Team.</summary>
 public sealed record ChatInlinePosition(string Kind, Guid Id, int Offset)

@@ -85,6 +85,25 @@ public sealed record ConversationDraftWriteValue(string Content, IReadOnlyList<G
         string.Equals(QueuedMessagesJson, other.QueuedMessagesJson, StringComparison.Ordinal));
 }
 
+/// <summary>A secondary editor can place references it shows. Only an
+/// editor of the actual tool list supplies an explicit list of capability IDs.</summary>
+public sealed record ChatInlineDraftEdit(IReadOnlyList<ChatInlinePosition> Positions, IReadOnlyList<Guid>? Tools = null)
+{
+    public string? Merge(ConversationDraft? prior, string content, IReadOnlyList<Guid> files)
+    {
+        var json = prior?.CatalogueReferencesJson;
+        if (Tools is not null)
+        {
+            var saved = json is null ? ChatDraftCatalogue.Empty : ChatDraftCatalogue.Read(json)
+                ?? throw new InvalidOperationException("The saved draft references are unavailable. Reopen the chat.");
+            if (!saved.Capabilities.SequenceEqual(Tools))
+                json = (saved with { Capabilities = Tools.Distinct().ToArray() }).Encode(
+                    prior?.Content ?? "", files, saved.Inline ?? []);
+        }
+        return ChatDraftCatalogue.MergePositions(json, prior?.Content ?? "", content, files, Positions);
+    }
+}
+
 public sealed record ConversationDraftWriteRequest(Conversation Conversation, Guid BranchId, ConversationDraft? Expected,
     ConversationDraftWriteValue Desired, IReadOnlyList<Guid> RemovePendingAttachmentIds);
 
@@ -152,7 +171,7 @@ public sealed class ConversationDraftWriteOwner
         string content, IReadOnlyList<Guid> attachmentIds, string? catalogueReferencesJson,
         bool preserveCatalogueReferences, IReadOnlyList<Guid> removePendingAttachmentIds,
         Func<CancellationToken, Task> admit, Func<CancellationToken, Task> demandExternalAdmission,
-        CancellationToken cancellationToken, ChatDraftQueueChange? queue = null)
+        CancellationToken cancellationToken, ChatDraftQueueChange? queue = null, ChatInlineDraftEdit? inline = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(admit);
@@ -160,6 +179,7 @@ public sealed class ConversationDraftWriteOwner
         // Copy at admission, not after awaiting another write or changing the composer.
         var ids = attachmentIds.ToArray();
         var removed = removePendingAttachmentIds.ToArray();
+        var edit = inline is null ? null : new ChatInlineDraftEdit(inline.Positions.ToArray(), inline.Tools?.ToArray());
         return CommitCoreAsync(repository, expected =>
         {
             // Ordinary autosave, attachment operations and secondary editors
@@ -167,8 +187,9 @@ public sealed class ConversationDraftWriteOwner
             // consume the observed list, including removing its final item.
             if (queue is not null && expected?.QueuedMessagesJson != queue.Before)
                 throw new ConversationDraftConflictException();
-            return new(content ?? string.Empty, ids,
-                preserveCatalogueReferences ? expected?.CatalogueReferencesJson : catalogueReferencesJson)
+            var saved = !preserveCatalogueReferences ? catalogueReferencesJson :
+                edit is null ? expected?.CatalogueReferencesJson : edit.Merge(expected, content ?? string.Empty, ids);
+            return new(content ?? string.Empty, ids, saved)
             {
                 QueuedMessagesJson = queue is null ? expected?.QueuedMessagesJson : queue.After
             };

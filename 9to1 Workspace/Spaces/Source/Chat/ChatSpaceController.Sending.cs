@@ -114,11 +114,14 @@ public sealed partial class ChatSpaceController
                 if (queue.Pending.Count >= MaxSendQueue) throw new InvalidOperationException($"Message queue is full ({MaxSendQueue}).");
                 submission = new(view, new(_conversations[id], composer.Draft.Trim(), model,
                     composer.Attachments.Select(item => item.Id).ToArray(), CurrentSettings.ActionMode, CurrentSettings.ResponseMode, BranchId: view.BranchId)
-                    { Options = CurrentSettings.Original },
+                    { Options = CurrentSettings.Original, InlineInput = CaptureInline(composer) },
                     composer, CaptureDraftOwner(view), team);
                 _composerVersion++;
                 queue.Pending.Enqueue(submission);
-                return state with { Composer = composer with { Draft = string.Empty, Attachments = [], IsSending = true },
+                // The exact sender retains its own references while the live
+                // composer accepts a different message.
+                return state with { Composer = composer with
+                    { Draft = string.Empty, Attachments = [], Tools = [], Inline = [], IsSending = true },
                     Status = new(start ? "Sending message" : "Message queued for this conversation", ChatSpaceStatusTone.Progress, true) };
             }, view);
             if (submission is null || queue is null) return;
@@ -386,8 +389,12 @@ public sealed partial class ChatSpaceController
             try
             {
                 if (stopRequested) activeCancellation.Cancel();
-                // A queued operation must not erase text composed after its admission.
-                await SaveCurrentDraftAsync(item.View, operationToken).ConfigureAwait(false);
+                // Selected tools are revalidated against the actual saved draft.
+                // Keep the submitted snapshot until its input is acknowledged.
+                if (item.DraftOwner is { } owner && item.Composer.Tools.Count != 0)
+                    await SaveDraftSnapshotAsync(conversationId, owner.BranchId, item.Composer, operationToken, owner)
+                        .ConfigureAwait(false);
+                else await SaveCurrentDraftAsync(item.View, operationToken).ConfigureAwait(false);
                 await CheckTurnOptionsAsync(item.Request.Options, operationToken).ConfigureAwait(false);
                 var originalRequest = item.Request with { OriginalSource = originalSource, InputAccepted = (message, _) =>
                 {
@@ -395,7 +402,8 @@ public sealed partial class ChatSpaceController
                         throw new InvalidOperationException("The accepted input does not belong to this submitted conversation.");
                     Interlocked.Exchange(ref acceptedUserInput, message);
                     Interlocked.Exchange(ref inputAccepted, 1);
-                    return Task.CompletedTask;
+                    return item.Composer.Tools.Count == 0 ? Task.CompletedTask :
+                        SaveCurrentDraftAsync(item.View, CancellationToken.None);
                 } };
                 var progress = new InlineProgress(value =>
                 {
@@ -417,6 +425,7 @@ public sealed partial class ChatSpaceController
                     {
                         OriginalSource = originalSource, Coordination = team.Coordination, Options = originalRequest.Options,
                         QuestionSurface = QuestionSurface,
+                        InlineInput = originalRequest.InlineInput,
                         SelectedTools = item.Composer.Tools, AttachmentIds = originalRequest.AttachmentIds,
                         InputAccepted = originalRequest.InputAccepted
                     };
@@ -456,8 +465,6 @@ public sealed partial class ChatSpaceController
                 var hasAcceptedInput = Volatile.Read(ref inputAccepted) != 0;
                 var explicitlyStopped = exception is OperationCanceledException && activeCancellation.IsCancellationRequested && !token.IsCancellationRequested;
                 var recovered = acknowledged || hasAcceptedInput ? pending : new[] { item }.Concat(pending).ToArray();
-                var text = string.Join("\n\n", recovered.Select(value => value.Composer.Draft).Where(value => value.Length > 0));
-                var attachments = recovered.SelectMany(value => value.Composer.Attachments).DistinctBy(value => value.Id).ToArray();
                 // Multi-author progress cannot be saved as an ordinary single-model
                 // response. Its branch writer owns each actual attributed reply.
                 ChatSpaceMessage[] partialMessagesToPersist = item.Team is null && hasAcceptedInput && !acknowledged && exception is OperationCanceledException
@@ -539,9 +546,8 @@ public sealed partial class ChatSpaceController
                             state = state with { Conversation = current with { Messages = messages } };
                         }
                     }
-                    return state with { Composer = composer with
-                        { Draft = string.IsNullOrEmpty(text) ? composer.Draft : string.IsNullOrEmpty(composer.Draft) ? text : composer.Draft + "\n\n" + text,
-                          Attachments = composer.Attachments.Concat(attachments).DistinctBy(value => value.Id).ToArray(), IsSending = _turns.ContainsKey(conversationId) },
+                    return state with { Composer = RecoverInline(composer, recovered) with
+                        { IsSending = _turns.ContainsKey(conversationId) },
                         Status = new(failureStatus, failureTone, true) };
                 }, item.View);
                 bool current; lock (_gate) current = Matches(item.View);
@@ -558,12 +564,9 @@ public sealed partial class ChatSpaceController
                     ChatSpaceComposer previous;
                     lock (_gate) previous = _draftWrites.TryGetValue((conversationId, item.View.BranchId), out var saved) &&
                         ReferenceEquals(saved.Owner, item.DraftOwner)
-                        ? saved.Composer : item.Composer with { Draft = string.Empty, Attachments = [] };
-                    var retained = previous with
-                    {
-                        Draft = string.IsNullOrEmpty(previous.Draft) ? text : previous.Draft + "\n\n" + text,
-                        Attachments = previous.Attachments.Concat(attachments).DistinctBy(value => value.Id).ToArray()
-                    };
+                        ? saved.Composer : item.Composer with { Draft = "", Attachments = [], Inline = [], Tools = [] };
+                    var retained = recovered.Any(value => ReferenceEquals(value.Composer, previous))
+                        ? previous : RecoverInline(previous, recovered);
                     bool conflict = exception is ConversationDraftConflictException;
                     if (!conflict)
                         try { await SaveDraftSnapshotAsync(conversationId, item.View.BranchId, retained,

@@ -16,6 +16,7 @@ public interface IChatComposerInputPort
     string SelectedText { get; }
     bool IsFocused { get; }
     IReadOnlyList<ChatInlineChip> InlineItems => [];
+    ChatInlineAnchor Insertion => new(CaretIndex, int.MaxValue);
     void RestoreInline(IReadOnlyList<ChatInlinePosition> positions) { }
     event EventHandler? FocusLeft { add { } remove { } }
 

@@ -267,7 +267,8 @@ public sealed partial class ChatSpaceController
         }
         StateChanged?.Invoke(next);
     }
-    public void UpdateDraft(string? draft) => Change(state =>
+    public void UpdateDraft(string? draft) => UpdateDraft(draft, null);
+    public void UpdateDraft(string? draft, IReadOnlyList<ChatInlinePosition>? positions) => Change(state =>
     {
         _composerVersion++;
         var text = draft ?? string.Empty;
@@ -275,7 +276,9 @@ public sealed partial class ChatSpaceController
             && _editSessions.TryGetValue((conversation.Id, conversation.CurrentBranchId), out var session)
             && session.Original.Id == state.Composer.EditingMessageId && session.Correction != text)
             _editSessions[(conversation.Id, conversation.CurrentBranchId)] = session with { Correction = text };
-        return state with { Composer = state.Composer with { Draft = text } };
+        var inline = state.Composer.IsEditing ? state.Composer.Inline : positions?.ToArray() ??
+            ChatInlinePosition.Rebase(state.Composer.Inline, state.Composer.Draft, text);
+        return state with { Composer = state.Composer with { Draft = text, Inline = inline } };
     });
     public Task SaveDraftAsync(CancellationToken cancellationToken = default) => SaveCurrentDraftAsync(CurrentView(), cancellationToken);
 
@@ -304,7 +307,10 @@ public sealed partial class ChatSpaceController
         return null;
     }
 
-    public async Task AddAttachmentAsync(string path, CancellationToken cancellationToken = default)
+    public Task AddAttachmentAsync(string path, CancellationToken cancellationToken = default) =>
+        AddAttachmentAsync(path, cancellationToken, new(State.Composer.Draft.Length, int.MaxValue));
+
+    public async Task AddAttachmentAsync(string path, CancellationToken cancellationToken, ChatInlineAnchor anchor)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
@@ -318,7 +324,11 @@ public sealed partial class ChatSpaceController
             Change(state =>
             {
                 _composerVersion++;
-                return state with { Composer = state.Composer with { Attachments = [.. state.Composer.Attachments, attachment] },
+                return state with { Composer = state.Composer with
+                    {
+                        Attachments = [.. state.Composer.Attachments, attachment],
+                        Inline = anchor.Insert(state.Composer.Inline, state.Composer.Draft, "attachment", attachment.Id)
+                    },
                     Status = new($"Attached {attachment.OriginalName}", ChatSpaceStatusTone.Success, false) { IsDiagnostic = true } };
             }, view);
             await SaveCurrentDraftAsync(view, cancellationToken).ConfigureAwait(false);
@@ -335,6 +345,7 @@ public sealed partial class ChatSpaceController
         {
             if (!TryBeginMutation(view)) return;
             MessageAttachment? removed = null;
+            var original = State.Composer;
             try
             {
                 ChatSpaceComposer? detached = null;
@@ -344,7 +355,10 @@ public sealed partial class ChatSpaceController
                     if (removed is null) return state;
                     _composerVersion++;
                     detached = state.Composer with
-                    { Attachments = state.Composer.Attachments.Where(item => item.Id != attachmentId).ToArray() };
+                    {
+                        Attachments = state.Composer.Attachments.Where(item => item.Id != attachmentId).ToArray(),
+                        Inline = state.Composer.Inline.Where(item => item.Kind != "attachment" || item.Id != attachmentId).ToArray()
+                    };
                     return state with { Composer = detached };
                 }, view);
                 if (detached is null) return;
@@ -356,7 +370,11 @@ public sealed partial class ChatSpaceController
                 // exact composer, preserving any newer edits made while saving.
                 if (removed is not null)
                     Change(state => state with
-                    { Composer = state.Composer with { Attachments = state.Composer.Attachments.Append(removed).DistinctBy(item => item.Id).ToArray() } }, view);
+                    { Composer = state.Composer with
+                        {
+                            Attachments = state.Composer.Attachments.Append(removed).DistinctBy(item => item.Id).ToArray(),
+                            Inline = ChatInlinePosition.Rebase(original.Inline, original.Draft, state.Composer.Draft)
+                        } }, view);
                 if (exception is OperationCanceledException) throw;
                 Fail(exception, view);
             }
@@ -367,7 +385,10 @@ public sealed partial class ChatSpaceController
         {
             await _backend.RemoveAttachmentAsync(conversationId, view.BranchId, attachmentId, cancellationToken).ConfigureAwait(false);
             Change(state => { _composerVersion++; return state with { Composer = state.Composer with
-                { Attachments = state.Composer.Attachments.Where(item => item.Id != attachmentId).ToArray() } }; }, view);
+                {
+                    Attachments = state.Composer.Attachments.Where(item => item.Id != attachmentId).ToArray(),
+                    Inline = state.Composer.Inline.Where(item => item.Kind != "attachment" || item.Id != attachmentId).ToArray()
+                } }; }, view);
             await SaveCurrentDraftAsync(view, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); }
@@ -401,7 +422,8 @@ public sealed partial class ChatSpaceController
         _draftOwners[(snapshot.Conversation.Id, snapshot.CurrentBranch.Id)] = recovery.Owner;
         return state with
         {
-            Composer = state.Composer with { Draft = recovery.Composer.Draft, Attachments = recovery.Composer.Attachments },
+            Composer = state.Composer with { Draft = recovery.Composer.Draft, Attachments = recovery.Composer.Attachments,
+                Inline = recovery.Composer.Inline, Tools = recovery.Composer.Tools },
             // The destination itself loaded; its retained local draft was not saved.
             // Do not make a hosted route receipt depend on a fake successful save.
             Status = new(new ConversationDraftConflictException().Message, ChatSpaceStatusTone.Neutral, true)
@@ -452,7 +474,11 @@ public sealed partial class ChatSpaceController
                 throw new ConversationDraftConflictException();
             Change(state => state with
             {
-                Composer = state.Composer with { Tools = state.Composer.Tools.Where(tool => tool.Id != expected.Id).ToArray() },
+                Composer = state.Composer with
+                {
+                    Tools = state.Composer.Tools.Where(tool => tool.Id != expected.Id).ToArray(),
+                    Inline = state.Composer.Inline.Where(item => item.Kind != "capability" || item.Id != expected.Id).ToArray()
+                },
                 Status = new("Tool removed from this draft.", ChatSpaceStatusTone.Success, false) { IsDiagnostic = true }
             }, view);
         }
@@ -493,7 +519,8 @@ public sealed partial class ChatSpaceController
                     ReferenceEquals(_draftWrites[key].Owner, write.Owner)) return;
             var attachmentIds = write.Composer.Attachments.Select(item => item.Id).ToArray();
             if (write.Owner is { } owner && _backend is IChatSpaceDraftWriteOwner exact)
-                await exact.SaveOwnedDraftAsync(owner, write.PersistedText, attachmentIds, remove, token).ConfigureAwait(false);
+                await exact.SaveInlineDraftAsync(owner, write.PersistedText, attachmentIds, remove,
+                    new(write.Composer.Inline, write.Composer.Tools.Select(t => t.Id).ToArray()), token).ConfigureAwait(false);
             else
                 await _backend.SaveDraftAsync(conversationId, branchId, write.PersistedText, attachmentIds, token).ConfigureAwait(false);
         }
@@ -554,7 +581,11 @@ public sealed partial class ChatSpaceController
                 $"{item.Family} · {item.ParameterSize} · {item.SizeLabel}", item.Capabilities)
                 { ProviderIdentity = item.ProviderIdentity }).ToArray(),
             new(data?.Draft?.Content ?? string.Empty, pending, modelIndex >= 0 ? model : null, conversation is not null && _turns.ContainsKey(conversation.Id),
-                modelIndex, IsModelSelectionExplicit: modelSelectionExplicit) { Tools = data?.Tools ?? [] },
+                modelIndex, IsModelSelectionExplicit: modelSelectionExplicit)
+                {
+                    Tools = data?.Tools ?? [],
+                    Inline = ReadPositions(data?.Draft, pending, data?.Tools ?? [])
+                },
             new(status, ChatSpaceStatusTone.Success, true), false, _state.Revision + 1, new ChatSpaceLayout("280px 1fr", "1fr", 1, 0, null), locked, threadSettings, _dualModel, branchIndex);
     }
     private void Fail(Exception exception, View view) => Change(state => state with
