@@ -193,6 +193,9 @@ public sealed class SafeConversationProductionRepository(
         Func<CancellationToken, Task> demandExternalAdmission, CancellationToken cancellationToken) =>
         inner.CompareExchangeDraftAsync(request, demandExternalAdmission, cancellationToken);
     public bool SupportsUnsentChatDraft => inner.SupportsUnsentChatDraft;
+    public Task<(ConversationBranch Branch, ConversationDraft Draft)> CreateUnsentInlineDraftAsync(Conversation conversation,
+        string content, string? references, Func<CancellationToken, Task> admit, CancellationToken token) =>
+        inner.CreateUnsentInlineDraftAsync(conversation, content, references, admit, token);
     public Task<ConversationDraft> CreateUnsentChatDraftAsync(Conversation conversation, string content,
         Func<CancellationToken, Task> admit, CancellationToken cancellationToken) =>
         inner.CreateUnsentChatDraftAsync(conversation, content, admit, cancellationToken);

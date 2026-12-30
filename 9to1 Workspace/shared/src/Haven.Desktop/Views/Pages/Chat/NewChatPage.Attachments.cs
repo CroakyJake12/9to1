@@ -366,6 +366,7 @@ public sealed partial class NewChatPage
         public QueueTransfer? QueueEdit { get; init; }
         public bool PublishRegularDraft { get; set; }
         public bool NotifyCheckpoint { get; set; }
+        public ConversationBranch? CreatedBranch { get; set; }
         public bool DraftCommitted { get; set; }
         public bool WriteAcknowledged { get; set; }
         public ConversationDraftWriteOwner? WriteOwner { get; set; } = CapturedOwner;
@@ -653,6 +654,8 @@ public sealed partial class NewChatPage
             {
                 if (_conversation.Id != mutation.Target.Id || !HasSavedConversationRoute ||
                     OriginalDraftInputOwner.Id != mutation.Target.Id) return;
+                if (mutation.CreatedBranch is { } branch && _chatOptionsOwner is not null && _chatOptions is null)
+                    _chatOptions = new(_conversation, branch, ConversationComposerOptions.Initial(_conversation.Id, branch.Id));
                 ConversationStateChanged?.Invoke(this, EventArgs.Empty);
                 RefreshResponseControls();
             })).GetTask().ConfigureAwait(false);
@@ -756,7 +759,16 @@ public sealed partial class NewChatPage
             try
             {
                 if (await _conversations.GetAsync(target.Id, CancellationToken.None).ConfigureAwait(false) is null)
+                {
+                    if (mutation.LocallyMinted && mutation.BranchId is null && mutation.AttachmentIds.Length == 0 &&
+                        target.SpaceId is { } space && space != Guid.Empty && target.ParentConversationId is null &&
+                        _conversationProduction.SupportsUnsentChatDraft && UsesExactOriginalDraftWrite(target))
+                    {
+                        await CreateFirstDraftAsync(mutation).ConfigureAwait(false);
+                        return;
+                    }
                     await _conversations.UpsertConversationAsync(target, CancellationToken.None).ConfigureAwait(false);
+                }
                 _unpublishedFreshChat.TryRemove(target.Id, out _);
             }
             catch

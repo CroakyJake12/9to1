@@ -1141,6 +1141,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             if (UsesExactOriginalDraftWrite(_conversation))
             {
+                // A picker and the debounce can finish together. Never create
+                // a second root while the first-draft transaction is pending.
+                CheckpointFirstDraft(null, EventArgs.Empty);
+                if (_firstDraftWrite is { IsCompleted: false } checkpoint)
+                    await AwaitChatOriginalAsync(checkpoint);
                 var target = _conversation;
                 var actual = await AwaitChatOriginalAsync(_conversations.GetAsync(target.Id, RequireChatOriginal().Token));
                 if (actual is not null)

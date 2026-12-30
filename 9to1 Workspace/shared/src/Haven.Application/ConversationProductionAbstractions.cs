@@ -73,6 +73,10 @@ public interface IConversationProductionRepository
     Task SaveInlineDraftAsync(ConversationDraft draft, ChatInlineDraftEdit edit, CancellationToken cancellationToken) =>
         SaveDraftAsync(draft, cancellationToken);
     bool SupportsUnsentChatDraft => false;
+    Task<(ConversationBranch Branch, ConversationDraft Draft)> CreateUnsentInlineDraftAsync(Conversation conversation,
+        string content, string? references, Func<CancellationToken, Task> admit, CancellationToken token) =>
+        Task.FromException<(ConversationBranch, ConversationDraft)>(
+            new NotSupportedException("This store cannot checkpoint a new inline draft."));
     /// <summary>
     /// Atomically creates a saved Chat, its current branch and its unsent composer.
     /// Admission runs again inside the write transaction and must only observe authority outside this store.

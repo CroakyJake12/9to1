@@ -604,7 +604,22 @@ public sealed partial class ConversationProductionRepository(
     {
         ArgumentNullException.ThrowIfNull(conversation);
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
+        var receipt = await CreateUnsentInlineDraftAsync(conversation, content, null, admit, cancellationToken)
+            .ConfigureAwait(false);
+        return receipt.Draft;
+    }
+
+    public async Task<(ConversationBranch Branch, ConversationDraft Draft)> CreateUnsentInlineDraftAsync(
+        Conversation conversation, string content, string? references, Func<CancellationToken, Task> admit,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(conversation);
+        ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(admit);
+        if (string.IsNullOrWhiteSpace(content) && references is null ||
+            references is not null && (ChatDraftCatalogue.Read(references) is not { } saved ||
+                saved.Encode(content, [], saved.Inline ?? []) != references))
+            throw new ArgumentException("A nonempty regular draft with valid references is required.");
         if (conversation.Id == Guid.Empty || conversation.Mode != HavenMode.Chat || conversation.Kind != ConversationKind.Chat ||
             conversation.IsTemporary || conversation.IsArchived || conversation.ParentConversationId is not null ||
             conversation.SpaceId is null || conversation.SpaceId == Guid.Empty)
@@ -620,7 +635,8 @@ public sealed partial class ConversationProductionRepository(
         var now = DateTimeOffset.UtcNow;
         var branch = new ConversationBranch(Guid.NewGuid(), conversation.Id, null, null, "Main", ConversationBranchReason.Root, true, now, now);
         await InsertBranchAsync(connection, transaction, branch, cancellationToken).ConfigureAwait(false);
-        var draft = new ConversationDraft(conversation.Id, branch.Id, content, "[]", now);
+        var draft = new ConversationDraft(conversation.Id, branch.Id, content, "[]", now)
+            { CatalogueReferencesJson = references };
         await InsertDraftAsync(connection, transaction, draft, cancellationToken).ConfigureAwait(false);
 
         // Admission reads the original profile and Space outside the conversation store. A
@@ -628,7 +644,7 @@ public sealed partial class ConversationProductionRepository(
         await admit(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-        return draft;
+        return (branch, draft);
     }
 
     internal static async Task InsertDraftAsync(SqliteConnection connection, SqliteTransaction transaction, ConversationDraft draft,
