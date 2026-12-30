@@ -3342,8 +3342,7 @@ public sealed partial class ChatSessionService(
                 .Replace('\r', ' ')
                 .Replace('\n', ' ')
                 .Trim();
-            return "Running command: " +
-                (value.Length <= 180 ? value : value[..180] + "…");
+            return "Running command: " + SensitiveTextRedactor.Redact(value, 7800);
         }
 
         if (call.Name is "web_search" or "web_fetch")

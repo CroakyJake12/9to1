@@ -182,6 +182,16 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
             throw new NotSupportedException("Dulche has not advertised vision for the selected tool model.");
         var calls = new SortedDictionary<int, (StringBuilder Id, StringBuilder Name, StringBuilder Arguments)>();
         string? finish = null;
+        // The SSE reader caps each frame. This turn is also reconstructed
+        // across frames and calls, and needs one aggregate ceiling of its own.
+        var buffered = 0L;
+        void Charge(string? fragment)
+        {
+            if (fragment is null) return;
+            buffered += Encoding.UTF8.GetByteCount(fragment);
+            if (buffered > ProviderStreamDeadline.MaximumBufferedBytes)
+                throw new InvalidDataException("The model returned too much data for a single tool response.");
+        }
         void Observe(JsonNode frame)
         {
             var entries = frame["choices"]?.AsArray();
@@ -205,8 +215,13 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
                         throw new InvalidDataException("Dulche changed an issued tool-call identity.");
                     if (call.Id.Length == 0) call.Id.Append(id);
                 }
-                call.Name.Append(delta?["function"]?["name"]?.GetValue<string>());
-                call.Arguments.Append(delta?["function"]?["arguments"]?.GetValue<string>());
+                var part = delta?["function"];
+                var name = part?["name"]?.GetValue<string>();
+                var arguments = part?["arguments"]?.GetValue<string>();
+                Charge(name);
+                Charge(arguments);
+                call.Name.Append(name);
+                call.Arguments.Append(arguments);
                 if (call.Name.Length > 256 || call.Arguments.Length > 4 * 1024 * 1024)
                     throw new InvalidDataException("Dulche returned an oversized tool call.");
             }
@@ -234,7 +249,10 @@ internal sealed partial class DulcheSocketModelProvider(DulcheLocalClient client
         }, cancellationToken, request.Options?.OutputTokenLimit).ConfigureAwait(false);
         await foreach (var delta in client.StreamLocalToolModelAsync(payload, Observe, cancellationToken, PrivateDispatch(request.Options), request.GenerationRate,
             detail => _resolver.ObserveLimit(Id, client.SocketIdentity, request.Model, detail)).ConfigureAwait(false))
+        {
+            Charge(delta);
             content.Append(delta);
+        }
         if ((calls.Count > 0) != (finish == "tool_calls"))
             throw new InvalidDataException("Dulche's tool response and terminal reason disagree.");
         var parsed = new List<OllamaToolCall>();

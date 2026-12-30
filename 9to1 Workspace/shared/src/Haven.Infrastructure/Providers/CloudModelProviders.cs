@@ -504,6 +504,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
     {
         ValidateConfiguration(configuration);
         var client = ProviderHttp.CreateClient(httpClients, "Haven.ModelProvider." + Id, configuration);
+        ProviderStreamDeadline.LimitModelBuffer(client);
         if (RequiresApiKey)
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await ProviderHttp.RequireSecretAsync(secrets, Id, cancellationToken).ConfigureAwait(false));
         if (IsLocal) client.Timeout = TimeSpan.FromMinutes(2);

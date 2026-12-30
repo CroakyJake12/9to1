@@ -277,6 +277,7 @@ public sealed class AnthropicModelProvider(
     private async Task<HttpClient> CreateClientAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
         var client = ProviderHttp.CreateClient(httpClients, "Haven.ModelProvider.anthropic", configuration);
+        ProviderStreamDeadline.LimitModelBuffer(client);
         client.DefaultRequestHeaders.TryAddWithoutValidation("x-api-key", await ProviderHttp.RequireSecretAsync(secrets, Id, cancellationToken).ConfigureAwait(false));
         client.DefaultRequestHeaders.TryAddWithoutValidation("anthropic-version", configuration.Metadata.TryGetValue("api-version", out var version) ? version : "2023-06-01");
         return client;

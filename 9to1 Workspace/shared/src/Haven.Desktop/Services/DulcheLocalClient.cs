@@ -93,7 +93,11 @@ public sealed partial class DulcheLocalClient
                 catch { socket.Dispose(); throw; }
             }
         };
-        _http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/"), Timeout = Timeout.InfiniteTimeSpan };
+        _http = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("http://localhost/"), Timeout = Timeout.InfiniteTimeSpan,
+            MaxResponseContentBufferSize = Haven.Infrastructure.ProviderStreamDeadline.MaximumBufferedBytes
+        };
     }
 
     internal DulcheLocalClient(UserPreferencesService preferences, HttpMessageHandler handler)
@@ -102,7 +106,11 @@ public sealed partial class DulcheLocalClient
         // An externally supplied handler has no verified socket identity.
         // It must never inherit the installed daemon's profile overrides.
         SocketIdentity = $"dulche://session/{_session:N}";
-        _http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/"), Timeout = Timeout.InfiniteTimeSpan };
+        _http = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("http://localhost/"), Timeout = Timeout.InfiniteTimeSpan,
+            MaxResponseContentBufferSize = Haven.Infrastructure.ProviderStreamDeadline.MaximumBufferedBytes
+        };
     }
 
     public static readonly string[] Policies = ["always", "resources", "active", "never"];

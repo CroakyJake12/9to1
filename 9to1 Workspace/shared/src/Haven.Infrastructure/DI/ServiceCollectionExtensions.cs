@@ -210,6 +210,7 @@ public static class ServiceCollectionExtensions
             if (!endpoint.EndsWith("/", StringComparison.Ordinal)) endpoint += "/";
             client.BaseAddress = new Uri(endpoint, UriKind.Absolute);
             client.Timeout = ProviderStreamDeadline.Response;
+            ProviderStreamDeadline.LimitModelBuffer(client);
         });
         services.AddSingleton<IOllamaClient>(provider => provider.GetRequiredService<OllamaClient>());
         services.AddSingleton<ILocalOllamaClient, LocalOllamaClientAdapter>();

@@ -6,6 +6,12 @@ public static class ProviderStreamDeadline
 {
     public static readonly TimeSpan Idle = TimeSpan.FromSeconds(90);
     public static readonly TimeSpan Response = TimeSpan.FromMinutes(3);
+    public const int MaximumBufferedBytes = 16 * 1024 * 1024;
+
+    // ResponseContentRead (including PostAsJsonAsync) buffers before any
+    // adapter can inspect the body. Never override a smaller transport limit.
+    internal static void LimitModelBuffer(HttpClient client) =>
+        client.MaxResponseContentBufferSize = Math.Min(client.MaxResponseContentBufferSize, MaximumBufferedBytes);
 
     public static ValueTask<string?> ReadLineAsync(StreamReader reader, CancellationToken token) =>
         ReadAsync(reader, token, sse: false);
@@ -78,16 +84,21 @@ public static class ProviderStreamDeadline
     }
 
     public static Task<string> ReadErrorAsync(HttpContent content, CancellationToken token) =>
-        ReadBoundedBodyAsync(content, token);
+        ReadBoundedBodyAsync(content, token, allowExcerpt: true);
 
-    internal static async Task<string> ReadBoundedBodyAsync(HttpContent content, CancellationToken token)
+    internal static async Task<string> ReadBoundedBodyAsync(HttpContent content, CancellationToken token, bool allowExcerpt = false)
     {
+        const int limit = 16 * 1024;
+        if (!allowExcerpt && content.Headers.ContentLength is > limit)
+            throw new InvalidDataException("The capability response exceeded its size limit.");
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
         timer.CancelAfter(Idle);
         try
         {
             var stream = await content.ReadAsStreamAsync(timer.Token).ConfigureAwait(false);
-            var bytes = new byte[16 * 1024];
+            // An error excerpt is fine. A probe needs the actual complete
+            // response, even if the first 16 KiB happens to be valid JSON.
+            var bytes = new byte[allowExcerpt ? limit : limit + 1];
             var length = 0;
             while (length < bytes.Length)
             {
@@ -95,6 +106,7 @@ public static class ProviderStreamDeadline
                 if (read == 0) break;
                 length += read;
             }
+            if (length > limit) throw new InvalidDataException("The capability response exceeded its size limit.");
             return System.Text.Encoding.UTF8.GetString(bytes, 0, length);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)

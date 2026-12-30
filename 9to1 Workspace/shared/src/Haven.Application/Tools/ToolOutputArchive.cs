@@ -51,7 +51,8 @@ public sealed class ToolOutputCapture : IDisposable
     private readonly StringBuilder _head = new(), _tail = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private StreamWriter? _writer;
-    private long _totalBytes;
+    private long _totalBytes, _sourceBytes;
+    private bool _suppressStdout, _suppressStderr;
     private bool _published, _finished;
     private const int MaximumBytes = 64 * 1024 * 1024;
     private const int Half = ToolOutputArchive.Excerpt / 2;
@@ -72,15 +73,45 @@ public sealed class ToolOutputCapture : IDisposable
         {
             if (_finished) return;
             Observed = true;
+            _sourceBytes += Encoding.UTF8.GetByteCount(chunk);
+            if (_sourceBytes > MaximumBytes) StopCapture();
+
+            ref var suppressed = ref (error ? ref _suppressStderr : ref _suppressStdout);
+            if (suppressed)
+            {
+                var newline = chunk.IndexOfAny('\n', '\r');
+                if (newline < 0) return;
+                suppressed = false;
+                chunk = chunk[newline..];
+            }
             var lines = error ? _stderr : _stdout;
             lines.Append(chunk);
             var end = chunk.LastIndexOfAny('\n', '\r');
-            if (end < 0 && lines.Length < 32768) return;
-            var count = end < 0 ? lines.Length : lines.Length - chunk.Length + end + 1;
-            // Keep complete UTF-16 characters at a long-line boundary.
-            if (count > 0 && char.IsHighSurrogate(lines[count - 1])) count--;
-            Write(error, lines.ToString(0, count));
-            lines.Remove(0, count);
+            if (end >= 0)
+            {
+                var count = lines.Length - chunk.Length + end + 1;
+                Write(error, lines.ToString(0, count));
+                lines.Remove(0, count);
+            }
+            if (lines.Length < 32768) return;
+
+            // A pipe read may end in the middle of an assignment, URL or
+            // UTF-16 character. Retain more than the longest possible marker.
+            // If the line contains a sensitive field, withhold the rest of
+            // this line only, independently for stdout and stderr.
+            var pending = lines.ToString();
+            var marker = SensitiveTextRedactor.SensitivePrefix(pending);
+            if (marker >= 0)
+            {
+                suppressed = true;
+                Write(error, pending[..marker] + "[sensitive long line redacted]");
+                lines.Clear();
+                return;
+            }
+            var flush = pending.Length - 128;
+            if (char.IsHighSurrogate(pending[flush - 1])) flush--;
+            Write(error, pending[..flush]);
+            lines.Remove(0, flush);
         }
     }
 
@@ -97,19 +128,19 @@ public sealed class ToolOutputCapture : IDisposable
         }
     }
 
+    private void StopCapture()
+    {
+        _finished = Capped = true;
+        _stdout.Clear();
+        _stderr.Clear();
+        throw new ToolLogLimitException();
+    }
+
     private void Write(bool error, string text)
     {
         var safe = (error ? "[stderr] " : "") + SensitiveTextRedactor.Redact(text, int.MaxValue);
         _totalBytes += Encoding.UTF8.GetByteCount(safe);
-        if (_totalBytes > MaximumBytes)
-        {
-            // Stop both pipe writers at the same boundary. Finish may still
-            // flush and describe the retained prefix without replaying this chunk.
-            _finished = Capped = true;
-            _stdout.Clear();
-            _stderr.Clear();
-            throw new ToolLogLimitException();
-        }
+        if (_totalBytes > MaximumBytes) StopCapture();
         if (_writer is null && _head.Length + safe.Length > ToolOutputArchive.Excerpt)
         {
             var path = _path();

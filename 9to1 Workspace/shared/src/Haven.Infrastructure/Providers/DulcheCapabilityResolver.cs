@@ -108,7 +108,8 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
                     bounded.CancelAfter(TimeSpan.FromSeconds(6));
                     try { reading.Accepted = await probe(bounded.Token).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { reading.Accepted = null; }
-                    catch (Exception e) when (e is IOException or HttpRequestException or JsonException) { reading.Accepted = null; }
+                    catch (Exception e) when (e is IOException or HttpRequestException or JsonException or InvalidDataException)
+                    { reading.Accepted = null; }
                     reading.Due = DateTimeOffset.UtcNow.AddMinutes(reading.Accepted.HasValue ? 60 : 2);
                 }
                 if (reading.Accepted is { } supported)

@@ -27,28 +27,41 @@ public static class TerminalCommandPolicy
 }
 public static class SensitiveTextRedactor
 {
-    private static readonly Regex UrlPattern = new(@"https?://[^\s<>""']+", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
-    private static readonly Regex BearerPattern = new(@"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex JsonSecretPattern = new(@"(?i)(?<prefix>[""']?(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|authorization|cookie|credential)[""']?\s*:\s*)(?<quote>[""'])(?<value>.*?)(?:\k<quote>)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex SecretAssignmentPattern = new(@"(?i)(api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|authorization|cookie|credential)\s*[:=]\s*([^\s,;]+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private const RegexOptions Scan = RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
+    private const string SensitiveName =
+        @"(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|authorization|cookie|credentials?|private[-_]?key|connection[-_]?string)";
+    private static readonly Regex UrlPattern = new(@"https?://[^\s<>""']+", Scan);
+    private static readonly Regex AuthHeader = new(@"^(?<key>[ \t]*(?:(?:proxy-)?authorization|(?:set-)?cookie))[ \t]*:[^\r\n]*", Scan | RegexOptions.Multiline);
+    private static readonly Regex BearerPattern = new(@"\bBearer[ \t]+[A-Za-z0-9._~+/=-]+", Scan);
+    private static readonly Regex SecretAssignment = new(
+        @"(?<prefix>[""']?" + SensitiveName + @"[""']?[ \t]*[:=][ \t]*)(?:""(?:[^""\\\r\n]|\\[^\r\n])*""?|'(?:[^'\\\r\n]|\\[^\r\n])*'?|[^\s,;]+)", Scan);
+    private static readonly Regex LongLineMarker = new(
+        @"(?:https?://|\bBearer(?:[ \t]|$)|" + SensitiveName + @"[""']?[ \t]*(?:[:=]|$))", Scan);
+
+    // At a forced split the current chunk cannot prove where an arbitrary
+    // quoted value or URL ends. Do not release an unlabelled suffix later.
+    internal static int SensitivePrefix(string text) => LongLineMarker.Match(text) is { Success: true } marker ? marker.Index : -1;
+
     public static string Redact(string? value, int maximumLength = 4_000)
     {
         if (string.IsNullOrEmpty(value)) return string.Empty;
         if (maximumLength < 1) throw new ArgumentOutOfRangeException(nameof(maximumLength));
         var sanitized = value.Replace('\0', ' ');
         sanitized = UrlPattern.Replace(sanitized, match => RedactUrl(match.Value));
+        sanitized = AuthHeader.Replace(sanitized, "${key}: <redacted>");
         sanitized = BearerPattern.Replace(sanitized, "Bearer <redacted>");
-        sanitized = JsonSecretPattern.Replace(sanitized, "${prefix}${quote}<redacted>${quote}");
-        sanitized = SecretAssignmentPattern.Replace(sanitized, "$1=<redacted>");
+        sanitized = SecretAssignment.Replace(sanitized, "${prefix}<redacted>");
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrWhiteSpace(profile)) sanitized = sanitized.Replace(profile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
-        return sanitized.Length <= maximumLength ? sanitized : sanitized[..maximumLength] + "…";
+        if (sanitized.Length <= maximumLength) return sanitized;
+        var end = char.IsHighSurrogate(sanitized[maximumLength - 1]) ? maximumLength - 1 : maximumLength;
+        return sanitized[..end] + "…";
     }
     private static string RedactUrl(string value)
     {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return value;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return "<redacted URL>";
         try { return new UriBuilder(uri) { Query = string.Empty, Fragment = string.Empty, UserName = string.Empty, Password = string.Empty }.Uri.AbsoluteUri; }
-        catch (UriFormatException) { return uri.GetLeftPart(UriPartial.Path); }
+        catch (UriFormatException) { return "<redacted URL>"; }
     }
 }
 public sealed record TerminalCommandActivity(Guid Id, TerminalCommandOrigin Origin, TerminalExecutionState State, string Command, string WorkingDirectory, ProcessResult? Result, string? Error, DateTimeOffset Timestamp);

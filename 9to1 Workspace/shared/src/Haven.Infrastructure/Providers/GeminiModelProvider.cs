@@ -294,6 +294,7 @@ public sealed class GeminiModelProvider(
     private async Task<HttpClient> CreateClientAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
         var client = ProviderHttp.CreateClient(httpClients, "Haven.ModelProvider.gemini", configuration);
+        ProviderStreamDeadline.LimitModelBuffer(client);
         client.DefaultRequestHeaders.TryAddWithoutValidation(
             "x-goog-api-key",
             await ProviderHttp.RequireSecretAsync(secrets, Id, cancellationToken).ConfigureAwait(false));
