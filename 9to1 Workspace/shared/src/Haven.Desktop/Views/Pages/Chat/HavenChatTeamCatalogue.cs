@@ -39,12 +39,12 @@ internal sealed class HavenChatTeamCatalogue : IChatTeamCatalogue
             active.CoordinationMode != roster.CoordinationMode || active.LeaderParticipantId != roster.LeaderParticipantId)
             throw new InvalidOperationException("A selected assistant is unavailable. Choose enabled assistants for this roster.");
 
+        var eligible = ChatSpaceCollaborativeRoster.Eligible(catalogue)
+            .ToDictionary(ChatSpaceCollaborativeRoster.ParticipantKey, StringComparer.Ordinal);
         var profiles = new Dictionary<string, ChatParticipantProfile>(StringComparer.Ordinal);
         foreach (var id in roster.ParticipantIds)
         {
-            var original = catalogue.Definitions.Single(row =>
-                row.Kind == ConfiguredIdentityKind.Assistant && row.Configuration.Enabled && !row.Configuration.Archived &&
-                $"{row.Identity.NamespaceId}:{row.Identity.DefinitionId}" == id);
+            var original = eligible[id];
             var configuration = original.Configuration;
             var setup = configuration.Setup ?? new AssistantSetup();
             setup.Validate();

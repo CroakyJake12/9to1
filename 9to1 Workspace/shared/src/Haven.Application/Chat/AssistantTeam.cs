@@ -81,4 +81,6 @@ public interface IAssistantTeamStore
     /// Throws when another team is already bound to the same conversation.</summary>
     Task<AssistantTeam> SaveAsync(AssistantTeam team, CancellationToken cancellationToken = default);
     Task<bool> DeleteAsync(Guid teamId, CancellationToken cancellationToken = default);
+    Task<bool> DeleteIfCurrentAsync(Guid teamId, long expectedRevision, CancellationToken token = default) =>
+        Task.FromException<bool>(new NotSupportedException("Refresh teams from a revision-aware store before deleting."));
 }

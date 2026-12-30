@@ -159,10 +159,18 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
     }
 
     public Task<bool> DeleteAsync(Guid teamId, CancellationToken cancellationToken = default) =>
+        DeleteCoreAsync(teamId, null, cancellationToken);
+
+    public Task<bool> DeleteIfCurrentAsync(Guid teamId, long expectedRevision, CancellationToken token = default) =>
+        DeleteCoreAsync(teamId, expectedRevision, token);
+
+    private Task<bool> DeleteCoreAsync(Guid teamId, long? expectedRevision, CancellationToken cancellationToken) =>
         InTransactionAsync(true, async (db, tx, token) =>
         {
             var prior = await FindAsync(db, tx, teamId, false, token).ConfigureAwait(false);
             if (prior is null) return false;
+            if (expectedRevision is { } revision && revision != prior.Team.Revision)
+                throw new InvalidOperationException("This roster changed. Refresh it before deleting.");
             if (prior.Team.ConversationId is { } id)
                 await RequireActiveAsync(db, tx, id, null, token).ConfigureAwait(false);
             await using var command = db.CreateCommand();
@@ -200,6 +208,15 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
                 active.Roster is not null && requested.TeamId != active.Roster.TeamId))
                 throw new InvalidOperationException("Select the roster bound to this conversation.");
             var prior = active.Roster is null ? null : new Stored(active.Roster, active.IsSingleModel);
+            if (prior is null && requested is { Revision: > 0 })
+            {
+                // An existing reusable team can be linked only while it is still
+                // unbound and this branch still has no roster. Check both under
+                // the same writer transaction as the revisioned update.
+                prior = await FindAsync(db, tx, requested.TeamId, false, ct).ConfigureAwait(false);
+                if (prior is null || prior.Team.ConversationId is not null)
+                    throw new InvalidOperationException("This team belongs to another chat. Unlink it there first.");
+            }
             var saved = await SaveAsync(db, tx, requested ?? active.Roster!, prior, requested is null, ct).ConfigureAwait(false);
             return active with { Roster = saved, IsSingleModel = requested is null };
         }, token);

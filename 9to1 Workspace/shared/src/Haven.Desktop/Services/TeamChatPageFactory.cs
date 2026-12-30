@@ -184,15 +184,23 @@ internal static class TeamChatPageFactory
             return await store.SaveAsync(team, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<bool> DeleteAsync(Guid teamId, CancellationToken cancellationToken = default)
+        public Task<bool> DeleteAsync(Guid teamId, CancellationToken cancellationToken = default) =>
+            DeleteCoreAsync(teamId, null, cancellationToken);
+
+        public Task<bool> DeleteIfCurrentAsync(Guid teamId, long expectedRevision, CancellationToken token = default) =>
+            DeleteCoreAsync(teamId, expectedRevision, token);
+
+        private async Task<bool> DeleteCoreAsync(Guid teamId, long? expectedRevision, CancellationToken cancellationToken)
         {
             await DemandScopeAsync(cancellationToken).ConfigureAwait(false);
             var previous = await store.GetAsync(teamId, cancellationToken).ConfigureAwait(false);
             if (previous is null) return false;
+            if (expectedRevision is { } revision && previous.Revision != revision)
+                throw new InvalidOperationException("This team changed. Refresh it before deleting.");
             if (previous.ConversationId is { } id)
                 await DemandBoundAsync(id, "chat.team-delete", cancellationToken).ConfigureAwait(false);
             await DemandUnchangedTeamAsync(teamId, previous, cancellationToken).ConfigureAwait(false);
-            return await store.DeleteAsync(teamId, cancellationToken).ConfigureAwait(false);
+            return await store.DeleteIfCurrentAsync(teamId, previous.Revision, cancellationToken).ConfigureAwait(false);
         }
 
         private async Task DemandUnchangedTeamAsync(Guid teamId, AssistantTeam? previous, CancellationToken token)

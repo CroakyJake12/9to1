@@ -7,12 +7,9 @@ using HavenOS.Apps.Assistants.Contracts;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
-/// <summary>Teams roster editor over the canonical <see cref="IAssistantTeamStore"/>: list,
-/// create and edit persistent Assistant Teams and bind one to a conversation, so the Chat
-/// Space "Send to team" factory resolves the saved roster at send time. Participant identities
-/// are the stable catalogue ids (<c>namespace:definition</c>); the eligible catalogue is shown
-/// as a hint from the same canonical bridge the roster factory reads. Validation errors are
-/// reported in place and never write a partial team.</summary>
+/// <summary>The regular and advanced roster editors use one eligible Assistants
+/// catalogue and one SQLite coordination store. Stable identities stay in the
+/// selections. Display names never become persisted participant keys.</summary>
 public sealed class AssistantTeamsPanel : UserControl, IDisposable
 {
     private sealed record TeamItem(string Id, string Label, AssistantTeam Team)
@@ -20,10 +17,24 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         public override string ToString() => Label;
     }
 
-    private static readonly string[] ModeNames =
-        Enum.GetNames<CollaborativeCoordinationMode>();
-    private static readonly string[] VisibilityNames =
-        Enum.GetNames<AssistantAssistantChatVisibility>();
+    private sealed record Member(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private sealed record Target(Guid? Conversation, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private static readonly CollaborativeCoordinationMode[] Modes =
+        [CollaborativeCoordinationMode.Automatic, CollaborativeCoordinationMode.DesignatedLeader];
+    private static readonly AssistantAssistantChatVisibility[] VisibilityModes =
+        [AssistantAssistantChatVisibility.All, AssistantAssistantChatVisibility.Relevant, AssistantAssistantChatVisibility.None];
+    private readonly List<string> _participants = [];
+    private readonly Dictionary<string, Member> _eligible = new(StringComparer.Ordinal);
+    private Guid? _confirmDelete;
+    private long _generation;
 
     private readonly IAssistantTeamStore _store;
     private readonly Func<IAssistantCanonicalBridge?>? _bridgeProvider;
@@ -76,15 +87,13 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         _conversationId = conversationId;
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         Mount("teams", new ComboBox());
-        Mount("mode", new ComboBox { ItemsSource = ModeNames, SelectedIndex = 0 });
-        Mount("visibility", new ComboBox { ItemsSource = VisibilityNames, SelectedIndex = 1 });
-        foreach (var id in new[] { "name", "leader", "rounds", "conversation" })
-            Mount(id, new TextBox());
-        var participants = new TextBox { AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MinHeight = 56 };
-        Mount("participants", participants);
+        Mount("mode", new ComboBox { ItemsSource = new[] { "Team", "Swarm" }, SelectedIndex = 0 });
+        Mount("visibility", new ComboBox { ItemsSource = new[] { "All", "Relevant", "None" }, SelectedIndex = 1 });
+        foreach (var id in new[] { "name", "rounds" }) Mount(id, new TextBox());
+        foreach (var id in new[] { "leader", "participants", "available", "conversation" }) Mount(id, new ComboBox());
         foreach (var id in new[] { "status", "catalogue" })
             Mount(id, new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        foreach (var id in new[] { "refresh", "new", "save", "delete", "bind-current" })
+        foreach (var id in new[] { "refresh", "new", "save", "delete", "add", "remove" })
         {
             var button = new Button();
             Mount(id, button);
@@ -105,17 +114,26 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             throw new InvalidDataException("AssistantTeams CUI failed to render: " + string.Join("; ", result.Diagnostics.Select(d => d.Message)));
         Content = result.Root;
         _loader.WireBindings(result.Root);
+        Select("mode").SelectionChanged += (_, _) =>
+        {
+            if (!_suspendSelection) RenderButtons();
+        };
+        ClearEditor();
+        RenderButtons();
         SetStatus("Refresh teams to load saved rosters.");
     }
 
-    /// <summary>Sets the conversation "Bind to this conversation" targets. The Chat Space page
-    /// supplies its initial conversation; the field stays editable to bind any conversation.</summary>
+    /// <summary>Invalidate a stale edit when the host switches chats.</summary>
     public void SetConversationId(Guid? conversationId)
     {
         if (_conversationId != conversationId)
         {
             _conversationId = conversationId;
             _boundSnapshot = null;
+            _editingTeamId = null;
+            _confirmDelete = null;
+            Interlocked.Increment(ref _generation);
+            if (!_disposed) ClearEditor();
         }
     }
 
@@ -137,17 +155,25 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         _lifetime.Dispose();
     }
 
-    /// <summary>Reloads saved teams and the eligible-assistant hint from the canonical owners.</summary>
+    /// <summary>Refresh both lists from the canonical roster and assistant owners.</summary>
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         if (_disposed) return;
+        var generation = Interlocked.Increment(ref _generation);
+        var opening = _conversationId;
         _busy = true;
+        _confirmDelete = null;
         RenderButtons();
         try
         {
             if (_readCoordination is not null && _conversationId is not null)
             {
-                try { _boundSnapshot = await _readCoordination(cancellationToken); }
+                try
+                {
+                    var receipt = await _readCoordination(cancellationToken);
+                    if (_disposed || generation != _generation) return;
+                    _boundSnapshot = receipt.Conversation.Id == opening ? receipt : null;
+                }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
                     _boundSnapshot = null;
@@ -155,29 +181,41 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
                 }
             }
             var teams = await _store.ListAsync(cancellationToken);
+            var members = await ReadMembersAsync(cancellationToken);
+            if (_disposed || generation != _generation) return;
+            _eligible.Clear();
+            foreach (var member in members) _eligible.Add(member.Id, member);
             _suspendSelection = true;
             try
             {
                 var items = teams.Select(team => new TeamItem(
                     team.TeamId.ToString("D"),
-                    team.Name + (team.ConversationId is { } bound ? $" · bound to {bound:D}" : ""),
+                    team.Name + (team.ConversationId is null ? " · reusable" :
+                        team.ConversationId == opening ? " · this chat" : " · another chat"),
                     team)).ToArray();
                 var select = Select("teams");
                 select.ItemsSource = items;
                 select.SelectedItem = items.FirstOrDefault(item => item.Team.TeamId == _editingTeamId)
+                    ?? items.FirstOrDefault(item => item.Team.ConversationId == opening)
+                    ?? items.FirstOrDefault(item => item.Team.ConversationId is null)
                     ?? items.FirstOrDefault();
             }
             finally { _suspendSelection = false; }
-            LoadSelectedIntoEditor();
-            await RefreshCatalogueHintAsync(cancellationToken);
+            if (teams.Count == 0) ClearEditor();
+            else LoadSelectedIntoEditor();
             if (!_disposed)
                 SetStatus(teams.Count == 0
                     ? "No saved teams. Enter a name and participants, then Save team."
-                    : $"{teams.Count} saved team(s). Select one to edit it.");
+                    : teams.Count == 1 ? "1 saved team." : $"{teams.Count} saved teams. Select one to edit.");
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            if (!_disposed) SetStatus("Teams unavailable: " + error.Message);
+            if (!_disposed && generation == _generation)
+            {
+                _eligible.Clear();
+                ClearEditor();
+                SetStatus("Teams unavailable. Reopen Assistants and refresh the roster.");
+            }
         }
         finally
         {
@@ -186,39 +224,43 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         }
     }
 
-    private async Task RefreshCatalogueHintAsync(CancellationToken cancellationToken)
+    private async Task<Member[]> ReadMembersAsync(CancellationToken token)
     {
-        AssistantCatalogueObservation catalogue;
-        try
-        {
-            if (_catalogueReader is not null)
-                catalogue = await _catalogueReader(cancellationToken);
-            else if (_bridgeProvider?.Invoke() is { } bridge)
-                catalogue = await bridge.ListAsync(cancellationToken);
-            else
-            {
-                SetCatalogue("Assistant catalogue unavailable here; enter participant identities exactly as namespace:definition.");
-                return;
-            }
-            var eligible = catalogue.Definitions
-                .Where(d => d.Kind == ConfiguredIdentityKind.Assistant)
-                .Where(d => d.Configuration.Enabled && !d.Configuration.Archived)
-                .Select(d => $"{d.Identity.NamespaceId}:{d.Identity.DefinitionId} — {d.Configuration.Name}")
-                .ToArray();
-            if (eligible.Length > 0)
-            {
-                SetCatalogue("Eligible Assistants:\n" + string.Join("\n", eligible));
-                return;
-            }
-            var reason = catalogue.HostCapabilities
-                .Select(item => item.Reason)
-                .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
-            SetCatalogue(reason ?? "No eligible Assistants in the catalogue.");
-        }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            SetCatalogue("Assistant catalogue unavailable: " + error.Message);
-        }
+        var catalogue = _catalogueReader is not null ? await _catalogueReader(token) :
+            _bridgeProvider?.Invoke() is { } bridge ? await bridge.ListAsync(token) :
+            throw new InvalidOperationException("Reopen Assistants to load the current catalogue.");
+        var eligible = ChatSpaceCollaborativeRoster.Eligible(catalogue);
+        return eligible.OrderBy(ChatSpaceCollaborativeRoster.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(ChatSpaceCollaborativeRoster.ParticipantKey, StringComparer.Ordinal)
+            .GroupBy(ChatSpaceCollaborativeRoster.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(group => group.Select((member, index) => new Member(
+                ChatSpaceCollaborativeRoster.ParticipantKey(member),
+                group.Count() > 1 ? $"{group.Key} ({index + 1})" : group.Key))).ToArray();
+    }
+
+    private void RenderMembers(string? leader, string? selected = null)
+    {
+        var members = _participants.Select((id, index) =>
+            _eligible.TryGetValue(id, out var member) ? member : new Member(id, $"Unavailable member {index + 1}")).ToArray();
+        var available = _eligible.Values.Where(member => !_participants.Contains(member.Id)).ToArray();
+        Select("available").ItemsSource = available;
+        Select("available").SelectedIndex = available.Length == 0 ? -1 : 0;
+        Select("participants").ItemsSource = members;
+        Select("participants").SelectedItem = members.FirstOrDefault(member => member.Id == selected) ?? members.FirstOrDefault();
+        Select("leader").ItemsSource = members;
+        Select("leader").SelectedItem = members.FirstOrDefault(member => member.Id == leader);
+        SetCatalogue(members.Length > 0 ? string.Join(" · ", members.Select(member => member.Label)) :
+            available.Length == 0 ? "Create an enabled assistant to start a roster." : "Select an assistant and press Add.");
+    }
+
+    private void RenderTarget(Guid? bound)
+    {
+        var choices = new List<Target> { new(null, "No chat (reusable)") };
+        if (_conversationId is { } current && (bound is null || current == bound))
+            choices.Add(new(current, "This chat"));
+        if (bound is not null && bound != _conversationId) choices.Add(new(bound, "Previously linked chat"));
+        Select("conversation").ItemsSource = choices;
+        Select("conversation").SelectedItem = choices.Single(item => item.Conversation == bound);
     }
 
     private async Task RunGuardedAsync(string command, CancellationToken cancellationToken)
@@ -228,6 +270,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         RenderButtons();
         try
         {
+            if (command != "delete") _confirmDelete = null;
             switch (command)
             {
                 case "refresh":
@@ -235,15 +278,24 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
                     return;
                 case "new":
                     ClearEditor();
-                    SetStatus("New team — enter a name and participants, then Save team.");
+                    SetStatus("Name the team and add assistants before saving.");
                     break;
-                case "bind-current":
-                    if (_conversationId is { } current)
+                case "add":
+                    if (Select("available").SelectedItem is Member added && _eligible.ContainsKey(added.Id) &&
+                        !_participants.Contains(added.Id))
                     {
-                        Input("conversation").Text = current.ToString("D");
-                        SetStatus($"Bound to conversation {current:D} in the editor. Save team to persist the binding.");
+                        var leader = (Select("leader").SelectedItem as Member)?.Id;
+                        _participants.Add(added.Id);
+                        RenderMembers(leader, added.Id);
+                        SetStatus($"Added {added.Label}. Save to apply the change.");
                     }
-                    else SetStatus("No conversation is open in this Chat Space; enter a conversation Guid manually.");
+                    break;
+                case "remove":
+                    if (Select("participants").SelectedItem is Member removed && _participants.Remove(removed.Id))
+                    {
+                        RenderMembers((Select("leader").SelectedItem as Member)?.Id);
+                        SetStatus($"Removed {removed.Label}. Save to apply the change.");
+                    }
                     break;
                 case "save":
                     await SaveAsync(cancellationToken);
@@ -277,24 +329,28 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
                 SetStatus("Enter a maximum rounds value between 1 and 256.");
                 return;
             }
-            Guid? bound = null;
-            var conversationText = Input("conversation").Text?.Trim() ?? "";
-            if (conversationText.Length > 0)
+            if (Select("conversation").SelectedItem is not Target target ||
+                Select("mode").SelectedIndex < 0 || Select("visibility").SelectedIndex < 0)
             {
-                if (!Guid.TryParse(conversationText, out var parsed))
-                {
-                    SetStatus("Bound conversation must be a Guid, or empty to leave the team unbound.");
-                    return;
-                }
-                bound = parsed;
+                SetStatus("Choose a chat and a coordination mode.");
+                return;
             }
-            var mode = Enum.Parse<CollaborativeCoordinationMode>(
-                ModeNames[Math.Clamp(Select("mode").SelectedIndex, 0, ModeNames.Length - 1)]);
-            var visibility = Enum.Parse<AssistantAssistantChatVisibility>(
-                VisibilityNames[Math.Clamp(Select("visibility").SelectedIndex, 0, VisibilityNames.Length - 1)]);
-            var participants = (Input("participants").Text ?? "")
-                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var leader = Input("leader").Text?.Trim();
+            var bound = target.Conversation;
+            var mode = Modes[Select("mode").SelectedIndex];
+            var visibility = VisibilityModes[Select("visibility").SelectedIndex];
+            var participants = _participants.ToArray();
+            var leader = mode == CollaborativeCoordinationMode.DesignatedLeader
+                ? (Select("leader").SelectedItem as Member)?.Id : null;
+            if (mode == CollaborativeCoordinationMode.DesignatedLeader && leader is null)
+            {
+                SetStatus("Choose the assistant who will lead the swarm.");
+                return;
+            }
+            if (participants.Length == 0 || participants.Any(id => !_eligible.ContainsKey(id)))
+            {
+                SetStatus("Choose at least one enabled assistant and remove any unavailable members.");
+                return;
+            }
             draft = AssistantTeam.Create(Input("name").Text ?? "", participants,
                 conversationId: bound, coordinationMode: mode,
                 leaderParticipantId: string.IsNullOrWhiteSpace(leader) ? null : leader,
@@ -314,12 +370,21 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         ChatCoordinationSnapshot? updatedSnapshot = null;
         try
         {
+            var generation = _generation;
+            var active = await ReadMembersAsync(cancellationToken);
+            if (_disposed || generation != _generation) return;
+            if (draft.ParticipantIds.Any(id => !active.Any(member => member.Id == id)))
+            {
+                SetStatus("An assistant is no longer available. Refresh the team before saving.");
+                return;
+            }
             if (draft.ConversationId is { } targetConversation && targetConversation == _conversationId &&
                 _readCoordination is not null && _saveCoordination is not null)
             {
-                var expected = _boundSnapshot is { } current && current.Conversation.Id == targetConversation
-                    ? current
-                    : await _readCoordination(cancellationToken);
+                if (_boundSnapshot is not { } expected || expected.Conversation.Id != targetConversation)
+                    throw new InvalidOperationException("Refresh the roster for the current chat before saving.");
+                if (expected.Roster is { } assigned && assigned.TeamId != draft.TeamId)
+                    throw new InvalidOperationException("This chat already has a team. Edit or unlink it first.");
                 updatedSnapshot = await _saveCoordination(expected, draft, cancellationToken);
                 _boundSnapshot = updatedSnapshot;
                 saved = updatedSnapshot.Roster ?? throw new InvalidOperationException("The coordination owner returned no saved roster.");
@@ -345,8 +410,8 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         _busy = false;
         await RefreshAsync(cancellationToken);
         if (!_disposed)
-            SetStatus($"Saved '{saved.Name}' (revision {saved.Revision})" +
-                (saved.ConversationId is { } boundId ? $" bound to conversation {boundId:D}." : "."));
+            SetStatus(saved.ConversationId is null ? $"Saved “{saved.Name}” for reuse." :
+                saved.ConversationId == _conversationId ? $"Saved “{saved.Name}” in this chat." : $"Saved “{saved.Name}”.");
         if (updatedSnapshot is not null)
             TeamCoordinationSaved?.Invoke(this, updatedSnapshot);
         TeamSaved?.Invoke(this, saved);
@@ -359,8 +424,15 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
             SetStatus("Select a saved team before deleting.");
             return;
         }
+        if (_confirmDelete != teamId)
+        {
+            _confirmDelete = teamId;
+            SetStatus("Press Confirm delete to remove this saved team. Chat messages will stay in place.");
+            return;
+        }
+        _confirmDelete = null;
         var deletedBound = _boundSnapshot?.Roster?.TeamId == teamId;
-        var removed = await _store.DeleteAsync(teamId, cancellationToken);
+        var removed = await _store.DeleteIfCurrentAsync(teamId, _editingRevision, cancellationToken);
         if (removed && deletedBound) _boundSnapshot = null;
         _editingTeamId = null;
         _editingRevision = 0;
@@ -377,6 +449,7 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
     {
         if (Select("teams").SelectedItem is not TeamItem item) return;
         var team = item.Team;
+        _confirmDelete = null;
         _editingTeamId = team.TeamId;
         _editingRevision = team.Revision;
         _editingCreatedAt = team.CreatedAt;
@@ -384,14 +457,15 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         try
         {
             Input("name").Text = team.Name;
-            Input("participants").Text = string.Join("\n", team.ParticipantIds);
-            Input("leader").Text = team.LeaderParticipantId ?? "";
-            Select("mode").SelectedIndex = Math.Max(0, Array.IndexOf(ModeNames, team.CoordinationMode.ToString()));
-            Select("visibility").SelectedIndex = Math.Max(0, Array.IndexOf(VisibilityNames, team.AssistantAssistantVisibility.ToString()));
+            _participants.Clear();
+            _participants.AddRange(team.ParticipantIds);
+            RenderMembers(team.LeaderParticipantId);
+            Select("mode").SelectedIndex = Array.IndexOf(Modes, team.CoordinationMode);
+            Select("visibility").SelectedIndex = Array.IndexOf(VisibilityModes, team.AssistantAssistantVisibility);
             Input("rounds").Text = team.MaximumRounds.ToString();
-            Input("conversation").Text = team.ConversationId?.ToString("D") ?? "";
+            RenderTarget(team.ConversationId);
         }
-        finally { _suspendSelection = false; }
+        finally { _suspendSelection = false; RenderButtons(); }
     }
 
     private void ClearEditor()
@@ -404,21 +478,26 @@ public sealed class AssistantTeamsPanel : UserControl, IDisposable
         {
             Select("teams").SelectedItem = null;
             Input("name").Text = "";
-            Input("participants").Text = "";
-            Input("leader").Text = "";
+            _participants.Clear();
+            RenderMembers(null);
             Select("mode").SelectedIndex = 0;
             Select("visibility").SelectedIndex = 1;
             Input("rounds").Text = "8";
-            Input("conversation").Text = _conversationId?.ToString("D") ?? "";
+            RenderTarget(_boundSnapshot?.Roster is null ? _conversationId : null);
         }
-        finally { _suspendSelection = false; }
+        finally { _suspendSelection = false; RenderButtons(); }
     }
 
     private void RenderButtons()
     {
         if (_disposed) return;
-        foreach (var id in new[] { "refresh", "new", "save", "delete", "bind-current" })
+        foreach (var id in new[] { "refresh", "new", "save", "name", "rounds", "teams", "participants", "available", "conversation", "mode", "visibility" })
             State(_controls[id], "IsEnabled", !_busy);
+        State(_controls["add"], "IsEnabled", !_busy && Select("available").SelectedItem is Member);
+        State(_controls["remove"], "IsEnabled", !_busy && Select("participants").SelectedItem is Member);
+        State(_controls["leader"], "IsEnabled", !_busy && Select("mode").SelectedIndex == 1 && _participants.Count > 0);
+        State(_controls["delete"], "IsEnabled", !_busy && _editingTeamId is not null);
+        State(_controls["delete"], "Content", _confirmDelete is null ? "Delete team" : "Confirm delete");
     }
 
     private void Mount(string name, Control control)

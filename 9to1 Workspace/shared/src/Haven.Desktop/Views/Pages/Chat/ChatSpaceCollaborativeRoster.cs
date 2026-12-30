@@ -11,12 +11,23 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// collaborative execution grants nothing by itself.</summary>
 public static class ChatSpaceCollaborativeRoster
 {
+    internal static IReadOnlyList<AssistantDefinitionSnapshot> Eligible(AssistantCatalogueObservation catalogue)
+    {
+        var members = catalogue.Definitions
+            .Where(d => d.Kind == ConfiguredIdentityKind.Assistant && d.Configuration.Enabled && !d.Configuration.Archived)
+            .ToArray();
+        if (members.GroupBy(ParticipantKey, StringComparer.Ordinal).Any(group => group.Count() > 1))
+            throw new InvalidOperationException("Two assistants share an identity. Refresh the assistant catalogue.");
+        return members;
+    }
+
+    internal static string DisplayName(AssistantDefinitionSnapshot member) =>
+        string.IsNullOrWhiteSpace(member.Configuration.Name) ? "Unnamed assistant" : member.Configuration.Name.Trim();
+
     public static CollaborativeConversation? Build(Guid conversationId, AssistantCatalogueObservation catalogue)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
-        var participants = catalogue.Definitions
-            .Where(definition => definition.Kind == ConfiguredIdentityKind.Assistant)
-            .Where(definition => definition.Configuration.Enabled && !definition.Configuration.Archived)
+        var participants = Eligible(catalogue)
             .Select(Map)
             .ToArray();
         return participants.Length == 0
@@ -41,11 +52,8 @@ public static class ChatSpaceCollaborativeRoster
             throw new UnauthorizedAccessException("The saved team belongs to another conversation.");
         if (team.CoordinationMode is not (CollaborativeCoordinationMode.Automatic or CollaborativeCoordinationMode.DesignatedLeader))
             throw new InvalidOperationException("The saved collaborative coordination mode is unavailable.");
-        var eligible = catalogue.Definitions
-            .Where(definition => definition.Kind == ConfiguredIdentityKind.Assistant)
-            .Where(definition => definition.Configuration.Enabled && !definition.Configuration.Archived)
-            .GroupBy(ParticipantKey, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var eligible = Eligible(catalogue)
+            .ToDictionary(ParticipantKey, StringComparer.Ordinal);
         var participants = team.ParticipantIds
             .Distinct(StringComparer.Ordinal)
             .Where(eligible.ContainsKey)
@@ -71,7 +79,7 @@ public static class ChatSpaceCollaborativeRoster
     }
 
     /// <summary>Store-backed resolution: a team bound to this conversation defines the roster;
-    /// conversations without a bound team keep the catalogue-wide behaviour above.</summary>
+    /// an absent saved roster never expands to every enabled assistant.</summary>
     public static async Task<CollaborativeConversation?> CreateAsync(
         IAssistantCanonicalBridge bridge, IAssistantTeamStore teamStore, Guid conversationId,
         CancellationToken cancellationToken = default)
@@ -79,8 +87,9 @@ public static class ChatSpaceCollaborativeRoster
         ArgumentNullException.ThrowIfNull(bridge);
         ArgumentNullException.ThrowIfNull(teamStore);
         var team = await teamStore.FindByConversationAsync(conversationId, cancellationToken).ConfigureAwait(false);
+        if (team is null) return null;
         var catalogue = await bridge.ListAsync(cancellationToken).ConfigureAwait(false);
-        return team is null ? Build(conversationId, catalogue) : Build(conversationId, catalogue, team);
+        return Build(conversationId, catalogue, team);
     }
 
     /// <summary>Factory shape consumed by <see cref="ChatSpacePage"/>: resolves the current
@@ -118,7 +127,7 @@ public static class ChatSpaceCollaborativeRoster
         };
     }
 
-    private static string ParticipantKey(AssistantDefinitionSnapshot definition) =>
+    internal static string ParticipantKey(AssistantDefinitionSnapshot definition) =>
         $"{definition.Identity.NamespaceId}:{definition.Identity.DefinitionId}";
 
     private static CollaborativeParticipant Map(AssistantDefinitionSnapshot definition) => Map(definition, null);
@@ -129,7 +138,7 @@ public static class ChatSpaceCollaborativeRoster
         var instructions = FirstNonBlank(configuration.Instructions, configuration.Purpose, configuration.Description, configuration.Role);
         return CollaborativeParticipant.Create(
             ParticipantKey(definition),
-            string.IsNullOrWhiteSpace(configuration.Name) ? definition.Identity.DefinitionId : configuration.Name,
+            DisplayName(definition),
             string.IsNullOrWhiteSpace(configuration.Role) ? definition.Kind.ToString() : configuration.Role,
             instructions,
             $"assistant:{definition.Identity.NamespaceId}:{definition.Identity.DefinitionId}",

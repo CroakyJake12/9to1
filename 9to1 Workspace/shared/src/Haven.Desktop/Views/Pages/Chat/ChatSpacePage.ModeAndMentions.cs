@@ -179,9 +179,8 @@ public sealed partial class ChatSpacePage
     private static HashSet<string> EligibleAssistantIds(AssistantCatalogueObservation? catalogue) =>
         catalogue is null
             ? new(StringComparer.Ordinal)
-            : catalogue.Definitions
-                .Where(d => d.Kind == ConfiguredIdentityKind.Assistant && d.Configuration.Enabled && !d.Configuration.Archived)
-                .Select(d => $"{d.Identity.NamespaceId}:{d.Identity.DefinitionId}")
+            : ChatSpaceCollaborativeRoster.Eligible(catalogue)
+                .Select(ChatSpaceCollaborativeRoster.ParticipantKey)
                 .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Allows the owning Spaces host to return to canonical ordinary Chat
@@ -520,12 +519,11 @@ public sealed partial class ChatSpacePage
         var showSetLead = _mode == ChatConversationMode.Swarm;
         var next = _catalogue is null
             ? []
-            : _catalogue.Definitions
-                .Where(d => d.Kind == ConfiguredIdentityKind.Assistant && d.Configuration.Enabled && !d.Configuration.Archived)
+            : ChatSpaceCollaborativeRoster.Eligible(_catalogue)
                 .Select(d =>
                 {
-                    var id = $"{d.Identity.NamespaceId}:{d.Identity.DefinitionId}";
-                    var name = string.IsNullOrWhiteSpace(d.Configuration.Name) ? d.Identity.DefinitionId : d.Configuration.Name.Trim();
+                    var id = ChatSpaceCollaborativeRoster.ParticipantKey(d);
+                    var name = ChatSpaceCollaborativeRoster.DisplayName(d);
                     var role = d.Configuration.Role?.Trim() ?? string.Empty;
                     return new EligibleChoiceItem(
                         id,
