@@ -121,6 +121,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         Func<ValueTask> OpenDetails, Func<bool> HasTask);
     private readonly ConversationContent? _content;
     private readonly Avalonia.Controls.ContentControl? _composerSlot;
+    private readonly Avalonia.Controls.Control _composerMount;
 
     // Reparent the one live editor. Its draft, operation identity and action
     // ownership stay on the existing conversation throughout profile navigation.
@@ -136,7 +137,7 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     public ChatHavenScene(IHavenNativeControlRegistrar nativeResolver,
         CakeOS.Cui.Themes.CuiThemePreferenceContext? interfaceTheme = null,
-        ConversationContent? content = null)
+        ConversationContent? content = null, ChatPermissionCardCuiView? interaction = null)
     {
         ArgumentNullException.ThrowIfNull(nativeResolver);
         _nativeResolver = nativeResolver;
@@ -158,7 +159,16 @@ internal sealed partial class ChatHavenScene : IDisposable
                 VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
                 Content = ComposerView
             };
-        _nativeResolver.Register(ComposerHost, _composerSlot ?? (Avalonia.Controls.Control)ComposerView);
+        // One measured footer owns both controls. The scene reserves space for
+        // the live question or approval and gives both the same reading width.
+        _composerMount = _composerSlot ?? (Avalonia.Controls.Control)ComposerView;
+        if (interaction is not null)
+            _composerMount = new Avalonia.Controls.StackPanel
+            {
+                Spacing = 8,
+                Children = { interaction, _composerMount }
+            };
+        _nativeResolver.Register(ComposerHost, _composerMount);
         InitializeConversationPresentation(interfaceTheme);
         ToolsView.LayoutObserved += OnMessageActionLayoutObserved;
         EmptyState = Root.DescendantsAndSelf().Single(element => element.Name == "EmptyState");
@@ -1210,7 +1220,7 @@ internal sealed partial class ChatHavenScene : IDisposable
         // Detach/unregister only after the child close acknowledged. Resolver unregister failures
         // are not swallowed and do not set success state; they remain observable as the SAME
         // retained release-attempt task.
-        _nativeResolver.Unregister(ComposerHost, _composerSlot ?? (Avalonia.Controls.Control)ComposerView);
+        _nativeResolver.Unregister(ComposerHost, _composerMount);
         if (_composerSlot is not null) _composerSlot.Content = null;
         if (_content is { } owner) owner.ProfileSlot.Content = null;
         ComposerView.Dispose();

@@ -32,6 +32,7 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         _bindings = new(bindings, questions);
         _dispatcher = questions is null ? bindings : _bindings;
         _theme = theme;
+        HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         Content = _host;
         AutomationProperties.SetAutomationId(this, "ChatPermissionCardCuiView");
         AutomationProperties.SetName(this, questions is null ? "Inline Chat permission" : "Inline Chat interaction");

@@ -2,6 +2,7 @@
   <Actions>
     <Action name="transcript.toggle-progress-step" command="chat.transcript.toggle-progress-step" parameter="{Binding step.ToggleKey}" />
     <Action name="transcript.toggle-output" command="chat.transcript.toggle-output" parameter="{Binding activity}" />
+    <Action name="transcript.toggle-history" command="chat.transcript.toggle-history" parameter="{Binding message}" />
     <Action name="transcript.toggle-activity" command="chat.transcript.toggle-activity" parameter="{Binding message.Id}" />
     <Action name="transcript.copy" command="chat.transcript.copy" parameter="{Binding message.Id}" />
     <Action name="transcript.edit" command="chat.transcript.edit" parameter="{Binding message.Id}" />
@@ -49,6 +50,13 @@
                   <Container id="chat-public-update-rule" Type="Vertical Stack" Background="{Resource CuiLineBrush}" VerticalAlignment="Stretch" />
                   <Text id="chat-public-update-text" Column="1" Text="{Binding message.AssistantUpdates}" FontSize="13" FontWeight="500" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
+              </If>
+              <If Condition="{Binding message.HasProgressHistory}">
+                <Button id="chat-history-toggle" Type="Disclosure" IsExpanded="{Binding message.HistoryExpanded}"
+                        Action="transcript.toggle-history" Content="{Binding message.HistoryLabel}"
+                        AccessibleName="{Binding message.HistoryLabel}" HorizontalAlignment="Left"
+                        MinHeight="26" Padding="6 2" Margin="0 0 0 4" FontSize="12" Chromeless="True"
+                        Foreground="{Resource CuiTextSoftBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" />
               </If>
               <If Condition="{Binding message.HasProgressSteps}">
                 <Container id="chat-message-progress-steps" Type="Vertical Stack" CellGap="4" Margin="0 0 0 8" HorizontalAlignment="Stretch" AccessibleName="Observed response stages">

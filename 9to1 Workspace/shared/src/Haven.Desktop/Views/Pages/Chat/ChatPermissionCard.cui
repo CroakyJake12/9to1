@@ -10,49 +10,48 @@
     <Action name="QuestionCancel" command="question.cancel" parameter="{Binding question.CancelIntent}" />
   </Actions>
   <Page id="permission-card-root" AccessibleName="Inline Chat interaction">
-    <Container Type="Vertical Stack" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+    <Container Type="Vertical Stack" HorizontalAlignment="Stretch"
                IsVisible="{Binding InlineCardVisible}">
       <!-- The exact issued row is retired, not repurposed, when the request/owner changes. -->
       <Repeat id="permission-publication" Source="{Binding PermissionCard.Rows}" As="permission" Key="{Binding permission.Key}">
-        <Container id="permission-card" Type="Vertical Stack" CellGap="8" Padding="14" CornerRadius="14" MaxWidth="620"
-                   Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderBrush="{Resource CuiLineBrush}"
+        <Container id="permission-card" Type="Vertical Stack" CellGap="10" Padding="16 14" CornerRadius="18" HorizontalAlignment="Stretch"
+                   Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
                    accessible-name="Permission gate">
-          <Text Text="{Binding permission.Title}" FontWeight="650" FontSize="14" TextWrapping="Wrap" />
-          <Container id="permission-details" Type="Vertical Stack" MaxHeight="280" VerticalScrolling="True" HorizontalScrolling="False">
-            <Text Text="{Binding permission.Explanation}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Text Text="{Binding permission.Title}" FontWeight="700" FontSize="16" TextWrapping="Wrap" />
+          <Container id="permission-details" Type="Vertical Stack" MaxHeight="164" VerticalScrolling="True" HorizontalScrolling="False">
+            <Text Text="{Binding permission.Explanation}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           </Container>
           <Container Type="Wrap" CellGap="8">
-            <Button id="permission-cancel" action="Cancel" IsVisible="{Binding permission.CancelVisible}" Content="Deny" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
-            <Button id="permission-approve-once" action="ApproveOnce" IsVisible="{Binding permission.ApproveOnceVisible}" Content="Allow Once" AccentRole="Primary" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
-            <Button id="permission-allow-conversation" action="AllowConversation" IsVisible="{Binding permission.AllowConversationVisible}" Content="Allow in this Thread" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
-            <Button id="permission-always-allow" action="AlwaysAllow" IsVisible="{Binding permission.AlwaysAllowVisible}" Content="Always Allow" Interactive="{Binding permission.CanRespond}" MinHeight="34" Padding="12 4" CornerRadius="12" />
+            <Button id="permission-cancel" action="Cancel" IsVisible="{Binding permission.CancelVisible}" Content="Deny" Interactive="{Binding permission.CanRespond}" MinHeight="38" Padding="12 6" CornerRadius="10" />
+            <Button id="permission-approve-once" action="ApproveOnce" IsVisible="{Binding permission.ApproveOnceVisible}" Content="Allow Once" AccentRole="Primary" Interactive="{Binding permission.CanRespond}" MinHeight="38" Padding="12 6" CornerRadius="10" />
+            <Button id="permission-allow-conversation" action="AllowConversation" IsVisible="{Binding permission.AllowConversationVisible}" Content="Allow in this Thread" Interactive="{Binding permission.CanRespond}" MinHeight="38" Padding="12 6" CornerRadius="10" />
+            <Button id="permission-always-allow" action="AlwaysAllow" IsVisible="{Binding permission.AlwaysAllowVisible}" Content="Always Allow" Interactive="{Binding permission.CanRespond}" MinHeight="38" Padding="12 6" CornerRadius="10" />
           </Container>
         </Container>
       </Repeat>
       <!-- Separate local question state; no permission action or composer submit. -->
       <Repeat id="question-publication" Source="{Binding QuestionCard.Rows}" As="question" Key="{Binding question.Key}" IsVisible="{Binding QuestionCardVisible}">
-        <Container id="question-card" Type="Vertical Stack" CellGap="12" Padding="16" CornerRadius="12" MaxWidth="560"
+        <Container id="question-card" Type="Vertical Stack" CellGap="10" Padding="16 14" CornerRadius="18" HorizontalAlignment="Stretch" BorderWidth="1" BorderColor="{Resource CuiLineBrush}"
                    Background="{Resource CuiPanelBrush}" AccessibleName="Inline conversation question">
-          <Container Type="Wrap" CellGap="12">
-            <Text Text="Question" FontWeight="750" FontSize="15" />
-            <Text Text="{Binding question.Deadline}" FontSize="12" VerticalAlignment="Center"
-                  Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-          </Container>
           <!-- Bound the reading/choice/input body, not the explicit decision footer. -->
-          <Container id="question-body" Type="Vertical Stack" CellGap="8" MaxHeight="300" VerticalScrolling="True" HorizontalScrolling="False">
-            <Text Text="{Binding question.Question}" FontWeight="650" TextWrapping="Wrap" />
-            <Repeat id="question-options" Source="{Binding question.Options}" As="choice" Key="{Binding choice.Key}" Panel="Vertical Stack">
+          <Container id="question-body" Type="Vertical Stack" CellGap="8" MaxHeight="205" VerticalScrolling="True" HorizontalScrolling="False">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+              <Text Text="{Binding question.Question}" FontWeight="700" FontSize="16" TextWrapping="Wrap" />
+              <Text Text="{Binding question.Deadline}" Column="1" FontSize="12" VerticalAlignment="Center"
+                    Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+            <Repeat id="question-options" Source="{Binding question.Options}" As="choice" Key="{Binding choice.Key}" Panel="Wrap">
               <Button id="question-option" Action="QuestionChoose" Selected="{Binding choice.Selected}" SelectionRole="Navigation"
-                      Interactive="{Binding choice.CanEdit}" MinHeight="34" Padding="12 8" CornerRadius="12"
-                      HorizontalAlignment="Stretch" AccessibleName="{Binding choice.Label}">
+                      Interactive="{Binding choice.CanEdit}" MinHeight="38" MinWidth="98" MaxWidth="296" Margin="0 0 8 6" Padding="14 8" CornerRadius="11"
+                      HorizontalAlignment="Left" AccessibleName="{Binding choice.Label}">
                 <Container id="question-option-content" Type="Vertical Stack" IsHitTestVisible="False">
                   <Text Text="{Binding choice.Label}" TextWrapping="Wrap" />
                 </Container>
               </Button>
             </Repeat>
-            <Button id="question-write" Action="QuestionWrite" Content="Write an answer" Selected="{Binding question.WrittenSelected}"
+            <Button id="question-write" Action="QuestionWrite" Content="Write my own answer" Selected="{Binding question.WrittenSelected}"
                     SelectionRole="Navigation" IsVisible="{Binding question.CanChooseWritten}" Interactive="{Binding question.CanEdit}"
-                    MinHeight="34" Padding="12 8" CornerRadius="12" HorizontalAlignment="Stretch" />
+                    MinHeight="32" Padding="8 4" CornerRadius="10" HorizontalAlignment="Left" Chromeless="True" />
             <Container id="question-written" Type="Vertical Stack" CellGap="4" IsVisible="{Binding question.WrittenVisible}">
               <Text Text="{Binding question.Notice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Input id="question-written-answer" Type="Text" Value="{Binding question.WrittenText, Mode=TwoWay}" Multiline="True"
@@ -69,7 +68,7 @@
             <Repeat id="question-submit-publication" Source="{Binding question.SubmitRows}" As="submit" Key="{Binding submit.Key}">
               <Button id="question-submit" Action="QuestionSubmit" Content="Submit answer" AccentRole="Primary" Interactive="{Binding submit.CanSubmit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
             </Repeat>
-            <Button id="question-cancel" Action="QuestionCancel" Content="Cancel question" Interactive="{Binding question.CanEdit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
+            <Button id="question-cancel" Action="QuestionCancel" Content="Cancel question" Chromeless="True" Interactive="{Binding question.CanEdit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
           </Container>
         </Container>
       </Repeat>

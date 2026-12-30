@@ -207,13 +207,13 @@
           </If>
         </Container>
 
-        <!-- The composer is the single shared CUI component (ChatComposer.cui) mounted here by
-             the shared Desktop ChatComposerCuiView through CuiControlRegistry.BindAuthoredControl. -->
-        <Container id="composer-mount" Row="3" Type="Vertical Stack" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Stretch" accessible-name="Message composer" />
-
         <!-- The native shared ChatPermissionCardCuiView owns the one CUI permission card
              and its request-bound actions, just as the shared composer owns its own scene. -->
-        <Container id="permission-card-mount" Row="4" Type="Vertical Stack" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Stretch" accessible-name="Inline Chat permission" />
+        <Container id="permission-card-mount" Row="3" Type="Vertical Stack" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Stretch" accessible-name="Inline Chat permission" />
+
+        <!-- The composer is the single shared CUI component (ChatComposer.cui) mounted here by
+             the shared Desktop ChatComposerCuiView through CuiControlRegistry.BindAuthoredControl. -->
+        <Container id="composer-mount" Row="4" Type="Vertical Stack" MaxWidth="{Binding ReadingWidth, fallback=820}" HorizontalAlignment="Stretch" accessible-name="Message composer" />
 
         <Container id="chat-status-slot" Row="5" Type="Vertical Stack" HorizontalAlignment="Stretch">
           <If Condition="{Binding Status.Visible}">

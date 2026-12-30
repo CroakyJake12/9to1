@@ -19,6 +19,8 @@ internal sealed class ChatTranscriptBindings :
     private readonly Dictionary<Guid, bool> _outputChoices = [];
     private bool OutputExpanded(ChatTranscriptToolActivity activity) =>
         _outputChoices.GetValueOrDefault(activity.Id, activity.IsRunning);
+    private const string ToggleHistory = "chat.transcript.toggle-history";
+    private readonly HashSet<(Guid Message, string? Scope)> _history = [];
     private const string ToggleActivityCommand = "chat.transcript.toggle-activity";
     private const string ReviewDelete = "chat.transcript.delete";
     private const string CancelDelete = "chat.transcript.cancel-delete";
@@ -141,6 +143,7 @@ internal sealed class ChatTranscriptBindings :
                 state.DefaultExpanded = message.IsStreaming || failed || deferred || message.ToolActivities.Any(t => t.IsRunning);
             }
         }
+        _history.RemoveWhere(key => !_byId.TryGetValue(key.Message, out var row) || row.ScopeKey != key.Scope);
         foreach (var stale in _activityDisclosures.Keys.Where(id => !nextIds.Contains(id)).ToArray())
             _activityDisclosures.Remove(stale);
         // Prune only keys that are no longer in the live published set; surviving steps retain
@@ -199,6 +202,7 @@ internal sealed class ChatTranscriptBindings :
         _outputChoices.Clear();
         _activityDisclosures.Clear();
         _expandedProgressSteps.Clear();
+        _history.Clear();
         NotifyAll();
     }
 
@@ -225,7 +229,11 @@ internal sealed class ChatTranscriptBindings :
             var isUser = message.Role == MessageRole.User;
             var layout = new global::Haven.UI.ConversationMessageLayout(isUser);
             var progressSteps = _stepsByMessage.TryGetValue(message.Id, out var steps) ? steps : [];
+            // Keep the live step and public updates visible. The earlier
+            // execution stages are a disclosure for this exact message and branch.
             var hasProgressSteps = progressSteps.Length > 0;
+            var history = _history.Contains((message.Id, message.ScopeKey));
+            var completed = progressSteps.Count(item => !item.Step.IsActive);
             var hasActiveProgressStep = hasProgressSteps && progressSteps.Any(step => step.Step.IsActive);
             var hasLegacyProgressHistory = !hasProgressSteps && !string.IsNullOrWhiteSpace(message.ProgressHistory);
             var hasLiveStage = !string.IsNullOrWhiteSpace(message.StageText);
@@ -261,8 +269,13 @@ internal sealed class ChatTranscriptBindings :
                 "AssistantUpdates" => message.AssistantUpdates ?? string.Empty,
                 "HasActivityStatus" => !string.IsNullOrWhiteSpace(message.ActivityStatus),
                 "ActivityStatus" => message.ActivityStatus ?? string.Empty,
-                "HasProgressSteps" => hasProgressSteps,
-                "ProgressSteps" => progressSteps,
+                "HasProgressHistory" => completed > 0,
+                "HistoryExpanded" => history,
+                "HistoryLabel" => history ? "Hide steps" :
+                    (progressSteps.Any(item => !item.Step.IsActive && !item.Step.Succeeded)
+                        ? "Review failed steps" : completed == 1 ? "Show 1 step" : $"Show {completed} steps"),
+                "HasProgressSteps" => hasProgressSteps && (history || hasActiveProgressStep),
+                "ProgressSteps" => history ? progressSteps : progressSteps.Where(item => item.Step.IsActive).ToArray(),
                 "HasLegacyProgressHistory" => hasLegacyProgressHistory,
                 "ProgressHistory" => message.ProgressHistory ?? string.Empty,
                 "HasLiveStage" => hasLiveStage,
@@ -403,7 +416,7 @@ internal sealed class ChatTranscriptBindings :
     public bool? IsActionAvailable(string command)
     {
         if (command is CancelDelete or ConfirmDelete) return !_retired && _deleteReview is not null;
-        if (command is ToggleProgressStepCommand or ToggleOutputCommand or ToggleActivityCommand or ReviewDelete || ActionCommands.ContainsKey(command))
+        if (command is ToggleHistory or ToggleProgressStepCommand or ToggleOutputCommand or ToggleActivityCommand or ReviewDelete || ActionCommands.ContainsKey(command))
             return !_retired;
         return null;
     }
@@ -417,6 +430,16 @@ internal sealed class ChatTranscriptBindings :
             if (parameter is not ChatTranscriptToolActivity activity || !_activities.Contains(activity))
                 return ValueTask.CompletedTask;
             _outputChoices[activity.Id] = !OutputExpanded(activity);
+            NotifyAll();
+            return ValueTask.CompletedTask;
+        }
+
+        if (command == ToggleHistory)
+        {
+            if (parameter is not IChatTranscriptRow source || !_messages.TryGetValue(source, out var current) ||
+                current.ProgressSteps.Count == 0) return ValueTask.CompletedTask;
+            var key = (current.Id, current.ScopeKey);
+            if (!_history.Add(key)) _history.Remove(key);
             NotifyAll();
             return ValueTask.CompletedTask;
         }

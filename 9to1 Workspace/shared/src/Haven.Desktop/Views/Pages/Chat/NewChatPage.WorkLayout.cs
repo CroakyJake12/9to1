@@ -100,8 +100,6 @@ public sealed partial class NewChatPage
         if (width <= 0) return default;
         var probe = new Size(width, budget.Height);
         Scene.Measure(probe);
-        if (_inlinePermissionCard.IsVisible)
-            _inlinePermissionCard.Measure(probe);
 
         var viewport = new HavenSize(probe.Width, probe.Height);
         var footerWidth = Math.Min(probe.Width, footer.DesiredSize.Width);
@@ -119,7 +117,13 @@ public sealed partial class NewChatPage
         {
             var height = child.DesiredSize.Height;
             if (ReferenceEquals(child, _scene.ComposerHost))
-                height = Math.Max(height, ReadNativeStackDemand(_scene.ComposerView, "composer-body"));
+            {
+                var composer = ReadNativeStackDemand(_scene.ComposerView, "composer-body");
+                if (_inlinePermissionCard.IsVisible)
+                    composer += ReadNativeStackDemand(_inlinePermissionCard, null) +
+                        ((_inlinePermissionCard.Parent as StackPanel)?.Spacing ?? 0);
+                height = Math.Max(height, composer);
+            }
             else if (ReferenceEquals(child, _scene.RecoveryHost))
                 height = Math.Max(height, ReadNativeStackDemand(_scene.RecoveryView, "recovery-surface"));
             footerHeight += height + VerticalInsets(child.GetValue(HavenProperties.Margin), probe.Height, viewport);
@@ -138,9 +142,6 @@ public sealed partial class NewChatPage
         if (_scene.ConversationViewport.IsIncluded)
             sceneHeight += budget.TranscriptFloor;
         var required = Math.Max(sceneHeight, preferred);
-        if (_inlinePermissionCard.IsVisible)
-            required = Math.Max(required, Math.Max(_inlinePermissionCard.DesiredSize.Height,
-                ReadNativeStackDemand(_inlinePermissionCard, null)));
         if (!double.IsFinite(required) || required <= 0)
             return base.MeasureOverride(probe);
         return base.MeasureOverride(new Size(width, required));

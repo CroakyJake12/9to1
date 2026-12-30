@@ -201,7 +201,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _conversation = CreateConversation(HavenMode.Chat);
         TrackUnpublishedFreshChat(_conversation);
 
-        _scene = new ChatHavenScene(_genUiNativeResolver, interfaceTheme);
+        _inlinePermissionCard = new(new ChatPermissionCardBindings(CurrentInlinePermission, ResolveInlinePermissionAsync),
+            new ChatQuestionCardBindings(CurrentInlineQuestion, ResolveInlineQuestionAsync), interfaceTheme);
+        _scene = new ChatHavenScene(_genUiNativeResolver, interfaceTheme, interaction: _inlinePermissionCard);
         _speechOutput = speechOutput;
         _speechCallOwner = callCoordinator;
         _scene.SetReadingState(_speechOutput?.IsAvailable == true, null);
@@ -217,13 +219,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         AutomationProperties.SetName(Scene, "9to1-native Chat");
         _composerInput = _scene.Input;
         _originalWork = new NewChatOriginalWorkLifetime(StopOriginalPageAsync, CleanupOriginalPageAsync);
-        _inlinePermissionCard = new(new ChatPermissionCardBindings(CurrentInlinePermission, ResolveInlinePermissionAsync),
-            new ChatQuestionCardBindings(CurrentInlineQuestion, ResolveInlineQuestionAsync), interfaceTheme)
-        {
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
-        };
-        Content = new Grid { Children = { Scene, _inlinePermissionCard } };
+        Content = Scene;
         WireScene();
         _scene.ComposerView.BindFileDrop(AttachDroppedFiles);
 
