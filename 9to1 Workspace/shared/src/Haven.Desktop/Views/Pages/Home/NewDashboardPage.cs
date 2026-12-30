@@ -60,7 +60,6 @@ public sealed partial class NewDashboardPage : UserControl, IActivatablePage, ID
         _pins = pins;
         _conversations = conversations;
         _settings = settings;
-        InitializeComponent();
         _widgetCanvas = new(interfaceTheme);
         LoadDashboardCui(interfaceTheme);
 

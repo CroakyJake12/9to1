@@ -195,9 +195,6 @@
     <Compile Update="Views\Pages\Go\GoPage.axaml.cs">
       <DependentUpon>GoPage.axaml</DependentUpon>
     </Compile>
-    <Compile Update="Views\Pages\Home\NewDashboardPage.axaml.cs">
-      <DependentUpon>NewDashboardPage.axaml</DependentUpon>
-    </Compile>
   </ItemGroup>
   <ItemGroup>
     <!-- SAME canonical platform-neutral account binding and CUI; no parallel native account page. -->
