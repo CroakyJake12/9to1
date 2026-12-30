@@ -85,6 +85,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
     {
         if (SavedOrganisationPending)
             throw new InvalidOperationException("Wait for the exact saved conversation action before retiring this chat page.");
+        _scene.ComposerView.Bindings.WithdrawDocument();
         // The pre-seal draft flush is admitted BEFORE the permanent admission seal. Its raw
         // durability write is joined by the SAME close, so typed text survives retirement
         // without a cancelled debounce or a fake clean receipt.

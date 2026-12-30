@@ -272,6 +272,30 @@ internal sealed class DesktopCloudModels(IServiceProvider services, string profi
 
     internal string ProfileId => profile;
 
+    internal sealed record DocumentRecipient(IModelProvider Provider, ModelProviderIdentity Model,
+        AuthenticatedResourceActor Actor, string Endpoint, DateTimeOffset Revision);
+
+    // Inspect the selected connection locally. No provider discovery or
+    // document transfer is required to render the disclosure decision.
+    internal async Task<DocumentRecipient> DocumentRecipientAsync(ModelDescriptor model, CancellationToken token)
+    {
+        await CheckAsync(token, true);
+        var actor = await services.GetRequiredService<IAuthenticatedResourceActorSource>().GetCurrentAsync(token);
+        if (RuntimeSafetyState.IsSafeMode || actor is null || actor.ProfileId != profile ||
+            model.ProviderIdentity is not { IsLocal: false } identity || !Ids.Contains(identity.ProviderId) ||
+            model.Name != ProviderModelDescriptor.RequestNameFor(identity.ProviderId, identity.ModelId) ||
+            !model.Supports(ToolCapability.Text) ||
+            Source(identity.ProviderId) is not OpenAiCompatibleModelProviderBase provider ||
+            await ReadAsync(identity.ProviderId, token) is not { IsEnabled: true, PendingCredential: null } row ||
+            row.Id != identity.ProviderId || row.Metadata.GetValueOrDefault("connectedProfile") != profile ||
+            row.Metadata.TryGetValue("specifiedModel", out var specified) && !string.IsNullOrWhiteSpace(specified) && specified != identity.ModelId ||
+            !Uri.TryCreate(row.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != Uri.UriSchemeHttps ||
+            endpoint.UserInfo.Length + endpoint.Fragment.Length + endpoint.Query.Length != 0)
+            throw new UnauthorizedAccessException("Choose a connected model in this profile to share a document.");
+        await CheckAsync(token, true);
+        return new(provider, identity, actor, row.Endpoint, row.UpdatedAt);
+    }
+
     // Existing Task admission takes its context ceiling before storing the
     // original request. Interactive turns read from the same owner in Chat.
     internal async Task<int> ContextLimitAsync(ModelDescriptor model, int fallback, CancellationToken ct)

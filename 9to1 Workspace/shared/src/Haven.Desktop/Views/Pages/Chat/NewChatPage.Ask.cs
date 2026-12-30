@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Core;
+using System.Text.Json;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
@@ -59,16 +60,90 @@ public sealed partial class NewChatPage
             SetProjectionStatus("Your question is saved. Choose a model to send it.");
             return;
         }
-        if (references.Count > 0 && _selectedModel?.ProviderIdentity is not { IsLocal: true })
-        {
-            SetProjectionStatus("Choose a verified local model for the attached tab, or remove the reference.");
-            return;
-        }
         await SubmitOriginalInstructionAsync(prompt);
     }
 
-    private GenerationOptions WithAppReferences(GenerationOptions options)
+    private async Task<ReviewedDocumentTurn?> ReviewDocumentAsync(ModelDescriptor model, string question,
+        IReadOnlyList<string> sections, OriginalResponseRegeneration? retry)
     {
+        var profile = ProfileContexts;
+        if (profile is null || model.ProviderIdentity is not { IsLocal: false } ||
+            _conversation.Mode != HavenMode.Chat || _dual is { IsActive: true } ||
+            (retry is null ? _attachedImages.Count > 0 : retry.Images is { Count: > 0 }))
+        {
+            SetProjectionStatus("Choose one connected text model for this document. Remove images before sharing text.");
+            return null;
+        }
+        var target = CaptureOriginalConversationTarget();
+        var revision = Volatile.Read(ref _originalComposerRevision);
+        var selection = _modelSelectionRevision;
+        var references = _appReferences.ToArray();
+        var ids = _pendingAttachmentIds.Order().ToArray();
+        var token = RequireChatOriginal().Token;
+        bool Current() => !_disposed && !_originalWork.IsRetiring && !_safetyLocked &&
+            target == CaptureOriginalConversationTarget() && ReferenceEquals(profile, ProfileContexts) &&
+            selection == _modelSelectionRevision && _selectedModel?.ProviderIdentity == model.ProviderIdentity &&
+            (retry is not null || revision == Volatile.Read(ref _originalComposerRevision) &&
+             _composerInput.Text.Trim() == question && ids.SequenceEqual(_pendingAttachmentIds.Order()) &&
+             sections.SequenceEqual(_attachedContext.Values)) && references.SequenceEqual(_appReferences);
+
+        try
+        {
+            var recipient = await AwaitChatOriginalAsync(profile.DocumentRecipientAsync(model, token));
+            if (!Current()) return null;
+            var files = sections.ToArray();
+            var quoted = JsonSerializer.Serialize(new
+            {
+                documents = references.Select(item => new { name = item.Title, text = item.Excerpt }),
+                extractedText = files
+            });
+            var names = references.Select(entry => entry.Title)
+                .Concat(retry is null ? _persistedAttachments.Select(item => item.OriginalName) : [])
+                .Select(name => Path.GetFileName(name).ReplaceLineEndings(" ")).ToArray();
+            var source = names.Length == 0 ? "Attached text" : string.Join(", ", names.Take(2));
+            if (source.Length > 96) source = source[..95] + "…";
+            if (names.Length > 2) source += $" and {names.Length - 2} more";
+            var count = sections.Sum(value => (long)value.Length) + references.Sum(item => (long)item.Excerpt.Length);
+            var host = new Uri(recipient.Endpoint).Authority;
+            var summary = $"{source} ({count:N0} characters) will be sent with your question and chat history to " +
+                $"{model.Label} at {host}. This approval covers one reply without tools.";
+            var answer = Dispatcher.UIThread.InvokeAsync<Task<bool>>(() =>
+                Current() ? _scene.ComposerView.Bindings.ReviewDocumentAsync(summary, token) : Task.FromResult(false));
+            if (!await AwaitChatOriginalAsync(answer.GetTask().Unwrap())) return null;
+            async Task Validate(CancellationToken ct)
+            {
+                foreach (var reference in references) await reference.Revalidate(ct).ConfigureAwait(false);
+                if (await profile.DocumentRecipientAsync(model, ct).ConfigureAwait(false) != recipient)
+                    throw new UnauthorizedAccessException("The selected cloud connection changed.");
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (_disposed || _originalWork.IsRetiring || _safetyLocked || selection != _modelSelectionRevision ||
+                        target != CaptureOriginalConversationTarget() || !ReferenceEquals(profile, ProfileContexts) ||
+                        _selectedModel?.ProviderIdentity != model.ProviderIdentity || !references.SequenceEqual(_appReferences))
+                        throw new UnauthorizedAccessException("The document or selected model changed.");
+                }).GetTask().ConfigureAwait(false);
+            }
+            await AwaitChatOriginalAsync(Validate(token));
+            if (!Current())
+            {
+                SetProjectionStatus("The draft changed. Review it before sharing.");
+                return null;
+            }
+            return new(target.ConversationId, question, quoted, recipient.Provider, recipient.Model,
+                profile.ProfileId, recipient.Endpoint, recipient.Revision, Validate);
+        }
+        catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or IOException)
+        {
+            RetainHandledOriginalChatCause(error);
+            if (target == CaptureOriginalConversationTarget())
+                SetProjectionStatus("Couldn’t confirm this document and cloud connection. Check Local Only, the selected model and the attached document.");
+            return null;
+        }
+    }
+
+    private GenerationOptions WithAppReferences(GenerationOptions options, ReviewedDocumentTurn? document = null)
+    {
+        if (document is not null) return document.Bind(options);
         // Keep the admitted provider and model for the whole request,
         // including any tool turns. Additional Space and attachment rules
         // can only narrow this choice.

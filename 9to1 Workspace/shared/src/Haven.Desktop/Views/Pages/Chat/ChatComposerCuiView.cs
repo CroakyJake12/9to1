@@ -423,6 +423,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                     ? "Turn off Temporary to attach files" : "Drop to attach";
                 return true;
             case "Composer.FileDropTarget": value = _fileTarget; return true;
+            case "Composer.DocumentPending": value = _documentDecision is not null; return true;
+            case "Composer.DocumentDecision": value = _documentDecision; return true;
+            case "Composer.DocumentSummary": value = _documentDecision?.Summary ?? ""; return true;
             case "Composer.Diagnostic": value = _diagnostic; return true;
             case "Composer.HasDiagnostic": value = _diagnostic.Length != 0; return true;
             case "Composer.FileDropNotice": value = CurrentFileNotice; return true;
@@ -558,6 +561,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool? IsActionAvailable(string command)
     {
         if (IsBlockedBySafetyLock(command)) return false;
+        if (command == "composer.share-once") return _documentDecision is not null && !_source.IsSafetyLocked;
+        if (command == "composer.cancel-share") return _documentDecision is not null;
         if (QueueCommand(command)) return !_source.IsSafetyLocked && QueueOwner is { Busy: false };
         if (command.StartsWith("composer.translate-", StringComparison.Ordinal)) return TranslationAvailable(command);
         if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
@@ -614,6 +619,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command is "composer.share-once" or "composer.cancel-share") return AnswerDocument(command, parameter);
         if (command is "composer.context-toggle" or "composer.context-dismiss" or "composer.context-remove")
             return ContextAction(command, parameter);
         if (QueueCommand(command)) return DispatchQueueAction(command, parameter);

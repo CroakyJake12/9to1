@@ -6,6 +6,8 @@
     <Action name="shelf.previous" command="shelf.previous" />
     <Action name="composer.submit" command="composer.submit" parameter="{Binding Event}" />
     <Action name="composer.register-select.Key" command="composer.register-select" parameter="{Binding registered.Key}" />
+    <Action name="ShareOnce" command="composer.share-once" parameter="{Binding Composer.DocumentDecision}" />
+    <Action name="CancelShare" command="composer.cancel-share" parameter="{Binding Composer.DocumentDecision}" />
     <Action name="RemoveContextEntry" command="composer.context-remove" parameter="{Binding entry}" />
     <Action name="composer.followup-toggle.Id" command="composer.followup-toggle" parameter="{Binding followup.Id}" />
     <Action name="composer.followup-earlier.Id" command="composer.followup-earlier" parameter="{Binding followup.Id}" />
@@ -69,6 +71,17 @@
         BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="0">
+      <If Condition="{Binding Composer.DocumentPending}">
+        <Container id="document-review" Type="Vertical Stack" CellGap="7" Padding="14 10" Margin="4 3 4 7"
+                   Background="{Resource CuiInputSurfaceBrush}" CornerRadius="14" AccessibleName="Review document sharing">
+          <Text Text="Share with this cloud model?" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+          <Text Text="{Binding Composer.DocumentSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="8">
+            <Button Action="CancelShare" Content="Cancel" MinHeight="34" Padding="14 5" CornerRadius="12" FontSize="13" />
+            <Button Action="ShareOnce" Content="Share once" MinHeight="34" Padding="14 5" CornerRadius="12" FontSize="13" AccentRole="Primary" />
+          </Container>
+        </Container>
+      </If>
       <If Condition="{Binding Context.Visible}">
         <Container id="composer-context" Type="Vertical Stack" CellGap="7" Margin="6 2 6 6" Padding="8 3"
                    Background="{Resource CuiInputSurfaceBrush}" CornerRadius="14" AccessibleName="Conversation context">

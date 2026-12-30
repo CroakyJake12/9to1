@@ -899,6 +899,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             if (outbound.Outgoing.Target.IsTemporary && outbound.Outgoing.Target.Id != conversation.Id)
                 _temporaryCompactions.Remove(outbound.Outgoing.Target.Id);
         }
+        _scene.ComposerView.Bindings.WithdrawDocument();
         _temporaryCheckpoint = null;
         _activeAgent = null;
         _activeInstructions.Clear();
@@ -1882,7 +1883,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             }
         }
         // Metadata is serialized above; no actual draft/source callback runs beneath it.
-        if (observedMutation is not null) ObserveDraftChange(observedMutation);
+        if (observedMutation is not null)
+        {
+            _scene.ComposerView.Bindings.WithdrawDocument();
+            ObserveDraftChange(observedMutation);
+        }
         RunOriginalChatNotification(() => OnComposerEditCompletedOriginalBody(caret));
     }
 
@@ -2141,9 +2146,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var admittedModel = regeneration?.Model ?? _selectedModel!;
         if (WorkContext is { } readContext && !WorkContextDetached)
         {
-            if (admittedModel.ProviderIdentity is not { IsLocal: true } || _dual is { IsActive: true })
+            if (admittedModel.ProviderIdentity is null || _dual is { IsActive: true })
             {
-                SetProjectionStatus("This document is local. Choose a local model in Haven or remove its chip.");
+                SetProjectionStatus("Choose one active model for this document.");
                 return;
             }
             try
@@ -2165,6 +2170,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         {
             await AwaitChatOriginalAsync(RefreshPersistedAttachmentPromptContextAsync());
             _acceptedPersistedContextNeedsRefresh = false;
+        }
+
+        ReviewedDocumentTurn? documentTurn = null;
+        var documentSections = regeneration?.AttachmentContext ?? _attachedContext.Values.ToArray();
+        if (admittedModel.ProviderIdentity is not { IsLocal: true } &&
+            (_appReferences.Count > 0 || documentSections.Count > 0))
+        {
+            documentTurn = await ReviewDocumentAsync(admittedModel, instruction, documentSections, regeneration);
+            if (documentTurn is null) return;
         }
 
         if (_dual is { IsActive: true })
@@ -2382,7 +2396,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     return;
                 }
                 exactImages = _attachedImages.Count == 0 ? null : _attachedImages.ToArray();
-                exactRegisteredContext = BuildRegisteredContext(prompt: instruction, translating: translation);
+                exactRegisteredContext = BuildRegisteredContext(documentTurn is null ? null : [], instruction, translation);
                 exactGenerationOptions = WithAppReferences(CaptureCompactionGenerationOptions(originalConversation) with
                 {
                     RequestedOutcome = outcome,
@@ -2392,7 +2406,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     OfferChatSpaceMemory = _activeAgent is null && _activeInstructions.Count == 0 &&
                         _attachedImages.Count == 0 && _appReferences.Count == 0 && _attachedContext.Count == 0 &&
                         _persistedAttachments.Count == 0 && originalConversation.SpaceId == SpaceRegistry.ChatSpaceId
-                });
+                }, documentTurn);
             }
             ClearResponseFailureOriginalUi();
             if (regeneration is null) _pendingInstruction = null;
@@ -2673,7 +2687,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                prompts: firstChatInput is not null ? [] :
                                    _activeInstructions.Select(item => new ActivePrompt(item.Name, item.IconKey, item.Persists, item.Instructions)).ToArray(),
                                registeredContext: admittedPersistedInput is not null ? exactRegisteredContext :
-                                   BuildRegisteredContext(regeneration?.AttachmentContext, instruction, translation),
+                                   BuildRegisteredContext(documentTurn is null ? regeneration?.AttachmentContext : [], instruction, translation),
                                generationOptions: admittedPersistedInput is not null
                                    ? (exactGenerationOptions ?? throw new InvalidOperationException("The original accepted input context is unavailable."))
                                        with { ContextLimit = contextLimit, ExpectedModelProfile = ProfileContexts?.ProfileId }
@@ -2689,7 +2703,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                                        _activeInstructions.Count == 0 && _attachedImages.Count == 0 &&
                                        _appReferences.Count == 0 && _attachedContext.Count == 0 && _persistedAttachments.Count == 0 &&
                                        originalConversation.SpaceId == SpaceRegistry.ChatSpaceId
-                               }),
+                               }, documentTurn),
                                filePermission: _preferences.FilePermission,
                                commandPermission: _preferences.CommandPermission,
                                browserPermission: _preferences.BrowserPermission,
@@ -4046,6 +4060,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // outgoing snapshot commits the real outgoing/incoming ownership explicitly afterwards.
         _originalDraftInputOwner = null;
         RecordOriginalConversationTransition();
+        _scene.ComposerView.Bindings.WithdrawDocument();
         _temporaryCheckpoint = null;
         _activeAgent = null;
         _activeInstructions.Clear();
