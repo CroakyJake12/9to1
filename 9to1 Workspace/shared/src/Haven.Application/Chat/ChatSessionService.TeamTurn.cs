@@ -80,7 +80,8 @@ public sealed partial class ChatSessionService
             }
             if (policy?.Snapshot.Policy.DisabledCapabilityKinds.Contains(SpaceCapabilityKind.Agent) == true)
                 throw new InvalidOperationException("This Space does not allow agent conversations.");
-            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources, token);
+            await using var commands = new ChatCommandGroup(token);
+            using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources, commands);
             return await SendCollaborativeCoreAsync(conversation, current.Conversation, prompt, selectedModel, effort,
                 grant, recipients, directedToAllAgents, options, null, capabilities, filePermission, commandPermission,
                 browserPermission, token, team).ConfigureAwait(false);
@@ -172,8 +173,9 @@ public sealed partial class ChatSessionService
     private sealed class TeamExecution(ChatSessionService owner, ChatTeamTurn turn, ChatTeamRoster roster,
         ModelDescriptor defaultModel, GenerationOptions options, OriginalSpacePolicyBinding? policy,
         IConversationAdmittedChatInputInvocation branch, CloudflareOriginalTaskLedger sources,
-        CancellationToken turnLifetime) : IDisposable
+        ChatCommandGroup commands) : IDisposable
     {
+        internal ChatCommandGroup Commands => commands;
         internal ChatTeamTurn Turn => turn;
         internal CloudflareOriginalTaskLedger Sources => sources;
         internal PersistedChatInputReceipt? Receipt { get; private set; }
@@ -298,7 +300,7 @@ public sealed partial class ChatSessionService
             // for this user input. Never capture another member's shorter timer.
             var pending = _profiles.GetOrAdd(identity, _ => new Lazy<Task<ChatModelPreferences?>>(() =>
                 sources.Invoke(() => reader.ReadForChatAsync(route.Model, roster.Capabilities?.Actor.ProfileId,
-                    turnLifetime)))).Value;
+                    commands.Lifetime)))).Value;
             var profile = await sources.AwaitAsync(pending).ConfigureAwait(false);
             return profile is null ? route : route with { Options = profile.Apply(route.Model, route.Options) };
         }

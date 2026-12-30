@@ -24,13 +24,12 @@ internal sealed class DulcheCommandRunner(ToolOutputArchive archive)
     public async Task<WorkspaceToolResult> RunAsync(string name, ProcessStartInfo info, int seconds,
         PlatformToolInvocation invocation, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
         var start = Stopwatch.GetTimestamp();
+        if (token.IsCancellationRequested) return PlatformToolRuntime.StoppedBeforeStart(name, start);
         using var output = archive.Capture(invocation.ConversationId, invocation.BranchId, invocation.Progress);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         using var process = Process.Start(info) ?? throw new IOException("The command did not start.");
-        process.StandardInput.Close();
         using var stop = lifetime.Token.Register(() =>
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
@@ -51,11 +50,17 @@ internal sealed class DulcheCommandRunner(ToolOutputArchive archive)
                 throw;
             }
         }
-        var stdout = DrainAsync(process.StandardOutput, false);
-        var stderr = DrainAsync(process.StandardError, true);
         try
         {
+            process.StandardInput.Close();
+            var stdout = DrainAsync(process.StandardOutput, false);
+            var stderr = DrainAsync(process.StandardError, true);
             await Task.WhenAll(stdout, stderr, process.WaitForExitAsync(lifetime.Token)).ConfigureAwait(false);
+        }
+        catch (ToolLogLimitException) when (output.Capped)
+        {
+            // The failed drain requested a stop for this process tree. Wait for the
+            // actual exit below before publishing the partial artifact.
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested || token.IsCancellationRequested)
         {
@@ -74,10 +79,12 @@ internal sealed class DulcheCommandRunner(ToolOutputArchive archive)
         var cancelled = token.IsCancellationRequested;
         var expired = timeout.IsCancellationRequested;
         var code = process.ExitCode;
-        var result = cancelled ? "Stopped" : expired ? $"Timed out after {seconds} seconds" : $"Exit code {code}";
-        var text = output.Finish();
+        var result = output.Capped ? "The command log reached the 64 MiB safety limit. Output is incomplete." :
+            cancelled ? "Stopped" : expired ? $"Timed out after {seconds} seconds" : $"Exit code {code}";
+        var text = output.Finish(interrupted: cancelled || expired);
         return new WorkspaceToolResult(new ToolActivity(Guid.NewGuid(), name.Replace('_', ' '), result,
-            !cancelled && !expired && code == 0, Stopwatch.GetElapsedTime(start), DateTimeOffset.UtcNow)
-            { ExitCode = code, OutputExcerpt = text, ArtifactPath = output.Artifact }, result + "\n" + text);
+            !output.Capped && !cancelled && !expired && code == 0, Stopwatch.GetElapsedTime(start), DateTimeOffset.UtcNow)
+            { ExitCode = code, OutputExcerpt = text, ArtifactPath = output.Artifact, WasStopped = cancelled && !output.Capped },
+            result + "\n" + text);
     }
 }

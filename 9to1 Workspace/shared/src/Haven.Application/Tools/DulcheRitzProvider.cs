@@ -13,12 +13,23 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
     private readonly DulcheCommandRunner _runner = new(archive);
     private readonly ConcurrentDictionary<(string Scope, string Name), string> _directories = new();
     private readonly ConcurrentDictionary<(string Scope, string Id), Job> _jobs = new();
+    private readonly object _jobGate = new();
+    private bool _disposed;
     private sealed class Job(string session)
     {
         public readonly string Session = session;
         public readonly CancellationTokenSource Stop = new();
         public volatile string Tail = "";
         public Task<WorkspaceToolResult>? Completion;
+        public Task? Closing;
+        public string State => Completion switch
+        {
+            { IsCompletedSuccessfully: true } done => done.Result.Activity.WasStopped ? "stopped" :
+                done.Result.Activity.Succeeded ? "completed" : "failed",
+            { IsCanceled: true } => "stopped",
+            { IsFaulted: true } => "failed",
+            _ => "running"
+        };
     }
 
     public string Domain => "dulche-ritz";
@@ -42,7 +53,7 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
                 ["timeout_seconds"] = PlatformToolRuntime.Int("Optional timeout in seconds (default 60, max 300).")
             }, "command"), IsMutating: true, RestrictedModelCapability.RunCommands),
         new(PlatformToolRuntime.Def("ritz_start_background",
-            "Start a long-running background process on the device (e.g., build, dev server, local inference server) with streaming output capture.",
+            "Start an approved background command with output capture for up to five minutes. Stop it by its returned ID.",
             new()
             {
                 ["command"] = PlatformToolRuntime.Str("Command to run in the background."),
@@ -73,7 +84,7 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
     public async Task<WorkspaceToolResult> ExecuteAsync(OllamaToolCall call, PlatformToolInvocation invocation, CancellationToken token)
     {
         var start = Stopwatch.GetTimestamp();
-        token.ThrowIfCancellationRequested();
+        if (token.IsCancellationRequested) return PlatformToolRuntime.StoppedBeforeStart(call.Name, start);
         var session = PlatformToolRuntime.TextArg(call, "session_id", "default");
         if (session.Length is 0 or > 64 || session.Any(char.IsControl))
             throw new ArgumentException("Use a short, nonempty session name.");
@@ -92,7 +103,7 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
                 var filter = PlatformToolRuntime.TextArg(call, "process_id");
                 return Ok("Session processes", JsonSerializer.Serialize(_jobs
                     .Where(kv => kv.Key.Scope == scope && (filter.Length == 0 || kv.Key.Id == filter))
-                    .Select(kv => new { id = kv.Key.Id, session = kv.Value.Session, state = kv.Value.Completion?.Status.ToString() })));
+                    .Select(kv => new { id = kv.Key.Id, session = kv.Value.Session, state = kv.Value.State })));
             case "ritz_process_output" or "ritz_process_stop":
                 var id = PlatformToolRuntime.RequiredTextArg(call, "process_id");
                 if (!_jobs.TryGetValue((scope, id), out var job) || job.Completion is not { } completion)
@@ -134,14 +145,28 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
         if (call.Name == "ritz_exec")
             return await _runner.RunAsync(call.Name, info, timeout, invocation, token).ConfigureAwait(false);
 
-        if (_jobs.Count >= 8) throw new InvalidOperationException("Close a managed process before starting another.");
         var jobId = Guid.NewGuid().ToString("N");
-        var background = new Job(session);
-        var scoped = new PlatformToolInvocation(invocation.ConversationId, invocation.BranchId, [],
-            invocation.InvokeNestedAsync, line => background.Tail = line, invocation.TurnLifetime);
-        background.Completion = StartBackgroundAsync();
-        _jobs[(scope, jobId)] = background;
-        if (background.Completion.IsCompleted) return await background.Completion.ConfigureAwait(false);
+        Job background;
+        PlatformToolInvocation scoped;
+        lock (_jobGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_jobs.Count >= 8) throw new InvalidOperationException("Close a managed process before starting another.");
+            if (token.IsCancellationRequested) return PlatformToolRuntime.StoppedBeforeStart(call.Name, start);
+            background = new Job(session);
+            scoped = new PlatformToolInvocation(invocation.ConversationId, invocation.BranchId, [],
+                invocation.InvokeNestedAsync, line => background.Tail = line, invocation.TurnLifetime, invocation.Commands);
+            background.Completion = StartBackgroundAsync();
+            invocation.Commands?.Track(background.Completion);
+            _jobs[(scope, jobId)] = background;
+        }
+        if (background.Completion.IsCompleted)
+        {
+            // A command that ended before acknowledgement returned no process
+            // handle. Release its slot here instead of leaving an unreachable job.
+            try { return await background.Completion.ConfigureAwait(false); }
+            finally { await StopAsync((scope, jobId), background).ConfigureAwait(false); }
+        }
         return Ok("Background command started", jobId);
 
         async Task<WorkspaceToolResult> StartBackgroundAsync()
@@ -149,24 +174,50 @@ public sealed class DulcheRitzProvider(ToolOutputArchive archive) : IPlatformToo
             // A per-call permit is disposed once the start is acknowledged.
             // Stop on the still-running original turn must continue to reach the child.
             using var lease = CancellationTokenSource.CreateLinkedTokenSource(
-                token, background.Stop.Token, invocation.TurnLifetime);
+                token, background.Stop.Token, invocation.TurnLifetime, invocation.Commands?.Lifetime ?? default);
             try { return await _runner.RunAsync(call.Name, info, 300, scoped, lease.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return PlatformToolRuntime.Fail(call.Name, "Command stopped", "Cancelled", start); }
+            catch (OperationCanceledException) when (lease.IsCancellationRequested)
+            {
+                return new(new ToolActivity(Guid.NewGuid(), "Background command", "Stopped", false,
+                    Stopwatch.GetElapsedTime(start), DateTimeOffset.UtcNow) { WasStopped = true }, "Command stopped.");
+            }
             catch (Exception ex) { return PlatformToolRuntime.Fail(call.Name, "Command failed", SensitiveTextRedactor.Redact(ex.Message), start); }
         }
     }
 
-    private async Task StopAsync((string Scope, string Id) key, Job job)
+    private Task StopAsync((string Scope, string Id) key, Job job)
     {
-        if (!_jobs.TryRemove(key, out _)) return;
-        await job.Stop.CancelAsync().ConfigureAwait(false);
-        if (job.Completion is not null) await job.Completion.ConfigureAwait(false);
-        job.Stop.Dispose();
+        lock (_jobGate)
+            return job.Closing ??= CloseAsync(key, job);
+    }
+
+    private async Task CloseAsync((string Scope, string Id) key, Job job)
+    {
+        try
+        {
+            var settled = Task.WhenAll(job.Stop.CancelAsync(), job.Completion ?? Task.CompletedTask);
+            try { await settled.ConfigureAwait(false); }
+            catch (Exception) when (settled.IsFaulted) { throw settled.Exception!; }
+        }
+        finally
+        {
+            lock (_jobGate)
+            {
+                if (_jobs.TryGetValue(key, out var actual) && ReferenceEquals(actual, job)) _jobs.TryRemove(key, out _);
+                job.Stop.Dispose();
+            }
+        }
     }
 
     public void Dispose()
     {
-        foreach (var item in _jobs)
-            StopAsync(item.Key, item.Value).GetAwaiter().GetResult();
+        Task[] pending;
+        lock (_jobGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            pending = _jobs.ToArray().Select(item => StopAsync(item.Key, item.Value)).ToArray();
+        }
+        Task.WhenAll(pending).GetAwaiter().GetResult();
     }
 }

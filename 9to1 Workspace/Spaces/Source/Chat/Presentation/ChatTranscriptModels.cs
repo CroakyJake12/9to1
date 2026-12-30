@@ -46,6 +46,7 @@ public sealed record ChatTranscriptToolActivity(
 {
     public bool IsRunning { get; init; }
     public bool IsUnconfirmed { get; init; }
+    public bool WasStopped { get; init; }
     public string? Arguments { get; init; }
     public string? Output { get; init; }
     public string? Artifact { get; init; }
@@ -58,7 +59,8 @@ public sealed record ChatTranscriptToolActivity(
     public static ChatTranscriptToolActivity From(ToolActivity item, bool responseActive)
     {
         var unconfirmed = item.IsRunning && !responseActive;
-        var status = unconfirmed ? "Unconfirmed" : item.IsRunning ? "Running" : item.Succeeded ? "Completed" : "Failed";
+        var status = unconfirmed ? "Unconfirmed" : item.IsRunning ? "Running" :
+            item.WasStopped ? "Stopped" : item.Succeeded ? "Completed" : "Failed";
         if (item.HasDeferredInvocations) status += " · follow-up registered";
         var metadata = new List<string>();
         if (item.Duration > TimeSpan.Zero) metadata.Add(item.Duration.TotalSeconds < 1
@@ -70,7 +72,8 @@ public sealed record ChatTranscriptToolActivity(
             item.HasDeferredInvocations)
         {
             Arguments = item.ArgumentSummary, Output = item.OutputExcerpt, Artifact = item.ArtifactPath,
-            IsRunning = item.IsRunning && responseActive, IsUnconfirmed = unconfirmed, Permission = item.PermissionBasis
+            IsRunning = item.IsRunning && responseActive, IsUnconfirmed = unconfirmed,
+            WasStopped = item.WasStopped, Permission = item.PermissionBasis
         };
     }
 }

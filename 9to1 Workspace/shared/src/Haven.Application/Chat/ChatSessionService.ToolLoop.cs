@@ -192,14 +192,24 @@ public sealed partial class ChatSessionService
                     var withdrawn = 0;
                     async Task<ChatToolRound.Completed[]> RunBatchAsync()
                     {
+                        Task<ChatToolRound.Completed[]>? round = null;
                         try
                         {
-                            return await ChatToolRound.RunAsync(response.ToolCalls,
+                            round = ChatToolRound.RunAsync(response.ToolCalls,
                                 call => Dispatch(call, response.EffectiveModel, signals, pending.Token), async item =>
                                 {
                                     if (await Checkpoint(item).ConfigureAwait(false)) PublishActivity(item.Result.Activity);
                                     else Interlocked.Exchange(ref withdrawn, 1);
-                                }, AllowParallel, pending.Token).ConfigureAwait(false);
+                                }, AllowParallel, pending.Token);
+                            return await round.ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException stopped) when (round?.IsCanceled == true &&
+                            stopped.CancellationToken == pending.Token && pending.IsCancellationRequested && token.IsCancellationRequested)
+                        {
+                            // This exact child token belongs to the joined batch.
+                            // Preserve all foreign cancellations and writer faults.
+                            token.ThrowIfCancellationRequested();
+                            throw;
                         }
                         finally { events.Writer.TryComplete(); }
                     }
@@ -230,6 +240,11 @@ public sealed partial class ChatSessionService
                             catch (Exception) when (joined.IsFaulted) { throw joined.Exception!; }
                         }
                         else if (!work.IsCompletedSuccessfully) await work.ConfigureAwait(false);
+                    }
+                    if (token.IsCancellationRequested)
+                    {
+                        Execution?.Cancel();
+                        yield break;
                     }
                     if (Volatile.Read(ref withdrawn) != 0) yield break;
                     foreach (var item in results)

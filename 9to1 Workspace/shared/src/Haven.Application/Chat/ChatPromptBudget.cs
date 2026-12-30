@@ -112,7 +112,7 @@ internal sealed class ChatPromptBudget
     {
         // The artifact marker in the middle must survive a second reduction.
         var marker = string.IsNullOrWhiteSpace(artifact) ? "\n[Output reduced to fit context]\n" :
-            $"\n[Full session log: {artifact}]\n";
+            $"\n[Session log: {artifact}]\n";
         var side = Math.Max(0, (maximum - marker.Length) / 2);
         if (side == 0) return marker;
         var take = Math.Min(side, content.Length / 2);

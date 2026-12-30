@@ -208,7 +208,7 @@ public sealed class WorkspaceToolRuntime(
                 }
                 var summary = process.TimedOut ? "Command timed out" :
                     $"Exit code {process.ExitCode} · {process.Duration.TotalSeconds:0.0}s";
-                output = summary + "\n" + capture.Finish();
+                output = summary + "\n" + capture.Finish(interrupted: process.TimedOut);
             }
             else output = Truncate(output, MaxToolOutputCharacters);
             var added = mutations.Sum(item => item.LinesAdded);
@@ -228,9 +228,15 @@ public sealed class WorkspaceToolRuntime(
         catch (Exception ex) when (ex is not OperationCanceledException || originalOwned &&
             (originalHistoryTask?.IsFaulted == true || originalProcess.Task?.IsFaulted == true || originalTraversal.Task?.IsFaulted == true))
         {
-            var output = $"Tool error: {ex.Message}";
+            var detail = SensitiveTextRedactor.Redact(ex.Message, 1200);
+            var partial = capture?.Artifact;
+            var output = $"Tool error: {detail}";
+            if (partial is not null)
+                output += capture!.Capped ? $"\n[Partial session log, 64 MiB limit reached: {partial}]" :
+                    $"\n[Incomplete session log: {partial}]";
             return new WorkspaceToolResult(
-                new ToolActivity(Guid.NewGuid(), HumanLabel(call.Name), ex.Message, false, Stopwatch.GetElapsedTime(started), DateTimeOffset.UtcNow),
+                new ToolActivity(Guid.NewGuid(), HumanLabel(call.Name), detail, false, Stopwatch.GetElapsedTime(started), DateTimeOffset.UtcNow)
+                { ArtifactPath = partial, OutputExcerpt = partial is null ? null : output },
                 output)
             {
                 OriginalEffectBodyCompleted = originalOwned && originalEffectBodyCompleted,

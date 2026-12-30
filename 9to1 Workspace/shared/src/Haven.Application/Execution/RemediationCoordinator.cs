@@ -619,7 +619,13 @@ public sealed class RemediationCoordinator(
             events.TryPublish(new ExecutionEvent(Guid.NewGuid(), waiting.ExecutionId, Guid.NewGuid(), waiting.ActionId,
                 ExecutionOrigin.Haven, ExecutionActionType.UserActionRequired, ExecutionActionStatus.UserActionRequired,
                 waiting.Title, null, waiting.Explanation, waiting.RequestingComponentId, now, RemediationId: id));
-            await permit.Approved.WaitAsync(lifetime.Token).ConfigureAwait(false);
+            // Only the actual decision wait can retire this way. A cancelled
+            // publication, durable write or cleanup still has to report its own
+            // outcome. The finally block settles the saved card before return.
+            var decision = permit.Approved.WaitAsync(lifetime.Token);
+            try { await decision.ConfigureAwait(false); }
+            catch (OperationCanceledException stopped) when (decision.IsCanceled && lifetime.IsCancellationRequested &&
+                stopped.CancellationToken == lifetime.Token) { }
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !permit.Token.IsCancellationRequested)
         {
@@ -640,7 +646,8 @@ public sealed class RemediationCoordinator(
                     {
                         var expired = deadline.IsCancellationRequested || _time.GetUtcNow() >= waiting.ExpiresAt;
                         if (!permit.Approved.IsCompleted)
-                            permit.Refuse(expired ? "Approval expired. The tool did not run." : "The original Chat stopped waiting.");
+                            permit.Refuse(expired ? "Approval expired. The tool did not run." :
+                                "The approval wait ended before the tool ran.");
                         var saved = await repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false);
                         // A timeout can race the durable decision write. An
                         // unacknowledged permit must never leave a live row.

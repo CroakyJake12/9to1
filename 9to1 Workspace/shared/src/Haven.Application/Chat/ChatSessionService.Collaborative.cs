@@ -505,7 +505,7 @@ public sealed partial class ChatSessionService
                                 publish(inner.Activity);
                                 return inner;
                             }, ChatToolRound.Preview(call, invocationId, approval.Basis,
-                                visible ? publish : null), token),
+                                visible ? publish : null), token, team.Commands),
                             execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Plugin when pluginTools is not null => await ExecutePluginAsync(),
                     _ => Fail(toolContext.Plan?.GetUnavailableReason(call.Name) ?? "Tool unavailable."),

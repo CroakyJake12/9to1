@@ -154,6 +154,8 @@ public sealed record ToolActivity(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsRunning { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WasStopped { get; init; }
     public int? ExitCode { get; init; }
     public string? OutputExcerpt { get; init; }
     public string? ArtifactPath { get; init; }

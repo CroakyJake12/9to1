@@ -171,7 +171,7 @@
                               <Container Type="Vertical Stack" CellGap="5" Padding="9" CornerRadius="9" Background="{Resource CuiWorkspaceBrush}">
                                 <Text Text="{Binding activity.Output}" FontSize="12" TextWrapping="Wrap" AccessibleName="Tool output" />
                                 <If Condition="{Binding activity.HasArtifact}">
-                                  <Text Text="{Binding activity.Artifact}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Full session log" />
+                                  <Text Text="{Binding activity.Artifact}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="Session log" />
                                 </If>
                               </Container>
                             </If>

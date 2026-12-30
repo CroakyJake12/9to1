@@ -86,9 +86,14 @@ public sealed class DulcheSandboxProvider(ToolOutputArchive outputs) : IPlatform
         if (_sessions.Count >= 64 && !_sessions.ContainsKey(key))
             throw new InvalidOperationException("Close an unused sandbox session before starting another.");
         var session = _sessions.GetOrAdd(key, static _ => new Lazy<Session>()).Value;
-        await session.Gate.WaitAsync(token).ConfigureAwait(false);
+        var admission = session.Gate.WaitAsync(token);
+        try { await admission.ConfigureAwait(false); }
+        catch (OperationCanceledException stopped) when (admission.IsCanceled &&
+            token.IsCancellationRequested && stopped.CancellationToken == token)
+        { return PlatformToolRuntime.StoppedBeforeStart(call.Name, start); }
         try
         {
+            if (token.IsCancellationRequested) return PlatformToolRuntime.StoppedBeforeStart(call.Name, start);
             if (session.Closed) throw new InvalidOperationException("This sandbox session was closed.");
             if (call.Name == "sandbox_session_stop")
             {

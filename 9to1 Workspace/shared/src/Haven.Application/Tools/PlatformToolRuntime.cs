@@ -20,13 +20,33 @@ public interface IPlatformToolProvider
     Task<WorkspaceToolResult> ExecuteAsync(OllamaToolCall call, PlatformToolInvocation invocation, CancellationToken cancellationToken);
 }
 
+/// <summary>Background jobs may outlive a successful turn. On Stop, join only
+/// the jobs actually started by this user input, including completed workers
+/// whose individual role timers have already been disposed.</summary>
+internal sealed class ChatCommandGroup(CancellationToken lifetime) : IAsyncDisposable
+{
+    private readonly List<Task> _jobs = [];
+    internal CancellationToken Lifetime => lifetime;
+    internal void Track(Task job) { lock (_jobs) _jobs.Add(job); }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!lifetime.IsCancellationRequested) return;
+        Task[] jobs;
+        lock (_jobs) jobs = _jobs.ToArray();
+        var settlement = Task.WhenAll(jobs);
+        try { await settlement.ConfigureAwait(false); }
+        catch (Exception) when (settlement.IsFaulted) { throw settlement.Exception!; }
+    }
+}
+
 /// <summary>Issued by the live loop. The register can only disclose the effective offer,
 /// and nested invocations return to the same owner for independent admission.</summary>
 public sealed class PlatformToolInvocation
 {
     internal PlatformToolInvocation(Guid conversation, Guid branch, IReadOnlyList<OllamaToolDefinition> offered,
         Func<OllamaToolCall, CancellationToken, Task<WorkspaceToolResult>> nested, Action<string>? progress = null,
-        CancellationToken turnLifetime = default)
+        CancellationToken turnLifetime = default, ChatCommandGroup? commands = null)
     {
         if (conversation == Guid.Empty || branch == Guid.Empty) throw new InvalidOperationException("No selected chat branch.");
         ConversationId = conversation;
@@ -35,6 +55,7 @@ public sealed class PlatformToolInvocation
         InvokeNestedAsync = nested;
         Progress = progress;
         TurnLifetime = turnLifetime;
+        Commands = commands;
     }
     public Guid ConversationId { get; }
     public Guid BranchId { get; }
@@ -43,6 +64,7 @@ public sealed class PlatformToolInvocation
     public Func<OllamaToolCall, CancellationToken, Task<WorkspaceToolResult>> InvokeNestedAsync { get; }
     internal Action<string>? Progress { get; }
     internal CancellationToken TurnLifetime { get; }
+    internal ChatCommandGroup? Commands { get; }
 }
 
 public sealed class PlatformToolRuntime
@@ -72,7 +94,7 @@ public sealed class PlatformToolRuntime
         "sandbox_exec" or "sandbox_session_start" or "sandbox_session_stop" or "sandbox_write_file" or
             "sandbox_read_file" or "sandbox_list_files" or "sandbox_run_python" or "code_mode_execute" => "dulche-sandbox",
         "ritz_exec" or "ritz_process_status" or "ritz_process_output" or "ritz_process_stop" or
-            "ritz_start_background" or "ritz_session_start" or "ritz_session_stop" or "ritz_system_info" or "ritz_launch_app" => "dulche-ritz",
+            "ritz_start_background" or "ritz_session_start" or "ritz_session_stop" or "ritz_system_info" => "dulche-ritz",
         "blitz_start_session" or "blitz_status" or "blitz_action" or "blitz_stop_session" or
             "annotate_surface" or "blitz_invoke_ritz" => "blitz-surface",
         _ => null
@@ -81,8 +103,8 @@ public sealed class PlatformToolRuntime
     internal async Task<WorkspaceToolResult> ExecuteAsync(OllamaToolCall call, PlatformToolInvocation invocation,
         CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
         var started = Stopwatch.GetTimestamp();
+        if (token.IsCancellationRequested) return StoppedBeforeStart(call.Name, started);
         if (RuntimeSafetyState.IsSafeMode || !invocation.Register.Contains(call.Name) ||
             !_byName.TryGetValue(call.Name, out var entry))
             return Fail(call.Name, "Tool unavailable", "This action is outside the current offer.", started);
@@ -126,6 +148,10 @@ public sealed class PlatformToolRuntime
 
     public static bool? BoolArg(OllamaToolCall call, string name) =>
         call.Arguments.TryGetValue(name, out var el) && el.ValueKind is JsonValueKind.True or JsonValueKind.False ? el.GetBoolean() : null;
+
+    internal static WorkspaceToolResult StoppedBeforeStart(string name, long start) =>
+        new(new ToolActivity(Guid.NewGuid(), name.Replace('_', ' '), "Stopped before starting", false,
+            Stopwatch.GetElapsedTime(start), DateTimeOffset.UtcNow) { WasStopped = true }, "The tool did not run.");
 
     public static WorkspaceToolResult Ok(string toolName, string summary, string output, long startedTick) =>
         new(new ToolActivity(Guid.NewGuid(), toolName.Replace('_', ' '), summary, true, Stopwatch.GetElapsedTime(startedTick), DateTimeOffset.UtcNow), output);

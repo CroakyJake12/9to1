@@ -157,15 +157,20 @@ internal sealed class CodeModeBridge : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await _stop.CancelAsync().ConfigureAwait(false);
-        _listener.Dispose();
+        var cancellation = _stop.CancelAsync();
+        var failures = new List<Exception>();
+        try { _listener.Dispose(); } catch (Exception failure) { failures.Add(failure); }
+        try { await cancellation.ConfigureAwait(false); }
+        catch (Exception failure) { failures.Add(cancellation.Exception ?? failure); }
         try { await _loop.ConfigureAwait(false); }
-        catch (Exception ex) when (_stop.IsCancellationRequested && ex is OperationCanceledException or ObjectDisposedException or SocketException) { }
-        finally
-        {
-            _stop.Dispose();
-            if (Directory.Exists(DirectoryPath)) Directory.Delete(DirectoryPath, recursive: true);
-        }
+        catch (Exception stopped) when (_stop.IsCancellationRequested &&
+            (stopped is ObjectDisposedException || stopped is OperationCanceledException && _loop.IsCanceled ||
+                stopped is SocketException { SocketErrorCode: SocketError.OperationAborted or SocketError.Interrupted })) { }
+        catch (Exception failure) { failures.Add(_loop.Exception ?? failure); }
+        _stop.Dispose();
+        try { if (Directory.Exists(DirectoryPath)) Directory.Delete(DirectoryPath, recursive: true); }
+        catch (Exception failure) { failures.Add(failure); }
+        if (failures.Count != 0) throw new AggregateException("Code Mode could not finish closing.", failures);
     }
 
     private const string PythonModule = """

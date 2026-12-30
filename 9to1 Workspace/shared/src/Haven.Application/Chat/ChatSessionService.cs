@@ -1345,6 +1345,7 @@ public sealed partial class ChatSessionService(
         var effectiveProjectInstructions = string.Join("\n\n",
             new[] { projectInstructions, discoveredAgentInstructions }.Where(item => !string.IsNullOrWhiteSpace(item)));
 
+        await using var commandGroup = new ChatCommandGroup(cancellationToken);
         var computerPassCandidate = ordinaryOriginal is null ? computerTools.CreatePass(computerUseRequest)
             : ordinaryOriginal.CreateResource(() => computerTools.CreatePass(computerUseRequest));
         using IDisposable? ordinaryComputerPass = canonicalIntent ? null
@@ -2137,7 +2138,8 @@ public sealed partial class ChatSessionService(
                                     assistantId, nested, inner).ConfigureAwait(false);
                                 nestedActivity?.Invoke(inner.Activity);
                                 return inner;
-                            }, ChatToolRound.Preview(call, invocationId, approval.Basis, nestedActivity), cancellationToken);
+                            }, ChatToolRound.Preview(call, invocationId, approval.Basis, nestedActivity),
+                            cancellationToken, commandGroup);
                         observed = await ordinaryOriginal.WriteResult(() => _platformTools.ExecuteAsync(call, context, token))
                             .ConfigureAwait(false);
                     }

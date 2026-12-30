@@ -23,16 +23,6 @@ public sealed class ToolOutputArchive(IAppPaths paths)
     internal ToolOutputCapture Capture(Guid conversation, Guid branch, Action<string>? progress = null) =>
         new(() => PathFor(conversation, branch), progress);
 
-    public async Task<string> LimitAsync(string output, Guid conversation, Guid branch, CancellationToken token)
-    {
-        var text = SensitiveTextRedactor.Redact(output, int.MaxValue);
-        if (text.Length <= Excerpt) return text;
-        var path = PathFor(conversation, branch);
-        await using var file = OpenLog(path);
-        await file.WriteAsync(Encoding.UTF8.GetBytes(text), token).ConfigureAwait(false);
-        return ExcerptFor(text[..(Excerpt / 2)], text[^(Excerpt / 2)..], path);
-    }
-
     internal static FileStream OpenLog(string path)
     {
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read };
@@ -40,9 +30,14 @@ public sealed class ToolOutputArchive(IAppPaths paths)
         return new FileStream(path, options);
     }
 
-    internal static string ExcerptFor(string head, string tail, string path) =>
-        $"{head.TrimEnd()}\n\n[Middle omitted. Full session log: {path}]\n\n{tail.TrimStart()}";
+    internal static string ExcerptFor(string head, string tail, string path, bool capped, bool interrupted)
+    {
+        var label = capped ? "Partial session log, 64 MiB limit reached" : interrupted ? "Partial session log" : "Full session log";
+        return $"{head.TrimEnd()}\n\n[Middle omitted. {label}: {path}]\n\n{tail.TrimStart()}";
+    }
 }
+
+internal sealed class ToolLogLimitException() : IOException("The session log reached its 64 MiB safety limit.");
 
 /// <summary>Shared incremental capture for Workspace, Ritz and Sandbox.
 /// Chunks are redacted on line boundaries before they can reach disk or UI.
@@ -69,6 +64,7 @@ public sealed class ToolOutputCapture : IDisposable
 
     internal string? Artifact { get; private set; }
     internal bool Observed { get; private set; }
+    internal bool Capped { get; private set; }
 
     public void Append(bool error, ReadOnlySpan<char> chunk)
     {
@@ -106,7 +102,14 @@ public sealed class ToolOutputCapture : IDisposable
         var safe = (error ? "[stderr] " : "") + SensitiveTextRedactor.Redact(text, int.MaxValue);
         _totalBytes += Encoding.UTF8.GetByteCount(safe);
         if (_totalBytes > MaximumBytes)
-            throw new IOException("The session log reached its 64 MiB safety limit.");
+        {
+            // Stop both pipe writers at the same boundary. Finish may still
+            // flush and describe the retained prefix without replaying this chunk.
+            _finished = Capped = true;
+            _stdout.Clear();
+            _stderr.Clear();
+            throw new ToolLogLimitException();
+        }
         if (_writer is null && _head.Length + safe.Length > ToolOutputArchive.Excerpt)
         {
             var path = _path();
@@ -131,7 +134,7 @@ public sealed class ToolOutputCapture : IDisposable
         _progress(displayed.Length > 1200 ? displayed[^1200..] : displayed);
     }
 
-    internal string Finish()
+    internal string Finish(bool interrupted = false)
     {
         lock (_gate)
         {
@@ -144,7 +147,7 @@ public sealed class ToolOutputCapture : IDisposable
             var tail = _tail.ToString();
             if (head.Length > 0 && char.IsHighSurrogate(head[^1])) head = head[..^1];
             if (tail.Length > 0 && char.IsLowSurrogate(tail[0])) tail = tail[1..];
-            return ToolOutputArchive.ExcerptFor(head, tail, Artifact!);
+            return ToolOutputArchive.ExcerptFor(head, tail, Artifact!, Capped, interrupted);
         }
     }
 

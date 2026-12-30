@@ -354,7 +354,17 @@ public sealed class ConversationApprovalPolicyService(
                 if (liveChat is not null)
                 {
                     // Serialize visible decisions, never previously authorised tools.
-                    if (liveChat.Gate is { } gate) await gate.WaitAsync(permit.Token).ConfigureAwait(false);
+                    if (liveChat.Gate is { } gate)
+                    {
+                        var queued = gate.WaitAsync(permit.Token);
+                        try { await queued.ConfigureAwait(false); }
+                        catch (OperationCanceledException stopped) when (queued.IsCanceled &&
+                            permit.Token.IsCancellationRequested && stopped.CancellationToken == permit.Token)
+                        {
+                            permit.Refuse("The approval queue closed before this tool ran.");
+                            return permit;
+                        }
+                    }
                     try
                     {
                         await remediations.WaitForOriginalChatApprovalAsync(request, continuations, permit, liveChat,
@@ -378,7 +388,7 @@ public sealed class ConversationApprovalPolicyService(
             {
                 permit.Refuse("Approval timed out. The tool was not dispatched; retry the original action when ready.");
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (permit.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 permit.Refuse("The conversation approval policy changed. The original tool was not dispatched.");
             }
