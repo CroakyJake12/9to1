@@ -677,6 +677,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
                 ScopeKey = scope,
                 Usage = isAssistant ? message.Progress.Usage : null,
+                SteeringNote = isAssistant ? message.Progress.SteeringNote : null,
                 ActiveStage = hasActiveProgress ? message.Progress.ActiveStage : null
             };
         }

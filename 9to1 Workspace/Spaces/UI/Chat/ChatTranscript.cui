@@ -38,6 +38,12 @@
             </Container>
 
             <Container id="chat-message-body-stack" Type="Vertical Stack" CellGap="0" MaxWidth="{Binding message.MessageMaxWidth}" HorizontalAlignment="{Binding message.MessageAlignment}">
+              <If Condition="{Binding message.HasSteeringNote}">
+                <Container Type="Vertical Stack" CellGap="4" AccessibleName="Steering messages">
+                  <Text Text="Your steering" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding message.SteeringNote}" FontSize="13" Foreground="{Resource CuiTextBrush}" TextWrapping="Wrap" />
+                </Container>
+              </If>
               <If Condition="{Binding message.HasAssistantUpdates}">
                 <Container id="chat-public-updates" Type="Grid" ColumnSizes="2 1fr" CellGap="10" Margin="0 0 0 10" HorizontalAlignment="Stretch" AccessibleName="Assistant updates">
                   <Container id="chat-public-update-rule" Type="Vertical Stack" Background="{Resource CuiLineBrush}" VerticalAlignment="Stretch" />

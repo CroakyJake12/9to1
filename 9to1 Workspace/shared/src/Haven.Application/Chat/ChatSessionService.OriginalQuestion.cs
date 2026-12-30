@@ -208,11 +208,11 @@ public sealed partial class ChatSessionService
         internal void AdmitOffer(ModelRequestToolSelectionConstraints selection) =>
             _selection = _selection is null ? selection : throw new InvalidOperationException("The original question selection cannot be rebound.");
 
-        internal async Task<OllamaToolRequest> PrepareRequestAsync(OllamaToolRequest request)
+        internal async Task<OllamaToolRequest> PrepareRequestAsync(OllamaToolRequest request, bool canAsk)
         {
             var continuation = _continuation ?? _history;
             if (continuation is not null) request = request with { OriginalQuestionContinuation = continuation };
-            if (_selection is null || _nativeReleased ||
+            if (!canAsk || _selection is null || _nativeReleased ||
                 await ValidateOriginalNativeAsync(requirePresented: _continuation is not null).ConfigureAwait(false)
                     != OriginalUserChoiceAdmission.Current) return request;
             return request with

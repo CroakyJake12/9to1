@@ -255,6 +255,8 @@ internal sealed class ChatTranscriptBindings :
                 "AvatarVisible" => message.AvatarVisible && !string.IsNullOrWhiteSpace(message.AvatarSource),
                 "AvatarSource" => message.AvatarSource ?? string.Empty,
                 "Content" => message.Content,
+                "HasSteeringNote" => message.Role == MessageRole.Assistant && !string.IsNullOrWhiteSpace(message.SteeringNote),
+                "SteeringNote" => message.SteeringNote ?? string.Empty,
                 "HasAssistantUpdates" => message.Role == MessageRole.Assistant && !string.IsNullOrEmpty(message.AssistantUpdates),
                 "AssistantUpdates" => message.AssistantUpdates ?? string.Empty,
                 "HasActivityStatus" => !string.IsNullOrWhiteSpace(message.ActivityStatus),

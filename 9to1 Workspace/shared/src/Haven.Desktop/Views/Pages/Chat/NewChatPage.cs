@@ -1625,6 +1625,10 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // instead of discarding SubmitCurrentInstructionAsync through the legacy event.
         _scene.ComposerDirectSend = _ => new ValueTask(SubmitCurrentInstructionAsync());
         _scene.ComposerSource.TaskActions = new NativeTaskComposerActions(this);
+        _scene.ComposerSource.HasOrdinarySteer = CanOfferSteering;
+        _scene.ComposerSource.CanOrdinarySteer = CanSendSteering;
+        _scene.ComposerSource.SteerOrdinary = SteerOrdinaryAsync;
+        _scene.ComposerSource.DraftAwaitingSteer = SameSteeringDraft;
         _scene.ComposerSource.ActionContextIdentity = CaptureOriginalComposerActionIdentity;
         _scene.ComposerSource.ConversationActions = new NativeConversationOptions(this);
         _scene.ConfigureAttachQueryOwner(() => !_disposed && !_originalWork.IsRetiring);
@@ -2854,6 +2858,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 UpsertMessage(streamEvent.Message);
                 RefreshMessages();
                 break;
+            case ChatStreamEventKind.SteeringAccepted:
+                AcknowledgeSteering(streamEvent);
+                break;
             case ChatStreamEventKind.AssistantStarted when streamEvent.MessageId is { } assistantId:
                 _liveAssistantUpdates = null;
                 _liveBudget = streamEvent.DisplayProgress is { } clock ? (assistantId, clock) : null;
@@ -2870,6 +2877,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     streamEvent.Model,
                     null,
                     DateTimeOffset.UtcNow));
+                StartSteering(streamEvent);
                 RefreshMessages();
                 break;
             case ChatStreamEventKind.AssistantUpdate when streamEvent.Updates is { } updates:

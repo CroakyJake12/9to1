@@ -287,7 +287,7 @@ public sealed partial class ChatSessionService
                 parentContext.WorkspaceRoot, selection.Capabilities, parentContext.FilePermission,
                 parentContext.CommandPermission, parentContext.BrowserPermission, token, team, selection).ConfigureAwait(false);
         toolContext = scoped ?? parentContext;
-        var nestedReceipts = new System.Collections.Concurrent.ConcurrentQueue<ToolActivity>();
+        var callBudget = new ToolCallBudget(Math.Clamp(generationOptions?.ActionLimit ?? 24, 1, 100));
         var plan = toolContext.Plan;
         var offered = team is null ? plan?.Definitions.Where(tool => request.EffectiveToolPermissions.Contains(tool.Name)).ToArray() ?? []
             : selection is null ? [] : SelectTeamTools(team, route!, request, toolContext, selection);
@@ -320,12 +320,12 @@ public sealed partial class ChatSessionService
             var text = reply.ToString().Trim();
             return (await FinishAsync(text.Length == 0 ? null : text).ConfigureAwait(false), relevance.Relevant);
         }
-        var toolText = await RunToolLoopAsync(bounded, offered, system.ToString(), token).ConfigureAwait(false);
+        var toolText = await RunParticipantToolsAsync(bounded, offered, system.ToString(), token).ConfigureAwait(false);
         if (visible && !string.IsNullOrEmpty(toolText))
             team!.Turn.Progress?.Report(ChatStreamEvent.AssistantDelta(replyId, toolText));
         return (await FinishAsync(toolText).ConfigureAwait(false), relevance.Relevant);
 
-        async Task<string?> RunToolLoopAsync(
+        async Task<string?> RunParticipantToolsAsync(
             IReadOnlyList<OllamaMessage> contextMessages,
             IReadOnlyList<OllamaToolDefinition> offeredTools,
             string systemPrompt,
@@ -334,147 +334,71 @@ public sealed partial class ChatSessionService
             var turns = contextMessages
                 .Select(message => new OllamaToolTurn(message.Role, message.Content, Images: message.Images))
                 .ToList();
-            var toolCallLimit = Math.Clamp(generationOptions?.ActionLimit ?? 24, 1, 100);
             var participantOperationId = execution?.OperationId ?? Guid.NewGuid();
-            var callsUsed = 0;
-            var issued = new HashSet<string>(StringComparer.Ordinal);
-            string? finalText = null;
             var question = visible && team is not null && selection is not null && generationOptions is not null &&
-                toolCallLimit >= 2 && route?.Profile.Approval != ConversationApprovalLevel.BlockAllActions
+                callBudget.Remaining >= 2 && route?.Profile.Approval != ConversationApprovalLevel.BlockAllActions
                 ? await CaptureTeamQuestionAsync(team, selection, participantOperationId, replyId, offeredTools,
                     generationOptions, turnToken).ConfigureAwait(false) : null;
-            var ownsCard = false;
-            try
+
+            async Task<ToolReply> GenerateAsync(ToolLoop dialogue)
             {
-            while (callsUsed < toolCallLimit)
-            {
-                turnToken.ThrowIfCancellationRequested();
                 if (team is not null)
                 {
                     await team.ValidateAsync(turnToken).ConfigureAwait(false);
                     await safety.EnsureMayActAsync(conversation.Id, "chat.team-tool-turn", turnToken).ConfigureAwait(false);
                 }
                 execution?.Update(ChatExecutionStage.Generating);
-                if (team is not null && generationOptions?.OriginalPrivateContext is null &&
-                    budget.FitRound(turns, systemPrompt, offeredTools, question?.HasAnswerContinuation == true))
-                {
-                    question?.ObserveCompaction(turns);
-                    execution?.Update(ChatExecutionStage.LoadingContext, "Compacted earlier steps");
-                }
-                var modelRequest = new OllamaToolRequest(effectiveModelName, turns, offeredTools, effort, systemPrompt, generationOptions)
+                var modelRequest = await dialogue.PrepareAsync(new OllamaToolRequest(effectiveModelName, turns,
+                    offeredTools, effort, systemPrompt, generationOptions)
                 {
                     GenerationRate = rate, IncludeChatModelIdentity = team is not null, AllowAssistantUpdates = updates is not null
-                };
-                if (question is not null)
-                {
-                    modelRequest = await question.PrepareRequestAsync(modelRequest).ConfigureAwait(false);
-                    if (!await question.CanRetainOriginalOfferAsync(modelRequest).ConfigureAwait(false) ||
-                        !await question.CanSendOriginalAnswerAsync().ConfigureAwait(false))
-                        throw new InvalidOperationException("The original team question is no longer current.");
-                }
-                var raw = await ollama.ChatWithToolsAsync(modelRequest, turnToken).ConfigureAwait(false);
-                var response = raw;
-                if (team is not null)
-                {
-                    var admitted = offeredTools;
-                    if (question is not null)
-                    {
-                        admitted = question.ObserveActualOffer(modelRequest, raw, offeredTools, out var refused);
-                        if (refused) throw new InvalidDataException("The model returned an unbound or mixed question call.");
-                    }
-                    response = ChatToolSelection.RequireOfferedResponse(raw, admitted, issued, toolCallLimit - callsUsed);
-                    var actual = response.EffectiveModel!;
-                    if (new ModelProviderIdentity(actual.ProviderId, actual.Name, actual.IsLocal) != model.ProviderIdentity)
-                        throw new InvalidOperationException("The actual tool response came from a different assistant model.");
-                    if (question?.TryObserveOriginalFollowUp(modelRequest, raw) == true)
-                    {
-                        await question.AdvanceAsync().ConfigureAwait(false);
-                        if (ownsCard) { team.ApprovalGate.Release(); ownsCard = false; }
-                    }
-                }
-                var assistantTurn = new OllamaToolTurn("assistant", response.Content ?? "", response.ToolCalls);
-                turns.Add(assistantTurn);
-                if (question is { HasQuestion: true, HasAnswerContinuation: false } && team is not null &&
-                    response.ToolCalls is [{ Name: OriginalQuestionToolCandidate.ToolName }])
-                {
-                    if (callsUsed + 1 >= toolCallLimit)
-                        throw new InvalidOperationException("The assistant needs another step to use your answer.");
-                    callsUsed++;
-                    team.ConsumeAction(route!, false);
-                    await team.ApprovalGate.WaitAsync(turnToken).ConfigureAwait(false);
-                    ownsCard = true;
-                    if (!await question.PresentAsync().ConfigureAwait(false))
-                        throw new InvalidOperationException("The question is no longer visible in this conversation.");
-                    execution!.Update(ChatExecutionStage.WaitingForAnswer);
-                    var answer = await question.WaitForAnswerAsync(assistantTurn).ConfigureAwait(false);
-                    if (answer.Result is not { } result)
-                    {
-                        execution.Cancel();
-                        throw new InvalidOperationException("Question closed. No answer was sent.");
-                    }
-                    turns.Add(result);
-                    execution.Update(ChatExecutionStage.Preparing, "Continuing with your answer");
-                    continue;
-                }
-                if (response.ToolCalls.Count == 0)
-                {
-                    finalText = response.Content;
-                    break;
-                }
-                if (team is not null && updates is not null && updates.TryAppend(response, out var nextUpdates) &&
-                    !ReferenceEquals(updates, nextUpdates))
-                {
-                    await team.ValidateAsync(turnToken).ConfigureAwait(false);
-                    turnToken.ThrowIfCancellationRequested();
-                    updates = nextUpdates;
-                    team.Turn.Progress!.Report(ChatStreamEvent.Update(updates));
-                    turnToken.ThrowIfCancellationRequested();
-                }
-                var batch = response.ToolCalls.Take(toolCallLimit - callsUsed).ToArray();
-                callsUsed += batch.Length;
-                var results = await ChatToolRound.RunAsync(batch, call =>
+                }).ConfigureAwait(false);
+                if (question is not null && (!await question.CanRetainOriginalOfferAsync(modelRequest).ConfigureAwait(false) ||
+                    !await question.CanSendOriginalAnswerAsync().ConfigureAwait(false)))
+                    throw new InvalidOperationException("The original team question is no longer current.");
+                var response = await ollama.ChatWithToolsAsync(modelRequest, turnToken).ConfigureAwait(false);
+                if (team is not null && (response.EffectiveModel is not { } actual ||
+                    new ModelProviderIdentity(actual.ProviderId, actual.Name, actual.IsLocal) != model.ProviderIdentity))
+                    throw new InvalidOperationException("The actual tool response came from a different assistant model.");
+                return dialogue.Receive(modelRequest, response, team is not null);
+            }
+
+            var loop = new ToolLoop(callBudget, offeredTools, turns, budget, systemPrompt, replyId)
+            {
+                Execution = execution, Approvals = remediations, Question = question, Updates = updates,
+                Compact = team is not null && generationOptions?.OriginalPrivateContext is null,
+                AllowParallel = team is not null, CardGate = team?.ApprovalGate, Generate = GenerateAsync,
+                ValidateUpdate = () => team!.ValidateAsync(turnToken),
+                ConsumeQuestion = () => team!.ConsumeAction(route!, false),
+                Dispatch = (call, actual, signals, current) =>
                 {
                     team?.ConsumeAction(route!, call.Name == DelegateTaskName);
                     execution?.Update(ChatExecutionStage.RunningTool);
                     return call.Name == DelegateTaskName && team is not null && request.TaskId is null
-                        ? DelegateAsync(team, parentContext, route!, request, response.EffectiveModel!, call,
-                            participantOperationId, replyId, execution!, turnToken)
-                        : ExecuteToolAsync(call, offeredTools, response.EffectiveModel, participantOperationId, turnToken);
-                }, async item =>
+                        ? DelegateAsync(team, parentContext, route!, request, actual!, call,
+                            participantOperationId, replyId, execution!, current)
+                        : ExecuteToolAsync(call, offeredTools, actual, participantOperationId, signals.Activity, current);
+                },
+                Checkpoint = async item =>
                 {
                     if (team is not null)
                         await ChatToolRound.CheckpointAsync(team.Branch, team.Input, participantOperationId,
                             visible ? replyId : participantOperationId, item.Call, item.Result, visible).ConfigureAwait(false);
-                    if (visible) team!.Turn.Progress?.Report(ChatStreamEvent.Activity(replyId, item.Result.Activity));
-                }, team is not null, turnToken).ConfigureAwait(false);
-                while (nestedReceipts.TryDequeue(out var nested)) activities.Add(nested);
-                foreach (var item in results)
-                {
-                    activities.Add(item.Result.Activity);
-                    budget.Record(item.Call, item.Result);
-                    turns.Add(item.ToTurn());
+                    return true;
                 }
-            }
-            }
-            finally
+            };
+            await foreach (var signal in loop.RunAsync(turnToken).ConfigureAwait(false))
             {
-                try { if (question is not null) await question.ReleaseAsync().ConfigureAwait(false); }
-                finally { if (ownsCard) team!.ApprovalGate.Release(); }
+                if (signal.ToolActivity is { IsRunning: false } activity) activities.Add(activity);
+                if (visible) team!.Turn.Progress?.Report(signal);
             }
-            if (team is not null && string.IsNullOrWhiteSpace(finalText))
-            {
-                if (callsUsed >= toolCallLimit)
-                    throw new InvalidOperationException("The tool-call limit was reached without a final answer.");
-                return null;
-            }
-            if (string.IsNullOrWhiteSpace(finalText))
-            {
-                var lastContent = turns.LastOrDefault(turn => turn.Role == "assistant" && !string.IsNullOrWhiteSpace(turn.Content))?.Content;
-                finalText = !string.IsNullOrWhiteSpace(lastContent) ? lastContent
-                    : $"Stopped after reaching the tool-call safety limit of {toolCallLimit}. Review the activity before continuing.";
-            }
-            var trimmed = finalText.Trim();
-            return trimmed.Length == 0 ? null : trimmed;
+            updates = loop.Updates;
+            if (loop.Interrupted)
+                throw new InvalidOperationException("The team question was closed or could not be verified.");
+            if (loop.Answer is { } text && !string.IsNullOrWhiteSpace(text)) return text.Trim();
+            if (callBudget.Remaining == 0)
+                throw new InvalidOperationException("The tool-call limit was reached without a final answer.");
+            return null;
         }
 
         async Task<WorkspaceToolResult> ExecuteToolAsync(
@@ -482,6 +406,7 @@ public sealed partial class ChatSessionService
             IReadOnlyList<OllamaToolDefinition> offeredTools,
             ProviderModelDescriptor? actual,
             Guid participantOperationId,
+            Action<ToolActivity> publish,
             CancellationToken turnToken)
         {
             WorkspaceToolResult Fail(string detail) => new(
@@ -566,16 +491,16 @@ public sealed partial class ChatSessionService
                         await _platformTools.ExecuteAsync(call, new PlatformToolInvocation(conversation.Id,
                             team.Turn.Coordination.BranchId, offeredTools, async (nested, ct) =>
                             {
+                                callBudget.Charge();
                                 team.ConsumeAction(route!, false);
-                                var inner = await ExecuteToolAsync(nested, offeredTools, actual, participantOperationId, ct)
+                                var inner = await ExecuteToolAsync(nested, offeredTools, actual, participantOperationId, publish, ct)
                                     .ConfigureAwait(false);
                                 await ChatToolRound.CheckpointAsync(team.Branch, team.Input, participantOperationId,
                                     visible ? replyId : participantOperationId, nested, inner, visible).ConfigureAwait(false);
-                                nestedReceipts.Enqueue(inner.Activity);
-                                if (visible) team.Turn.Progress?.Report(ChatStreamEvent.Activity(replyId, inner.Activity));
+                                publish(inner.Activity);
                                 return inner;
                             }, ChatToolRound.Preview(call, invocationId, approval.Basis,
-                                visible ? item => team.Turn.Progress?.Report(ChatStreamEvent.Activity(replyId, item)) : null)),
+                                visible ? publish : null)),
                             execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Plugin when pluginTools is not null => await ExecutePluginAsync(),
                     _ => Fail(toolContext.Plan?.GetUnavailableReason(call.Name) ?? "Tool unavailable."),

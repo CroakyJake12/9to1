@@ -1750,7 +1750,15 @@ public sealed partial class ChatSessionService(
         var buffer = new StringBuilder();
         var toolActivities = new List<ToolActivity>();
         execution.Update(ChatExecutionStage.Thinking, language == null ? "Thinking" : "Translating into " + language.Name);
-        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, responseName) with { ProgressOperation = execution.OperationId, DisplayProgress = progressClock };
+        var steering = canUseTools && compact && updates is not null && !goalExecution &&
+            ordinaryOriginal is { ConfiguredChatReads: null } && admittedInput is not null &&
+            originalBranch is IConversationAdmittedChatInputInvocation && turnModel.ProviderIdentity is { } identity &&
+            originalSpacePolicy?.Snapshot.Policy.Context.SourceOnly != true && userMessageDerivation is null &&
+            images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } && computerPass is null
+            ? new ChatTurnSteering(conversation.Id, admittedInput.BranchId, userMessage.Id, assistantId,
+                execution.OperationId, identity, cancellationToken) : null;
+        yield return ChatStreamEvent.AssistantStarted(assistantId, turnModel.Name, responseName) with
+            { ProgressOperation = execution.OperationId, DisplayProgress = progressClock, Steering = steering };
 
         // A route edit while tools run must not rebind this invocation's
         // effort. Provider dispatch still checks the exact model identity.
@@ -1758,7 +1766,7 @@ public sealed partial class ChatSessionService(
         var reviewPasses = goalExecution || reasoning is { Adjustable: true } ? 0 :
             requestedOutcome?.SoftwareReviewPasses() ?? 0;
         var toolCallLimit = Math.Clamp(generationOptions?.ActionLimit ?? 24, 1, 100);
-        var callsUsed = 0;
+        var callBudget = new ToolCallBudget(toolCallLimit);
         List<OllamaToolTurn>? goalTurns = null;
         var workerSystem = system;
         var initialPass = true;
@@ -1773,7 +1781,6 @@ public sealed partial class ChatSessionService(
         {
             var turns = goalTurns ?? requestMessages.Select(message => new OllamaToolTurn(message.Role, message.Content, Images: message.Images)).ToList();
             if (goalExecution) goalTurns = turns;
-            var issuedCalls = new HashSet<string>(StringComparer.Ordinal);
             using var decisionGate = new SemaphoreSlim(1, 1);
             WorkspaceToolResult? lastToolResult = null;
             OllamaToolCall? lastToolCall = null;
@@ -2090,8 +2097,7 @@ public sealed partial class ChatSessionService(
                         var context = new PlatformToolInvocation(conversation.Id, originalBranch.BranchId, toolDefinitions,
                             async (nested, ct) =>
                             {
-                                if (Interlocked.Increment(ref callsUsed) > toolCallLimit)
-                                    throw new InvalidOperationException("The turn has reached its tool-call limit.");
+                                callBudget.Charge();
                                 ct.ThrowIfCancellationRequested();
                                 var inner = await ExecuteToolAsync(nested, sourceResponse, permissionSignal, nestedActivity, ct, true)
                                     .ConfigureAwait(false);
@@ -2312,7 +2318,7 @@ public sealed partial class ChatSessionService(
             var bootstrapCall = initialPass ? computerPass?.TryCreateBootstrapCall(prompt) : null;
             if (bootstrapCall is not null)
             {
-                callsUsed++;
+                callBudget.Charge();
                 lastToolCall = bootstrapCall;
                 lastToolResult = await ExecuteToolAsync(bootstrapCall).ConfigureAwait(false);
                 toolActivities.Add(lastToolResult.Activity);
@@ -2328,7 +2334,7 @@ public sealed partial class ChatSessionService(
             // into a tool pass, changes bootstrap, or masks missing real tools.
             // Plain single saved built-in Chat only, with capacity for the
             // actual following provider response after a sole question call.
-            var originalQuestion = bootstrapCall is null && toolCallLimit - callsUsed >= 2 &&
+            var originalQuestion = bootstrapCall is null && callBudget.Remaining >= 2 &&
                 !canonicalIntent && !translating && !goalExecution && duoMode == DuoMode.Solo && resumedInput is null &&
                 ordinaryOriginal?.ConfiguredChatReads is null && computerPass is null &&
                 images is not { Count: > 0 } && branchAttachmentIds is not { Count: > 0 } &&
@@ -2342,31 +2348,19 @@ public sealed partial class ChatSessionService(
                     originalBranch, chatTools, originalSpacePolicy, toolDefinitions, originalQuestionToolSelection,
                     generationOptions, execution.OperationId, assistantId, cancellationToken).ConfigureAwait(false) : null;
 
-            try
-            {
-            while (bootstrapCall is null && callsUsed < toolCallLimit)
+            TaskRunOriginalResponseOperation? originalResponse = null;
+            async Task<ToolReply> GenerateAsync(ToolLoop dialogue)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                OllamaToolResponse? response = null;
-                var unsupportedToolSchema = false;
-                var originalQuestionRefused = false;
-                var originalAnswerUnavailable = false;
-                var originalQuestionFollowUp = false;
-                TaskRunCloudPermissionRequiredException? originalPermissionRequired = null;
+                originalResponse = null;
                 Task<OllamaToolResponse>? originalToolTurn = null;
                 ChatOriginalToolCheckpointBoundary? originalCheckpoint = null;
-                TaskRunOriginalResponseOperation? originalResponse = null;
                 try
                 {
                     await (ordinaryOriginal is null ? safety.EnsureMayActAsync(conversation.Id, "chat.model-tool-turn", cancellationToken)
                     : ordinaryOriginal.Read(() => safety.EnsureMayActAsync(conversation.Id, "chat.model-tool-turn", cancellationToken), cancellationToken)).ConfigureAwait(false);
                     var actualInventory = canonicalIntent ? await CaptureInventoryAsync(cancellationToken).ConfigureAwait(false) : null;
                     originalResponse = canonicalIntent ? ReserveOriginalChatResponse(originalCustody!, parentActionId) : null;
-                    if (compact && budget.FitRound(turns, system, toolDefinitions, originalQuestion?.HasAnswerContinuation == true))
-                    {
-                        originalQuestion?.ObserveCompaction(turns);
-                        execution.Update(ChatExecutionStage.LoadingContext, "Compacted earlier steps");
-                    }
                     var originalRequest = new OllamaToolRequest(
                         turnModel.Name, turns, toolDefinitions, effort, NativeClock.WithFreshSnapshot(system), generationOptions)
                     {
@@ -2379,19 +2373,19 @@ public sealed partial class ChatSessionService(
                         ReasoningTargetModelName = reasoning?.ModelName
                     };
                     var ordinaryToolRequest = originalRequest;
-                    if (originalQuestion is not null)
-                        originalRequest = await originalQuestion.PrepareRequestAsync(originalRequest).ConfigureAwait(false);
+                    originalRequest = await dialogue.PrepareAsync(originalRequest).ConfigureAwait(false);
                     if (canonicalIntent)
                     {
                         originalRequest = taskCoordinator!.PrepareOriginalResponseSteering(originalResponse!, originalRequest,
                             canonicalTask ?? throw new InvalidOperationException("The actual steering task basis is unavailable."));
                         // Preserve this exact user-input history for later requests in this same
                         // invocation; the request itself owns a detached immutable message list.
-                        turns = originalRequest.Messages.ToList();
-                        if (goalExecution) goalTurns = turns;
+                        var captured = originalRequest.Messages.ToArray();
+                        turns.Clear();
+                        turns.AddRange(captured);
                         originalCheckpoint = CaptureOriginalToolCheckpoint(originalCustody!, originalRequest,
                             actualInventory ?? throw new InvalidOperationException("The actual tool context inventory is unavailable."),
-                            assistantId, buffer.ToString(), toolActivities, callsUsed, toolCallLimit, lastToolCall, lastToolResult,
+                            assistantId, buffer.ToString(), toolActivities, callBudget.Used, toolCallLimit, lastToolCall, lastToolResult,
                             toolDefinitions.ToDictionary(definition => definition.Name,
                                 definition => modelPlan.TryGetRuntime(definition.Name, out var runtime) ? runtime
                                     : throw new InvalidOperationException("The original offered tool has no actual runtime binding."), StringComparer.Ordinal),
@@ -2416,40 +2410,29 @@ public sealed partial class ChatSessionService(
                     // An already received answer is not replayed or handed to a
                     // substitute when the original first follow-up loses custody.
                     if (originalQuestion is not null && !await originalQuestion.CanSendOriginalAnswerAsync().ConfigureAwait(false))
-                        originalAnswerUnavailable = true;
-                    else
-                    {
+                        return new(Terminal: ChatStreamEvent.Question(originalQuestion.Observe(
+                            OriginalChatQuestionStreamDisposition.AnswerNotSupplied)));
                     originalToolTurn = canonicalIntent
                         ? InvokeOriginalToolCheckpointCall(originalCheckpoint!, () => ollama.ChatWithToolsAsync(originalRequest, cancellationToken))
                         : ordinaryOriginal is null ? ollama.ChatWithToolsAsync(originalRequest, cancellationToken)
                             : ordinaryOriginal.ProviderCall(() => ollama.ChatWithToolsAsync(originalRequest, cancellationToken));
-                    response = await originalToolTurn.ConfigureAwait(false);
-                    if (canonicalIntent && response is null)
-                        throw new InvalidOperationException("The actual canonical provider returned no response observation.");
+                    var response = await originalToolTurn.ConfigureAwait(false)
+                        ?? throw new InvalidOperationException("The selected provider returned no tool response.");
                     if (canonicalIntent)
                     {
                         originalCheckpoint!.RecordActualResponse(response);
                         var responseAck = await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn).ConfigureAwait(false);
                         if (responseAck is not null) canonicalTask = responseAck;
                     }
-                    var sameRawResponse = response;
-                    if (chatTools is not null)
-                    {
-                        IReadOnlyList<OllamaToolDefinition> actuallyOffered = toolDefinitions;
-                        if (originalQuestion is not null && sameRawResponse is not null)
-                            actuallyOffered = originalQuestion.ObserveActualOffer(originalRequest, sameRawResponse,
-                                toolDefinitions, out originalQuestionRefused);
-                        // A malformed, mixed or unoffered reserved question is
-                        // never allowed to fall into another generic action.
-                        if (!originalQuestionRefused)
-                            response = ChatToolSelection.RequireOfferedResponse(response, actuallyOffered, issuedCalls, toolCallLimit - callsUsed);
-                    }
-                    if (!originalQuestionRefused && originalQuestion is not null && sameRawResponse is not null)
-                        originalQuestionFollowUp = originalQuestion.TryObserveOriginalFollowUp(originalRequest, sameRawResponse);
+                    var observed = dialogue.Receive(originalRequest, response, chatTools is not null);
+                    if (observed.Response is null) return observed;
                     if (canonicalIntent && response.ToolCalls.Count > 0 && response.EffectiveModel is null)
                         throw new InvalidOperationException("The actual effective model is unknown; canonical tools were refused before dispatch.");
                     if (response.EffectiveModel is { } actualModel)
                     {
+                        if (steering is not null &&
+                            steering.Identity != new ModelProviderIdentity(actualModel.ProviderId, actualModel.Name, actualModel.IsLocal))
+                            throw new InvalidOperationException("The selected model changed during the tool turn.");
                         effectivePermissionModel = actualModel;
                         turnModel = actualModel.Model with
                         {
@@ -2461,27 +2444,28 @@ public sealed partial class ChatSessionService(
                         etaModel = turnModel;
                         modelPlan = availabilityPlan.RestrictToModel(turnModel);
                     }
-                    }
+                    return observed;
                 }
                 catch (TaskRunCloudPermissionRequiredException actualAsk) when (canonicalIntent && taskCloudPermissionRemediation is not null)
                 {
                     originalCheckpoint?.RecordActualFailure(actualAsk, originalToolTurn);
                     originalCustody!.Retain(actualAsk, originalToolTurn ?? pendingOriginalContextCapture);
                     await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, actualAsk).ConfigureAwait(false);
-                    originalPermissionRequired = actualAsk;
+                    var metadata = await PublishOriginalCloudPermissionAsync(actualAsk).ConfigureAwait(false);
+                    return new(Terminal: ChatStreamEvent.PermissionRequired(assistantId, metadata));
                 }
                 catch (HttpRequestException ex) when (ordinaryOriginal is null && IsUnsupportedToolSchema(ex))
                 {
                     originalCheckpoint?.RecordActualFailure(ex, originalToolTurn);
                     if (canonicalIntent) originalCustody!.Retain(ex, originalToolTurn ?? pendingOriginalContextCapture);
                     if (canonicalIntent) await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, ex).ConfigureAwait(false);
-                    unsupportedToolSchema = true;
+                    throw new NotSupportedException("This model declined typed tool calls. Choose a model with tool support.", ex);
                 }
                 catch (Exception originalFailure) when (IsOriginalWithdrawalCancellation(originalFailure))
                 {
                     originalCheckpoint?.RecordActualFailure(originalFailure, originalToolTurn);
                     await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, originalFailure).ConfigureAwait(false);
-                    yield break;
+                    return new();
                 }
                 catch (Exception originalFailure) when (canonicalIntent)
                 {
@@ -2490,186 +2474,53 @@ public sealed partial class ChatSessionService(
                     await ObserveOriginalChatResponseTerminalAsync(originalResponse, originalToolTurn, originalFailure).ConfigureAwait(false);
                     throw;
                 }
+            }
 
-                if (originalPermissionRequired is not null)
-                {
-                    var metadata = await PublishOriginalCloudPermissionAsync(originalPermissionRequired).ConfigureAwait(false);
-                    yield return ChatStreamEvent.PermissionRequired(assistantId, metadata);
-                    yield break;
-                }
-
-                if (unsupportedToolSchema)
-                {
-                    if (canonicalIntent)
-                        throw new InvalidOperationException("The canonical model lacks an actual typed tool response; compatibility text cannot authorize dispatch.");
-                    throw new NotSupportedException("This model declined typed tool calls. Choose a model with tool support.");
-                }
-
-                if (originalQuestion is not null && (originalQuestionRefused || originalAnswerUnavailable))
-                {
-                    try { execution.Cancel(); } finally { execution.Changed -= PublishExecution; }
-                    yield return ChatStreamEvent.Question(originalQuestion.Observe(originalAnswerUnavailable
-                        ? OriginalChatQuestionStreamDisposition.AnswerNotSupplied : OriginalChatQuestionStreamDisposition.Unavailable));
-                    yield break;
-                }
-                if (response is null)
-                    throw new InvalidOperationException("Ollama returned no tool response.");
-                if (originalQuestionFollowUp && originalQuestion is not null)
-                {
-                    // This is an actual same-provider follow-up response, not a
-                    // guessed acknowledgement or an implied model decision.
-                    yield return ChatStreamEvent.Question(originalQuestion.Observe(OriginalChatQuestionStreamDisposition.AnswerSupplied));
-                    await originalQuestion.AdvanceAsync().ConfigureAwait(false);
-                }
-                // The SAME Pause/Stop owner may have withdrawn during the actual response.
-                // Its acquired response and cleanup have settled above; acquire no later
-                // steering read, tool effect or completion stage after that withdrawal.
-                if (HasRequestedOriginalRunWithdrawal()) yield break;
-                var receivedSteering = await HasReceivedSteeringAsync().ConfigureAwait(false);
-                if (HasRequestedOriginalRunWithdrawal()) yield break;
-                if (receivedSteering)
-                {
-                    // The owned response has its real terminal ACK. Its uninvoked tool
-                    // proposals are not effects and are not replayed after a newer steer.
-                    // Keep any response text as history; the next request gets the exact
-                    // received user input before proposing replacement work.
-                    if (!string.IsNullOrWhiteSpace(response.Content))
-                        turns.Add(new OllamaToolTurn("assistant", response.Content));
-                    continue;
-                }
-                if (response.ToolCalls.Count == 0)
-                {
-                    var content = string.IsNullOrWhiteSpace(response.Content)
-                        ? "The tool pass completed without a final model response. Review the activity above."
-                        : response.Content;
-                    buffer.Append(content);
-                    if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, content);
-                    break;
-                }
-
-                // Preserve the SAME full assistant turn for exact provider
-                // correlation. A question is never final-answer text.
-                var isOriginalQuestionCall = originalQuestion is { HasQuestion: true, HasAnswerContinuation: false } &&
-                    response.ToolCalls is { Count: 1 } && response.ToolCalls[0].Name == OriginalQuestionToolCandidate.ToolName;
-                var assistantTurn = new OllamaToolTurn("assistant", response.Content, response.ToolCalls);
-                turns.Add(assistantTurn);
-                if (updates is not null && updates.TryAppend(response, out var nextUpdates))
-                {
-                    if (!ReferenceEquals(updates, nextUpdates))
-                    {
-                        await ordinaryOriginal!.Read(() => chatTools!.ValidateAsync(conversation, userMessage, originalBranch,
-                            cancellationToken), cancellationToken).ConfigureAwait(false);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        updates = nextUpdates;
-                        yield return ChatStreamEvent.Update(updates);
-                        cancellationToken.ThrowIfCancellationRequested();
-                    }
-                }
-                else if (!isOriginalQuestionCall && !string.IsNullOrWhiteSpace(response.Content))
-                {
-                    buffer.Append(response.Content);
-                    if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, response.Content);
-                }
-                if (isOriginalQuestionCall)
-                {
-                    callsUsed++;
-                    // Actual issued native question belongs to this sole call.
-                    // No generic runtime/permission/worker may see it.
-                    if (!await originalQuestion!.PresentAsync().ConfigureAwait(false))
-                    {
-                        try { execution.Cancel(); } finally { execution.Changed -= PublishExecution; }
-                        yield return ChatStreamEvent.Question(originalQuestion.Observe(OriginalChatQuestionStreamDisposition.Unavailable));
-                        yield break;
-                    }
-                    if (originalQuestion.IsWaiting)
-                    {
-                        execution.Update(ChatExecutionStage.WaitingForAnswer, "Waiting for answer");
-                        yield return ChatStreamEvent.Question(originalQuestion.Observe(OriginalChatQuestionStreamDisposition.Waiting));
-                    }
-                    var questionAnswer = await originalQuestion.WaitForAnswerAsync(assistantTurn).ConfigureAwait(false);
-                    if (questionAnswer.Result is not { } answerTurn)
-                    {
-                        try { execution.Cancel(); } finally { execution.Changed -= PublishExecution; }
-                        yield return ChatStreamEvent.Question(originalQuestion.Observe(questionAnswer.Outcome));
-                        yield break; // No invented assistant completion or tool result.
-                    }
-                    turns.Add(answerTurn);
-                    execution.Update(ChatExecutionStage.Preparing, "Continuing with your answer");
-                    continue;
-                }
-                var batch = response.ToolCalls.Take(toolCallLimit - callsUsed).ToArray();
-                callsUsed += batch.Length;
-                using var pending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                var events = System.Threading.Channels.Channel.CreateUnbounded<ChatStreamEvent>(
-                    new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
+            if (bootstrapCall is null)
+            {
                 var extended = chatTools is not null && ordinaryOriginal is not null && !canonicalIntent &&
                     !translating && !conversation.IsTemporary && resumedInput is null && admittedInput is not null &&
                     originalBranch is IConversationAdmittedChatInputInvocation &&
                     originalBranch.BranchId == admittedInput.BranchId && originalBranch.ConversationId == conversation.Id;
-                bool PublishPermission(RemediationRequest request)
+                var loop = new ToolLoop(callBudget, toolDefinitions, turns, budget, system, assistantId)
                 {
-                    if (pending.IsCancellationRequested || request.ExecutionId != execution.OperationId ||
-                        request.ActionId == Guid.Empty || remediations?.CanResume(request.Id) != true) return false;
-                    execution.Update(ChatExecutionStage.WaitingForApproval);
-                    return events.Writer.TryWrite(ChatStreamEvent.PermissionRequired(assistantId, request) with
-                        { ProgressOperation = extended ? execution.OperationId : null });
-                }
-                void PublishActivity(ToolActivity activity) => events.Writer.TryWrite(ChatStreamEvent.Activity(assistantId, activity));
-                Task<WorkspaceToolResult> Dispatch(OllamaToolCall call)
-                {
-                    return ordinaryOriginal is null
-                        ? ExecuteToolAsync(call, originalResponse, PublishPermission)
-                        : ordinaryOriginal.Read(() => ExecuteToolAsync(call, originalResponse, PublishPermission,
-                            PublishActivity, pending.Token, extended), cancellationToken);
-                }
-                async Task<ChatToolRound.Completed[]> RunBatchAsync()
-                {
-                    try
+                    Original = ordinaryOriginal, Execution = execution, Approvals = remediations,
+                    Question = originalQuestion, Steering = steering, Updates = updates,
+                    Compact = compact, AllowParallel = extended,
+                    Withdrawn = HasRequestedOriginalRunWithdrawal, ReceivedTaskSteer = HasReceivedSteeringAsync,
+                    Generate = GenerateAsync,
+                    ValidateUpdate = () => ordinaryOriginal!.Read(() => chatTools!.ValidateAsync(conversation,
+                        userMessage, originalBranch, cancellationToken), cancellationToken),
+                    Dispatch = (call, _, signals, current) => ordinaryOriginal is null
+                        ? ExecuteToolAsync(call, originalResponse, signals.Permission)
+                        : ordinaryOriginal.Read(() => ExecuteToolAsync(call, originalResponse, signals.Permission,
+                            signals.Activity, current, extended), cancellationToken),
+                    Checkpoint = async item =>
                     {
-                        return await ChatToolRound.RunAsync(batch, Dispatch, async item =>
-                        {
-                            if (HasOriginalWriteWithdrawal(item.Call, item.Result)) return;
-                            if (ordinaryOriginal is not null && !conversation.IsTemporary)
-                                await ordinaryOriginal.Write(() => ChatToolRound.CheckpointAsync(originalBranch, userMessage,
-                                    execution.OperationId, assistantId, item.Call, item.Result)).ConfigureAwait(false);
-                            PublishActivity(item.Result.Activity);
-                        }, extended, pending.Token).ConfigureAwait(false);
-                    }
-                    finally { events.Writer.TryComplete(); }
-                }
-                var work = RunBatchAsync();
-                ChatToolRound.Completed[] results;
-                try
+                        if (HasOriginalWriteWithdrawal(item.Call, item.Result)) return false;
+                        if (ordinaryOriginal is not null && !conversation.IsTemporary && admittedInput is not null)
+                            await ordinaryOriginal.Write(() => ChatToolRound.CheckpointAsync(originalBranch, userMessage,
+                                execution.OperationId, assistantId, item.Call, item.Result)).ConfigureAwait(false);
+                        return true;
+                    },
+                    Completed = item => { lastToolCall = item.Call; lastToolResult = item.Result; }
+                };
+                await foreach (var signal in loop.RunAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    await foreach (var signal in events.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        if (signal.PermissionRequest is { } gate && remediations?.CanResume(gate.Id) != true) continue;
-                        if (signal.ToolActivity is { IsRunning: false } activity) toolActivities.Add(activity);
-                        yield return signal;
-                    }
-                    results = await work.ConfigureAwait(false);
+                    if (signal.OriginalQuestion is not null && signal.Kind == ChatStreamEventKind.QuestionClosed)
+                        execution.Changed -= PublishExecution;
+                    if (signal.ToolActivity is { IsRunning: false } activity) toolActivities.Add(activity);
+                    yield return signal;
                 }
-                finally
+                if (loop.Interrupted) yield break;
+                updates = loop.Updates;
+                if (loop.Answer is { } final)
                 {
-                    if (!work.IsCompleted)
-                    {
-                        try { await pending.CancelAsync().ConfigureAwait(false); }
-                        finally { await work.ConfigureAwait(false); }
-                    }
+                    var content = string.IsNullOrWhiteSpace(final)
+                        ? "The tool pass completed without a final model response. Review the activity above." : final;
+                    buffer.Append(content);
+                    if (reviewPasses == 0) yield return ChatStreamEvent.AssistantDelta(assistantId, content);
                 }
-                foreach (var item in results)
-                {
-                    if (HasOriginalWriteWithdrawal(item.Call, item.Result)) yield break;
-                    lastToolCall = item.Call;
-                    lastToolResult = item.Result;
-                    budget.Record(item.Call, item.Result);
-                    turns.Add(item.ToTurn());
-                }
-            }
-            }
-            finally
-            {
-                if (originalQuestion is not null) await originalQuestion.ReleaseAsync().ConfigureAwait(false);
             }
 
             if (buffer.Length == 0)
@@ -2693,7 +2544,7 @@ public sealed partial class ChatSessionService(
                     execution.Update(ChatExecutionStage.Testing, goalExecution ? "Checking the objective"
                         : reviewPasses > 1 ? "Reviewing the draft" : "Checking the answer");
                     review = new ObjectiveReview(prompt, buffer.ToString(), toolActivities,
-                        canonicalTask?.Steers ?? [], callsUsed >= toolCallLimit);
+                        canonicalTask?.Steers ?? [], callBudget.Remaining == 0);
                 }
                 var responseTextStart = buffer.Length;
                 var firstChunk = true;
@@ -2976,7 +2827,7 @@ public sealed partial class ChatSessionService(
                 buffer.Append(detail);
                 yield return ChatStreamEvent.AssistantDelta(assistantId, detail);
             }
-            else if (finding is { Status: "continue" } next && !deferred && callsUsed < toolCallLimit)
+            else if (finding is { Status: "continue" } next && !deferred && callBudget.Remaining > 0)
             {
                 if (madeProgress)
                 {
@@ -2999,7 +2850,7 @@ public sealed partial class ChatSessionService(
             else
             {
                 var reason = deferred ? "A pending action needs review before work can continue."
-                    : callsUsed >= toolCallLimit ? $"Reached the configured safety limit of {toolCallLimit} actions."
+                    : callBudget.Remaining == 0 ? $"Reached the configured safety limit of {toolCallLimit} actions."
                     : "The reviewer could not verify the result. Review the last response before continuing.";
                 var notice = "\n\nPaused · " + reason;
                 buffer.Append(notice);
@@ -3022,9 +2873,10 @@ public sealed partial class ChatSessionService(
         }
         var tokensPerSecond = generationRate.TokensPerSecond;
         var contextUsage = generationRate.Context;
+        var steeringInstructions = steering?.Received();
         var assistantMetadata = chatMemory is not null
             ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, chatMemory = chatMemory.Receipt })
-            : language == null ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond }) :
+            : language == null ? JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, steeringInstructions }) :
             JsonSerializer.Serialize(new { toolActivities, stages, contextUsage, tokensPerSecond, translation = new
             {
                 sourceId = userMessage.Id, locale = language.Code, primaryId = primaryTranslation?.Id ?? assistantId,
@@ -3681,6 +3533,13 @@ public sealed record ChatStreamEvent(
             { Updates = updates, ProgressOperation = updates.OperationId };
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatProgressClock? DisplayProgress { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatTurnSteering? Steering { get; internal init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? SteeringReceipt { get; internal init; }
+    internal static ChatStreamEvent Steered(ChatTurnSteering steering, Guid receipt) =>
+        new(ChatStreamEventKind.SteeringAccepted, MessageId: steering.Reply)
+            { Steering = steering, SteeringReceipt = receipt, ProgressOperation = steering.Operation };
     /// <summary>Detached IDs/revision from the SAME acknowledged suspension; observation only, never a grant.</summary>
     public ProviderExecutionContext? CanonicalTaskContext { get; init; }
     public static ChatStreamEvent PermissionRequired(Guid messageId, RemediationRequest actualRequest) =>
@@ -3719,4 +3578,4 @@ public sealed record ChatStreamEvent(
 /// <summary>
 /// Lists the supported chat stream event kind values used to make state explicit and type-safe.
 /// </summary>
-public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed, StageChanged, AssistantUpdate, QuestionRequired, QuestionClosed, QuestionAnswered }
+public enum ChatStreamEventKind { UserMessage, AssistantStarted, AssistantDelta, AssistantCompleted, ThinkingDelta, ToolActivity, PreflightFailed, PermissionRequired, ProviderFailed, StageChanged, AssistantUpdate, QuestionRequired, QuestionClosed, QuestionAnswered, SteeringAccepted }

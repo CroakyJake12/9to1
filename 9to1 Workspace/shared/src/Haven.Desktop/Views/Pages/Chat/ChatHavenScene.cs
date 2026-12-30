@@ -1027,6 +1027,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                         ? updates.Display(source.Conversation, source.Branch, id, message.Content) : null,
                 ProgressSteps = isAssistant ? ChatTranscriptProgressStep.From(message.Progress, canExpand: scope is not null) : [],
                 Usage = isAssistant ? message.Progress.Usage : null,
+                SteeringNote = isAssistant ? message.Progress.SteeringNote : null,
                 ActiveStage = isLiveAssistant ? message.Progress.ActiveStage : null
             });
         }

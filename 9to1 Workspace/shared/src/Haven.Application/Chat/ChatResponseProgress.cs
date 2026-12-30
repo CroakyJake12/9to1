@@ -55,6 +55,7 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid? LiveOperation { get; init; }
     public ChatContextUsage? Usage { get; init; }
+    public string? SteeringNote { get; init; }
 
     public bool Active => !string.IsNullOrEmpty(Current);
 
@@ -92,6 +93,11 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
             if (data.TryGetValue("contextUsage", out var context) && context.ValueKind == JsonValueKind.Object &&
                 context.Deserialize<ChatContextUsage>() is { Input: >= 0, Output: >= 0, Limit: > 0, Compactions: >= 0 } usage)
                 result = result with { Usage = usage };
+            if (message.Role == MessageRole.Assistant && data.TryGetValue("steeringInstructions", out var steers) &&
+                steers.ValueKind == JsonValueKind.Array && steers.GetArrayLength() is > 0 and <= 8 &&
+                steers.EnumerateArray().All(line => line.ValueKind == JsonValueKind.String &&
+                    line.GetString() is { Length: > 0 and <= 4096 }))
+                result = result with { SteeringNote = string.Join("\n", steers.EnumerateArray().Select(line => line.GetString())) };
             if (ChatAssistantUpdates.Read(message, data) is { } updates)
                 result = result with { Updates = updates };
         }

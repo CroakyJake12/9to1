@@ -318,6 +318,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
                 try { ReleaseOriginalQuestionSend(actualCancellation); } catch (Exception error) { failures.Add(error); }
                 if (ReferenceEquals(_sendCancellation, actualCancellation))
                 {
+                    EndSteering(actualCancellation);
                     FinishInterruptedResponses(actualCancellation?.IsCancellationRequested == true);
                     _sendCancellation = null;
                 }

@@ -50,9 +50,15 @@ internal sealed partial class ChatHavenScene
         public ValueTask RefreshTaskControls() => ActiveTask is { CanRefreshControls: true } task ? task.RefreshControls() :
             ValueTask.FromException(new InvalidOperationException("The original task controls are unavailable."));
         public bool HasSendAction => ActiveTask is null;
-        public bool HasSteerAction => ActiveTask?.HasSteerAction == true;
+        internal Func<bool>? HasOrdinarySteer { get; set; }
+        internal Func<bool>? CanOrdinarySteer { get; set; }
+        internal Func<bool>? DraftAwaitingSteer { get; set; }
+        internal Func<ValueTask>? SteerOrdinary { get; set; }
+        public bool HasSteerAction => ActiveTask is { } task ? task.HasSteerAction :
+            _scene._isSending && HasOrdinarySteer?.Invoke() == true;
         public bool HasQueueAction => ActiveTask is { } task ? task.HasQueueAction : _scene._isSending;
-        public bool CanSteer => ActiveTask?.CanSteer == true;
+        public bool CanSteer => ActiveTask is { } task ? task.CanSteer :
+            HasSteerAction && CanOrdinarySteer?.Invoke() == true;
         public bool CanPause => ActiveTask?.CanPause == true;
         public bool IsPassPaused => ActiveTask?.IsPassPaused == true;
         public bool CanEndPass => ActiveTask?.CanEndPass == true;
@@ -60,17 +66,19 @@ internal sealed partial class ChatHavenScene
             ValueTask.FromException(new InvalidOperationException("The same paused pass cannot currently be ended safely."));
         public bool CanResume => ActiveTask?.CanResume == true;
         public bool HasSendModePreference => ActiveTask?.HasSendModePreference == true;
-        public TaskFollowUpMode? PreferredSendMode => ActiveTask?.PreferredSendMode;
+        public TaskFollowUpMode? PreferredSendMode => ActiveTask is { } task ? task.PreferredSendMode :
+            _scene._isSending ? TaskFollowUpMode.Queue : null;
         // Enter must reach the send owner even when CanSend is false solely because no model
         // is available: the owner publishes its model-gate status and retains the draft.
         // Gating Enter on CanSend here made the shared view throw instead, and the CUI loader
         // masks that message behind a generic failure line.
-        public bool CanSubmit => ActiveTask is { } task ? task.CanSubmit : CanSend || CanQueue
+        public bool CanSubmit => ActiveTask is { } task ? task.CanSubmit : _scene._isSending ? CanQueue : CanSend
             || (!_scene._safetyLocked && !string.IsNullOrWhiteSpace(_scene.Input.Text));
         public ValueTask SetPreferredSendMode(TaskFollowUpMode mode) => ActiveTask is { } task ? task.SetPreferredSendMode(mode) :
             ValueTask.FromException(new InvalidOperationException("This conversation has no active task preference owner."));
         public ValueTask Queue() => ActiveTask is { } task ? task.Queue() : _scene.HandleComposerSendAsync();
-        public ValueTask Submit(bool alternate) => ActiveTask is { } task ? task.Submit(alternate) : _scene.HandleComposerSendAsync();
+        public ValueTask Submit(bool alternate) => ActiveTask is { } task ? task.Submit(alternate) :
+            alternate && HasSteerAction ? Steer() : _scene.HandleComposerSendAsync();
         public void ExplainUnavailableSubmit()
         {
             if (string.IsNullOrWhiteSpace(Draft)) return;
@@ -83,7 +91,8 @@ internal sealed partial class ChatHavenScene
         public ValueTask Resume() => ActiveTask is { CanResume: true } task ? task.Resume() :
             ValueTask.FromException(new InvalidOperationException("This task has no available original continuation."));
         public bool CanQueue => ActiveTask is { } task ? task.CanQueue :
-            _scene._isSending && !_scene._safetyLocked && !string.IsNullOrWhiteSpace(_scene.Input.Text);
+            _scene._isSending && !_scene._safetyLocked && DraftAwaitingSteer?.Invoke() != true &&
+            !string.IsNullOrWhiteSpace(_scene.Input.Text);
         public string StopAccessibleName => ActiveTask is null ? "Stop current response" : "Stop task";
         public string StopTooltip => ActiveTask is null ? "Stop the active response" : "Ask the owning service to stop this same task";
         public bool CanSend => ActiveTask is null && !_scene._safetyLocked &&
@@ -93,8 +102,13 @@ internal sealed partial class ChatHavenScene
         public IReadOnlyList<ChatComposerChip> Chips { get; set; } = [];
 
         public ValueTask Send() => _scene.HandleComposerSendAsync();
-        public ValueTask Steer() => ActiveTask is { CanSteer: true } task ? task.Steer() :
-            ValueTask.FromException(new InvalidOperationException("There is no current task that can receive this instruction."));
+        public ValueTask Steer()
+        {
+            if (ActiveTask is { CanSteer: true } task) return task.Steer();
+            if (ActiveTask is null && SteerOrdinary is { } steer) return steer();
+            ExplainUnavailableSubmit();
+            return ValueTask.CompletedTask;
+        }
         public ValueTask Stop()
         {
             if (ActiveTask is { } task) return task.CanStop ? task.Stop() :
