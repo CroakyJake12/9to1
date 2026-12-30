@@ -18,27 +18,36 @@ public sealed partial class App
             missing => new([], [new("Definitions", AssistantSupportState.NotConfigured,
                 missing ? "Create an assistant to get started." : "Complete Spaces setup in this Home profile.")]));
 
-    internal Task<(AssistantCatalogueObservation Roster, CapabilityOriginalCatalogueObservation? Tools)>
-        ReadTeamSourcesAsync(bool includeTools, CancellationToken caller) =>
-        ReadAssistantDataAsync<(AssistantCatalogueObservation, CapabilityOriginalCatalogueObservation?)>(
-            caller, async (factory, actor, scope, retain, token) =>
-            {
-                var roster = await DenAssistantCanonicalBridge.ReadRosterAsync(factory, actor, scope, retain, token)
-                    .ConfigureAwait(false);
-                if (!includeTools) return (roster, null);
-                var actual = await ReadProtectedChatToolsAsync(actor, scope, retain, token).ConfigureAwait(false);
-                return (roster, actual);
-            }, _ => throw new InvalidOperationException("Open the Assistants catalogue in the current Home profile."));
+    internal Task<(AssistantCatalogueObservation Roster, CapabilityOriginalCatalogueObservation? Tools,
+        AuthenticatedResourceActor Owner)> ReadTeamSourcesAsync(bool includeTools, bool modelsOnly, CancellationToken caller)
+    {
+        async Task<(AssistantCatalogueObservation, CapabilityOriginalCatalogueObservation?, AuthenticatedResourceActor)>
+            Resolve(HomePersonalDenFactory? factory, AuthenticatedResourceActor actor, Action<Action> scope,
+                Action<Task> retain, CancellationToken token)
+        {
+            var roster = factory is null ? new AssistantCatalogueObservation([], []) :
+                await DenAssistantCanonicalBridge.ReadRosterAsync(factory, actor, scope, retain, token).ConfigureAwait(false);
+            var tools = includeTools ? await ReadProtectedChatToolsAsync(actor, scope, retain, token).ConfigureAwait(false) : null;
+            return (roster, tools, actor);
+        }
+
+        return ReadAssistantDataAsync<(AssistantCatalogueObservation, CapabilityOriginalCatalogueObservation?, AuthenticatedResourceActor)>(
+            caller, Resolve, _ => throw new InvalidOperationException("Reopen this chat in the current Home profile."),
+            modelsOnly ? (actor, scope, retain, token) => Resolve(null, actor, scope, retain, token) : null);
+    }
 
     // Composer discovery borrows the existing read-only Home lease even
     // when there is no active team. Do not initialize a missing store or
     // inspect unrelated Assistant definitions to populate an Add menu.
-    internal Task<IReadOnlyList<CapabilityDefinition>> ReadChatToolChoicesAsync(CancellationToken caller) =>
-        ReadAssistantDataAsync<IReadOnlyList<CapabilityDefinition>>(caller, async (_, actor, scope, retain, token) =>
-        {
-            var catalogue = await ReadProtectedChatToolsAsync(actor, scope, retain, token).ConfigureAwait(false);
-            return catalogue.Definitions;
-        }, _ => []);
+    internal Task<IReadOnlyList<CapabilityDefinition>> ReadChatToolChoicesAsync(CancellationToken caller)
+    {
+        async Task<IReadOnlyList<CapabilityDefinition>> Resolve(AuthenticatedResourceActor actor,
+            Action<Action> scope, Action<Task> retain, CancellationToken token) =>
+            (await ReadProtectedChatToolsAsync(actor, scope, retain, token).ConfigureAwait(false)).Definitions;
+
+        return ReadAssistantDataAsync<IReadOnlyList<CapabilityDefinition>>(caller,
+            (_, actor, scope, retain, token) => Resolve(actor, scope, retain, token), _ => [], Resolve);
+    }
 
     private async Task<CapabilityOriginalCatalogueObservation> ReadProtectedChatToolsAsync(
         AuthenticatedResourceActor actor, Action<Action> scope, Action<Task> retain, CancellationToken token)
@@ -60,7 +69,8 @@ public sealed partial class App
 
     private Task<T> ReadAssistantDataAsync<T>(CancellationToken caller,
         Func<HomePersonalDenFactory, AuthenticatedResourceActor, Action<Action>, Action<Task>, CancellationToken, Task<T>> read,
-        Func<bool, T> unavailable) =>
+        Func<bool, T> unavailable,
+        Func<AuthenticatedResourceActor, Action<Action>, Action<Task>, CancellationToken, Task<T>>? chatOnly = null) =>
         _originalAppWork.RunAsync<T>(async original =>
         {
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(caller, original.Token);
@@ -103,6 +113,19 @@ public sealed partial class App
                 if (actor is null || actor.AccountId is not null || actor.OrganisationId is not null ||
                     !ReferenceEquals(host, services.GetRequiredService<OriginalAssistantPersonalDenHost>()))
                     throw new UnauthorizedAccessException("A verified personal Home profile is required for this roster.");
+
+                // A model-only chat shares the authenticated Home and tool
+                // sources. It needs no personal Assistant store or definitions.
+                if (chatOnly is not null)
+                {
+                    var resolved = await original.AwaitAsync(AcquireOriginalAppSynchronous(original,
+                        () => chatOnly(actor, Scope, Retain, token)));
+                    var currentActor = await original.AwaitAsync(AcquireOriginalAppSynchronous(original,
+                        () => home.Profiles.GetCurrentAsync(Scope, Retain, token).AsTask()));
+                    DemandCurrent();
+                    if (actor != currentActor) throw new UnauthorizedAccessException("The active Home profile changed.");
+                    return resolved;
+                }
 
                 // Selecting Team is a read. Do not create a Den, import ownership or
                 // subscribe to a page-owned controller just to discover definitions.

@@ -83,7 +83,7 @@ public sealed partial class ChatSessionService
             await using var commands = new ChatCommandGroup(token);
             var compaction = _compactionPolicy is null ? null :
                 await sources.AwaitAsync(sources.Invoke(() => ReadCompactionPolicyAsync(conversation,
-                    current.Capabilities?.Actor.ProfileId ?? options.ExpectedModelProfile, token))).ConfigureAwait(false);
+                    current.Owner?.ProfileId ?? current.Capabilities?.Actor.ProfileId ?? options.ExpectedModelProfile, token))).ConfigureAwait(false);
             using var team = new TeamExecution(this, turn, current, selectedModel, options, policy, branch, sources, commands, compaction);
             return await SendCollaborativeCoreAsync(conversation, current.Conversation, prompt, selectedModel, effort,
                 grant, recipients, directedToAllAgents, options, null, capabilities, filePermission, commandPermission,
@@ -312,7 +312,7 @@ public sealed partial class ChatSessionService
             // All participants sharing a model use one authenticated observation
             // for this user input. Never capture another member's shorter timer.
             var pending = _profiles.GetOrAdd(identity, _ => new Lazy<Task<ChatModelPreferences?>>(() =>
-                sources.Invoke(() => reader.ReadForChatAsync(route.Model, roster.Capabilities?.Actor.ProfileId,
+                sources.Invoke(() => reader.ReadForChatAsync(route.Model, roster.Owner?.ProfileId ?? roster.Capabilities?.Actor.ProfileId,
                     commands.Lifetime)))).Value;
             var profile = await sources.AwaitAsync(pending).ConfigureAwait(false);
             return Bounded(profile?.Apply(route.Model, route.Options) ?? route.Options);
@@ -322,7 +322,14 @@ public sealed partial class ChatSessionService
         {
             var profile = roster.Profiles[participantId];
             var model = defaultModel;
-            if (!string.IsNullOrWhiteSpace(profile.ModelId))
+            if (profile.Instance is { } instance)
+            {
+                var routes = turn.EligibleModels.Where(row => instance.Matches(row.ProviderIdentity, row.Name)).ToArray();
+                if (routes.Length != 1 || instance.ParticipantId != participantId || roster.Owner is null)
+                    throw new InvalidOperationException($"Review the model for {instance.Name}. The saved route is unavailable.");
+                model = routes[0];
+            }
+            else if (!string.IsNullOrWhiteSpace(profile.ModelId))
             {
                 var matches = turn.EligibleModels.Where(item => item.ProviderIdentity is { } candidate &&
                     (string.IsNullOrWhiteSpace(profile.ProviderId) || profile.ProviderId == candidate.ProviderId) &&
@@ -367,9 +374,9 @@ public sealed partial class ChatSessionService
             foreach (var (id, previous) in roster.Profiles)
                 if (!current.Profiles.TryGetValue(id, out var actual) || actual.DenId != previous.DenId ||
                     actual.Revision != previous.Revision || actual.ParticipantId != previous.ParticipantId ||
-                    !actual.SelectedIds.SetEquals(previous.SelectedIds))
+                    actual.Instance != previous.Instance || !actual.SelectedIds.SetEquals(previous.SelectedIds))
                     throw new InvalidOperationException("The assistant configuration changed. Reopen the team before continuing.");
-            if (current.Capabilities?.Actor != roster.Capabilities?.Actor ||
+            if (current.Owner != roster.Owner || current.Capabilities?.Actor != roster.Capabilities?.Actor ||
                 current.Capabilities is { } refreshed && !owner._chatCapabilities!.IsIssuedOriginalCatalogue(refreshed))
                 throw new UnauthorizedAccessException("The active tool profile changed.");
             await ((IConversationPendingInput)branch).ValidatePendingInputAsync(expected.Conversation, Input, token)
@@ -386,6 +393,10 @@ public sealed partial class ChatSessionService
                 var trigger = roster.Conversation.Messages.Single(item => item.Kind == CollaborativeMessageKind.User);
                 var recipients = roster.Conversation.EligibleRecipients(trigger);
                 if (recipients.Count == 0) throw new InvalidOperationException("No eligible assistant can receive this message.");
+                // Verify the saved worker routes before admitting a Swarm
+                // prompt too. This only inspects the supplied inventory.
+                foreach (var member in turn.Coordination.Roster!.ModelInstances)
+                    _ = Route(member.ParticipantId);
                 var historyLimit = options.ContextLimit;
                 foreach (var participantId in recipients)
                 {

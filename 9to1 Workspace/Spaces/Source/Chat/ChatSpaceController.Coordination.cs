@@ -42,6 +42,14 @@ public sealed partial class HavenChatSpaceBackend : IChatCoordinationStore
             if (turns is not IChatSpaceRosterSource participants)
                 throw new InvalidOperationException("The canonical Assistants catalogue is unavailable.");
             roster = roster.Validate();
+            if (roster.ModelInstances.Count != 0)
+            {
+                var inventory = await GetModelInventoryAsync(token).ConfigureAwait(false);
+                foreach (var instance in roster.ModelInstances)
+                    if (inventory.Models.Count(model => instance.Matches(model.ProviderIdentity, model.Name) &&
+                        model.Supports(ToolCapability.Text)) != 1)
+                        throw new InvalidOperationException($"Review the model for {instance.Name}. Its route is unavailable or ambiguous.");
+            }
             var verified = await participants.ResolveRosterAsync(current.Conversation, roster, token).ConfigureAwait(false);
             (current with { Roster = roster, IsSingleModel = false }).DemandRoster(verified);
         }

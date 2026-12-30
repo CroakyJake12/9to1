@@ -7,11 +7,17 @@ namespace Haven.Application;
 public sealed record ChatParticipantProfile(string ParticipantId, string DenId, long Revision,
     string? ProviderId, string? ModelId, bool AllowCloud, bool AllowMesh, EffortLevel Effort,
     ConversationApprovalLevel Approval, TimeSpan? TimeLimit, long? CallLimit, long? StepLimit,
-    long? TokenLimit, decimal? CostLimit, IReadOnlySet<Guid> SelectedIds);
+    long? TokenLimit, decimal? CostLimit, IReadOnlySet<Guid> SelectedIds)
+{
+    public ChatModelInstance? Instance { get; init; }
+}
 
 public sealed record ChatTeamRoster(CollaborativeConversation Conversation,
     IReadOnlyDictionary<string, ChatParticipantProfile> Profiles,
-    CapabilityOriginalCatalogueObservation? Capabilities);
+    CapabilityOriginalCatalogueObservation? Capabilities)
+{
+    public AuthenticatedResourceActor? Owner { get; init; }
+}
 
 public interface IChatTeamCatalogue
 {

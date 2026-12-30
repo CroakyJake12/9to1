@@ -35,16 +35,14 @@ public static class ChatSpaceCollaborativeRoster
             : new CollaborativeConversation(conversationId.ToString("D"), participants);
     }
 
-    /// <summary>Builds the effective roster for a persistent <see cref="AssistantTeam"/>:
-    /// only team members who are still eligible catalogue Assistants participate, in team
-    /// order. A designated leader who is no longer eligible refuses Swarm
-    /// admission; it never becomes Automatic fan-out. An Automatic team with
-    /// no eligible member returns null rather than widening to every Assistant.</summary>
+    /// <summary>Resolve the ordered chat roster. A missing coordinator
+    /// cannot fall back to a broadcast or another Assistant.</summary>
     public static CollaborativeConversation? Build(Guid conversationId, AssistantCatalogueObservation catalogue,
         AssistantTeam team) => Build(conversationId, catalogue, team, null);
 
     internal static CollaborativeConversation? Build(Guid conversationId, AssistantCatalogueObservation catalogue,
-        AssistantTeam team, Func<AssistantDefinitionSnapshot, IEnumerable<string>>? currentTools)
+        AssistantTeam team, Func<AssistantDefinitionSnapshot, IEnumerable<string>>? currentTools,
+        IEnumerable<string>? modelTools = null)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
         ArgumentNullException.ThrowIfNull(team);
@@ -54,11 +52,19 @@ public static class ChatSpaceCollaborativeRoster
             throw new InvalidOperationException("The saved collaborative coordination mode is unavailable.");
         var eligible = Eligible(catalogue)
             .ToDictionary(ParticipantKey, StringComparer.Ordinal);
+        var models = team.ModelInstances.ToDictionary(item => item.ParticipantId, StringComparer.Ordinal);
+        if (models.Count != 0 && team.ConversationId != conversationId)
+            throw new InvalidOperationException("Save the models in this conversation before using them.");
         var participants = team.ParticipantIds
             .Distinct(StringComparer.Ordinal)
-            .Where(eligible.ContainsKey)
-            .Select(id => Map(eligible[id], currentTools?.Invoke(eligible[id])))
+            .Where(id => models.ContainsKey(id) || eligible.ContainsKey(id))
+            .Select(id => models.TryGetValue(id, out var instance)
+                ? instance.AsParticipant(conversationId, modelTools)
+                : Map(eligible[id], currentTools?.Invoke(eligible[id])))
             .ToArray();
+        if (models.Count != 0 && participants.GroupBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Any(group => group.Count() > 1 && group.Any(p => models.ContainsKey(p.ParticipantId))))
+            throw new InvalidOperationException("Choose a distinct name for each chat model so @mentions have one recipient.");
         var designated = team.CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader;
         if (designated && (string.IsNullOrWhiteSpace(team.LeaderParticipantId) ||
             !participants.Any(participant => participant.ParticipantId == team.LeaderParticipantId)))
