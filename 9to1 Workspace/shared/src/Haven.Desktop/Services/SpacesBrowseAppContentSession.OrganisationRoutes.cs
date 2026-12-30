@@ -214,7 +214,7 @@ internal sealed partial class SpacesBrowseAppContentSession
 
     private async Task OpenTeamChatOnUiAsync(Guid spaceId, CancellationToken token, Guid? conversationId = null,
         ChatConversationMode? initialMode = null, string? initialDraft = null,
-        NewChatPage? alreadyPreparedOutgoing = null)
+        NewChatPage? alreadyPreparedOutgoing = null, HistoryOpenTicket? history = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         var home = _spacesPage ?? throw new SpacesWorkspaceActionRefusal("The original Spaces sidebar is unavailable.");
@@ -256,6 +256,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             !ReferenceEquals(outgoing, _chatPage) || _routeEpoch != epoch || authority != finalAuthority)
             throw new SpacesWorkspaceActionRefusal("The Chat Space or profile changed before Team chat could open.");
 
+        if (history is not null) DemandCurrentHistoryOpen(history);
         var acquired = _retainedTeamRoute;
         var created = acquired is null;
         if (acquired is null)

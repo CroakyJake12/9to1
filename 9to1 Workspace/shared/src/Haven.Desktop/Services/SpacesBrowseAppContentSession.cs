@@ -2242,6 +2242,26 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
         if (_retainedTeamRoute?.Navigation.HasConversationWork(conversationId) == true)
             throw new SpacesWorkspaceActionRefusal("Finish this conversation's Team response before opening it in ordinary Chat.");
+        // A recent chat may have its own committed Team or Swarm. Use
+        // the actual branch owner, never infer a mode from message text
+        // or from the existence of a retained roster in Single Model.
+        if (IsTeamHistoryMember(row, spaceId) &&
+            conversations is IConversationCoordinationSource { Coordination: { } coordination } &&
+            await _services.GetRequiredService<IConversationProductionRepository>()
+                .GetCurrentBranchAsync(conversationId, token) is { } branch &&
+            (await _services.GetRequiredService<IConversationSafetyService>()
+                .GetSnapshotAsync(conversationId, token)).State == ConversationSafetyState.Active)
+        {
+            var saved = await coordination.ReadCoordinationAsync(row, branch.Id, token);
+            if (await ReadHistoryHomeAuthorityAsync(token) != originalAuthority)
+                throw new SpacesHistoryAuthorityRefusal("Home changed while checking the conversation mode.");
+            DemandCurrentHistoryOpen(ticket);
+            if (saved is { IsSingleModel: false, Roster: not null })
+            {
+                await OpenTeamChatOnUiAsync(spaceId, token, conversationId, history: ticket);
+                return;
+            }
+        }
         var chat = await NewChatSessionFactory().RestoreAsync(conversationId, token)
             ?? throw new SpacesWorkspaceActionRefusal("The selected conversation is no longer available.");
         _ownedChats.Add(chat);
