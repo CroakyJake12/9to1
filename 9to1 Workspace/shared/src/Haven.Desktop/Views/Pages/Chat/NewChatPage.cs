@@ -2745,7 +2745,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             {
                 if (providerFailure is not null)
                     await ShowResponseFailureAsync(committedUserMessageId, admittedModel, null,
-                        DescribeProviderStatus(providerFailure.ProviderStatus));
+                        providerFailure.EmptyReview
+                            ? "The model finished reviewing without an answer. Retry or choose Quick Response."
+                            : DescribeProviderStatus(providerFailure.ProviderStatus));
                 else if (preflightFailure is not null)
                 {
                     if (originalConversation.Mode == HavenMode.Tasks && committedUserMessageId is null)

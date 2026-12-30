@@ -2906,7 +2906,17 @@ public sealed partial class ChatSessionService(
                     {
                         var answer = review.ReadReviewedAnswer();
                         if (string.IsNullOrWhiteSpace(answer))
-                            throw new InvalidOperationException("The model returned no reviewed answer.");
+                        {
+                            // An exhausted review stream is a failed reply, not a faulted
+                            // source. Never publish the private draft or advance the queue.
+                            if (ordinaryOriginal?.CanReportProviderFailure != true)
+                                throw new InvalidOperationException("The model returned no reviewed answer.");
+                            cancellationToken.ThrowIfCancellationRequested();
+                            execution.Fail("Review returned no answer");
+                            yield return new ChatStreamEvent(ChatStreamEventKind.ProviderFailed, MessageId: assistantId)
+                                { EmptyReview = true };
+                            yield break;
+                        }
                         buffer.Clear().Append(answer);
                         review = null;
                         if (--reviewPasses > 0) continue;
@@ -3639,6 +3649,7 @@ public sealed record ChatStreamEvent(
     /// <summary>Source-issued waiting request metadata only; never permission or resume authority.</summary>
     public RemediationRequest? PermissionRequest { get; init; }
     public System.Net.HttpStatusCode? ProviderStatus { get; init; }
+    public bool EmptyReview { get; internal init; }
     public Guid? ProgressOperation { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatAssistantUpdates? Updates { get; internal init; }
