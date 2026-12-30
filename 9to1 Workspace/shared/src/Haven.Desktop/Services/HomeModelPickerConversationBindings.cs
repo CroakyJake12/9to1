@@ -5,8 +5,8 @@ using HavenOS.Home;
 
 namespace Haven.Desktop.Services;
 
-/// <summary>Native input adapter for the Home-owned projection. Only its presentation search
-/// is writable; model routes and participant changes still use the existing typed dispatcher.</summary>
+/// <summary>Native input adapter for Home-owned search, sliders and context drafts.
+/// Saved choices, model routes and participant changes use the typed dispatcher.</summary>
 internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurface surface, Func<bool> isCurrent,
     Action<HomeModelPickerReasoningLevelSelection>? selectReasoning = null, HomeModelActivity? activity = null,
     HomeOutcomePicker? outcome = null, HomeModelSuggestions? suggestions = null)
@@ -55,17 +55,7 @@ internal sealed class HomeModelPickerConversationBindings(HomeModelPickerCuiSurf
             if (requestedSelection is not null) selectReasoning(requestedSelection);
             return true;
         }
-        if (path == "FirstTimeContextTokens")
-        {
-            if (value is int intValue) return surface.SetFirstTimeContextTokens(intValue);
-            if (value is double doubleValue && doubleValue == Math.Floor(doubleValue)
-                && doubleValue is >= int.MinValue and <= int.MaxValue)
-                return surface.SetFirstTimeContextTokens((int)doubleValue);
-            if (int.TryParse(value?.ToString(), out var parsed)) return surface.SetFirstTimeContextTokens(parsed);
-            // A blank/non-numeric entry must remain visibly invalid rather than silently keeping a
-            // stale supported allocation. Zero is the explicit "not a positive value" carrier.
-            return surface.SetFirstTimeContextTokens(0);
-        }
+        if (path == "ContextTokenDraft") return surface.SetContextTokenDraft(value as string ?? "");
         return path switch
         {
             "CompactSpecialistQuery" => surface.SetSpecialistQuery(value?.ToString()),

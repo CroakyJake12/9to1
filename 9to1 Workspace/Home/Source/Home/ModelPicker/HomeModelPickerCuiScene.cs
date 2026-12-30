@@ -79,7 +79,10 @@ public sealed record HomeModelPickerFirstTimeContext(
     int? EffectiveTokens,
     string? Explanation,
     bool HasChoice,
-    long? ExpectedRevision = null);
+    long? ExpectedRevision = null)
+{
+    internal string? TypedTokens { get; init; }
+}
 
 /// <summary>Owns the authored Home model-picker CUI document and the typed action queue for its host.</summary>
 public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INotifyPropertyChanged
@@ -266,6 +269,9 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                 value = _firstTimeContext is { Mode: HomeModelContextPolicyMode.Manual, HasChoice: true } ? "Secondary" : "None";
                 return true;
             case "FirstTimeContextTokens": value = FirstTimeContextTokensValue; return true;
+            case "ContextTokenDraft":
+                value = _firstTimeContext?.TypedTokens ?? FirstTimeContextTokensValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return true;
             case "CanEditFirstTimeContextTokens": value = CanEditFirstTimeContextTokens; return true;
             case "CanStepFirstTimeContextUp": value = CanStepFirstTimeContextTokens(1); return true;
             case "CanStepFirstTimeContextDown": value = CanStepFirstTimeContextTokens(-1); return true;
@@ -602,6 +608,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         {
             Mode = mode,
             HasChoice = true,
+            TypedTokens = mode == HomeModelContextPolicyMode.Manual ? setup.TypedTokens : null,
             RequestedTokens = requested,
             EffectiveTokens = decision.Succeeded ? decision.EffectiveTokens : null,
             Explanation = decision.Explanation
@@ -610,16 +617,19 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         return true;
     }
 
-    public bool SetFirstTimeContextTokens(int? tokens)
+    public bool SetContextTokenDraft(string text) => UpdateContextTokens(HomeModelContextPolicy.ParseDraft(text), text);
+    public bool SetFirstTimeContextTokens(int? tokens) => UpdateContextTokens(tokens ?? 0, null);
+
+    private bool UpdateContextTokens(int requested, string? text)
     {
         if (_firstTimeContext is not { HasChoice: true, Mode: HomeModelContextPolicyMode.Manual } setup) return false;
         // Preserve the typed value even when it is invalid so the inline explanation stays attached
         // to the same input rather than silently replacing the user's entry.
-        var requested = tokens ?? 0;
         var decision = EvaluateContext(
             new(HomeModelContextPolicyMode.Manual, requested), setup.ModelCapacity);
         _firstTimeContext = setup with
         {
+            TypedTokens = text,
             RequestedTokens = requested,
             EffectiveTokens = decision.Succeeded ? decision.EffectiveTokens : null,
             Explanation = decision.Explanation

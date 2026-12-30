@@ -137,6 +137,11 @@ public static class HomeModelContextPolicy
         return (int)Math.Min(capacity, int.MaxValue);
     }
 
+    // Keep partially typed text in the view. Zero indicates an invalid
+    // draft and is never an allocation or an instruction to use a default.
+    public static int ParseDraft(string text) =>
+        int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var tokens) ? tokens : 0;
+
     // Authored CUI arguments can be strings. Native action producers can
     // pass either integer representation. Both surfaces accept just one step.
     public static bool TryReadStep(object? parameter, out int direction)

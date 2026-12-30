@@ -310,10 +310,10 @@
                   </Container>
                   <If condition="{Binding IsFirstTimeContextManual}">
                     <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto" CellGap="6">
-                      <Input id="compact-model-context-tokens" Type="Number" Width="120"
-                             Value="{Binding FirstTimeContextTokens, Mode=TwoWay, type=int}"
+                      <Input id="compact-model-context-tokens" Type="Text" Width="120" MinHeight="40"
+                             Value="{Binding ContextTokenDraft, Mode=TwoWay}" PlaceholderText="Token limit"
                              IsEnabled="{Binding CanEditFirstTimeContextTokens, fallback=false}"
-                             AccessibleName="Context tokens" AccessibleDescription="Exact positive whole-token context allocation supported by this model." />
+                             AccessibleName="Context tokens" AccessibleDescription="Enter a positive whole number. Published capacities are enforced." />
                       <Button Column="2" Action="StepFirstTimeContextDown" IsEnabled="{Binding CanStepFirstTimeContextDown, fallback=false}" AccessibleName="Lower context level" MinWidth="44" MinHeight="40" Padding="7"><Image Source="icon:minus" Width="16" Height="16" /></Button>
                       <Button Column="3" Action="StepFirstTimeContextUp" IsEnabled="{Binding CanStepFirstTimeContextUp, fallback=false}" AccessibleName="Higher context level" MinWidth="44" MinHeight="40" Padding="7"><Image Source="icon:plus" Width="16" Height="16" /></Button>
                     </Container>
@@ -327,7 +327,7 @@
                   </If>
                   <Container Type="Wrap" CellGap="8">
                     <Button id="compact-model-context-save" Action="SaveFirstTimeContextPolicy" Content="{Binding FirstTimeContextSaveLabel, fallback=Save context policy}"
-                            IsVisible="{Binding CanSaveFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38" />
+                            IsEnabled="{Binding CanSaveFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38" />
                     <Button id="compact-model-context-cancel" Action="CancelContextPolicyEdit" Content="Cancel"
                             IsVisible="{Binding CanCancelFirstTimeContextPolicy, fallback=false}" HorizontalAlignment="Left" MinHeight="38"
                             Background="{Resource CuiTransparentBrush}" BorderWidth="0" />

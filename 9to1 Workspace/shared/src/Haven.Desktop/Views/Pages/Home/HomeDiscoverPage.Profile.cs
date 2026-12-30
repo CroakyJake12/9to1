@@ -1916,8 +1916,7 @@ public sealed partial class HomeDiscoverPage
                 _profilePermissionStatus = null; break;
             case "profile.contextTokens":
                 var typed = value?.ToString() ?? "";
-                var integer = int.TryParse(typed.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var requested) ? requested : 0;
-                SetProfileContextTokens(integer, typed);
+                SetProfileContextTokens(HomeModelContextPolicy.ParseDraft(typed), typed);
                 return true;
             default: return false;
         }
