@@ -123,10 +123,18 @@ internal sealed class CuiPillRun : DrawableTextRun
         var box = new Rect(origin.X + 2 * _scale, middle - radius, Size.Width - 4 * _scale, 2 * radius);
         drawingContext.DrawRectangle(_background, _edge, box, radius, radius);
         if (_icon is not null)
-            drawingContext.DrawImage(_icon, new Rect(origin.X + 8 * _scale, middle - 7 * _scale, 14 * _scale, 14 * _scale));
+            DrawIcon(drawingContext, _icon, origin.X + 8 * _scale, middle - 7 * _scale, 14 * _scale);
         drawingContext.DrawText(_label, new Point(origin.X + 26 * _scale, middle - _label.Height / 2));
         if (_remove is not null)
-            drawingContext.DrawImage(_remove, new Rect(origin.X + Size.Width - 19 * _scale, middle - 6 * _scale, 12 * _scale, 12 * _scale));
+            DrawIcon(drawingContext, _remove, origin.X + Size.Width - 20 * _scale, middle - 7 * _scale, 14 * _scale);
+    }
+
+    private static void DrawIcon(DrawingContext context, IImage image, double x, double y, double size)
+    {
+        // DrawingImage applies its viewbox scale to the destination origin.
+        // Keep that origin local and position the vector within this text run.
+        using (context.PushTransform(Matrix.CreateTranslation(x, y)))
+            context.DrawImage(image, new Rect(0, 0, size, size));
     }
 }
 

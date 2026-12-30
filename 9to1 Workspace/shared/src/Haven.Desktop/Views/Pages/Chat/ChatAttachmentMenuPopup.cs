@@ -117,7 +117,7 @@ internal sealed class ChatAttachmentMenuPopup
     }
 
     private Control? FindDefaultAddButton() => _composerView.GetVisualDescendants().OfType<Control>()
-        .FirstOrDefault(control => AutomationProperties.GetName(control) == "Add files or actions");
+        .FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == "add-button");
 
     private void OnComposerAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {

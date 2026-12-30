@@ -14,8 +14,6 @@
     <Action name="composer.followup-remove.Id" command="composer.followup-remove" parameter="{Binding followup.Id}" />
     <Action name="composer.toggle-send-mode"><Toggle Target="SendModeOpen" /></Action>
     <Action name="composer.emoji-group.Label" command="composer.emoji-group" parameter="{Binding category.Label}" />
-    <Action name="composer.invoke-chip.Id" command="composer.invoke-chip" parameter="{Binding chip.Id}" />
-    <Action name="composer.remove-chip.Id" command="composer.remove-chip" parameter="{Binding chip.Id}" />
     <Action name="composer.haven-context-details.PillId" command="composer.haven-context-details" parameter="{Binding pill.PillId}" />
     <Action name="composer.haven-context-remove.PillId" command="composer.haven-context-remove" parameter="{Binding pill.PillId}" />
     <Action name="composer.haven-context-close-details" command="composer.haven-context-close-details" />
@@ -103,6 +101,8 @@
           </Repeat>
         </Container>
       </If>
+      <Text id="composer-diagnostic" Text="{Binding Composer.Diagnostic}" IsVisible="{Binding Composer.HasDiagnostic}"
+            Role="status" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="10 5 10 1" />
       <Text id="composer-file-notice" Text="{Binding Composer.FileDropNotice}" IsVisible="{Binding Composer.HasFileDropNotice}" Role="status" FontSize="13" TextWrapping="Wrap" Margin="10 6" />
     <If Condition="{Binding Translate.Visible}">
       <Container id="translation-targets" Type="Vertical Stack" CellGap="7" Margin="9 6 9 5" AccessibleName="Target languages">

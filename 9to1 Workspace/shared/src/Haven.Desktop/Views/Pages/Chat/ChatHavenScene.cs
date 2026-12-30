@@ -381,9 +381,10 @@ internal sealed partial class ChatHavenScene : IDisposable
 
     public void SetDiagnostic(string text)
     {
+        // An optional success must neither replace a recovery reason nor
+        // disappear when the model is unavailable.
         _diagnosticText = text;
-        _recoveryBindings.Status = null;
-        RefreshLegacyStatusPresentation();
+        ComposerView.Bindings.DisplayDiagnostic(DebugEnabled ? text : null);
     }
 
     public void SetStatus(string? value)
@@ -404,7 +405,8 @@ internal sealed partial class ChatHavenScene : IDisposable
     /// duplicated below that row.</summary>
     private void RefreshLegacyStatusPresentation()
     {
-        var text = _recoveryBindings.Status ?? (DebugEnabled ? _diagnosticText : null) ?? string.Empty;
+        ComposerView.Bindings.DisplayDiagnostic(DebugEnabled ? _diagnosticText : null);
+        var text = _recoveryBindings.Status ?? string.Empty;
         var showLegacy = !_recoveryBindings.Visible && !_recoveryBindings.ResponseVisible && !string.IsNullOrWhiteSpace(text);
         Status.Content = showLegacy ? text : string.Empty;
         Status.SetValue(HavenProperties.Visibility, showLegacy ? HavenVisibility.Visible : HavenVisibility.Collapsed);

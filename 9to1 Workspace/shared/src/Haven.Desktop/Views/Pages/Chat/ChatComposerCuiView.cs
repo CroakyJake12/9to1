@@ -176,6 +176,15 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged
 {
     private readonly IChatComposerSource _source;
+    private string _diagnostic = "";
+    internal void DisplayDiagnostic(string? message)
+    {
+        if (_diagnostic == (message ?? "")) return;
+        _diagnostic = message ?? "";
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Composer.Diagnostic"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Composer.HasDiagnostic"));
+    }
+
     internal CuiComposerInputPort? Editor { get; set; }
     internal bool CanEditItems => !_source.IsSafetyLocked && QueueOwner?.Busy != true;
     private readonly Func<object, bool>? _ownsSubmitSender;
@@ -397,6 +406,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                     ? "Turn off Temporary to attach files" : "Drop to attach";
                 return true;
             case "Composer.FileDropTarget": value = _fileTarget; return true;
+            case "Composer.Diagnostic": value = _diagnostic; return true;
+            case "Composer.HasDiagnostic": value = _diagnostic.Length != 0; return true;
             case "Composer.FileDropNotice": value = CurrentFileNotice; return true;
             case "Composer.HasFileDropNotice": value = CurrentFileNotice.Length > 0; return true;
             case "Composer.IsAttachOpen": value = _source.IsAttachOpen; return true;
