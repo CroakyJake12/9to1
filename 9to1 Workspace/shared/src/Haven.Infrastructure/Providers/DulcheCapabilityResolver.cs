@@ -162,8 +162,10 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
         };
     }
 
+    // Match input/context limits, never an output-only max_tokens refusal
+    // or the number of tokens the caller attempted to supply.
     private static readonly Regex ContextLimit = new(
-        @"(?:maximum context length|context (?:length|window|limit)|maximum (?:input )?tokens?|max_model_len|n_ctx)(?:\s+is|\s+of|\s+for this model is)?[\s:=""']{0,12}([0-9][0-9,]{2,10})(?:\s+tokens?)?\b",
+        @"(?:\b(?:maximum[ _])?(?:context[ _](?:length|window|limit)|input[ _]token[ _]limit|max_model_len|max_context_length|max_input_tokens|n_ctx)\b(?:\s+is|\s+of|\s+for this model is)?[\s:=""']{0,12}|(?:input\s+token\s+count|prompt\s+(?:length|is too long))[^\r\n]{0,96}?(?:exceeds the maximum (?:number of tokens allowed|input length|limit)|>\s*)[\s:=(]{0,12})([0-9][0-9,]{2,10})(?:\s+tokens?)?\b",
         RegexOptions.IgnoreCase | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
 
     public void ObserveLimit(string provider, string endpoint, string model, string? error)
@@ -180,6 +182,25 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
         }
     }
 
+    // Some providers return HTTP 200 and put an error in a later frame.
+    // Inspect it for the current route only. Its body is never public text.
+    internal void DemandModelFrame(JsonElement frame, string provider, string endpoint, string model)
+    {
+        if (frame.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("The model response was not an object.");
+        if (!frame.TryGetProperty("error", out var error) || error.ValueKind == JsonValueKind.Null) return;
+        int? status = null;
+        if (error.ValueKind == JsonValueKind.Object)
+            foreach (var key in new[] { "code", "status", "status_code" })
+                if (error.TryGetProperty(key, out var code) && Positive(code) is >= 400 and <= 599 and var value)
+                { status = value; break; }
+        if (status is null or 400 or 413 or 422)
+            ObserveLimit(provider, endpoint, model, error.GetRawText());
+        if (status is { } http)
+            throw new HttpRequestException($"The selected provider reported an error ({http}).", null, (HttpStatusCode)http);
+        throw new InvalidDataException("The selected provider could not complete this response.");
+    }
+
     internal static object ProbePayload(string model) => new
         {
             model, stream = false, max_tokens = 1,
@@ -192,20 +213,27 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
     internal async Task<bool?> ProbeAsync(HttpClient client, string provider, string model, CancellationToken token,
         string path = "chat/completions")
     {
-        using var response = await client.PostAsJsonAsync(path, ProbePayload(model), ProviderHttp.Json, token)
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        { Content = JsonContent.Create(ProbePayload(model), options: ProviderHttp.Json) };
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
             .ConfigureAwait(false);
         var endpoint = client.BaseAddress!.AbsoluteUri;
         if (response.IsSuccessStatusCode)
         {
-            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
-            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+            // A probe carries no conversation. A large, malformed or different
+            // model response is inconclusive and cannot opt a route into tools.
+            var body = await ProviderStreamDeadline.ReadBoundedBodyAsync(response.Content, token).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.TryGetProperty("error", out _) ||
                 doc.RootElement.TryGetProperty("model", out var returnedModel) &&
                 (returnedModel.ValueKind != JsonValueKind.String || !returnedModel.ValueEquals(model))) return null;
             return doc.RootElement.TryGetProperty("choices", out var choices) &&
-                choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0 ? true : null;
+                choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() == 1 &&
+                choices[0].ValueKind == JsonValueKind.Object && choices[0].TryGetProperty("message", out var message) &&
+                message.ValueKind == JsonValueKind.Object ? true : null;
         }
         if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)) return null;
-        var detail = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+        var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, token).ConfigureAwait(false);
         ObserveLimit(provider, endpoint, model, detail);
         return detail.Contains("tool", StringComparison.OrdinalIgnoreCase) || detail.Contains("function", StringComparison.OrdinalIgnoreCase)
             ? false : null;
@@ -219,20 +247,34 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             ? value.GetBoolean() : null;
         static bool Matches(JsonElement row, string name, bool sole)
         {
-            foreach (var property in new[] { "model_alias", "model", "model_id" })
+            if (row.ValueKind != JsonValueKind.Object) return false;
+            var named = false;
+            foreach (var property in row.EnumerateObject())
             {
-                var value = Field(row, property);
-                if (value.ValueKind != JsonValueKind.Undefined)
-                    return value.ValueKind == JsonValueKind.String && value.ValueEquals(name);
+                if (property.Name is not ("model_alias" or "model" or "model_id")) continue;
+                if (property.Value.ValueKind != JsonValueKind.String || !property.Value.ValueEquals(name)) return false;
+                named = true;
             }
-            return sole;
+            return named || sole;
         }
-        if (properties.ValueKind != JsonValueKind.Object || !Matches(properties, model, soleModel)) return new();
+        // /slots may still provide the actual allocation when /props is
+        // disabled. A contradictory owner rules out every anonymous slot.
+        var identified = properties.ValueKind == JsonValueKind.Object && Matches(properties, model, soleModel);
+        var anonymous = soleModel && (identified || properties.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null);
+        int? slotContext = null;
+        if (slots.ValueKind == JsonValueKind.Object) slots = Field(slots, "slots");
+        if (slots.ValueKind == JsonValueKind.Array)
+            foreach (var slot in slots.EnumerateArray())
+                if (Matches(slot, model, anonymous) && Positive(Field(slot, "n_ctx")) is { } n)
+                    slotContext = Math.Min(slotContext ?? n, n);
+        if (!identified) return new(Loaded: slotContext);
         var context = Positive(Field(Field(properties, "default_generation_settings"), "n_ctx")) ??
             Positive(Field(properties, "n_ctx"));
         var template = Field(properties, "chat_template");
         var flags = Field(properties, "chat_template_caps");
-        var tools = Flag(Field(flags, "supports_tools")) ?? Flag(Field(flags, "supports_tool_calls"));
+        var schemas = Flag(Field(flags, "supports_tools"));
+        var calls = Flag(Field(flags, "supports_tool_calls"));
+        var tools = schemas == false || calls == false ? false : schemas ?? calls;
         if (tools is null && template.ValueKind == JsonValueKind.String)
         {
             var text = template.GetString()!;
@@ -240,11 +282,6 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
                 text.Contains("function", StringComparison.Ordinal))) tools = true;
         }
         var vision = Flag(Field(Field(properties, "modalities"), "vision"));
-        int? slotContext = null;
-        if (slots.ValueKind == JsonValueKind.Array)
-            foreach (var slot in slots.EnumerateArray())
-                if (Matches(slot, model, soleModel) && Positive(Field(slot, "n_ctx")) is { } n)
-                    slotContext = Math.Min(slotContext ?? n, n);
         return new(context, tools, vision, slotContext ?? context);
     }
 

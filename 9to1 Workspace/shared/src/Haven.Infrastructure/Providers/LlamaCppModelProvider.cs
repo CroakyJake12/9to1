@@ -369,6 +369,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             if (data.Length == 0) continue;
             idle.CancelAfter(ProviderStreamDeadline.Idle);
             using var json = JsonDocument.Parse(data, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            _resolver.DemandModelFrame(json.RootElement, Id, _options.SocketPath!, _options.ModelAlias!);
             CaptureGeneration(json.RootElement, generation);
             var text = channel.ReadDelta(json.RootElement);
             if (text.Length > 0)
@@ -388,6 +389,8 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             && meta.TryGetProperty("n_vocab", out var vocab) && vocab.GetInt64() > 0);
         if (!available) throw new InvalidOperationException("The actual loaded local model is absent or has no real vocabulary/parameters.");
         var props = await GetJsonAsync("props", token).ConfigureAwait(false);
+        if (props.TryGetProperty("is_sleeping", out var sleep) && sleep.ValueKind != JsonValueKind.False)
+            throw new InvalidOperationException("Wake the selected local model before inspecting its slots.");
         if (props.GetProperty("model_alias").GetString() != _options.ModelAlias)
             throw new InvalidOperationException("The actual local server has a different observed model path/alias.");
         var model = await HashActualModelAsync(props.GetProperty("model_path").GetString(), token).ConfigureAwait(false);
@@ -629,7 +632,9 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions") { Content = JsonContent.Create(payload, options: ProviderHttp.Json) };
         using var response = await ObserveOriginalAsync(() => _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)).ConfigureAwait(false);
         await RequireCompletionSuccessAsync(response, token).ConfigureAwait(false);
-        return await ReadBoundedJsonAsync(response, token).ConfigureAwait(false);
+        var result = await ReadBoundedJsonAsync(response, token).ConfigureAwait(false);
+        _resolver.DemandModelFrame(result, Id, _options.SocketPath!, _options.ModelAlias!);
+        return result;
     }
     /// <summary>Bounded readiness probe used ONLY by the readiness-facing entry points (CheckHealthAsync,
     /// ObserveOriginalEndpointReadinessAsync, ObserveOriginalInitializedModelAsync), always running under

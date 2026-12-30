@@ -418,7 +418,7 @@ public sealed partial class DulcheLocalClient
         if (response.IsSuccessStatusCode)
             return;
         var text = await Haven.Infrastructure.ProviderStreamDeadline.ReadErrorAsync(response.Content, token);
-        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.RequestEntityTooLarge or System.Net.HttpStatusCode.UnprocessableEntity)
             observeLimit?.Invoke(text);
         try
         {

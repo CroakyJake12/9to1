@@ -22,8 +22,8 @@ public sealed partial class OllamaClient
                 if (item.ValueKind == JsonValueKind.Object &&
                     (item.TryGetProperty("name", out var key) || item.TryGetProperty("model", out key)) &&
                     key.ValueKind == JsonValueKind.String && key.GetString() is { Length: > 0 } name &&
-                    item.TryGetProperty("context_length", out var length) && DulcheCapabilityResolver.Positive(length) is { } ctx)
-                    loaded[name] = ctx;
+                    (ReadCount(item, "context_length") ?? ReadCount(item, "num_ctx")) is { } ctx)
+                    loaded[name] = loaded.TryGetValue(name, out var other) ? Math.Min(other, ctx) : ctx;
         var choices = await _capabilities.ReadPreferencesAsync(token).ConfigureAwait(false);
         var result = new ModelDescriptor[models.Count];
         await Parallel.ForEachAsync(Enumerable.Range(0, models.Count), new ParallelOptions
@@ -69,38 +69,60 @@ public sealed partial class OllamaClient
         catch (Exception ex) when (ex is IOException or JsonException or HttpRequestException) { return null; }
     }
 
+    private static int? ReadCount(JsonElement source, string key) =>
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(key, out var field)
+            ? DulcheCapabilityResolver.Positive(field) : null;
+
     private static DulcheCapabilityResolver.Report ReadShow(JsonElement root)
     {
-        int? trained = null, configured = null;
+        int? trained = ReadCount(root, "context_length"), configured = ReadCount(root, "num_ctx");
+        if (root.TryGetProperty("options", out var options)) configured ??= ReadCount(options, "num_ctx");
         bool? tools = null, vision = null;
         if (root.TryGetProperty("model_info", out var info) && info.ValueKind == JsonValueKind.Object)
         {
             var architecture = info.TryGetProperty("general.architecture", out var arch) && arch.ValueKind == JsonValueKind.String
                 ? arch.GetString() : null;
-            foreach (var field in info.EnumerateObject())
-                if (field.Name is "context_length" || field.Name == architecture + ".context_length" ||
-                    architecture is null && field.Name.EndsWith(".context_length", StringComparison.Ordinal))
-                    trained ??= DulcheCapabilityResolver.Positive(field.Value);
+            configured ??= ReadCount(info, "num_ctx");
+            trained ??= ReadCount(info, "context_length");
+            if (architecture is not null) trained ??= ReadCount(info, architecture + ".context_length");
+            else if (trained is null)
+            {
+                // A projector may have a different context from the decoder.
+                var lengths = info.EnumerateObject().Where(field => field.Name.EndsWith(".context_length", StringComparison.Ordinal))
+                    .Select(field => DulcheCapabilityResolver.Positive(field.Value)).OfType<int>().Distinct().Take(2).ToArray();
+                if (lengths.Length == 1) trained = lengths[0];
+            }
         }
         if (root.TryGetProperty("parameters", out var parameters))
         {
-            if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("num_ctx", out var count))
-                configured = DulcheCapabilityResolver.Positive(count);
+            configured ??= ReadCount(parameters, "num_ctx");
             if (parameters.ValueKind == JsonValueKind.String)
                 foreach (var line in parameters.GetString()!.Split('\n'))
-                    if (line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is ["num_ctx", var raw] &&
-                        int.TryParse(raw, out var value) && value > 0) configured = value;
+                    if (line.Replace('=', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is ["num_ctx", var raw] &&
+                        int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                            out var value) && value is > 0 and <= 128_000_000) configured ??= value;
         }
-        if (root.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Array)
+        if (root.TryGetProperty("capabilities", out var caps))
         {
-            tools = caps.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String && x.ValueEquals("tools"));
-            vision = caps.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String && x.ValueEquals("vision"));
+            if (caps.ValueKind == JsonValueKind.Array && caps.GetArrayLength() > 0)
+            {
+                tools = caps.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String &&
+                    (x.ValueEquals("tools") || x.ValueEquals("tool_calls")));
+                vision = caps.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String && x.ValueEquals("vision"));
+            }
+            else if (caps.ValueKind == JsonValueKind.Object)
+            {
+                if (caps.TryGetProperty("tools", out var tool)) tools = tool.ValueKind == JsonValueKind.True;
+                if (caps.TryGetProperty("vision", out var image)) vision = image.ValueKind == JsonValueKind.True;
+            }
         }
         if (root.TryGetProperty("template", out var template) && template.ValueKind == JsonValueKind.String &&
             template.GetString()!.Contains(".Tools", StringComparison.Ordinal)) tools ??= true;
         if (root.TryGetProperty("projector_info", out var projector) && projector.ValueKind == JsonValueKind.Object && projector.EnumerateObject().Any() ||
             root.TryGetProperty("mmproj", out var mm) && (mm.ValueKind == JsonValueKind.True ||
-                mm.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(mm.GetString()))) vision ??= true;
+                mm.ValueKind == JsonValueKind.Object && mm.EnumerateObject().Any() ||
+                mm.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(mm.GetString()) &&
+                    !string.Equals(mm.GetString(), "false", StringComparison.OrdinalIgnoreCase))) vision ??= true;
         return new(configured ?? trained, tools, vision, Trained: trained);
     }
 }

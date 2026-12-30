@@ -42,7 +42,10 @@ public static class ProviderStreamDeadline
         }
     }
 
-    public static async Task<string> ReadErrorAsync(HttpContent content, CancellationToken token)
+    public static Task<string> ReadErrorAsync(HttpContent content, CancellationToken token) =>
+        ReadBoundedBodyAsync(content, token);
+
+    internal static async Task<string> ReadBoundedBodyAsync(HttpContent content, CancellationToken token)
     {
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(token);
         timer.CancelAfter(Idle);

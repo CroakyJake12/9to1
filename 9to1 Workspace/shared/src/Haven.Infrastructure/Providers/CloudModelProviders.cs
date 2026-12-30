@@ -161,7 +161,7 @@ internal static class ProviderHttp
     {
         if (response.IsSuccessStatusCode) return;
         var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
+        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.RequestEntityTooLarge or System.Net.HttpStatusCode.UnprocessableEntity)
             observeLimit?.Invoke(detail);
         detail = SafeError(detail);
         throw new HttpRequestException($"{providerName} returned {(int)response.StatusCode}: {detail}", null, response.StatusCode);
@@ -337,7 +337,8 @@ public abstract class OpenAiCompatibleModelProviderBase(
             var payload = line[5..].Trim();
             if (payload == "[DONE]") yield break;
             if (payload.Length == 0) continue;
-            using var document = JsonDocument.Parse(payload);
+            using var document = JsonDocument.Parse(payload, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            CapabilityResolver.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
             CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
             var text = channel.ReadDelta(document.RootElement);
             if (text.Length > 0) yield return text;
@@ -354,7 +355,9 @@ public abstract class OpenAiCompatibleModelProviderBase(
         using var client = await CreateClientAsync(cancellationToken).ConfigureAwait(false);
         using var response = await client.PostAsJsonAsync("chat/completions", BuildChatPayload(request, false), ProviderHttp.Json, cancellationToken).ConfigureAwait(false);
         await EnsureModelResponseAsync(client, response, request.Model, cancellationToken).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        CapabilityResolver.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var choice = document.RootElement.GetProperty("choices")[0];
         return ProviderHttp.IsPublicTextChannel(document.RootElement, "assistant") &&
@@ -383,6 +386,7 @@ public abstract class OpenAiCompatibleModelProviderBase(
         await EnsureModelResponseAsync(client, response, request.Model, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
             new JsonDocumentOptions { AllowDuplicateProperties = false });
+        CapabilityResolver.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var choices = document.RootElement.GetProperty("choices");
         if (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() != 1)
@@ -713,24 +717,32 @@ public abstract class OpenAiCompatibleModelProviderBase(
         return report;
     }
 
+    // Common model envelopes carry limits at the root, in the provider
+    // record, or in a nested limits/config object. Never use output limits
+    // as input capacity or copy a neighbouring catalogue entry.
+    private static readonly string[] ContextKeys =
+    [
+        "context_length", "context_window", "context_window_size", "max_context_length",
+        "max_model_len", "contextLength", "contextWindow", "max_position_embeddings", "max_input_tokens",
+        "max_context_tokens", "max_input_length", "inputTokenLimit", "input_token_limit", "maxModelLen", "n_ctx",
+        "maxContextLength", "maxInputTokens", "max_sequence_length"
+    ];
+
     private static int? ReadCapacity(JsonElement row)
     {
-        if (row.ValueKind != JsonValueKind.Object) return null;
-        foreach (var key in new[] { "context_length", "context_window", "context_window_size", "max_context_length",
-            "max_model_len", "contextLength", "contextWindow", "max_position_embeddings", "max_input_tokens",
-            "max_context_tokens", "max_input_length", "inputTokenLimit", "input_token_limit", "maxModelLen", "n_ctx" })
+        static int? Capacity(JsonElement obj)
         {
-            if (!row.TryGetProperty(key, out var value)) continue;
-            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number > 0) return number;
-            if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(),
-                System.Globalization.NumberStyles.Integer | System.Globalization.NumberStyles.AllowThousands,
-                System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0) return number;
+            if (obj.ValueKind != JsonValueKind.Object) return null;
+            foreach (var key in ContextKeys)
+                if (obj.TryGetProperty(key, out var field) && DulcheCapabilityResolver.Positive(field) is { } capacity)
+                    return capacity;
+            return null;
         }
-        foreach (var container in new[] { "top_provider", "meta", "limits", "capabilities", "config" })
-            if (row.TryGetProperty(container, out var nested) && nested.ValueKind == JsonValueKind.Object)
-                foreach (var key in new[] { "context_length", "context_window", "max_model_len", "input_token_limit", "n_ctx" })
-                    if (nested.TryGetProperty(key, out var field) && DulcheCapabilityResolver.Positive(field) is { } capacity)
-                        return capacity;
+        if (Capacity(row) is { } direct) return direct;
+        if (row.ValueKind == JsonValueKind.Object)
+            foreach (var container in new[] { "top_provider", "meta", "metadata", "limits", "capabilities", "config", "architecture" })
+                if (row.TryGetProperty(container, out var nested) && Capacity(nested) is { } capacity)
+                    return capacity;
         return null;
     }
 
@@ -826,12 +838,15 @@ public abstract class OpenAiCompatibleModelProviderBase(
         static void Observe(ref bool? prior, bool supported) => prior = prior != false && supported;
         static bool Lists(JsonElement list, string name) =>
             list.ValueKind == JsonValueKind.Array && list.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String) &&
-            list.EnumerateArray().Any(item => item.GetString()?.ToLowerInvariant() switch
+            list.EnumerateArray().Any(item => item.GetString()?.Trim().Replace('-', '_').ToLowerInvariant() switch
             {
-                "tool_calls" or "tool_calling" or "function_calling" when name == "tools" => true,
+                "tool_calls" or "tool_calling" or "function_calling" or "function_calls" when name == "tools" => true,
                 "image" or "images" when name == "vision" => true,
                 var value => value == name
             });
+
+        static bool Flag(JsonElement field) => field.ValueKind == JsonValueKind.True ||
+            field.ValueKind == JsonValueKind.String && bool.TryParse(field.GetString(), out var supported) && supported;
 
         void ReadFields(JsonElement fields)
         {
@@ -840,33 +855,44 @@ public abstract class OpenAiCompatibleModelProviderBase(
                 var value = property.Value;
                 switch (property.Name)
                 {
-                    case "supported_parameters": Observe(ref tools, Lists(value, "tools")); break;
+                    case "supported_parameters": case "supportedParameters":
+                        if (value.ValueKind == JsonValueKind.Object)
+                        {
+                            if (value.TryGetProperty("tools", out var declared)) Observe(ref tools, Flag(declared));
+                        }
+                        else if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > 0)
+                            Observe(ref tools, Lists(value, "tools"));
+                        break;
                     case "tools": case "supports_tools": case "supports_tool_calls":
                     case "tool_calling": case "supports_tool_calling": case "function_calling": case "supports_function_calling":
-                        Observe(ref tools, value.ValueKind == JsonValueKind.True); break;
-                    case "input_modalities": Observe(ref vision, Lists(value, "image")); break;
-                    case "vision": case "supports_vision": Observe(ref vision, value.ValueKind == JsonValueKind.True); break;
+                    case "supportsTools": case "supportsToolCalls": case "supportsFunctionCalling":
+                        Observe(ref tools, Flag(value)); break;
+                    case "input_modalities": case "inputModalities": Observe(ref vision, Lists(value, "vision")); break;
+                    case "vision": case "supports_vision": case "supportsVision": Observe(ref vision, Flag(value)); break;
                 }
             }
         }
 
         ReadFields(row);
-        if (row.EnumerateObject().Count(item => item.NameEquals("id")) > 1) return new(null, false, false);
+        foreach (var identity in new[] { "id", "name", "model" })
+            if (row.EnumerateObject().Count(item => item.NameEquals(identity)) > 1) return new(null, false, false);
         foreach (var field in row.EnumerateObject())
         {
             if (field.NameEquals("capabilities"))
             {
                 if (field.Value.ValueKind == JsonValueKind.Object) ReadFields(field.Value);
-                else
+                else if (field.Value.ValueKind != JsonValueKind.Array || field.Value.GetArrayLength() > 0)
                 {
                     Observe(ref tools, Lists(field.Value, "tools"));
                     Observe(ref vision, Lists(field.Value, "vision"));
                 }
             }
-            if (!field.NameEquals("architecture") || field.Value.ValueKind != JsonValueKind.Object) continue;
+            if (field.Value.ValueKind != JsonValueKind.Object) continue;
+            if (field.Name is "architecture" or "top_provider" or "meta" or "metadata" or "limits" or "config")
+                ReadFields(field.Value);
+            if (!field.NameEquals("architecture")) continue;
             foreach (var item in field.Value.EnumerateObject())
             {
-                if (item.NameEquals("input_modalities")) Observe(ref vision, Lists(item.Value, "image"));
                 if (item.NameEquals("modality"))
                 {
                     var modality = item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString() : null;

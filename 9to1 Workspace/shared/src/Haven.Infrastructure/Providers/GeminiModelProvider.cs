@@ -153,6 +153,7 @@ public sealed class GeminiModelProvider(
             var json = line[5..].Trim();
             if (json == "[DONE]") { finished = true; break; }
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            _capabilities.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
             if (document.RootElement.TryGetProperty("candidates", out var candidates) &&
                 candidates.ValueKind == JsonValueKind.Array && candidates.GetArrayLength() == 1 &&
                 candidates[0].TryGetProperty("finishReason", out var reason) && reason.ValueKind == JsonValueKind.String)
@@ -184,6 +185,7 @@ public sealed class GeminiModelProvider(
             detail => _capabilities.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, request.Model, detail)).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
             new JsonDocumentOptions { AllowDuplicateProperties = false });
+        _capabilities.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
         if (ReadUsage(document.RootElement, request.Model) is { } usage)
         {
             request.GenerationRate?.ObserveUsage(usage.InputTokens, usage.OutputTokens);
@@ -208,6 +210,7 @@ public sealed class GeminiModelProvider(
             detail => _capabilities.ObserveLimit(Id, client.BaseAddress!.AbsoluteUri, request.Model, detail)).ConfigureAwait(false);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
             new JsonDocumentOptions { AllowDuplicateProperties = false });
+        _capabilities.DemandModelFrame(document.RootElement, Id, client.BaseAddress!.AbsoluteUri, request.Model);
         if (ReadUsage(document.RootElement, request.Model) is { } usage)
         {
             request.GenerationRate?.ObserveUsage(usage.InputTokens, usage.OutputTokens);

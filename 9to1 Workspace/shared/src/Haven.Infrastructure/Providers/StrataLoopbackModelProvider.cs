@@ -110,7 +110,10 @@ public sealed class StrataLoopbackModelProvider(
         // exercises only that model. Discovery may also list independent
         // models and aliases. A duplicate routing name cannot inherit proof.
         var properties = await RuntimeDocumentAsync(client, "/props", cancellationToken).ConfigureAwait(false);
-        var slots = await RuntimeDocumentAsync(client, "/slots", cancellationToken).ConfigureAwait(false);
+        // Some runtimes wake a sleeping model when queried for slots.
+        var sleeping = properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("is_sleeping", out var sleep)
+            && sleep.ValueKind != JsonValueKind.False;
+        var slots = sleeping ? default : await RuntimeDocumentAsync(client, "/slots", cancellationToken).ConfigureAwait(false);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ambiguous = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in data.EnumerateArray())
@@ -149,7 +152,7 @@ public sealed class StrataLoopbackModelProvider(
                 report.Tools == false ? false : runtime.Tools ?? report.Tools, runtime.Vision ?? report.Vision, runtime.Loaded);
             var descriptor = await CapabilityResolver.ResolveAsync(Id, client.BaseAddress!.AbsoluteUri,
                 new(id, 0, "Strata", "", "", caps, DateTimeOffset.UtcNow), facts, true,
-                primary && status.InFlight == 0 ? ct => CapabilityResolver.ProbeAsync(client, Id, id, ct) : null,
+                primary && !sleeping && status.InFlight == 0 ? ct => CapabilityResolver.ProbeAsync(client, Id, id, ct) : null,
                 cancellationToken, proven, choices).ConfigureAwait(false);
             models.Add(new(Id, true, descriptor, descriptor.ReportedContextWindow, id));
         }
@@ -235,8 +238,13 @@ public sealed class StrataLoopbackModelProvider(
             !root.TryGetProperty("loaded", out var loaded) || loaded.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new InvalidOperationException("The endpoint did not return a genuine Strata status shape.");
         long started = root.TryGetProperty("started", out var start) && start.ValueKind == JsonValueKind.Number && start.TryGetInt64(out var time) ? time : 0;
-        int? context = root.TryGetProperty("context", out var ctx) && ctx.TryGetProperty("native", out var native) && native.ValueKind == JsonValueKind.Number && native.TryGetInt32(out var count) && count > 0 ? count : null;
-        int? inFlight = root.TryGetProperty("activity", out var activity) && activity.TryGetProperty("in_flight", out var flight) && flight.ValueKind == JsonValueKind.Number && flight.TryGetInt32(out var requests) && requests >= 0 ? requests : null;
+        int? context = null;
+        if (root.TryGetProperty("context", out var ctx))
+            context = ctx.ValueKind == JsonValueKind.Object && ctx.TryGetProperty("native", out var native)
+                ? DulcheCapabilityResolver.Positive(native) : DulcheCapabilityResolver.Positive(ctx);
+        int? inFlight = root.TryGetProperty("activity", out var activity) && activity.ValueKind == JsonValueKind.Object &&
+            activity.TryGetProperty("in_flight", out var flight) && flight.ValueKind == JsonValueKind.Number &&
+            flight.TryGetInt32(out var requests) && requests >= 0 ? requests : null;
         var extraModels = new HashSet<string>(StringComparer.Ordinal) { model };
         if (root.TryGetProperty("models", out var modelsEl) && modelsEl.ValueKind == JsonValueKind.Array)
         {

@@ -84,10 +84,9 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             var line = await ProviderStreamDeadline.ReadLineAsync(reader, cancellationToken).ConfigureAwait(false);
             if (line is null) throw new EndOfStreamException("Ollama disconnected before the final response.");
             if (string.IsNullOrWhiteSpace(line)) continue;
-            using var document = JsonDocument.Parse(line);
+            using var document = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
-            if (root.TryGetProperty("error", out var error))
-                throw new InvalidOperationException(error.GetString() ?? "Ollama streaming error.");
+            _capabilities.DemandModelFrame(root, "ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model);
             var visibleRoot = ProviderHttp.IsPublicTextChannel(root, "assistant");
             if (!visibleRoot) publicChannel = false;
             if (root.TryGetProperty("message", out var message))
@@ -140,7 +139,9 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
             _capabilities.ObserveLimit("ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model, detail);
             throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {ProviderHttp.SafeError(detail)}", null, response.StatusCode);
         }
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
+        _capabilities.DemandModelFrame(document.RootElement, "ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model);
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var root = document.RootElement;
         var message = root.GetProperty("message");
@@ -174,8 +175,7 @@ public sealed partial class OllamaClient(HttpClient httpClient, ProviderUsageCap
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false),
             new JsonDocumentOptions { AllowDuplicateProperties = false });
-        if (document.RootElement.TryGetProperty("error", out var error))
-            throw new InvalidOperationException(error.GetString() ?? "Ollama tool-call error.");
+        _capabilities.DemandModelFrame(document.RootElement, "ollama", httpClient.BaseAddress!.AbsoluteUri, request.Model);
         CaptureUsage(document.RootElement, request.Model, request.GenerationRate);
         var message = document.RootElement.GetProperty("message");
         var content = message.TryGetProperty("content", out var contentElement)
