@@ -42,16 +42,16 @@ public sealed class ContextCompactionService : IContextCompactionService
             DraftStrategy = futurePolicy,
             PolicyRevision = "policy-r1",
             ActiveContextRevision = string.IsNullOrWhiteSpace(request.ActiveContextRevision)
-                ? "context-r1"
+                ? ""
                 : request.ActiveContextRevision.Trim(),
             CandidateRevision = string.IsNullOrWhiteSpace(request.CandidateRevision)
-                ? "candidate-r1"
+                ? ""
                 : request.CandidateRevision.Trim(),
             CandidateState = string.IsNullOrWhiteSpace(request.CandidateState)
-                ? "ready"
+                ? "none"
                 : request.CandidateState.Trim(),
             SourceCut = string.IsNullOrWhiteSpace(request.SourceCut)
-                ? "cut-1"
+                ? ""
                 : request.SourceCut.Trim(),
             AuditReceipt = string.IsNullOrWhiteSpace(request.AuditReceipt)
                 ? null
@@ -59,7 +59,7 @@ public sealed class ContextCompactionService : IContextCompactionService
             AuditStale = request.AuditStale,
             FutureContextInvalidated = false,
             CorrectionReason = null,
-            Message = "Context compaction settings opened; current cycle strategy is retained separately from future policy.",
+            Message = $"{futurePolicy} is saved for the next response.",
             At = now
         };
         var key = Key(stored.PrincipalId, stored.ConversationId);
@@ -74,7 +74,7 @@ public sealed class ContextCompactionService : IContextCompactionService
                         "Context compaction settings already exist for this conversation.", ctx.TraceId);
                 }
 
-                persisted.Settings[key] = stored;
+                persisted.Settings[key] = stored.Snapshot();
                 return true;
             }, ct).ConfigureAwait(false);
         }
@@ -96,16 +96,26 @@ public sealed class ContextCompactionService : IContextCompactionService
         return ToView(current);
     }
 
-    public async Task<ContextCompactionView> SelectStrategyAsync(string conversationId, string strategy,
-        RequestContext ctx, CancellationToken ct = default)
+    public Task<ContextCompactionView> SelectStrategyAsync(string conversationId, string strategy,
+        RequestContext ctx, CancellationToken ct = default) => SelectAsync(conversationId, strategy, null, ctx, ct);
+
+    public Task<ContextCompactionView> SelectObservedStrategyAsync(ContextCompactionView displayed, string strategy,
+        RequestContext ctx, CancellationToken ct = default) =>
+        SelectAsync(displayed.Header.CurrentConversationId, strategy, displayed, ctx, ct);
+
+    private async Task<ContextCompactionView> SelectAsync(string conversationId, string strategy,
+        ContextCompactionView? displayed, RequestContext ctx, CancellationToken ct)
     {
         V10Guard.EnsureContext(ctx, ct);
         V10Guard.Required(conversationId, nameof(conversationId));
         var selected = NormalizeStrategy(strategy);
         var updated = await MutateOwnedAsync(conversationId, ctx, current =>
         {
+            DemandSameObservation(current, displayed, ctx);
             current.DraftStrategy = selected;
-            current.Message = $"Draft strategy selected: {selected}. Save for next response is available only while the draft differs from future policy.";
+            current.Message = selected == current.FuturePolicyStrategy
+                ? $"{selected} is already saved for the next response."
+                : $"You selected {selected}. Save to use it for the next response.";
             current.At = DateTimeOffset.UtcNow;
             return current;
         }, ct).ConfigureAwait(false);
@@ -113,13 +123,34 @@ public sealed class ContextCompactionService : IContextCompactionService
         return ToView(updated);
     }
 
-    public async Task<ContextCompactionView> SaveForNextResponseAsync(string conversationId,
-        RequestContext ctx, CancellationToken ct = default)
+    public Task<ContextCompactionView> SaveForNextResponseAsync(string conversationId,
+        RequestContext ctx, CancellationToken ct = default) => SaveAsync(conversationId, null, ctx, ct);
+
+    public Task<ContextCompactionView> SaveObservedStrategyAsync(ContextCompactionView displayed,
+        RequestContext ctx, CancellationToken ct = default) =>
+        SaveAsync(displayed.Header.CurrentConversationId, displayed, ctx, ct);
+
+    private static void DemandSameObservation(StoredCompactionSettings current, ContextCompactionView? displayed,
+        RequestContext ctx)
+    {
+        if (displayed is null) return;
+        if (current.PrincipalId != ctx.Principal.PrincipalId || current.ConversationId != displayed.Header.CurrentConversationId ||
+            current.At != displayed.At || current.PolicyRevision != displayed.Header.PolicyRevision ||
+            current.DraftStrategy != displayed.DraftStrategy || current.FuturePolicyStrategy != displayed.FuturePolicyStrategy ||
+            current.CurrentCycleStrategy != displayed.CurrentCycleStrategy ||
+            current.FutureContextInvalidated != displayed.FutureContextInvalidated)
+            throw V10Guard.Conflict("compaction.changed", "F-TRUST",
+                "The strategy changed in another view. Review the current choices before saving.", ctx.TraceId);
+    }
+
+    private async Task<ContextCompactionView> SaveAsync(string conversationId, ContextCompactionView? displayed,
+        RequestContext ctx, CancellationToken ct)
     {
         V10Guard.EnsureContext(ctx, ct);
         V10Guard.Required(conversationId, nameof(conversationId));
         var updated = await MutateOwnedAsync(conversationId, ctx, current =>
         {
+            DemandSameObservation(current, displayed, ctx);
             if (current.FutureContextInvalidated)
             {
                 throw V10Guard.Conflict("compaction.future_context_invalidated", "F-TRUST",
@@ -133,10 +164,9 @@ public sealed class ContextCompactionService : IContextCompactionService
                     "Save for next response is disabled because there is no pending strategy change.", ctx.TraceId);
             }
 
-            var previousFuture = current.FuturePolicyStrategy;
             current.FuturePolicyStrategy = current.DraftStrategy;
             current.PolicyRevision = NextPolicyRevision(current.PolicyRevision);
-            current.Message = $"Saved for next response: future policy changes from {previousFuture} to {current.FuturePolicyStrategy}; the current cycle retains {current.CurrentCycleStrategy}.";
+            current.Message = $"Saved {current.FuturePolicyStrategy} for the next response. Any response in progress keeps its original strategy.";
             current.At = DateTimeOffset.UtcNow;
             return current;
         }, ct).ConfigureAwait(false);
@@ -212,6 +242,20 @@ public sealed class ContextCompactionService : IContextCompactionService
     private static string Key(string principalId, string conversationId) =>
         principalId + "|" + conversationId;
 
+    // Earlier Settings visits created the same four placeholder labels even
+    // for an empty conversation. Preserve the record but never present that
+    // exact unaudited tuple as evidence of a replacement.
+    private static bool IsInitialDisplay(StoredCompactionSettings current) =>
+        current.ActiveContextRevision == "context-r1" && current.CandidateRevision == "candidate-r1" &&
+        current.CandidateState == "ready" && current.SourceCut == "cut-1" &&
+        string.IsNullOrWhiteSpace(current.AuditReceipt) && !current.AuditStale && !current.FutureContextInvalidated;
+
+    private static void ClearInitialDisplay(StoredCompactionSettings current)
+    {
+        current.ActiveContextRevision = current.CandidateRevision = current.SourceCut = "";
+        current.CandidateState = "none";
+    }
+
     private static string CandidateStatusExplanation(StoredCompactionSettings current)
     {
         if (current.FutureContextInvalidated)
@@ -224,10 +268,10 @@ public sealed class ContextCompactionService : IContextCompactionService
             return "The audit receipt is stale or missing; the boundary switch is not completed until a current audit receipt is recorded.";
         }
 
+        if (current.CandidateState == "none")
+            return "No replacement context has been proposed. The original messages remain available.";
         if (string.IsNullOrWhiteSpace(current.AuditReceipt))
-        {
-            return "The audit receipt is missing; an absent audit never appears as a completed boundary switch.";
-        }
+            return "No audit receipt was recorded. The original context is still in use.";
 
         if (!string.Equals(current.CandidateState, "ready", StringComparison.Ordinal))
         {
@@ -245,6 +289,14 @@ public sealed class ContextCompactionService : IContextCompactionService
 
     private static ContextCompactionView ToView(StoredCompactionSettings current)
     {
+        if (IsInitialDisplay(current))
+        {
+            current = current.Snapshot();
+            ClearInitialDisplay(current);
+            current.Message = current.DraftStrategy == current.FuturePolicyStrategy
+                ? $"{current.FuturePolicyStrategy} is saved for the next response."
+                : $"The draft choice is {current.DraftStrategy}. Save to use it for the next response.";
+        }
         var strategies = new[]
         {
             new CompactionStrategyOption(
@@ -298,11 +350,15 @@ public sealed class ContextCompactionService : IContextCompactionService
             "beneath-choices");
         var activeRows = new[]
         {
-            new ContextCompactionRow("Current cycle strategy", current.CurrentCycleStrategy),
-            new ContextCompactionRow("Active context revision", current.ActiveContextRevision),
-            new ContextCompactionRow("Candidate revision", current.CandidateRevision),
-            new ContextCompactionRow("Candidate state", current.CandidateState),
-            new ContextCompactionRow("Source cut", current.SourceCut),
+            new ContextCompactionRow("Next response", current.FuturePolicyStrategy),
+            new ContextCompactionRow("Current cycle strategy", string.IsNullOrEmpty(current.ActiveContextRevision)
+                ? "No cycle recorded" : current.CurrentCycleStrategy),
+            new ContextCompactionRow("Active context revision", string.IsNullOrEmpty(current.ActiveContextRevision)
+                ? "None" : current.ActiveContextRevision),
+            new ContextCompactionRow("Candidate revision", string.IsNullOrEmpty(current.CandidateRevision)
+                ? "None" : current.CandidateRevision),
+            new ContextCompactionRow("Candidate state", current.CandidateState == "none" ? "None" : current.CandidateState),
+            new ContextCompactionRow("Source cut", string.IsNullOrEmpty(current.SourceCut) ? "None" : current.SourceCut),
             new ContextCompactionRow("Audit receipt", string.IsNullOrWhiteSpace(current.AuditReceipt) ? "Missing" : current.AuditReceipt)
         };
         var groups = new[]
@@ -363,7 +419,7 @@ public sealed class ContextCompactionService : IContextCompactionService
     {
         var key = Key(ctx.Principal.PrincipalId, conversationId);
         var current = await _state.ReadAsync(persisted =>
-            persisted.Settings.TryGetValue(key, out var found) ? found : null, ct).ConfigureAwait(false);
+            persisted.Settings.TryGetValue(key, out var found) ? found.Snapshot() : null, ct).ConfigureAwait(false);
         if (current is null)
         {
             throw V10Guard.NotFound("compaction.not_found", "F-TRUST",
@@ -388,9 +444,14 @@ public sealed class ContextCompactionService : IContextCompactionService
                         "Context compaction settings do not exist for this conversation.");
                 }
 
+                // Compare, mutate and snapshot inside the canonical store's
+                // lock. Draft changes have their own identity even before Save.
+                var previous = current.At;
+                if (IsInitialDisplay(current)) ClearInitialDisplay(current);
                 var updated = update(current);
+                if (updated.At <= previous) updated.At = previous.AddTicks(1);
                 persisted.Settings[key] = updated;
-                return updated;
+                return updated.Snapshot();
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -418,16 +479,18 @@ public sealed class ContextCompactionService : IContextCompactionService
 
     private sealed class StoredCompactionSettings
     {
+        // Only immutable strings and value types leave the lock.
+        internal StoredCompactionSettings Snapshot() => (StoredCompactionSettings)MemberwiseClone();
         public string PrincipalId { get; set; } = string.Empty;
         public string ConversationId { get; set; } = string.Empty;
         public string CurrentCycleStrategy { get; set; } = "Cumulative";
         public string FuturePolicyStrategy { get; set; } = "Cumulative";
         public string DraftStrategy { get; set; } = "Cumulative";
         public string PolicyRevision { get; set; } = "policy-r1";
-        public string ActiveContextRevision { get; set; } = "context-r1";
-        public string CandidateRevision { get; set; } = "candidate-r1";
-        public string CandidateState { get; set; } = "ready";
-        public string SourceCut { get; set; } = "cut-1";
+        public string ActiveContextRevision { get; set; } = "";
+        public string CandidateRevision { get; set; } = "";
+        public string CandidateState { get; set; } = "none";
+        public string SourceCut { get; set; } = "";
         public string? AuditReceipt { get; set; }
         public bool AuditStale { get; set; }
         public bool FutureContextInvalidated { get; set; }

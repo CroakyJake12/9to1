@@ -822,6 +822,11 @@ public interface IContextCompactionService
         RequestContext ctx, CancellationToken ct = default);
     Task<ContextCompactionView> SaveForNextResponseAsync(string conversationId, RequestContext ctx,
         CancellationToken ct = default);
+    // A retained editor must not apply a draft different from the one it showed.
+    Task<ContextCompactionView> SelectObservedStrategyAsync(ContextCompactionView displayed, string strategy,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<ContextCompactionView> SaveObservedStrategyAsync(ContextCompactionView displayed,
+        RequestContext ctx, CancellationToken ct = default);
     Task<ContextCompactionView> RecordCorrectionAsync(string conversationId, string reason,
         RequestContext ctx, CancellationToken ct = default);
     Task<ContextCompactionView> RecordAuditAsync(string conversationId, string auditReceipt, bool stale,

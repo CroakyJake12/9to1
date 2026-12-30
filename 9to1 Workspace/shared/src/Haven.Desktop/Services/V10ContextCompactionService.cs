@@ -19,64 +19,71 @@ internal sealed class V10ContextCompactionService
         _conversations = conversations ?? throw new ArgumentNullException(nameof(conversations));
     }
 
-    public async Task<ContextCompactionView?> OpenCurrentAsync(CancellationToken token = default)
+    public async Task<ContextCompactionView?> OpenCurrentAsync(Guid? target, CancellationToken token)
     {
-        var conversation = await CurrentConversationAsync(token).ConfigureAwait(false);
-        if (conversation is null) return null;
+        var conversation = target is { } id
+            ? await _conversations.GetAsync(id, token).ConfigureAwait(false)
+            : (await _conversations.GetRecentAsync(null, 1, token).ConfigureAwait(false)).FirstOrDefault();
+        if (conversation is not { IsArchived: false, IsTemporary: false } ||
+            target.HasValue && conversation.Id != target.Value) return null;
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
-        var id = conversation.Id.ToString("D");
+        var key = conversation.Id.ToString("D");
+        var owner = runtime.ContextCompactions;
+        ContextCompactionView view;
+        try { view = await owner.OpenAsync(key, runtime.OwnerContext, token).ConfigureAwait(false); }
+        catch (V10Exception missing) when (missing.Error.Code == "compaction.not_found")
+        {
+            try
+            {
+                view = await owner.CreateAsync(new ContextCompactionCreateRequest(key),
+                    runtime.OwnerContext, token).ConfigureAwait(false);
+            }
+            catch (V10Exception race) when (race.Error.Code == "compaction.exists")
+            {
+                view = await owner.OpenAsync(key, runtime.OwnerContext, token).ConfigureAwait(false);
+            }
+        }
+        return Present(conversation, view);
+    }
+
+    public async Task<ContextCompactionView?> ChangeAsync(ContextCompactionView displayed, string? draft,
+        CancellationToken token)
+    {
+        if (!Guid.TryParseExact(displayed.Header.CurrentConversationId, "D", out var id) || id == Guid.Empty)
+            throw new InvalidOperationException("Reopen the selected conversation.");
+        var conversation = await _conversations.GetAsync(id, token).ConfigureAwait(false);
+        if (conversation is not { IsArchived: false, IsTemporary: false } || conversation.Id != id) return null;
+        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        var owner = runtime.ContextCompactions;
         try
         {
-            return await runtime.ContextCompactions.OpenAsync(id, runtime.OwnerContext, token).ConfigureAwait(false);
+            var changed = draft is null
+                ? await owner.SaveObservedStrategyAsync(displayed, runtime.OwnerContext, token).ConfigureAwait(false)
+                : await owner.SelectObservedStrategyAsync(displayed, draft, runtime.OwnerContext, token).ConfigureAwait(false);
+            return Present(conversation, changed);
         }
-        catch (V10Exception missing) when (missing.Error.Code is "compaction.not_found")
+        catch (V10Exception conflict) when (conflict.Error.Code == "compaction.changed")
         {
-            return await runtime.ContextCompactions.CreateAsync(
-                new ContextCompactionCreateRequest(id), runtime.OwnerContext, token).ConfigureAwait(false);
+            var latest = await owner.OpenAsync(displayed.Header.CurrentConversationId, runtime.OwnerContext, token)
+                .ConfigureAwait(false);
+            return Present(conversation, latest) with
+            {
+                Message = "This conversation changed in another view. Nothing was saved. Review the current choice."
+            };
         }
     }
 
-    public async Task<ContextCompactionView?> SelectStrategyAsync(string strategy, CancellationToken token = default)
+    private static ContextCompactionView Present(Conversation conversation, ContextCompactionView view)
     {
-        var conversation = await CurrentConversationAsync(token).ConfigureAwait(false);
-        if (conversation is null) return null;
-        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
-        var id = conversation.Id.ToString("D");
-        try
+        if (view.Header.CurrentConversationId != conversation.Id.ToString("D"))
+            throw new InvalidOperationException("The saved settings do not match this conversation.");
+        var title = string.IsNullOrWhiteSpace(conversation.Title) ? "Untitled conversation" : conversation.Title;
+        return view with
         {
-            return await runtime.ContextCompactions.SelectStrategyAsync(id, strategy, runtime.OwnerContext, token)
-                .ConfigureAwait(false);
-        }
-        catch (V10Exception missing) when (missing.Error.Code is "compaction.not_found")
-        {
-            await runtime.ContextCompactions.CreateAsync(new ContextCompactionCreateRequest(id), runtime.OwnerContext, token)
-                .ConfigureAwait(false);
-            return await runtime.ContextCompactions.SelectStrategyAsync(id, strategy, runtime.OwnerContext, token)
-                .ConfigureAwait(false);
-        }
-    }
-
-    public async Task<ContextCompactionView?> SaveForNextResponseAsync(CancellationToken token = default)
-    {
-        var conversation = await CurrentConversationAsync(token).ConfigureAwait(false);
-        if (conversation is null) return null;
-        var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
-        var id = conversation.Id.ToString("D");
-        try
-        {
-            return await runtime.ContextCompactions.SaveForNextResponseAsync(id, runtime.OwnerContext, token)
-                .ConfigureAwait(false);
-        }
-        catch (V10Exception missing) when (missing.Error.Code is "compaction.not_found")
-        {
-            return await runtime.ContextCompactions.CreateAsync(new ContextCompactionCreateRequest(id), runtime.OwnerContext, token)
-                .ConfigureAwait(false);
-        }
-    }
-
-    private async Task<Conversation?> CurrentConversationAsync(CancellationToken token)
-    {
-        var recent = await _conversations.GetRecentAsync(null, 1, token).ConfigureAwait(false);
-        return recent.Count == 0 ? null : recent[0];
+            Header = view.Header with
+            {
+                Subtitle = $"{title} · {conversation.UpdatedAt.ToLocalTime():d MMM yyyy HH:mm:ss} · {view.Header.PolicyRevision}"
+            }
+        };
     }
 }

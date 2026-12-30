@@ -265,6 +265,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _creator.SetShellHosted(_pageCommands!.IsHosted, _pageCommands.IsSelected);
         // Browse keeps an inactive tab alive, so Deactivate alone cannot
         // invalidate a pending confirmation or refresh the displayed policy.
+        if (_category == "context-compaction")
+        {
+            InvalidateCompactionView();
+            if (CompactionTabSelected) MaybeScheduleV10CompactionLoad();
+        }
         if (ShowingModelRules && _category == "security-permissions")
         {
             ++_modelRuleVisit;
@@ -326,6 +331,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
         _connectionOverviewReady = false;
         _v10GuardianLoaded = false;
+        InvalidateCompactionView();
         _modelRemoval = null;
         _modelPolicy = null;
         _assistantState?.Cancel();

@@ -15,6 +15,17 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _v10CompactionLoaded;
     private bool _v10CompactionScheduled;
     private string? _v10CompactionMessage;
+    private long _v10CompactionVisit;
+    private Guid? _compactionConversation = null;
+    private bool CompactionTabSelected => _pageCommands is null || _pageCommands is { IsHosted: true, IsSelected: true };
+
+    private void InvalidateCompactionView()
+    {
+        ++_v10CompactionVisit;
+        _v10CompactionLoaded = false;
+        _v10CompactionView = null;
+        _v10CompactionMessage = null;
+    }
 
     private static bool IsV10CompactionCommand(string command) => command is
         "SettingsV10CompactionRefresh" or "SettingsV10CompactionSelect" or "SettingsV10CompactionSave";
@@ -22,7 +33,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool V10CompactionActionAvailable(string command)
     {
         if (_category != "context-compaction" || V10Compaction is null || !_active || _work.IsRetiring ||
-            _unavailable || IsBusy || _v10CompactionBusy) return false;
+            _unavailable || !CompactionTabSelected || IsBusy || _v10CompactionBusy) return false;
         return command switch
         {
             "SettingsV10CompactionRefresh" => true,
@@ -38,7 +49,11 @@ internal sealed partial class HomeSettingsDestinationPage
             var service = V10Compaction ?? throw new InvalidOperationException("The V10 context compaction owner is unavailable.");
             var generation = _generation;
             var category = _category;
-            original.BindPublicationGuard(() => _active && IsAlive && generation == _generation && category == _category);
+            var visit = _v10CompactionVisit;
+            var displayed = _v10CompactionView;
+            var target = _compactionConversation;
+            original.BindPublicationGuard(() => _active && IsAlive && CompactionTabSelected && generation == _generation &&
+                category == _category && visit == _v10CompactionVisit && target == _compactionConversation);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token, caller);
             var token = linked.Token;
             _v10CompactionBusy = true;
@@ -55,15 +70,16 @@ internal sealed partial class HomeSettingsDestinationPage
                 if (!original.IsAcceptedPublicationCurrent) return;
                 token.ThrowIfCancellationRequested();
                 ContextCompactionView? view;
-                if (command == "SettingsV10CompactionSelect")
-                {
-                    if (parameter is not string strategy) throw new InvalidOperationException("Choose a compaction strategy to draft.");
-                    view = await original.AwaitAsync(service.SelectStrategyAsync(strategy, token));
-                }
-                else if (command == "SettingsV10CompactionSave")
-                    view = await original.AwaitAsync(service.SaveForNextResponseAsync(token));
+                if (command == "SettingsV10CompactionRefresh")
+                    view = await original.AwaitAsync(service.OpenCurrentAsync(target, token));
                 else
-                    view = await original.AwaitAsync(service.OpenCurrentAsync(token));
+                {
+                    if (displayed is null || !ReferenceEquals(_v10CompactionView, displayed)) return;
+                    var draft = command == "SettingsV10CompactionSelect"
+                        ? parameter as string ?? throw new InvalidOperationException("Choose a compaction strategy.")
+                        : null;
+                    view = await original.AwaitAsync(service.ChangeAsync(displayed, draft, token));
+                }
                 if (!original.IsAcceptedPublicationCurrent) return;
                 original.RunAcceptedPublicationCallback(() =>
                 {
@@ -79,7 +95,8 @@ internal sealed partial class HomeSettingsDestinationPage
                 if (original.IsAcceptedPublicationCurrent)
                     original.RunAcceptedPublicationCallback(() =>
                     {
-                        _v10CompactionMessage = "Context compaction did not complete the request: " + failure.Message;
+                        _v10CompactionView = null;
+                        _v10CompactionMessage = "Context settings are unavailable. Refresh to try again.";
                         RefreshV10CompactionPresentation();
                     });
                 else original.Retain(failure);
@@ -87,6 +104,7 @@ internal sealed partial class HomeSettingsDestinationPage
             finally
             {
                 _v10CompactionBusy = false;
+                if (!_v10CompactionLoaded) MaybeScheduleV10CompactionLoad();
                 if (_active && IsAlive)
                 {
                     if (original.IsAcceptedPublicationCurrent) original.RunAcceptedPublicationCallback(RefreshV10CompactionPresentation);
@@ -166,18 +184,18 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void MaybeScheduleV10CompactionLoad()
     {
-        if (_category != "context-compaction" || V10Compaction is null || !_active || _work.IsRetiring)
+        if (_category != "context-compaction" || V10Compaction is null || !_active || _work.IsRetiring || !CompactionTabSelected)
         {
-            _v10CompactionLoaded = false;
+            if (_v10CompactionLoaded || _v10CompactionView is not null) InvalidateCompactionView();
             return;
         }
-        if (_v10CompactionLoaded || _v10CompactionScheduled) return;
+        if (_v10CompactionLoaded || _v10CompactionScheduled || _v10CompactionBusy) return;
         _v10CompactionScheduled = true;
         Dispatcher.UIThread.Post(() =>
         {
             _v10CompactionScheduled = false;
             if (!_active || _work.IsRetiring || _category != "context-compaction" ||
-                V10Compaction is null || _v10CompactionLoaded) return;
+                V10Compaction is null || _v10CompactionLoaded || _v10CompactionBusy || !CompactionTabSelected) return;
             _v10CompactionLoaded = true;
             _ = RunV10CompactionActionAsync("SettingsV10CompactionRefresh", null, CancellationToken.None);
         }, DispatcherPriority.Background);
