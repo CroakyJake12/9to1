@@ -29,6 +29,7 @@
     <Action name="NativeSettingsDisconnectService" command="NativeSettings.DisconnectService" parameter="{Binding svc.Kind}" />
     <Action name="NativeSettingsRefreshMcp" command="NativeSettings.RefreshMcp" parameter="{Binding mcp.Id}" />
     <Action name="NativeSettingsRemoveMcp" command="NativeSettings.RemoveMcp" parameter="{Binding mcp.Id}" />
+    <Action name="ConfirmReviewedInstall" command="NativeSettings.ExtInstall" parameter="{Binding NativeInstallKey}" />
     <Action name="NativeSettingsConnectorAdd" command="NativeSettings.ConnectorAdd" parameter="{Binding item.Key}" />
     <Action name="NativeSettingsConnectorManage" command="NativeSettings.ConnectorManage" parameter="{Binding item.Key}" />
     <Action name="NativeSettingsFilterConnectors" command="NativeSettings.FilterConnectors" parameter="{Binding chip.Key}" />
@@ -1107,6 +1108,16 @@
 
               <Container id="home-settings-connectors-discover-section" Type="Vertical Stack" CellGap="10">
                 <Text id="home-settings-connectors-discover-title" Text="{Binding NativeDiscoverHeading}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container id="home-settings-package-review" Type="Vertical Stack" CellGap="8" CornerRadius="14" Padding="16" Background="{Resource CuiSurfaceMaterial}" IsVisible="{Binding NativeInstallVisible, fallback=false}">
+                  <Text Text="{Binding NativeInstallTitle}" FontWeight="700" TextWrapping="Wrap" />
+                  <Text Text="{Binding NativeInstallPublisher}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Text Text="{Binding NativeInstallPermissions}" TextWrapping="Wrap" />
+                  <Text Text="The package stays disabled until you enable it." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Type="Horizontal Stack" CellGap="8">
+                    <Button Action="NativeSettings.CancelInstall" Content="Cancel" />
+                    <Button Action="ConfirmReviewedInstall" Content="{Binding NativeInstallButton}" AccentRole="Primary" />
+                  </Container>
+                </Container>
                 <Repeat Source="{Binding NativeAvailableConnectors}" As="item" Key="{Binding item.Key}" Panel="Wrap">
                   <Container id="home-settings-avail-card" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Width="460" Padding="14 12" Margin="0 0 12 10"
                              CornerRadius="14" Background="{Resource CuiSurfaceMaterial}">

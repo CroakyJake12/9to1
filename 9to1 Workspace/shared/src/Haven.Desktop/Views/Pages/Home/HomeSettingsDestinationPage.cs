@@ -431,6 +431,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     private void DeactivateAdditionalOwners()
     {
+        if (_installReview is not null) ClearInstallReview();
         LeaveChatMemory();
         LeavePersonalPage();
         if (_externalActive) _external?.Deactivate();

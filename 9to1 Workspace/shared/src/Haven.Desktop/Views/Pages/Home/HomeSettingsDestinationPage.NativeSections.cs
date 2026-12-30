@@ -41,7 +41,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private IReadOnlyList<InstalledExtensionPackage> _extInstalled = [];
     private IReadOnlyList<DiscoveredExtensionPackage> _extVisibleAvailable = [];
     private IReadOnlyList<InstalledExtensionPackage> _extVisibleInstalled = [];
-    private string? _extPermissionReviewId;
+    private sealed record InstallReview(string Key, DiscoveredExtensionPackage Package, ExtensionPermission Permissions);
+    private InstallReview? _installReview;
     private Guid? _extUninstallConfirmId;
 
     private IReadOnlyList<KnowledgeRecord> _learnMeRecords = [];
@@ -61,7 +62,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _loader.BindAuthoredControl("home-settings-custom-mcp-url", _ => _customMcpUrl);
         _loader.BindAuthoredControl("home-settings-custom-mcp-name", _ => _customMcpName);
         _loader.BindAuthoredControl("home-settings-learnme-correction", _ => _learnMeCorrection);
-        _extSearch.TextChanged += (_, _) => PublishVisualConnectors();
+        _extSearch.TextChanged += (_, _) => { ClearInstallReview(); PublishVisualConnectors(); };
 
         _bindings.Set("NativePermissionModeLabels", PermissionModeNames);
         _bindings.Set("NativeLearningModeLabels", LearningModeNames);
@@ -106,7 +107,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("NativeExtPrivate", false);
         _bindings.Set("NativeAppsCompactPercent", 80d);
         _bindings.Set("NativeAppsCompactLabel", "Compaction threshold: 80% of context window");
-        _bindings.Set("NativeExtInstallLabel", "Review permissions");
+        ClearInstallReview();
         _bindings.Set("NativeExtToggleLabel", "Enable / disable");
         _bindings.Set("NativeExtUninstallLabel", "Uninstall");
 
@@ -148,7 +149,9 @@ internal sealed partial class HomeSettingsDestinationPage
         _apiBank ??= services.GetService<IApiBank>();
         _knowledgeMaintenance ??= services.GetService<IKnowledgeMaintenanceService>();
         _extensionManager ??= services.GetService<ExtensionManager>();
-        _serviceConnections ??= services.GetService<ProviderConnectionsViewModel>();
+        // This model refreshes account state on construction. Keep it out of unrelated settings.
+        if (_category is "ai-providers" or "ai-plugins")
+            _serviceConnections ??= services.GetService<ProviderConnectionsViewModel>();
         _eventBus ??= services.GetService<HavenEventBus>();
     }
 
@@ -167,8 +170,10 @@ internal sealed partial class HomeSettingsDestinationPage
                 or "NativeSettings.SaveCorrection" or "NativeSettings.PinLearnMe" or "NativeSettings.RejectLearnMe" or "NativeSettings.ForgetLearnMe"
                 or "NativeSettings.PinApi" or "NativeSettings.RemoveApi"
                 => _category == "security-privacy",
+            "NativeSettings.ExtInstall" or "NativeSettings.CancelInstall" =>
+                _category is "ai-plugins" or "ai-skills" && _installReview is not null,
             "NativeSettings.ExtAddSource" or "NativeSettings.ExtRefreshSource" or "NativeSettings.ExtRemoveSource"
-                or "NativeSettings.ExtInstall" or "NativeSettings.ExtToggle" or "NativeSettings.ExtUninstall"
+                or "NativeSettings.ExtToggle" or "NativeSettings.ExtUninstall"
                 or "NativeSettings.ToggleCustomModal" or "NativeSettings.CustomModeMcp" or "NativeSettings.CustomModeRepo"
                 or "NativeSettings.ToggleCustomAdvanced" or "NativeSettings.SubmitCustom"
                 or "NativeSettings.ConnectorAdd" or "NativeSettings.ConnectorManage"
@@ -184,6 +189,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private void RefreshNativeSections()
     {
         EnsureNativeSectionServices();
+        ClearInstallReview();
         var showApps = _category == "apps-shared" && LocalPreferences is not null;
         var showPerms = (_category == "security-general" || (_category == "security-permissions" && V10Guardian is null)) && LocalPreferences is not null;
         var showPrivacy = _category == "security-privacy";
@@ -267,12 +273,14 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         return _work.RunAsync(async original =>
         {
-            original.BindPublicationGuard(() => IsAlive && _active);
+            var section = _category;
+            original.BindPublicationGuard(() => IsAlive && _active && _category == section);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller, original.Token);
             _nativeSectionsBusy = true;
             try
             {
                 await _admit(linked.Token);
+                if (!original.IsPublicationCurrent || _category != section) return;
                 EnsureNativeSectionServices();
                 switch (command)
                 {
@@ -327,8 +335,11 @@ internal sealed partial class HomeSettingsDestinationPage
                     case "NativeSettings.ExtRemoveSource":
                         await RemoveSelectedNativeExtensionSourceAsync(linked.Token);
                         break;
+                    case "NativeSettings.CancelInstall":
+                        ClearInstallReview();
+                        break;
                     case "NativeSettings.ExtInstall":
-                        await InstallSelectedNativeExtensionAsync(linked.Token);
+                        if (parameter is string key) await ConfirmInstallAsync(key, linked.Token);
                         break;
                     case "NativeSettings.ExtToggle":
                         await ToggleSelectedNativeExtensionAsync(linked.Token);
@@ -365,6 +376,7 @@ internal sealed partial class HomeSettingsDestinationPage
                     case "NativeSettings.FilterConnectors":
                         if (parameter is string filterKey)
                         {
+                            ClearInstallReview();
                             _connectorFilter = filterKey;
                             PublishVisualConnectors();
                         }
@@ -407,7 +419,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (_category == "apps-shared") _bindings.Set("NativeAppsStatus", message);
         else if (_category is "security-general" or "security-permissions") _bindings.Set("NativePermissionsStatus", message);
         else if (_category == "security-privacy") _bindings.Set("NativePrivacyStatus", message);
-        else if (_category is "ai-plugins" or "ai-skills") _bindings.Set("NativeExtStatus", message);
+        else if (_category is "ai-plugins" or "ai-skills") SetConnectorFeedback(message);
         else if (_category == "ai-providers") _bindings.Set("NativeServiceConnectionsStatus", message);
     }
 
@@ -818,8 +830,8 @@ internal sealed partial class HomeSettingsDestinationPage
                     ["Name"] = pkg.Manifest.DisplayName,
                     ["Description"] = desc,
                     ["Icon"] = "icon:apps",
-                    ["ActionLabel"] = "Install " + pkg.Manifest.DisplayName,
-                    ["AccessibleAdd"] = "Install " + pkg.Manifest.DisplayName
+                    ["ActionLabel"] = "Review " + pkg.Manifest.DisplayName,
+                    ["AccessibleAdd"] = "Review " + pkg.Manifest.DisplayName
                 });
             }
         }
@@ -908,12 +920,18 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             var pkgId = key[10..];
             var pkg = _extVisibleAvailable.FirstOrDefault(p => p.Manifest.PackageId == pkgId);
-            if (pkg is not null)
-            {
-                await _extensionManager.InstallAsync(pkg, pkg.Manifest.RequestedPermissions, token);
-                await RefreshNativeExtensionsAsync(token);
-                _bindings.Set("NativeExtStatus", $"{pkg.Manifest.DisplayName} installed.");
-            }
+            if (pkg is null || !MatchesCurrentExtensionScope(pkg.Manifest.PackageType)) return;
+            var manifest = pkg.Manifest;
+            var review = new InstallReview(Guid.NewGuid().ToString("N"), pkg, manifest.RequestedPermissions);
+            _installReview = review;
+            _bindings.Set("NativeInstallKey", review.Key);
+            _bindings.Set("NativeInstallTitle", $"Review {manifest.DisplayName} {manifest.Version}");
+            _bindings.Set("NativeInstallPublisher", $"{manifest.Publisher} · {manifest.PackageId}");
+            _bindings.Set("NativeInstallPermissions", review.Permissions == ExtensionPermission.None
+                ? "No permissions requested." : $"Requested access · {review.Permissions}");
+            _bindings.Set("NativeInstallButton", review.Permissions == ExtensionPermission.None
+                ? "Install" : "Grant access and install");
+            _bindings.Set("NativeInstallVisible", true);
         }
     }
 
@@ -957,8 +975,6 @@ internal sealed partial class HomeSettingsDestinationPage
         var m = package.Manifest;
         _bindings.Set("NativeExtAvailableDetails",
             $"{m.DisplayName} {m.Version}\n{m.Description}\nAuthor: {m.Author} · Publisher: {m.Publisher}\nRequested permissions: {m.RequestedPermissions} · State: {package.State}");
-        if (_extPermissionReviewId != m.PackageId)
-            _bindings.Set("NativeExtInstallLabel", "Review permissions");
     }
 
     private void UpdateSelectedInstalledExtension()
@@ -1012,7 +1028,7 @@ internal sealed partial class HomeSettingsDestinationPage
         var source = _extSources[idx];
         _bindings.Set("NativeExtStatus", "Refreshing repository manifest…");
         _extAvailable = await _extensionManager.RefreshAsync(source.Id, token);
-        _extPermissionReviewId = null;
+        ClearInstallReview();
         await RefreshNativeExtensionsAsync(token);
         _bindings.Set("NativeExtStatus", $"Discovered {_extVisibleAvailable.Count} validated package(s) from {source.DisplayName}.");
     }
@@ -1027,25 +1043,32 @@ internal sealed partial class HomeSettingsDestinationPage
         await RefreshNativeExtensionsAsync(token);
     }
 
-    private async Task InstallSelectedNativeExtensionAsync(CancellationToken token)
+    private void ClearInstallReview()
     {
-        var idx = ReadInt("NativeExtAvailableIndex", -1);
-        if (_extensionManager is null || idx < 0 || idx >= _extVisibleAvailable.Count) return;
-        var package = _extVisibleAvailable[idx];
-        if (_extPermissionReviewId != package.Manifest.PackageId)
+        _installReview = null;
+        _bindings.Set("NativeInstallVisible", false);
+        _bindings.Set("NativeInstallKey", string.Empty);
+    }
+
+    private async Task ConfirmInstallAsync(string key, CancellationToken token)
+    {
+        if (_extensionManager is null || _installReview is not { } review || review.Key != key) return;
+        ClearInstallReview();
+        var package = review.Package;
+        // A new discovery, even with the same package ID, requires its own review.
+        if (!_extVisibleAvailable.Any(p => ReferenceEquals(p, package)) ||
+            !_extAvailable.Any(p => ReferenceEquals(p, package)) ||
+            !_extSources.Any(s => s.Id == package.SourceId) ||
+            !MatchesCurrentExtensionScope(package.Manifest.PackageType) ||
+            review.Permissions != package.Manifest.RequestedPermissions)
         {
-            _extPermissionReviewId = package.Manifest.PackageId;
-            _bindings.Set("NativeExtAvailableDetails",
-                (_bindings.Get("NativeExtAvailableDetails") as string ?? string.Empty) +
-                $"\n\nPermission review: This package requests {package.Manifest.RequestedPermissions}. Select the button again to grant and install.");
-            _bindings.Set("NativeExtInstallLabel", "Grant permissions & install");
+            SetConnectorFeedback("This package changed. Review it again before installing.");
             return;
         }
-        _bindings.Set("NativeExtStatus", "Installing package…");
-        await _extensionManager.InstallAsync(package, package.Manifest.RequestedPermissions, token);
-        _extPermissionReviewId = null;
+        token.ThrowIfCancellationRequested();
+        await _extensionManager.InstallAsync(package, review.Permissions, token);
         await RefreshNativeExtensionsAsync(token);
-        _bindings.Set("NativeExtStatus", $"{package.Manifest.DisplayName} installed and registered.");
+        SetConnectorFeedback($"{package.Manifest.DisplayName} installed. Enable it separately when ready.");
     }
 
     private async Task ToggleSelectedNativeExtensionAsync(CancellationToken token)
