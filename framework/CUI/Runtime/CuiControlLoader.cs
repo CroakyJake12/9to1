@@ -4436,6 +4436,22 @@ public sealed partial class CuiControlLoader : IDisposable
             }
             var previous = _observedBindings.GetValueOrDefault(control)?.GetValueOrDefault(property)?.ResolvedValue;
             var resolved = ResolveObservedBinding(control, property, binding, context, out var typed, out var hasTypedValue);
+            if (hasTypedValue && NormalizeProperty(property) is ("value" or "text"))
+            {
+                if (control is TextBox editor && (typed is CuiInlineText || CuiFormattedTextInput.GetInline(editor) is not null))
+                {
+                    var content = typed as CuiInlineText;
+                    CuiFormattedTextInput.SetInline(editor, content);
+                    var display = content?.Display ?? resolved ?? string.Empty;
+                    if (editor.Text != display) editor.Text = display;
+                    return;
+                }
+                if (control is CuiMarkdownView markdown && (typed is CuiInlineText || markdown.HasInlineContent))
+                {
+                    markdown.SetContent(typed as CuiInlineText, resolved ?? string.Empty);
+                    return;
+                }
+            }
             // Renderer objects are already typed. Stringifying them discards gradients,
             // vector image data and other nonliteral identity/state.
             if (hasTypedValue && typed is Avalonia.Media.IBrush or Avalonia.Media.IImage)

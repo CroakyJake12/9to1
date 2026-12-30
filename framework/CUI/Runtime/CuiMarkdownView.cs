@@ -72,12 +72,44 @@ public class CuiMarkdownView : UserControl
         set => SetValue(TextProperty, value);
     }
 
+    private CuiInlineText? _inline;
+    internal bool HasInlineContent => _inline is not null;
+
+    internal void SetContent(CuiInlineText? inline, string plain)
+    {
+        if (inline is not null) plain = inline.Plain;
+        if (Text == plain && (ReferenceEquals(_inline, inline) ||
+            _inline is not null && inline is not null && _inline.Editable == inline.Editable &&
+            _inline.Icon == inline.Icon && _inline.Pills.SequenceEqual(inline.Pills))) return;
+        _inline = inline;
+        if (Text == plain) Rebuild(plain);
+        else Text = plain;
+    }
+
     public event Action<CuiMarkdownCodeActionRequest>? CodeActionRequested;
 
     private void Rebuild(string? value)
     {
         _renderGeneration = checked(_renderGeneration + 1);
         _root.Children.Clear();
+        if (_inline is { Pills.Count: > 0 } rich && value == rich.Plain)
+        {
+            var paragraphWithPills = new SelectableTextBlock
+            {
+                FontSize = BodySize, FontWeight = (FontWeight)BodyWeight, TextWrapping = TextWrapping.Wrap
+            };
+            ApplyTextSelection(paragraphWithPills);
+            var start = 0;
+            foreach (var pill in rich.Pills)
+            {
+                AppendRuns(paragraphWithPills, rich.Plain[start..pill.Offset]);
+                paragraphWithPills.Inlines!.Add(new InlineUIContainer(new CuiMessagePill(rich, pill)));
+                start = pill.Offset;
+            }
+            AppendRuns(paragraphWithPills, rich.Plain[start..]);
+            _root.Children.Add(paragraphWithPills);
+            return;
+        }
         var text = (value ?? string.Empty).ReplaceLineEndings("\n");
         if (text.Length == 0) return;
         var lines = text.Split('\n');
@@ -336,6 +368,12 @@ public class CuiMarkdownView : UserControl
             block.Text = text;
             return block;
         }
+        AppendRuns(block, text);
+        return block;
+    }
+
+    private static void AppendRuns(TextBlock block, string text)
+    {
         var position = 0;
         foreach (Match match in InlinePattern.Matches(text))
         {
@@ -362,7 +400,6 @@ public class CuiMarkdownView : UserControl
             position = match.Index + match.Length;
         }
         if (position < text.Length) block.Inlines!.Add(new Run(text[position..]));
-        return block;
     }
 
     private static void ApplyTextSelection(SelectableTextBlock block)

@@ -84,6 +84,12 @@ public sealed class CuiFormattedTextInput : AvaloniaObject
     public static readonly AttachedProperty<CuiFormattedText?> PresentationProperty =
         AvaloniaProperty.RegisterAttached<CuiFormattedTextInput, TextBox, CuiFormattedText?>("Presentation");
 
+    public static readonly AttachedProperty<CuiInlineText?> InlineProperty =
+        AvaloniaProperty.RegisterAttached<CuiFormattedTextInput, TextBox, CuiInlineText?>("Inline");
+
+    public static CuiInlineText? GetInline(TextBox input) => input.GetValue(InlineProperty);
+    public static void SetInline(TextBox input, CuiInlineText? value) => input.SetValue(InlineProperty, value);
+
     public static CuiFormattedText? GetPresentation(TextBox input) => input.GetValue(PresentationProperty);
     public static void SetPresentation(TextBox input, CuiFormattedText? value) => input.SetValue(PresentationProperty, value);
 }
@@ -97,6 +103,39 @@ public sealed class CuiFormattedTextPresenter : TextPresenter
     public static readonly StyledProperty<CuiFormattedText?> PresentationProperty =
         AvaloniaProperty.Register<CuiFormattedTextPresenter, CuiFormattedText?>(nameof(Presentation));
 
+    public static readonly StyledProperty<CuiInlineText?> InlineProperty =
+        AvaloniaProperty.Register<CuiFormattedTextPresenter, CuiInlineText?>(nameof(Inline));
+    public CuiInlineText? Inline
+    {
+        get => GetValue(InlineProperty);
+        set => SetValue(InlineProperty, value);
+    }
+
+    // Run bounds already include wrapping, alignment and the actual font metrics.
+    // Scroll offsets are resolved by the pointer's position in this presenter.
+    public bool TryHitPill(Point position, out int index, out bool remove)
+    {
+        index = -1;
+        remove = false;
+        if (Inline is not { Editable: true } doc || PasswordChar != default ||
+            Text != doc.Display || !string.IsNullOrEmpty(PreeditText)) return false;
+        var layout = TextLayout;
+        var hit = layout.HitTestPoint(position);
+        for (var i = 0; i < doc.Pills.Count; i++)
+        {
+            var at = doc.DisplayIndex(i);
+            if (at != hit.TextPosition && at + 1 != hit.TextPosition) continue;
+            foreach (var bounds in layout.HitTestTextRange(at, 1))
+            {
+                if (!bounds.Contains(position)) continue;
+                index = i;
+                remove = position.X >= bounds.Right - CuiPillRun.CloseWidth(FontSize);
+                return true;
+            }
+        }
+        return false;
+    }
+
     public CuiFormattedText? Presentation
     {
         get => GetValue(PresentationProperty);
@@ -106,7 +145,7 @@ public sealed class CuiFormattedTextPresenter : TextPresenter
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == PresentationProperty)
+        if (change.Property == PresentationProperty || change.Property == InlineProperty)
         {
             _refreshCaret = true;
             InvalidateTextLayout();
@@ -116,7 +155,7 @@ public sealed class CuiFormattedTextPresenter : TextPresenter
     protected override Size ArrangeOverride(Size finalSize)
     {
         var arranged = base.ArrangeOverride(finalSize);
-        if (_refreshCaret || Presentation is not null)
+        if (_refreshCaret || Presentation is not null || Inline is not null)
         {
             _refreshCaret = false;
             // Reuse native affinity and composition position without assigning
@@ -151,6 +190,19 @@ public sealed class CuiFormattedTextPresenter : TextPresenter
                     : span;
             }).ToArray();
         }
+        if (Inline is { Pills.Count: > 0 } inline && PasswordChar == default && text is not null &&
+            inline.Display == original && text == original.Insert(caret, preedit))
+        {
+            var width = constraint.Width <= 0 ? double.PositiveInfinity : constraint.Width;
+            var height = constraint.Height <= 0 ? double.PositiveInfinity : constraint.Height;
+            var style = new GenericTextRunProperties(typeface, FontSize, foregroundBrush: Foreground,
+                fontFeatures: FontFeatures);
+            var source = new CuiPillSource(this, inline, text, caret, preedit.Length, style, textStyleOverrides, width);
+            var paragraph = new GenericTextParagraphProperties(FlowDirection, TextAlignment, true, false,
+                style, TextWrapping, LineHeight, 0, LetterSpacing);
+            return new TextLayout(source, paragraph, maxWidth: width, maxHeight: height);
+        }
+
         // Password rendering is always the stock path, even when revealed. Never
         // substitute a logical rich snapshot for the presenter's masked text.
         if (presentation is null || PasswordChar != default ||

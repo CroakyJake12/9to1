@@ -426,6 +426,7 @@ public static class CuiControlTemplates
         }
         var text = Name(new CuiFormattedTextPresenter(), "PART_TextPresenter", scope);
         text.Bind(CuiFormattedTextPresenter.PresentationProperty, owner.GetObservable(CuiFormattedTextInput.PresentationProperty));
+        text.Bind(CuiFormattedTextPresenter.InlineProperty, owner.GetObservable(CuiFormattedTextInput.InlineProperty));
         foreach (var (property, path) in new (AvaloniaProperty, string)[]
         {
             (TextPresenter.CaretIndexProperty,"CaretIndex"),(TextPresenter.SelectionStartProperty,"SelectionStart"),
