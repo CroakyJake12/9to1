@@ -64,9 +64,36 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
 
     public object? ActionIdentity
     {
-        get { var state = Snapshot; return (state.Conversation?.Id, state.Conversation?.CurrentBranchId, _coordinationIdentity?.Invoke()); }
+        get
+        {
+            var state = Snapshot;
+            var waiting = SteeringTarget?.Invoke();
+            return (state.Conversation?.Id, state.Conversation?.CurrentBranchId, _coordinationIdentity?.Invoke(),
+                waiting?.Id, waiting?.Progress.LiveOperation);
+        }
     }
-    public string Placeholder => "Ask anything";
+    internal Func<ChatSpaceMessage?>? SteeringTarget { get; set; }
+    internal Func<ChatSpaceMessage, ChatSpaceComposer, bool>? OfferSteering { get; set; }
+    public string Placeholder => SteeringTarget?.Invoke() is { } owner
+        ? $"Steer {owner.SpeakerLabel} with Alt+Enter" : "Ask anything";
+    public bool HasSteerAction => IsSending && SteeringTarget?.Invoke() is not null;
+    public bool CanSteer => HasSteerAction && !IsEditing && !IsSafetyLocked &&
+        Draft.Length <= 4096 && !string.IsNullOrWhiteSpace(Draft) && Chips.Count == 0;
+    public string SteerTooltip => SteeringTarget?.Invoke() is { } owner
+        ? $"Steer {owner.SpeakerLabel} after this interaction (Alt+Enter)" : "Steer the waiting assistant";
+    public ValueTask Steer()
+    {
+        if (!CanSteer || SteeringTarget?.Invoke() is not { } owner || OfferSteering?.Invoke(owner, Snapshot.Composer) != true)
+            _explain?.Invoke("This assistant is no longer waiting. Your draft was kept.");
+        return ValueTask.CompletedTask;
+    }
+    public ValueTask Submit(bool alternate)
+    {
+        if (alternate && CanSteer) return Steer();
+        if (!IsSending || ((IChatComposerSource)this).CanQueue) return Send();
+        _explain?.Invoke(SteerTooltip);
+        return ValueTask.CompletedTask;
+    }
     public bool IsSending => Snapshot.Composer.IsSending;
     public bool CanStop => _canStop?.Invoke() == true;
     public bool HasPendingMessage => !string.IsNullOrWhiteSpace(Draft) || Snapshot.Composer.Attachments.Count > 0;
@@ -85,7 +112,7 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource, IHostedOpti
 
     // The shared composer owns the refusal path. A missing model or unsaved
     // roster is a preflight refusal, not an admitted send of the current draft.
-    public bool CanSubmit => HasPendingMessage && (IsSending ? ((IChatComposerSource)this).CanQueue : CanSend);
+    public bool CanSubmit => HasPendingMessage && (IsSending ? CanSteer || ((IChatComposerSource)this).CanQueue : CanSend);
     public string? UnavailableSubmitReason =>
         _explain is not null && !Snapshot.IsLoading && !IsSafetyLocked && !IsSending &&
         !IsEditing && HasPendingMessage ? _deliveryRefusal?.Invoke() : null;

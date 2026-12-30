@@ -204,7 +204,8 @@ public sealed partial class ChatSessionService
         private readonly record struct ReplyKey(Guid InputId, Guid BranchId, Guid TeamId, long Revision,
             string Participant, string? TaskId, string Trigger);
         private sealed record Measurement(Guid Operation, int Round, ChatStageDuration[] Stages, double? Rate,
-            ChatAssistantUpdates? Updates, ChatContextUsage? Context);
+            ChatAssistantUpdates? Updates, ChatContextUsage? Context, ChatTurnOffer? Offer, string[]? Steering,
+            TimeSpan? Limit);
         private readonly ConcurrentDictionary<ReplyKey, Measurement?> _measurements = new();
         private string? _inputTrigger;
 
@@ -223,7 +224,7 @@ public sealed partial class ChatSessionService
         }
 
         internal void RecordProgress(CollaborativeRunRequest request, ChatExecutionTracker execution, ChatGenerationRate rate,
-            ChatAssistantUpdates? updates)
+            ChatAssistantUpdates? updates, ChatTurnOffer? offer, string[]? steering, TimeSpan? limit)
         {
             var snapshot = execution.Snapshot;
             if (snapshot.Stage != ChatExecutionStage.Completed || snapshot.OperationId == Guid.Empty ||
@@ -249,7 +250,7 @@ public sealed partial class ChatSessionService
             // Ambiguous observations and already consumed keys remain unusable
             // for this turn. Never guess a run from the participant or sequence.
             var measurement = new Measurement(snapshot.OperationId, request.Round,
-                ChatStageDuration.Capture(snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond, updates, rate.Context);
+                ChatStageDuration.Capture(snapshot, DateTimeOffset.UtcNow), rate.TokensPerSecond, updates, rate.Context, offer, steering, limit);
             _measurements.AddOrUpdate(key, measurement, static (_, _) => null);
         }
 
@@ -262,6 +263,12 @@ public sealed partial class ChatSessionService
                 return;
             metadata["teamExecutionOperationId"] = observation.Operation.ToString("D");
             metadata["teamExecutionRound"] = observation.Round;
+            if (observation.Limit is { } duration)
+                metadata["participantLimitMs"] = (long)duration.TotalMilliseconds;
+            if (key.TaskId is null && observation.Offer is { } available)
+                metadata["toolOffer"] = JsonSerializer.SerializeToNode(available.Receipt());
+            if (key.TaskId is null && observation.Steering is { Length: > 0 } instructions)
+                metadata["steeringInstructions"] = JsonSerializer.SerializeToNode(instructions);
             if (observation.Updates is { } updates && key.TaskId is null &&
                 updates.OperationId == observation.Operation && updates.UserMessageId == key.InputId &&
                 updates.ParticipantId == key.Participant && _replyIds.TryGetValue(key.Participant, out var replyId) &&

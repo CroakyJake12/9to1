@@ -135,6 +135,7 @@ public interface IChatComposerSource
     ValueTask SetPreferredSendMode(TaskFollowUpMode mode) => ValueTask.FromException(new NotSupportedException("No Space preference owner is bound."));
     bool HasFormatting => true;
     bool CanSteer => false;
+    string SteerTooltip => "Use this instruction at the next tool boundary";
     bool CanPause => false;
     bool IsPassPaused => false;
     bool CanEndPass => false;
@@ -263,7 +264,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         var queued = Item("queue", "composer.queue", _source.IsSending ? "Queue" : "Save for later", "queue",
             _source.IsSending ? "Queue for the next turn" : "Save this text as a follow-up without sending it");
         if (preferQueue) actions.Add(queued);
-        if (steer) actions.Add(Item("steer", "composer.steer", "Steer", "steer", "Use this instruction at the next tool boundary"));
+        if (steer) actions.Add(Item("steer", "composer.steer", "Steer", "steer", _source.SteerTooltip));
         if (queue && !preferQueue) actions.Add(queued);
         if (canStop && !stopFirst) actions.Add(Item("stop", "composer.stop", _source.StopAccessibleName, "stop", _source.StopTooltip));
         if (!_source.IsSafetyLocked && _source.CanEnterVoice)

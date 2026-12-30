@@ -9,6 +9,24 @@ public sealed partial class ChatSpacePage
 {
     private QuestionVisit? _teamQuestion;
 
+    private ChatSpaceMessage? WaitingParticipant()
+    {
+        if (!Dispatcher.UIThread.CheckAccess() || !HostedMutationAvailable() || _draftDirty ||
+            _mode == ChatConversationMode.SingleModel || _work.IsRetiring) return null;
+        var reply = CurrentTeamQuestion()?.Observation.Origin.AssistantMessageId ??
+            (CurrentTeamPermission()?.OwnerReceipt as TeamPermissionOwner)?.Card.AssistantMessageId;
+        if (reply is not { } id) return null;
+        var message = _controller.State.Conversation?.Messages.FirstOrDefault(row => row.Id == id);
+        return message is not null && _controller.CanSteerParticipant(message) ? message : null;
+    }
+
+    private bool SteerWaitingParticipant(ChatSpaceMessage message, ChatSpaceComposer draft)
+    {
+        if (!ReferenceEquals(message, WaitingParticipant()) || !_controller.TrySteerParticipant(message, draft)) return false;
+        _composerView.RefreshSurface();
+        return true;
+    }
+
     private sealed class QuestionVisit(ChatSpacePage page, ChatSpaceController.NavigationReceipt navigation,
         long generation, PersistedChatInputReceipt input, Guid operation, Guid reply,
         ChatPermissionCardCuiView.QuestionSceneObservation scene) : IOriginalChatQuestionNativeAdmission
@@ -71,6 +89,7 @@ public sealed partial class ChatSpacePage
             visit.Presentation = new(capability.Observation, visit, true);
             page._teamQuestion = visit;
             page._permissionCard.Refresh();
+            page._composerView.RefreshSurface();
             if (page._permissionCard.IsVisible && visit.IsCurrent(true)) return OriginalChatQuestionNativeDisposition.Current;
             page.WithdrawTeamQuestion(visit);
             return OriginalChatQuestionNativeDisposition.Unavailable;
@@ -90,7 +109,11 @@ public sealed partial class ChatSpacePage
         visit.Withdraw();
         if (!ReferenceEquals(visit, _teamQuestion)) return;
         _teamQuestion = null;
-        if (!_work.IsRetiring) _permissionCard.Refresh();
+        if (!_work.IsRetiring)
+        {
+            _permissionCard.Refresh();
+            _composerView.RefreshSurface();
+        }
     }
 
     private ChatQuestionPresentation? CurrentTeamQuestion() =>

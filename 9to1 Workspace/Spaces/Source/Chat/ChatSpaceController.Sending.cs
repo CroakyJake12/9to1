@@ -15,10 +15,14 @@ public sealed partial class ChatSpaceController
 
     private sealed record Submission(View View, ChatSpaceTurnRequest Request, ChatSpaceComposer Composer,
         ConversationDraftWriteOwner? DraftOwner, TeamSubmission? Team = null);
+    private sealed record PendingSteer(ChatTurnSteering Turn, Guid Receipt, long Revision, ChatSpaceComposer Draft);
+
     private sealed class TurnQueue
     {
         public Queue<Submission> Pending { get; } = new();
         public Dictionary<Guid, ChatSpaceMessage> Overlay { get; } = [];
+        public Dictionary<Guid, ChatTurnSteering> Participants { get; } = [];
+        public PendingSteer? Steering;
         public bool AcceptProgress;
         public CancellationTokenSource? ActiveCancellation;
         public bool HasActiveItem;
@@ -326,6 +330,44 @@ public sealed partial class ChatSpaceController
             .ConfigureAwait(false);
     }
 
+    // The active question/permission card supplies the exact reply. The UI
+    // cannot steer by participant name or broadcast a draft to the whole roster.
+    private bool WaitingParticipant(ChatSpaceMessage displayed, out TurnQueue queue, out ChatTurnSteering turn)
+    {
+        queue = null!;
+        turn = null!;
+        if (_state.IsSafetyLocked || _state.IsLoading || !_state.Composer.IsSending ||
+            _state.Conversation is not { } chat || !_turns.TryGetValue(chat.Id, out var active) ||
+            !active.AcceptProgress || active.StopRequested || active.Steering is not null ||
+            !active.Overlay.TryGetValue(displayed.Id, out var row) || !ReferenceEquals(displayed, row) ||
+            !row.IsStreaming || row.Progress.ActiveStage is not (ChatExecutionStage.WaitingForAnswer or ChatExecutionStage.WaitingForApproval) ||
+            !active.Participants.TryGetValue(row.Id, out var candidate) ||
+            candidate.Conversation != chat.Id || candidate.Branch != chat.CurrentBranchId ||
+            candidate.Reply != row.Id || candidate.Operation != row.Progress.LiveOperation ||
+            !candidate.CanAccept) return false;
+        queue = active;
+        turn = candidate;
+        return true;
+    }
+
+    public bool CanSteerParticipant(ChatSpaceMessage displayed)
+    {
+        lock (_gate) return WaitingParticipant(displayed, out _, out _);
+    }
+
+    public bool TrySteerParticipant(ChatSpaceMessage displayed, ChatSpaceComposer draft)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_state.Composer, draft) || draft.IsEditing || draft.Inline.Count != 0 ||
+                draft.Attachments.Count != 0 || draft.Tools.Count != 0 ||
+                !WaitingParticipant(displayed, out var queue, out var turn) ||
+                turn.Offer(draft.Draft) is not { } receipt) return false;
+            queue.Steering = new(turn, receipt, _composerVersion, draft);
+            return true;
+        }
+    }
+
     /// <summary>Requests cancellation of the active operation in the current conversation.</summary>
     public bool StopActiveResponse()
     {
@@ -600,6 +642,29 @@ public sealed partial class ChatSpaceController
         {
             if (!queue.AcceptProgress || state.Conversation is not { } conversation) return state;
             var overlay = queue.Overlay;
+            if (submission.Team is { } roster && value.Steering is { } participant &&
+                participant.Reply == value.MessageId && participant.Operation == value.ProgressOperation &&
+                participant.Conversation == conversation.Id && participant.Branch == conversation.CurrentBranchId &&
+                roster.Coordination.BranchId == participant.Branch &&
+                overlay.TryGetValue(participant.Input, out var inputRow) && inputRow.Role == MessageRole.User &&
+                overlay.TryGetValue(participant.Reply, out var replyRow) && replyRow.IsStreaming &&
+                replyRow.Progress.LiveOperation == participant.Operation)
+            {
+                if (value.Kind == ChatStreamEventKind.StageChanged)
+                    queue.Participants[participant.Reply] = participant;
+                if (value.Kind == ChatStreamEventKind.SteeringAccepted && queue.Steering is { } pendingSteer &&
+                    ReferenceEquals(pendingSteer.Turn, participant) && value.SteeringReceipt == pendingSteer.Receipt)
+                {
+                    queue.Steering = null;
+                    // The model, not the click, accepted this text. Never
+                    // consume a later edit, even an identical replacement.
+                    if (pendingSteer.Revision == _composerVersion && ReferenceEquals(state.Composer, pendingSteer.Draft))
+                    {
+                        _composerVersion++;
+                        state = state with { Composer = state.Composer with { Draft = string.Empty } };
+                    }
+                }
+            }
             if (value.Kind is ChatStreamEventKind.UserMessage or ChatStreamEventKind.AssistantCompleted && value.Message is { } message)
             {
                 if (message.ConversationId != conversation.Id) return state;

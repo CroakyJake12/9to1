@@ -91,6 +91,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             () => (_mode, _coordination?.Roster?.TeamId, _coordination?.Roster?.Revision, _draftDirty)));
         _bindings.BindDeliveryGate(DeliveryRefusal);
         _composerView = composerView;
+        if (composerView.Source is ChatSpaceComposerSource source)
+        {
+            source.SteeringTarget = WaitingParticipant;
+            source.OfferSteering = SteerWaitingParticipant;
+        }
         _composerView.BindFileDrop(files => DispatchAsync("chat.attach", new DroppedFiles(files)));
         _permissionCard = new(new ChatPermissionCardBindings(CurrentTeamPermission, ResolveTeamPermissionAsync),
             new ChatQuestionCardBindings(CurrentTeamQuestion, ResolveTeamQuestionAsync), theme: null);
@@ -320,9 +325,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     SyncModeAndRosterState(state);
                     _bindings.Refresh();
                     RefreshTranscript();
-                    _composerView.RefreshSurface();
                     RefreshCurrentNavigation();
                     RefreshTeamPermission();
+                    _composerView.RefreshSurface();
                 }).GetTask()).ConfigureAwait(false);
             }
             catch (InvalidOperationException)

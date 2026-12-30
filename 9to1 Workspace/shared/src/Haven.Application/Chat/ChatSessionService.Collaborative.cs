@@ -216,6 +216,9 @@ public sealed partial class ChatSessionService
         var replyId = visible ? team!.ReplyId(request.ParticipantId) : Guid.Empty;
         var system = new StringBuilder(participant.Instructions);
         ChatActionDeadline? participantDeadline = null;
+        ChatTurnOffer? offer = null;
+        ChatTurnSteering? steering = null;
+        TimeSpan? participantLimit = null;
         using var timeout = route is null ? null : CancellationTokenSource.CreateLinkedTokenSource(token);
         if (route is not null)
         {
@@ -225,6 +228,7 @@ public sealed partial class ChatSessionService
             var interval = route.Profile.TimeLimit ?? TimeSpan.FromMinutes(5);
             if (interval <= TimeSpan.Zero) throw new InvalidOperationException("This assistant has no remaining time.");
             var duration = interval < TimeSpan.FromMinutes(5) ? interval : TimeSpan.FromMinutes(5);
+            participantLimit = duration;
             participantDeadline = new(duration, leadDeadline);
             timeout!.CancelAfter(duration);
             token = timeout.Token;
@@ -255,7 +259,7 @@ public sealed partial class ChatSessionService
             if (team is null || execution is null || string.IsNullOrWhiteSpace(output)) return output;
             await team.ValidateAsync(token).ConfigureAwait(false);
             execution.Complete();
-            team.RecordProgress(request, execution, rate, updates);
+            team.RecordProgress(request, execution, rate, updates, offer, steering?.Received(), participantLimit);
             return output;
         }
         if (request.PrivateNotes.Count > 0)
@@ -298,9 +302,9 @@ public sealed partial class ChatSessionService
             offered = await ChatToolSelection.RestrictOfferAsync(offered, model, () =>
                 team.Sources.AwaitAsync(team.Sources.Invoke(() => modelPermissions!.GetOriginalPolicyAsync(token))))
                 .ConfigureAwait(false);
-            var priorities = ChatTurnOffer.Create(selection, plan, offered, toolContext.PluginBindings,
+            offer = ChatTurnOffer.Create(selection, plan, offered, toolContext.PluginBindings,
                 generationOptions?.InlineInput, team.Turn.AttachmentIds);
-            system.Append(priorities.Describe(offered));
+            system.Append(offer.Describe(offered));
             if (offered.Any(tool => tool.Name == DelegateTaskName))
                 system.Append("\nUse the assignment tool to request help from another roster member. Only a returned worker result is evidence of completed work.");
         }
@@ -384,9 +388,24 @@ public sealed partial class ChatSessionService
                 return dialogue.Receive(modelRequest, response, team is not null);
             }
 
+            // Ordinary steering belongs to this visible participant and this
+            // invocation only. Never attach it to a delegated worker, private
+            // context, later coordination round or a different model.
+            if (visible && request.Round == 1 && request.PrivateNotes.Count == 0 && team?.Receipt is { AttachmentIds.Count: 0 } input &&
+                input.Conversation.SpaceId == SpaceRegistry.ChatSpaceId && team.Turn.QuestionSurface is not null &&
+                team.Policy is { Snapshot.CapturedContext: null, Snapshot.Policy.Context.SourceOnly: false } &&
+                generationOptions is { OriginalPrivateContext: null, OriginalAttachmentInput: null,
+                    OriginalPersistentMemoryInput: null, RequireOriginalPrivateContext: false } &&
+                model.ProviderIdentity is { } steeringIdentity && updates is not null)
+            {
+                steering = new(conversation.Id, input.BranchId, input.Message.Id, replyId,
+                    participantOperationId, steeringIdentity, turnToken);
+                team.Turn.Progress?.Report(new ChatStreamEvent(ChatStreamEventKind.StageChanged, MessageId: replyId)
+                    { ProgressOperation = participantOperationId, DisplayProgress = progressClock, Steering = steering });
+            }
             var loop = new ToolLoop(callBudget, offeredTools, turns, budget, systemPrompt, replyId)
             {
-                Execution = execution, Approvals = remediations, Question = question, Updates = updates,
+                Execution = execution, Approvals = remediations, Question = question, Steering = steering, Updates = updates,
                 Compact = team is not null && generationOptions?.OriginalPrivateContext is null,
                 AllowParallel = team is not null, CardGate = team?.ApprovalGate, Generate = GenerateAsync,
                 ValidateUpdate = () => team!.ValidateAsync(turnToken),
