@@ -105,7 +105,18 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _bindTaskOutcome = (conversation, choice) => outcomes.Choose(actor, tabId, conversation, choice);
     }
     private ModelDescriptor? _selectedModel;
-    internal DesktopCloudModels? ProfileContexts { get; set; }
+    private DesktopCloudModels? _profileContexts;
+    internal DesktopCloudModels? ProfileContexts
+    {
+        get => _profileContexts;
+        set
+        {
+            if (ReferenceEquals(value, _profileContexts)) return;
+            _profileContexts = value;
+            // A restored page may be bound to its profile after branch load.
+            RefreshVisibleContextWindow();
+        }
+    }
     private (OriginalConversationTarget Target, ModelProviderIdentity Identity, int Limit)? _lastTurnContext;
     private bool _hasCommittedHomeRoute;
     private string? _committedHomeModelName;
@@ -1748,6 +1759,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _scene.MessageActionRequested += OnMessageActionRequested;
         _scene.MarkdownCodeActionRequested += OnMarkdownCodeActionRequested;
         _scene.ContextRemoveRequested += (_, entryId) => _ = RemoveContextEntryAsync(entryId);
+        _scene.ContextExpanded += (_, _) => RefreshVisibleContextWindow();
         _scene.AttachmentRemoveRequested += OnAttachmentRemoveRequested;
         Scene.InputSubmitted += OnInputSubmitted;
         Scene.PointerPressedOutside += OnOriginalPointerPressedOutside;
@@ -4086,9 +4098,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var conversationId = target.ConversationId;
         IReadOnlyList<ConversationContextEntry> entries = [];
         HashSet<Guid> covered = [];
-        int? observedWindow = null;
-        var selected = _selectedModel;
-        var selection = _modelSelectionRevision;
+        var load = ++_contextLoad;
+        _contextReadout = null;
         try
         {
             if (_scene.ComposerSource.ConversationActions is NativeConversationOptions options)
@@ -4112,23 +4123,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     .Concat(active.Select(compaction => compaction.Summary)).OrderBy(entry => entry.CreatedAt).ToArray();
             }
             covered = active.SelectMany(replacement => replacement.OriginalMessages).Select(row => row.Id).ToHashSet();
-            if (entries.Count > 0 && selected?.ProviderIdentity is not null && ProfileContexts is { } profiles &&
-                selection == _modelSelectionRevision && target == CaptureOriginalConversationTarget())
-            {
-                var generation = _preferences.GenerationOptions;
-                var savedLimit = await AwaitChatOriginalAsync(profiles.ContextLimitAsync(selected, generation.ContextLimit,
-                    RequireChatOriginal().Token));
-                observedWindow = ChatModelPreferences.ApplyEffort(selected, _effortOverride ?? _preferences.DefaultEffort, savedLimit);
-            }
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or System.Data.Common.DbException)
         {
             RetainHandledOriginalChatCause(exception);
-            if (target == CaptureOriginalConversationTarget())
+            if (load == _contextLoad && target == CaptureOriginalConversationTarget())
                 SetProjectionStatus("Context entries could not be loaded: " + exception.Message);
             return;
         }
-        if (target != CaptureOriginalConversationTarget() || _disposed) return;
+        if (load != _contextLoad || target != CaptureOriginalConversationTarget() || _disposed) return;
         PresentConversationHeader();
         _scene.SetConversationSummaries(entries);
         var mapped = entries.Select(entry => new ChatSceneContextEntry(
@@ -4137,8 +4140,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             entry.Title,
             TruncatePreview(entry.Content),
             entry.Kind != ContextEntryKind.CompactSummary)).ToArray();
-        _scene.SetContextEntries(BuildContextSummaryLine(entries, covered,
-            selection == _modelSelectionRevision ? observedWindow : null), mapped);
+        var readout = new ContextReadout(target, entries.Count,
+            entries.Sum(entry => (long)ChatContextUsage.EstimateTokens(entry.Content)), covered);
+        _contextReadout = entries.Count == 0 ? null : readout;
+        _scene.SetContextEntries(BuildContextSummaryLine(readout, null), mapped);
+        if (_contextReadout is not null) await AwaitChatOriginalAsync(RefreshContextWindowAsync(readout));
     }
 
     /// <summary>
@@ -4178,21 +4184,66 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     // Only validated replacements on this branch can displace a source.
     // Old flags alone do not prove that an applicable summary exists.
-    private string BuildContextSummaryLine(IReadOnlyList<ConversationContextEntry> entries, IReadOnlySet<Guid> covered,
-        int? observedWindow)
+    private sealed record ContextReadout(OriginalConversationTarget Target, int Count, long EntryTokens,
+        IReadOnlySet<Guid> Covered);
+    private ContextReadout? _contextReadout;
+    private long _contextLoad;
+    private long _readoutSelection = -1;
+    private long _readoutRevision;
+
+    private void RefreshVisibleContextWindow()
     {
-        var count = entries.Count;
+        if (_contextReadout is { } readout && !_disposed && !_originalWork.IsRetiring && !_scene.ContextDismissed &&
+            readout.Target == CaptureOriginalConversationTarget())
+            _ = RunChatNestedOriginalAsync(() => RefreshContextWindowAsync(readout));
+    }
+
+    // The branch can load before the catalogue. A later model publication
+    // refreshes only the budget, without re-opening a dismissed card or
+    // rebuilding the transcript. Never publish an earlier route's limit.
+    private async Task RefreshContextWindowAsync(ContextReadout readout)
+    {
+        var selected = _selectedModel;
+        var selection = _readoutSelection = _modelSelectionRevision;
+        var revision = ++_readoutRevision;
+        bool Current() => revision == _readoutRevision && !_disposed && ReferenceEquals(readout, _contextReadout) && !_scene.ContextDismissed &&
+            readout.Target == CaptureOriginalConversationTarget() && selection == _modelSelectionRevision &&
+            ReferenceEquals(selected, _selectedModel);
+        if (!Current()) return;
+        _scene.SetContextSummary(BuildContextSummaryLine(readout, null));
+        if (selected?.ProviderIdentity is null || ProfileContexts is not { } profiles) return;
+        try
+        {
+            var saved = await AwaitChatOriginalAsync(profiles.ContextLimitAsync(selected,
+                _preferences.GenerationOptions.ContextLimit, RequireChatOriginal().Token));
+            if (!Current() || !ReferenceEquals(profiles, ProfileContexts)) return;
+            var window = ChatModelPreferences.ApplyEffort(selected, _effortOverride ?? _preferences.DefaultEffort, saved);
+            _scene.SetContextSummary(BuildContextSummaryLine(readout, window));
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.Data.Common.DbException)
+        {
+            RetainHandledOriginalChatCause(exception);
+            if (Current()) _scene.SetContextSummary(BuildContextSummaryLine(readout, null));
+        }
+    }
+
+    private string BuildContextSummaryLine(ContextReadout readout, int? observedWindow)
+    {
+        var count = readout.Count;
         var caption = $"{count} context entr{(count == 1 ? "y" : "ies")}";
         if (_liveBudget is { } live && _streamingMessages.Contains(live.Reply) &&
             live.Clock.Usage is { } reading) return $"{caption} · {reading.Display}";
         long Cost(string? text) => ChatContextUsage.EstimateTokens(text);
-        var tokens = _messages.Where(row => !covered.Contains(row.Id) &&
+        var tokens = _messages.Where(row => !readout.Covered.Contains(row.Id) &&
                 row.Role is MessageRole.User or MessageRole.Assistant).Sum(row => 8 + Cost(row.Content)) +
-            entries.Sum(entry => Cost(entry.Content)) + _activeInstructions.Sum(item => Cost(item.Instructions)) +
+            readout.EntryTokens + _activeInstructions.Sum(item => Cost(item.Instructions)) +
             _attachedContext.Values.Sum(Cost);
-        var limit = observedWindow ?? Math.Max(1, _lastTurnContext is { } turn && turn.Target == CaptureOriginalConversationTarget() &&
-            turn.Identity == _selectedModel?.ProviderIdentity ? turn.Limit :
-            Math.Min(_preferences.GenerationOptions.ContextLimit, _selectedModel?.ReportedContextWindow ?? int.MaxValue));
+        if (observedWindow is null && ProfileContexts is null && _lastTurnContext is { } previous &&
+            previous.Target == readout.Target && previous.Identity == _selectedModel?.ProviderIdentity)
+            observedWindow = previous.Limit;
+        if (observedWindow is not > 0)
+            return $"{caption} · estimated {tokens:N0} tokens";
+        var limit = observedWindow.Value;
         var percent = (int)Math.Clamp(Math.Round(tokens * 100d / limit), 0, 100);
         return $"{caption} · estimated {tokens:N0} / {limit:N0} tokens ({percent}%)";
     }
@@ -4306,6 +4357,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // discovery result, regardless of the selected provider's location.
         _scene.SetManageLocalModelsVisible(_modelAvailability == ChatModelAvailability.Unavailable);
         DemandOriginalChatCurrent();
+        if (_readoutSelection != _modelSelectionRevision) RefreshVisibleContextWindow();
     }
 
     private Task SetStatusAsync(string status) => RunChatNestedOriginalAsync(() => SetStatusOriginalBodyAsync(status));

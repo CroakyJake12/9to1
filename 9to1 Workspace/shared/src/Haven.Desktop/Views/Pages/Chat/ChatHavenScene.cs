@@ -271,6 +271,7 @@ internal sealed partial class ChatHavenScene : IDisposable
     public event EventHandler? NewTaskRequested;
     public event EventHandler? TaskHistoryRequested;
     public event EventHandler? ContextDismissRequested;
+    internal event EventHandler? ContextExpanded;
     public event EventHandler<Guid>? ContextRemoveRequested;
     public event EventHandler<AddMenu.AddMenuAction>? AddActionSelected;
     public event EventHandler<AddMenuSelection>? CatalogItemSelected;
@@ -520,7 +521,11 @@ internal sealed partial class ChatHavenScene : IDisposable
         return row;
     }
 
-    private void OnContextToggleInvoked(object? sender, EventArgs e) => SetContextExpanded(!_isContextExpanded);
+    private void OnContextToggleInvoked(object? sender, EventArgs e)
+    {
+        SetContextExpanded(!_isContextExpanded);
+        if (_isContextExpanded) ContextExpanded?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnContextCloseInvoked(object? sender, EventArgs e)
     {
