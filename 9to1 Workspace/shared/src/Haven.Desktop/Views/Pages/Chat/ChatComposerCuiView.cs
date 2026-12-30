@@ -527,7 +527,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.forget-chat-grants" or "composer.forget-profile-grants" => CanManageGrants && _reviewGrants,
             "composer.set-approval-policy" => CanSetApproval,
             "composer.temporary" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true,
-            "composer.compact-context" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanCompactContext == true,
+            "composer.compact-context" => CanCompactNow,
             "composer.compaction-settings" => CanOpenCompactionSettings,
             "composer.cancel-options" => _settingsOpen && _savingOptionsGeneration != _optionsGeneration,
             "composer.save-options" => CanSaveOptions,
@@ -808,6 +808,9 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     private bool HasCompactionSettings => _openingBranchOptions?.Conversation.SpaceId == SpaceRegistry.ChatSpaceId &&
         HostedOptions?.OpenCompaction is not null;
     private bool CanOpenCompactionSettings => HasCompactionSettings && CanEditOptions && !PendingOptions;
+    private bool CanCompactNow => HasCurrentConversationOptions &&
+        (!HasCompactionSettings || _contextPreview?.Strategy is ChatCompactionStrategy.Cumulative or ChatCompactionStrategy.Summary) &&
+        _optionsConversationOwner?.Current?.CanCompactContext == true;
 
     private async ValueTask OpenCompactionSettingsAsync(CancellationToken token)
     {

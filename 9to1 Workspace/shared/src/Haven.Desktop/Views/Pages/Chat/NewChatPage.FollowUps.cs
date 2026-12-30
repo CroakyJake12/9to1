@@ -33,7 +33,8 @@ public sealed partial class NewChatPage
         }
     }
 
-    private bool CanTransferText() => !_queueBusy && !IsSafetyLocked && !_choosingFiles && !SavedOrganisationPending &&
+    private bool CanTransferText() => !_queueBusy && Volatile.Read(ref _contextCompactionInProgress) == 0 &&
+        !IsSafetyLocked && !_choosingFiles && !SavedOrganisationPending &&
         Volatile.Read(ref _temporarySaveInProgress) == 0 && Volatile.Read(ref _originalDraftDetachInFlight) == 0 &&
         !_pendingInstructionPreservesDraft && _dual is not { IsActive: true } && !SameSteeringDraft() &&
         _attachedImages.Count == 0 && _pendingAttachmentIds.Count == 0 && _attachedContext.Count == 0 &&

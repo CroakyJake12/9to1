@@ -265,7 +265,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         {
             _originalWork.DemandAdmission();
             if (_originalSend is { IsCompleted: false }) return _originalSend;
-            if (_queueBusy) return Task.CompletedTask;
+            if (_queueBusy || Volatile.Read(ref _contextCompactionInProgress) != 0) return Task.CompletedTask;
             if (SavedOrganisationPending)
                 return Task.FromException(new InvalidOperationException("Wait for the saved conversation action to finish before sending."));
             var conversation = _conversation;
@@ -366,6 +366,7 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
             void Attempt(Action action)
             { try { action(); } catch (Exception error) { failures.Add(error); } }
             Attempt(() => _sendCancellation?.Cancel());
+            Attempt(() => _manualCompaction?.Stop.Cancel());
             Attempt(() => _reading?.Cancel());
             Attempt(_sendProgressTimer.Stop);
             // Start the shared composer's child close now (withdraw its producers and detach its

@@ -4,8 +4,8 @@ using Haven.Core;
 
 namespace Haven.Application;
 
-/// <summary>Bounded evidence from the original working copy only. No system
-/// instructions, command bodies, private reasoning or callable permissions.</summary>
+/// <summary>Bounded evidence from the original working copy or the selected
+/// visible history. No private reasoning fields or callable permissions.</summary>
 internal sealed record ChatContextReview(string Candidate, string Goal, string[] RecentRequests,
     string[] ChangedFiles, string[] ToolReceipts, string[] AnsweredQuestions, string[] LogReferences)
 {

@@ -66,7 +66,7 @@ public sealed partial class NewChatPage
             _canonicalPermissionWaiting = null; // Actual newly bound continuation, never a permission grant.
             SetProjectionStatus("Original task continuation is active.");
         }
-        _scene.SetSending(_isSending || resumed is not null, CanUseSelectedModel);
+        _scene.SetSending(_isSending || IsCompactingHere || resumed is not null, CanUseSelectedModel);
     }
     /// <summary>Owns only same-lease invalidations and accepted optional UI projections.
     /// It never joins, cancels or replaces the business producer. The parent Resume original

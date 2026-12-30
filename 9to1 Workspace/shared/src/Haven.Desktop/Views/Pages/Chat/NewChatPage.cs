@@ -320,7 +320,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         _chatOptions is not null && _conversation.Id == _chatOptions.Conversation.Id && CurrentHostedOptions() is null
         ? ChatActionMode.JustChat
         : _chatActionModeOverride ?? ChatActionMode.AllowBasicActions;
-    public bool IsSending => _isSending || LiveNativeTaskResume() is not null;
+    public bool IsSending => _isSending || IsCompactingHere || LiveNativeTaskResume() is not null;
 
     /// <summary>Typed access to the current pending composer attachments owned by this page.</summary>
     public IReadOnlyList<MessageAttachment> PendingComposerAttachments => _persistedAttachments;
@@ -352,6 +352,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
 
     public bool TryStopResponse()
     {
+        if (_manualCompaction is { } compaction && compaction.Target == CaptureOriginalConversationTarget())
+        {
+            if (compaction.Stop.IsCancellationRequested) return false;
+            SetProjectionStatus("Stopping context compaction…");
+            compaction.Stop.Cancel();
+            return true;
+        }
         if (_conversation.Mode == HavenMode.Tasks && !IsFinishedTaskDiscussion)
         {
             if (!CanPauseNativeComposerTask()) return false;
@@ -4159,7 +4166,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     {
         DemandOriginalChatCurrent();
         RetireSettledApproval();
-        _scene.SetSending(_isSending, CanUseSelectedModel);
+        _scene.SetSending(_isSending || IsCompactingHere, CanUseSelectedModel);
         DemandOriginalChatCurrent();
         RefreshMessages();
         DemandOriginalChatCurrent();
@@ -4172,7 +4179,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void PublishOriginalModelGateVisual()
     {
         DemandOriginalChatCurrent();
-        _scene.SetSending(_isSending, CanUseSelectedModel);
+        _scene.SetSending(_isSending || IsCompactingHere, CanUseSelectedModel);
         // Home manages local and cloud models. Keep recovery tied to the actual
         // discovery result, regardless of the selected provider's location.
         _scene.SetManageLocalModelsVisible(_modelAvailability == ChatModelAvailability.Unavailable);

@@ -191,14 +191,19 @@ public sealed partial class ChatComposerBindings
             case "Composer.IsTemporary": value = _source.ConversationActions?.Current?.IsTemporary == true; return true;
             case "Composer.CanChangeTemporary": value = HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true; return true;
             case "Composer.TemporaryStatus": value = _source.ConversationActions?.Current?.TemporaryStatus ?? string.Empty; return true;
-            case "Composer.CanCompactContext": value = HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanCompactContext == true; return true;
+            case "Composer.CanCompactContext": value = CanCompactNow; return true;
             case "Composer.HasCompactionSettings": value = HasCompactionSettings; return true;
             case "Composer.CompactionLabel":
                 value = _contextPreview is { } policy ? $"Context compaction · {policy.Strategy} ↗" :
                     "Context compaction · Review settings ↗";
                 return true;
             case "Composer.CanOpenCompactionSettings": value = CanOpenCompactionSettings; return true;
-            case "Composer.CompactionStatus": value = _source.ConversationActions?.Current?.CompactionStatus ?? string.Empty; return true;
+            case "Composer.CompactionStatus":
+                value = HasCompactionSettings && _contextPreview?.Strategy == ChatCompactionStrategy.Disabled
+                    ? "Compaction is disabled for this conversation. Choose another strategy in Settings to compact older messages."
+                    : HasCompactionSettings && _contextPreview is null ? "Review this conversation’s context settings first."
+                    : _source.ConversationActions?.Current?.CompactionStatus ?? string.Empty;
+                return true;
             case "Composer.StorageStatus": value = _source.ConversationActions?.Current?.StorageStatus ?? string.Empty; return true;
             default: return false;
         }
@@ -263,7 +268,7 @@ public sealed partial class ChatComposerBindings
     {
         var owner = _optionsConversationOwner;
         if (!HasCurrentConversationOptions || owner?.Current is not { } state ||
-            (compact ? !state.CanCompactContext : !state.CanChangeTemporary))
+            (compact ? !CanCompactNow : !state.CanChangeTemporary))
             throw new InvalidOperationException("This conversation action is no longer available. The draft was retained.");
 
         var generation = _optionsGeneration;

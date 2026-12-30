@@ -1,4 +1,4 @@
-using System.Text;
+using Avalonia.Threading;
 using Haven.Application;
 using Haven.Core;
 
@@ -6,16 +6,21 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 public sealed partial class NewChatPage
 {
-    private const int CompactionSourceCharacterLimit = 180_000;
+    private sealed record ContextOperation(OriginalConversationTarget Target, CancellationTokenSource Stop);
+    private ContextOperation? _manualCompaction;
+    private bool IsCompactingHere => _manualCompaction is { } current && current.Target == CaptureOriginalConversationTarget();
     private int _contextCompactionInProgress;
     private readonly Dictionary<Guid, List<ConversationCompaction>> _temporaryCompactions = [];
 
     private async Task CompactContextOriginalBodyAsync()
     {
-        if (Interlocked.CompareExchange(ref _contextCompactionInProgress, 1, 0) != 0) return;
+        var work = RequireChatOriginal();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(work.Token);
+        if (_queueBusy || IsSending || HasAdmittedOriginalSend() ||
+            Interlocked.CompareExchange(ref _contextCompactionInProgress, 1, 0) != 0) return;
+        var operation = _manualCompaction = new ContextOperation(CaptureOriginalConversationTarget(), cancellation);
         try
         {
-            if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.compact-context"))) return;
             if (!CanUseSelectedModel)
             {
                 SetModelGateStatus("Choose an available model before compacting context.");
@@ -23,7 +28,18 @@ public sealed partial class NewChatPage
             }
             var original = _conversation;
             var originalModel = _selectedModel!;
-            var originalOptions = _preferences.GenerationOptions with { Temperature = 0.2 };
+            var revision = _modelSelectionRevision;
+            var originalOptions = _preferences.GenerationOptions with { ExpectedModelProfile = ProfileContexts?.ProfileId };
+            var effort = _effortOverride ?? _preferences.DefaultEffort;
+            var branch = CurrentHostedOptions();
+            var history = _messages.ToArray();
+            bool Current() => work.IsPublicationCurrent && ReferenceEquals(operation, _manualCompaction) &&
+                IsCompactingHere && !cancellation.IsCancellationRequested && !_safetyLocked &&
+                revision == _modelSelectionRevision && _selectedModel?.ProviderIdentity == originalModel.ProviderIdentity &&
+                _conversation == original && ReferenceEquals(branch, CurrentHostedOptions()) &&
+                _messages.SequenceEqual(history);
+            Task<bool> CurrentOnUiAsync() => Dispatcher.UIThread.InvokeAsync(Current).GetTask();
+            if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.compact-context")) || !Current()) return;
             var store = _conversations as IConversationCompactionRepository;
             var contextSource = _conversations as IConversationPromptContextRepository;
             if (!original.IsTemporary && (store is null || contextSource is null))
@@ -31,54 +47,41 @@ public sealed partial class NewChatPage
                 SetProjectionStatus("This conversation store cannot retain a summary and its source history together. No context was changed.");
                 return;
             }
-            var originalContext = original.IsTemporary ? null
-                : await AwaitChatOriginalAsync(contextSource!.GetPromptContextAsync(original.Id, RequireChatOriginal().Token));
-            var includedHistory = originalContext?.Messages ?? _messages;
-            var candidates = includedHistory.Where(message => !message.IsCompacted &&
-                message.Role is MessageRole.User or MessageRole.Assistant).SkipLast(6).ToArray();
-            if (candidates.Length < 4)
+            var context = original.IsTemporary
+                ? new TemporaryConversationContext(original, history, CurrentTemporaryCompactions()).ForConversation(original)
+                : await AwaitChatOriginalAsync(contextSource!.GetPromptContextAsync(original.Id, work.Token));
+            if (!Current() || branch is not null && context.BranchId != branch.Branch.Id) return;
+            if (context.Messages.Count(message => message.Role is MessageRole.User or MessageRole.Assistant) < 10)
             {
                 SetProjectionStatus("There is not enough older context to compact yet.");
                 return;
             }
 
-            // Retain complete source messages. The previous suffix truncation excluded messages
-            // from the model input and still marked them compacted afterwards.
-            var transcript = new StringBuilder();
-            var selected = new List<ChatMessage>();
-            foreach (var message in candidates)
+            SetProjectionStatus("Compacting older context…");
+            _scene.SetSending(true, CanUseSelectedModel);
+            var prepared = await AwaitChatOriginalAsync(_sessions.PrepareManualCompactionAsync(original,
+                context, originalModel, effort, originalOptions, work.RunAcceptedSourceCallback, CurrentOnUiAsync,
+                cancellation.Token));
+            if (!work.IsPublicationCurrent) return;
+            if (prepared.Replacement is not { } replacement)
             {
-                var text = $"{message.Role}: {message.Content}";
-                var separator = selected.Count == 0 ? 0 : 2;
-                if (text.Length > CompactionSourceCharacterLimit - transcript.Length - separator) break;
-                if (separator != 0) transcript.Append("\n\n");
-                transcript.Append(text); selected.Add(message);
+                SetProjectionStatus(prepared.Notice ?? "The original history was retained.");
+                return;
             }
-            if (selected.Count < 4)
+            var selected = replacement.OriginalMessages;
+            if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.compact-context"))) return;
+            if (!Current() || selected.Any(message =>
+                    history.SingleOrDefault(current => current.Id == message.Id) is not { } current ||
+                    (current with { IsCompacted = false }) != message))
             {
-                SetProjectionStatus("The older messages exceed this compaction window. No messages were excluded from context.");
+                if (work.IsPublicationCurrent) SetProjectionStatus("The original history was retained.");
                 return;
             }
 
-            SetProjectionStatus("Compacting older context…");
-            var summary = await AwaitChatOriginalAsync(_ollama.CompleteAsync(
-                new OllamaChatRequest(originalModel.Name,
-                    [new OllamaMessage("user", "Summarise this conversation context for a future assistant. Preserve requirements, decisions, named files, unresolved questions, errors, and verified evidence. Do not invent facts.\n\n" + transcript)],
-                    EffortLevel.Medium, Options: originalOptions),
-                RequireChatOriginal().Token));
-            if (string.IsNullOrWhiteSpace(summary))
-                throw new InvalidOperationException("The model returned no summary. The full source context was retained.");
-            if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.compact-context"))) return;
-            if (_conversation.Id != original.Id || _conversation.IsTemporary != original.IsTemporary ||
-                selected.Any(message => _messages.SingleOrDefault(current => current.Id == message.Id) is not { } current ||
-                    (current with { IsCompacted = false }) != message))
-                throw new InvalidOperationException("The original compaction context changed. No messages were excluded.");
-
-            var now = DateTimeOffset.UtcNow;
-            var replacement = new ConversationCompaction(
-                new(Guid.NewGuid(), original.Id, ContextEntryKind.CompactSummary, "Manual compact summary", summary,
-                    $"Retains {selected.Count} original messages; created {now:O}.", now), selected).Snapshot(original.Id);
-            if (originalContext is not null) replacement = originalContext.BindCompaction(replacement.Summary, selected);
+            // Stop covers model work. Once storage has been admitted, observe
+            // its real receipt even if another view replaces this page.
+            _manualCompaction = null;
+            var now = replacement.Summary.CreatedAt;
             if (original.IsTemporary)
             {
                 // This is the session-only replacement owner. No durable write happens until
@@ -97,6 +100,7 @@ public sealed partial class NewChatPage
                 now = receipt.CompactedAt;
             }
 
+            if (!work.IsPublicationCurrent || _conversation != original || !_messages.SequenceEqual(history)) return;
             // Only the actual replacement owner's acknowledgement permits changing inclusion.
             var ids = selected.Select(message => message.Id).ToHashSet();
             for (var index = 0; index < _messages.Count; index++)
@@ -109,15 +113,22 @@ public sealed partial class NewChatPage
                 : $"Compacted {selected.Count} older messages into a saved summary. Full history is retained.");
             await AwaitChatOriginalAsync(RefreshContextEntriesAsync());
         }
-        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or IOException or System.Data.Common.DbException)
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or IOException or
+            System.Data.Common.DbException or AggregateException or UnauthorizedAccessException)
         {
             RetainHandledOriginalChatCause(exception);
             // The actual source failure stays with the admitted original even if
             // close or a branch replacement has already withdrawn its UI target.
             _originalWork.Executing?.RunAcceptedPublicationCallback(() =>
-                SetProjectionStatus("Context compaction failed: " + exception.Message));
+                SetProjectionStatus("Could not confirm compaction. Reopen the conversation to review its saved history."));
         }
-        finally { Volatile.Write(ref _contextCompactionInProgress, 0); }
+        finally
+        {
+            if (ReferenceEquals(_manualCompaction, operation)) _manualCompaction = null;
+            Volatile.Write(ref _contextCompactionInProgress, 0);
+            if (work.IsPublicationCurrent)
+                work.RunAcceptedPublicationCallback(() => _scene.SetSending(_isSending, CanUseSelectedModel));
+        }
     }
 
     private IReadOnlyList<ConversationCompaction> CurrentTemporaryCompactions() =>
