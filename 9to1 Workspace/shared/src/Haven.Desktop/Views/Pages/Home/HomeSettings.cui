@@ -38,22 +38,22 @@
     <Page AccessibleName="Home Settings">
       <Container Type="Grid" ColumnSizes="{Binding SettingsColumns}" RowSizes="{Binding SettingsRows}" Background="{Resource CuiWorkspaceMaterial}">
         <Container id="home-settings-nav" Type="Grid" RowSizes="Auto 1fr Auto" Role="navigation" AccessibleName="Settings categories"
-                   MaxHeight="{Binding SettingsNavHeight}" Margin="14 14 0 14" CornerRadius="20" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
-                   Padding="{Binding SettingsNavPadding, fallback=13 10}" CellGap="{Binding SettingsNavGap, fallback=10}" Background="{Resource CuiPanelBrush}">
+                   MaxHeight="{Binding SettingsNavHeight}" Margin="10 10 0 10" CornerRadius="18" BorderWidth="0"
+                   Padding="{Binding SettingsNavPadding, fallback=12 10}" CellGap="{Binding SettingsNavGap, fallback=10}" Background="{Resource CuiPanelBrush}">
           <Container id="home-settings-nav-header" Type="Grid" ColumnSizes="{Binding SettingsNavHeaderColumns, fallback=1fr}"
                      RowSizes="{Binding SettingsNavHeaderRows, fallback=Auto Auto}" CellGap="{Binding SettingsNavGap, fallback=10}">
-            <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10" Padding="10 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
-              <Image Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
-              <Text id="home-settings-nav-title" Column="1" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center"
+            <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto Auto 1fr Auto" CellGap="8" Padding="4 0 8 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
+              <Button id="home-settings-back" Column="0" Action="SettingsBack" AccessibleName="Back to Home" Tooltip="Back to Home"
+                      Width="32" Height="32" MinWidth="32" MinHeight="32" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="6" VerticalAlignment="Center">
+                <Image id="home-settings-back-icon" Source="icon:chevron-left" Width="16" Height="16" />
+              </Button>
+              <Image Column="1" Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
+              <Text id="home-settings-nav-title" Column="2" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center"
                     IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
-              <Container id="home-settings-narrow-actions" Column="2" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+              <Container id="home-settings-narrow-actions" Column="3" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
                 <Button id="home-settings-narrow-navigation" Action="SettingsNarrowNavigation" Content="Navigation"
                         IsVisible="{Binding SettingsNarrowLayout, fallback=false}" AccessibleName="Open settings navigation"
                         MinHeight="36" Padding="12 6" />
-                <Button id="home-settings-back" Action="SettingsBack" AccessibleName="Back to Home" Tooltip="Back to Home"
-                        Width="36" Height="36" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="8">
-                  <Image Source="icon:chevron-left" Width="18" Height="18" />
-                </Button>
               </Container>
             </Container>
             <Container id="home-settings-nav-search-row" Type="Grid" CompoundFocus="True" Class="cui-tint-focus" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"

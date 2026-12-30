@@ -414,7 +414,9 @@ public static class CuiSurfacePaletteCatalog
             Muted2 = Color.Parse(dark ? "#A2A2A2" : "#646464"),
             Panel = panel, Panel2 = panel2, Panel3 = background,
             PanelHover = Surface(dark ? deep ? "#303030" : "#3A3A3A" : "#E2E4EC", .026),
-            Line = Color.Parse(dark ? deep ? "#292929" : "#373737" : "#D6DAE2"),
+            Line = dark
+                ? Color.FromArgb(deep ? (byte)0x55 : (byte)0x66, 0x80, 0x84, 0x90)
+                : Color.FromArgb(0x66, 0x94, 0x9C, 0xAA),
             LineStrong = Color.Parse(dark ? "#626262" : "#9CA2AE"),
             Button = panel2, ButtonHover = Surface(dark ? "#3B3B3B" : "#E2E2E1", .024),
             ButtonPressed = Surface(dark ? "#424242" : "#DCDCD9", .04),
