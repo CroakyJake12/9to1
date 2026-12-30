@@ -22,10 +22,22 @@ public sealed partial class ConversationProductionRepository
             if (admitted.Mode != HavenMode.Chat || admitted.Kind != ConversationKind.Chat ||
                 admitted.SpaceId != SpaceRegistry.ChatSpaceId || admitted.IsTemporary || admitted.IsArchived)
                 throw new InvalidOperationException("Pending Chat messages require a saved Chat branch.");
-            _ = ChatDraftQueueChange.Read(desired.QueuedMessagesJson);
         }
         var ids = desired.AttachmentIds.ToArray();
         var remove = request.RemovePendingAttachmentIds.ToArray();
+        var queued = changingQueue || ids.Length != 0 || remove.Length != 0
+            ? ChatDraftQueueChange.PendingFiles(desired.QueuedMessagesJson) : [];
+        // A queue change only moves existing branch-owned IDs between
+        // slots or explicitly detaches them. It cannot introduce a file.
+        if (changingQueue)
+        {
+            var saved = ConversationDraftWriteValue.From(expected);
+            if (!saved.AttachmentIds.Concat(ChatDraftQueueChange.PendingFiles(saved.QueuedMessagesJson)).Order()
+                .SequenceEqual(ids.Concat(queued).Concat(remove).Order()))
+                throw new ConversationDraftConflictException();
+        }
+        if (queued.Intersect(ids.Concat(remove)).Any())
+            throw new InvalidOperationException("A queued file cannot also belong to the current draft.");
         if (admitted.Id == Guid.Empty || admitted.IsTemporary || admitted.IsArchived ||
             branchId == Guid.Empty || expected is not null &&
             (expected.ConversationId != admitted.Id || expected.BranchId != branchId) ||
@@ -67,7 +79,7 @@ public sealed partial class ConversationProductionRepository
         // unbound) can enter the draft or be removed. An accepted input claiming a
         // source before this transaction wins, without deleting/retargeting it.
         var attachments = await ReadConversationAttachmentsAsync(connection, transaction, actual.Id, null, cancellationToken).ConfigureAwait(false);
-        if (ids.Concat(remove).Any(id => !attachments.Any(item => item.Id == id && item.ConversationId == actual.Id &&
+        if (ids.Concat(queued).Concat(remove).Any(id => !attachments.Any(item => item.Id == id && item.ConversationId == actual.Id &&
                 item.MessageId is null && (item.BranchId is null || item.BranchId == branchId))))
             throw new InvalidOperationException("A pending attachment changed or is not owned by the original draft branch.");
         // An unchanged current draft is acknowledged only if its pending sources
@@ -99,12 +111,13 @@ public sealed partial class ConversationProductionRepository
             // draft; detach from this draft but keep that other owner's source.
             await using var references = connection.CreateCommand();
             references.Transaction = transaction;
-            references.CommandText = "SELECT attachment_ids_json FROM conversation_drafts WHERE conversation_id=$conversationId;";
+            references.CommandText = "SELECT attachment_ids_json,queued_messages_json FROM conversation_drafts WHERE conversation_id=$conversationId;";
             references.Parameters.AddWithValue("$conversationId", actual.Id.ToString());
             var inUse = false;
             await using (var rows = await references.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
                 while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false))
-                    if ((JsonSerializer.Deserialize<Guid[]>(rows.GetString(0)) ?? []).Contains(id)) inUse = true;
+                    if ((JsonSerializer.Deserialize<Guid[]>(rows.GetString(0)) ?? []).Contains(id) ||
+                        !rows.IsDBNull(1) && ChatDraftQueueChange.PendingFiles(rows.GetString(1)).Contains(id)) inUse = true;
             if (inUse) continue;
             await using var deletion = connection.CreateCommand();
             deletion.Transaction = transaction;

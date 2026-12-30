@@ -172,12 +172,16 @@ internal sealed partial class CuiComposerInputPort
 
     // Plain formatting, emoji, @ consumption and restoration use the same
     // mounted box. They never accidentally delete an item or send its marker.
+    internal bool WritingPlain { get; private set; }
     private void WritePlain(TextBox box, string plain)
     {
         if (PlainText(box) == plain) return;
         if (_document is { } old) RebasePlain(old.Plain, plain);
         CuiFormattedTextInput.SetInline(box, _document);
-        box.Text = _document?.Display ?? plain;
+        var writing = WritingPlain;
+        WritingPlain = true;
+        try { box.Text = _document?.Display ?? plain; }
+        finally { WritingPlain = writing; }
     }
 
     private void RebasePlain(string before, string after)

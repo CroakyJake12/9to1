@@ -2,7 +2,7 @@ using Haven.Application;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
-/// <summary>Conversation-owned pending text. Only the originating Chat can
+/// <summary>Conversation-owned pending messages. Only the originating Chat can
 /// commit a move, removal or enqueue. Task follow-ups have their own owner.</summary>
 internal interface IChatQueueActions
 {
@@ -60,10 +60,13 @@ public sealed partial class ChatComposerBindings
         var preview = item.Text.AsSpan().Trim();
         var snippet = preview.Length <= 96 ? preview.ToString() :
             preview[..(char.IsHighSurrogate(preview[95]) ? 95 : 96)].ToString() + "…";
+        var count = item.CatalogueReferencesJson is { } raw
+            ? ChatDraftCatalogue.Read(raw)?.Inline?.Length ?? item.Files.Count : item.Files.Count;
+        var details = count switch { 0 => "", 1 => "1 item · ", _ => $"{count} items · " };
         value = path switch
         {
             "Id" => item.Id.ToString("N"),
-            "Label" => $"{index + 1}. {snippet.ReplaceLineEndings(" ")}",
+            "Label" => $"{index + 1}. {details}{snippet.ReplaceLineEndings(" ")}",
             "Text" => item.Text,
             "Expanded" => item.Id == _expandedFollowUp,
             "Indicator" => item.Id == _expandedFollowUp ? "▴" : "▾",

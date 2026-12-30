@@ -519,7 +519,7 @@ public sealed partial class NewChatPage
                 edit.Target == CaptureOriginalConversationTarget() && pending.Target.Id == owner.Id &&
                 edit.Revision == revision && edit.Text == composerText &&
                 _originalDraftBranches.GetValueOrDefault(owner.Id) == pending.ResolvedBranchId &&
-                pending.AttachmentIds.SequenceEqual(_pendingAttachmentIds.Order()))
+                edit.BeforeFiles.SequenceEqual(_pendingAttachmentIds.Order()))
                 return new(pending, composerText, revision, settlement);
             var mutation = CaptureOriginalDraftMutation(owner, composerText, _pendingAttachmentIds);
             return new(mutation, composerText, revision);

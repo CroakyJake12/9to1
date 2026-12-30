@@ -7,14 +7,14 @@ namespace Haven.Desktop.Views.Pages.Chat;
 
 public sealed partial class NewChatPage
 {
-    // Storage always owns the pending text. A dispatch receipt has a much
-    // narrower lifetime: one page, one exact Send, one selected branch and model.
+    // Storage owns pending messages and their inline references. The decision to
+    // continue belongs to one page, one Send, one selected branch and model.
     private sealed record QueueFlight(Task Send, OriginalConversationTarget Target, ConversationDraftWriteOwner Owner,
         ModelProviderIdentity Model, long Selection, ChatActionMode Mode, ConversationApprovalSnapshot Approval,
-        string? Catalogue, string Payload);
+        string Payload);
 
     private sealed record QueueTransfer(ChatDraftQueueChange Change, OriginalConversationTarget Target,
-        long Revision, string Text);
+        long Revision, string Text, Guid[] BeforeFiles, bool MovesDraft, MessageAttachment[] RestoredFiles);
 
     private bool _queueBusy;
     private QueueFlight? _queueFlight;
@@ -33,13 +33,20 @@ public sealed partial class NewChatPage
         }
     }
 
-    private bool CanTransferText() => !_queueBusy && Volatile.Read(ref _contextCompactionInProgress) == 0 &&
+    private bool CanTransferDraft() => !_queueBusy && Volatile.Read(ref _contextCompactionInProgress) == 0 &&
         !IsSafetyLocked && !_choosingFiles && !SavedOrganisationPending &&
         Volatile.Read(ref _temporarySaveInProgress) == 0 && Volatile.Read(ref _originalDraftDetachInFlight) == 0 &&
         !_pendingInstructionPreservesDraft && _dual is not { IsActive: true } && !SameSteeringDraft() &&
-        _attachedImages.Count == 0 && _pendingAttachmentIds.Count == 0 && _attachedContext.Count == 0 &&
-        _appReferences.Count == 0 && !_taskAttachments.Files.Any() &&
-        _taskAttachments.Snapshot().ExplicitAppIds.Count == 0 && (_isSending || !HasAdmittedOriginalSend());
+        _appReferences.Count == 0 && WorkContext is null && !_restoreCatalogueWhenReady &&
+        _attachedContext.Keys.All(key => key == "persisted-attachments") &&
+        (_attachedImages.Count == 0 || _pendingAttachmentIds.Count != 0) &&
+        _pendingAttachmentIds.SetEquals(_persistedAttachments.Select(file => file.Id)) &&
+        _taskAttachments.Files.All(path => _attachmentSourcePaths.ContainsValue(path)) &&
+        (_isSending || !HasAdmittedOriginalSend());
+
+    private bool EmptyFollowUpTarget() => string.IsNullOrEmpty(_composerInput.Text) &&
+        _pendingAttachmentIds.Count == 0 && _composerInput.InlineItems.Count == 0 &&
+        _draftCatalogue is null && _activeAgent is null && _activeInstructions.Count == 0 && _taskAttachments.IsEmpty;
 
     private sealed class OrdinaryFollowUps(NewChatPage page) : IChatQueueActions
     {
@@ -69,9 +76,9 @@ public sealed partial class NewChatPage
 
         public bool Busy => page._queueBusy;
         public bool Invalid { get { _ = Entries; return _invalid; } }
-        public bool CanQueue => page.FollowUpOwner() is not null && page.CanTransferText() &&
+        public bool CanQueue => page.FollowUpOwner() is not null && page.CanTransferDraft() &&
             !string.IsNullOrWhiteSpace(page._composerInput.Text) && Entries.Count < ChatDraftQueueChange.Capacity && !_invalid;
-        public bool CanRecover => page.CanTransferText() && string.IsNullOrEmpty(page._composerInput.Text) && !page._isSending;
+        public bool CanRecover => page.CanTransferDraft() && page.EmptyFollowUpTarget() && !page._isSending;
         public bool WillContinue => page._queueFlight is { } flight && page.CurrentQueueFlight(flight);
         public ValueTask Queue() => ChangeCore("composer.queue", null);
         public ValueTask Change(string command, ChatQueuedText entry) => ChangeCore(command, entry);
@@ -85,20 +92,23 @@ public sealed partial class NewChatPage
         _modelSelectionRevision == flight.Selection && EffectiveChatActionMode == flight.Mode &&
         _scene.ComposerSource.ConversationActions?.Current?.ApprovalPolicy == flight.Approval &&
         (!checkPayload || flight.Payload == flight.Owner.QueuedMessagesJson) &&
-        DescribeDraftCatalogue() == flight.Catalogue && _pendingInstruction is null && WorkContext is null &&
+        _pendingInstruction is null && WorkContext is null &&
         !_safetyLocked && _dual is not { IsActive: true };
 
     private QueueFlight? ArmQueue(ConversationDraftWriteOwner writer, string? before, string after)
     {
         // An idle or restored item always needs the user's review. Adding a new
         // item cannot implicitly authorise dispatch of an earlier parked one.
-        if (!_isSending || _originalSend is not { IsCompleted: false } send ||
+        // Never implicitly resume file or specialist context under another turn.
+        if (_pendingAttachmentIds.Count != 0 || _activeAgent is not null || _activeInstructions.Count != 0 ||
+            _taskAttachments.Snapshot().ExplicitAppIds.Count != 0 ||
+            !_isSending || _originalSend is not { IsCompleted: false } send ||
             _sendCancellation is not { IsCancellationRequested: false } || !CanUseSelectedModel ||
             _selectedModel?.ProviderIdentity is not { } model ||
             _scene.ComposerSource.ConversationActions?.Current?.ApprovalPolicy is not { SessionOnly: false } approval ||
             before is not null && (_queueFlight is not { } prior || !CurrentQueueFlight(prior))) return null;
         return new(send, CaptureOriginalConversationTarget(), writer, model, _modelSelectionRevision, EffectiveChatActionMode,
-            approval, DescribeDraftCatalogue(), after);
+            approval, after);
     }
 
     private async Task EditFollowUpsAsync(OrdinaryFollowUps queue, string command, ChatQueuedText? item,
@@ -126,13 +136,35 @@ public sealed partial class NewChatPage
         var items = queue.Entries.ToList();
         var text = _composerInput.Text ?? "";
         var replacement = text;
+        var revision = Volatile.Read(ref _originalComposerRevision);
+        var beforeFiles = _pendingAttachmentIds.Order().ToArray();
+        var files = beforeFiles;
+        var catalogue = _draftCatalogueOwner == _conversation.Id ? _draftCatalogue : null;
+        MessageAttachment[] sources = [];
+        Guid[] remove = [];
         var placing = command == "composer.queue";
         var restoring = command == "composer.followup-edit";
         if (placing)
         {
             if (!queue.CanQueue) return;
-            items.Add(new(Guid.NewGuid(), text));
+            // Only a complete live draft may transfer. Missing or disabled
+            // references stay reviewable in their original saved draft.
+            var current = DescribeDraftCatalogue();
+            if (catalogue is not null && current != catalogue &&
+                (ChatDraftCatalogue.Read(catalogue) is not { } saved ||
+                    saved.Encode(text, files, _composerInput.InlineItems.Select(chip => chip.Position)) != current))
+            {
+                SetProjectionStatus("Review the saved attachments before queueing this draft.");
+                return;
+            }
+            items.Add(new(Guid.NewGuid(), text)
+            {
+                CatalogueReferencesJson = current,
+                AttachmentIds = beforeFiles.Length == 0 ? null : beforeFiles
+            });
             replacement = "";
+            files = [];
+            catalogue = null;
         }
         else
         {
@@ -141,10 +173,30 @@ public sealed partial class NewChatPage
             switch (command)
             {
                 case "composer.followup-edit" when queue.CanRecover:
-                    replacement = items[index].Text;
+                    var selected = items[index];
+                    replacement = selected.Text;
+                    catalogue = selected.CatalogueReferencesJson;
+                    files = selected.Files.ToArray();
+                    if (files.Length > 0)
+                    {
+                        if (automatic is not null || _conversationProduction is null || _messageAttachments is null) return;
+                        var available = await original.AwaitAsync(_conversationProduction.GetAttachmentsAsync(
+                            _conversation.Id, null, original.Token));
+                        if (!original.IsPublicationCurrent || !ReferenceEquals(writer, FollowUpOwner()) ||
+                            target != CaptureOriginalConversationTarget() || !queue.CanRecover || before != queue.Payload ||
+                            revision != Volatile.Read(ref _originalComposerRevision)) return;
+                        sources = available.Where(file => files.Contains(file.Id) && file.MessageId is null &&
+                            file.ConversationId == _conversation.Id && (file.BranchId is null || file.BranchId == writer.BranchId)).ToArray();
+                        if (sources.Length != files.Length)
+                        {
+                            SetProjectionStatus("A queued file is unavailable. The follow-up is still saved.");
+                            return;
+                        }
+                    }
                     items.RemoveAt(index);
                     break;
                 case "composer.followup-remove":
+                    remove = items[index].Files.ToArray();
                     items.RemoveAt(index);
                     break;
                 case "composer.followup-earlier" when index > 0:
@@ -158,8 +210,13 @@ public sealed partial class NewChatPage
         }
         var after = ChatDraftQueueChange.Encode(items);
         var planned = placing ? ArmQueue(writer, before, after!) : null;
-        var transfer = new QueueTransfer(new(before, after), target, Volatile.Read(ref _originalComposerRevision), text);
-        var mutation = CaptureOriginalDraftMutation(_conversation, replacement, _pendingAttachmentIds) with { QueueEdit = transfer };
+        var transfer = new QueueTransfer(new(before, after), target, revision, text, beforeFiles, placing || restoring, sources);
+        var mutation = CaptureOriginalDraftMutation(_conversation, replacement, files) with
+        {
+            QueueEdit = transfer,
+            CatalogueReferences = catalogue,
+            RemovePendingAttachmentIds = remove
+        };
         if (!ReferenceEquals(writer, mutation.WriteOwner) || mutation.BranchId != writer.BranchId) return;
         _queueBusy = true;
         _queueFlight = null;
@@ -187,7 +244,7 @@ public sealed partial class NewChatPage
             CurrentQueueFlight(planned)) _queueFlight = planned;
         if (automatic is not null && CurrentQueueFlight(automatic, checkPayload: false) && !_isSending &&
             _composerInput.Text == replacement && Volatile.Read(ref _originalComposerRevision) == transfer.Revision + 1 &&
-            !HasAdmittedOriginalSend() && CanTransferText())
+            !HasAdmittedOriginalSend() && CanTransferDraft() && DescribeDraftCatalogue() == catalogue)
         {
             // Submission runs through the same draft, model, branch, Task and
             // permission checks as pressing Send. This original never joins itself.
@@ -216,11 +273,33 @@ public sealed partial class NewChatPage
             if (_originalDraftBranches.GetValueOrDefault(mutation.Target.Id) != mutation.BranchId ||
                 !ReferenceEquals(_originalDraftOwners.GetValueOrDefault((mutation.Target.Id, mutation.BranchId!.Value)),
                     mutation.WriteOwner)) return;
+            if (!_pendingAttachmentIds.SetEquals(transfer.BeforeFiles)) return;
             Interlocked.Increment(ref _originalComposerRevision);
+            if (!transfer.MovesDraft) return;
+            // One acknowledged editor/queue swap, including the retirement
+            // mirror when navigation has already withdrawn the text box.
+            _originalComposerText = mutation.Content;
+            _draftCatalogueOwner = mutation.Target.Id;
+            _draftCatalogue = mutation.CatalogueReferences;
+            _restoreCatalogueWhenReady = _draftCatalogue is not null;
+            _pendingAttachmentIds.Clear();
+            _pendingAttachmentIds.UnionWith(mutation.AttachmentIds);
         }
-        if (_originalWork.IsRetiring || _disposed) _originalComposerText = mutation.Content;
-        else if (_composerInput.Text == transfer.Text && transfer.Text != mutation.Content)
-            PublishOriginalComposerText(mutation.Content, placeCaretAtEnd: true);
+        if (_originalWork.IsRetiring || _disposed || _composerInput.Text != transfer.Text) return;
+        _activeAgent = null;
+        _activeInstructions.Clear();
+        _taskAttachments.Clear();
+        _attachmentSourcePaths.Clear();
+        _persistedAttachments.Clear();
+        _persistedAttachments.AddRange(transfer.RestoredFiles);
+        _attachedImages.Clear();
+        _attachedContext.Remove("persisted-attachments");
+        _acceptedPersistedContextNeedsRefresh = transfer.RestoredFiles.Length != 0;
+        PublishOriginalComposerText(mutation.Content, placeCaretAtEnd: true);
+        RestoreInlinePositions(mutation.CatalogueReferences, mutation.Content);
+        ResolveDraftCatalogue();
+        RefreshAttachmentStatus();
+        RefreshResponseControls();
     }
 
     private void ObserveQueueOutcome(bool completed)

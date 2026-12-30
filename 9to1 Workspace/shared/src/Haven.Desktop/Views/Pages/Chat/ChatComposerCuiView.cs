@@ -388,7 +388,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return true;
             case "Composer.DismissFormatting": value = _source.IsSending || _source.IsSafetyLocked; return true;
             case "Composer.CanEditDraft": value = !_source.IsSafetyLocked && QueueOwner?.Busy != true; return true;
-            case "Composer.CanAdd": value = !_source.IsSafetyLocked && _source.HasAdd; return true;
+            case "Composer.CanAdd": value = CanEditItems && _source.HasAdd; return true;
             case "Composer.CanSend":
                 value = !_source.IsSafetyLocked && _source.CanSend;
                 return true;
@@ -488,7 +488,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (path == "Composer.RegisterFilter") return ChangeRegisterFilter(value);
         if (path is "Composer.Draft" or "Composer.EditorText")
         {
-            if (!CanEditItems) return false;
+            if (!CanEditItems) return Editor?.WritingPlain == true;
             _fileNotice = "";
             _noticeOwner = null;
             var raw = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
@@ -593,7 +593,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (QueueCommand(command)) return DispatchQueueAction(command, parameter);
-        if (IsBlockedBySafetyLock(command) || command == "composer.add" && !_source.HasAdd)
+        if (IsBlockedBySafetyLock(command) || command == "composer.add" && (!CanEditItems || !_source.HasAdd))
             return ValueTask.FromException(new InvalidOperationException("This conversation action is no longer available. The draft was retained."));
         if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
             return DispatchHavenContextAsync(command, parameter);

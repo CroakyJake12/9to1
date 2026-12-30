@@ -166,12 +166,16 @@ public sealed partial class ConversationRepository
             // Claiming it would otherwise silently strand a different branch's chip.
             await using var references = connection.CreateCommand();
             references.Transaction = transaction;
-            references.CommandText = "SELECT attachment_ids_json FROM conversation_drafts WHERE conversation_id=$conversation AND branch_id<>$branch;";
+            references.CommandText = """
+                SELECT CASE WHEN branch_id IS $branch THEN '[]' ELSE attachment_ids_json END,queued_messages_json
+                FROM conversation_drafts WHERE conversation_id=$conversation;
+                """;
             references.Parameters.AddWithValue("$conversation", actual.Id.ToString());
             references.Parameters.AddWithValue("$branch", intent.BranchId.ToString());
             await using var rows = await references.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false))
-                if ((JsonSerializer.Deserialize<Guid[]>(rows.GetString(0)) ?? []).Any(id => intent.AttachmentIds.Contains(id)))
+                if ((JsonSerializer.Deserialize<Guid[]>(rows.GetString(0)) ?? []).Any(intent.AttachmentIds.Contains) ||
+                    !rows.IsDBNull(1) && ChatDraftQueueChange.PendingFiles(rows.GetString(1)).Any(intent.AttachmentIds.Contains))
                     return new(null, PersistedChatInputRefusal.AttachmentSharedWithAnotherBranch);
         }
 
