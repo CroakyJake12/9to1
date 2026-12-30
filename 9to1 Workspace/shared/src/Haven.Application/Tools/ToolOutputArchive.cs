@@ -33,7 +33,31 @@ public sealed class ToolOutputArchive(IAppPaths paths)
     internal static string ExcerptFor(string head, string tail, string path, bool capped, bool interrupted)
     {
         var label = capped ? "Partial session log, 64 MiB limit reached" : interrupted ? "Partial session log" : "Full session log";
-        return $"{head.TrimEnd()}\n\n[Middle omitted. {label}: {path}]\n\n{tail.TrimStart()}";
+        return JoinEnds(head, tail, $"[Middle omitted. {label}: {path}]");
+    }
+
+    // The recovery row is independently redacted, which can change the length.
+    // Fit the actual reference inside the limit before assigning either end.
+    internal static string JournalExcerpt(string text, string? artifact)
+    {
+        var safe = SensitiveTextRedactor.Redact(text, int.MaxValue);
+        if (safe.Length <= Excerpt) return safe;
+        var note = string.IsNullOrWhiteSpace(artifact) ? "[Middle omitted]" :
+            $"[Middle omitted. Session log: {SensitiveTextRedactor.Redact(artifact, int.MaxValue)}]";
+        return JoinEnds(safe, safe, note);
+    }
+
+    private static string JoinEnds(string head, string tail, string note)
+    {
+        // A pathological path can exceed the excerpt on its own. The separate
+        // ArtifactPath field still identifies that file without a broken URL.
+        if (note.Length > Excerpt - 8) note = "[Middle omitted. See the session log in the tool receipt.]";
+        var room = Excerpt - note.Length - 4;
+        var left = Math.Min(head.Length, room / 2);
+        var right = Math.Min(tail.Length, room - left);
+        if (left > 0 && char.IsHighSurrogate(head[left - 1])) left--;
+        if (right > 0 && char.IsLowSurrogate(tail[^right])) right--;
+        return $"{head[..left].TrimEnd()}\n\n{note}\n\n{tail[^right..].TrimStart()}";
     }
 }
 
@@ -174,11 +198,7 @@ public sealed class ToolOutputCapture : IDisposable
             _finished = true;
             if (_writer is null) return _head.ToString();
             _writer.Flush();
-            var head = _head.ToString();
-            var tail = _tail.ToString();
-            if (head.Length > 0 && char.IsHighSurrogate(head[^1])) head = head[..^1];
-            if (tail.Length > 0 && char.IsLowSurrogate(tail[0])) tail = tail[1..];
-            return ToolOutputArchive.ExcerptFor(head, tail, Artifact!, Capped, interrupted);
+            return ToolOutputArchive.ExcerptFor(_head.ToString(), _tail.ToString(), Artifact!, Capped, interrupted);
         }
     }
 

@@ -6,7 +6,7 @@
     <Action name="Cancel" command="permission.cancel" parameter="{Binding permission.CancelIntent}" />
     <Action name="QuestionChoose" command="question.choose" parameter="{Binding choice.Intent}" />
     <Action name="QuestionWrite" command="question.write" parameter="{Binding question.ChooseWrittenIntent}" />
-    <Action name="QuestionSubmit" command="question.submit" parameter="{Binding submit.Intent}" />
+    <Action name="QuestionSubmit" command="question.submit" parameter="{Binding question.SubmitIntent}" />
     <Action name="QuestionCancel" command="question.cancel" parameter="{Binding question.CancelIntent}" />
   </Actions>
   <Page id="permission-card-root" AccessibleName="Inline Chat interaction">
@@ -63,11 +63,8 @@
           </Container>
           <Text Text="{Binding question.Status}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding question.HasStatus}" Foreground="{Resource CuiTextSoftBrush}" />
           <Container Type="Wrap" CellGap="8">
-            <!-- Changing an edit replaces this immutable submit row only. A stale
-                 native button must not resolve the next written answer/selection. -->
-            <Repeat id="question-submit-publication" Source="{Binding question.SubmitRows}" As="submit" Key="{Binding submit.Key}">
-              <Button id="question-submit" Action="QuestionSubmit" Content="Submit answer" AccentRole="Primary" Interactive="{Binding submit.CanSubmit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
-            </Repeat>
+            <Button id="question-submit" Action="QuestionSubmit" Content="Submit answer" AccentRole="Primary"
+                    IsEnabled="{Binding question.CanSubmit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
             <Button id="question-cancel" Action="QuestionCancel" Content="Cancel question" Chromeless="True" Interactive="{Binding question.CanEdit}" MinHeight="36" Padding="12 6" CornerRadius="12" />
           </Container>
         </Container>

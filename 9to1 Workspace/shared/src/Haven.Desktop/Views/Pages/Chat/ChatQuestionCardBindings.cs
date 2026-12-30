@@ -65,13 +65,6 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
         internal QuestionRow Owner { get; } = owner;
         internal OriginalChatQuestionOptionObservation Option { get; } = option;
     }
-    private sealed class SubmitRow(ChatQuestionDecisionIntent? intent)
-    {
-        // Only this small submit row is replaced on edit. The actual question/input
-        // remain mounted with the same key, selection options and native caret.
-        internal string Key { get; } = Guid.NewGuid().ToString("N");
-        internal ChatQuestionDecisionIntent? Intent { get; } = intent;
-    }
     private sealed class QuestionRow
     {
         internal QuestionRow(ChatQuestionPresentation presentation)
@@ -91,7 +84,9 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
         internal string WrittenText { get; set; } = string.Empty;
         internal string Status { get; set; } = string.Empty;
         internal bool Terminal { get; set; }
-        internal SubmitRow Submit { get; private set; } = new(null);
+        // CUI resolves the current parameter from this exact question at dispatch.
+        // Change only the immutable decision, never the mounted submit target.
+        internal ChatQuestionDecisionIntent? Submit { get; private set; }
 
         internal void PublishSubmit()
         {
@@ -103,7 +98,7 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
                 else if (!UseWritten && Selected is not null)
                     intent = new(Presentation, false, option: Selected);
             }
-            Submit = new(intent);
+            Submit = intent;
         }
     }
 
@@ -177,7 +172,8 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
                 case "Notice": value = observation.NonSecretInputNotice; return true;
                 case "InvalidWritten": value = row.UseWritten && row.WrittenText.Length != 0 && !observation.IsWrittenAnswerValid(row.WrittenText); return true;
                 case "WrittenHint": value = $"Enter 1–{OriginalChatQuestionObservation.MaximumWrittenLength} plain-text characters."; return true;
-                case "SubmitRows": value = new[] { row.Submit }; return true;
+                case "SubmitIntent": value = row.Submit; return true;
+                case "CanSubmit": value = CanEdit(row) && row.Submit is not null; return true;
                 case "CancelIntent": value = row.Cancel; return true;
                 case "ChooseWrittenIntent": value = row; return true;
                 case "Status": value = row.Status; return true;
@@ -193,15 +189,6 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
                 case "Selected": value = !row.UseWritten && ReferenceEquals(row.Selected, option.Option); return true;
                 case "CanEdit": value = CanEdit(row); return true;
                 case "Intent": value = option; return true;
-            }
-        }
-        else if (ReferenceEquals(item, row.Submit))
-        {
-            switch (path)
-            {
-                case "Key": value = row.Submit.Key; return true;
-                case "Intent": value = row.Submit.Intent; return true;
-                case "CanSubmit": value = CanEdit(row) && row.Submit.Intent is not null; return true;
             }
         }
         return false;
@@ -225,7 +212,7 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
     {
         "question.choose" => row.Options.Length != 0,
         "question.write" => row.Presentation.Observation.AllowWrittenAnswer && row.Options.Length != 0,
-        "question.submit" => row.Submit.Intent is not null,
+        "question.submit" => row.Submit is not null,
         "question.cancel" => true,
         _ => false
     });
@@ -253,7 +240,7 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
             return ValueTask.FromResult(LocalSelection());
         }
         if (parameter is not ChatQuestionDecisionIntent decision || !ReferenceEquals(decision.Presentation, row.Presentation) ||
-            !(command == "question.submit" && ReferenceEquals(row.Submit.Intent, decision) && !decision.Cancel ||
+            !(command == "question.submit" && ReferenceEquals(row.Submit, decision) && !decision.Cancel ||
               command == "question.cancel" && ReferenceEquals(row.Cancel, decision) && decision.Cancel))
             return ValueTask.FromResult(Refused());
         _inFlight = row;
@@ -267,7 +254,7 @@ internal sealed class ChatQuestionCardBindings : INotifyPropertyChanged
             Notify();
             token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(Current, row) || !ReferenceEquals(_inFlight, row) ||
-                !(decision.Cancel ? ReferenceEquals(row.Cancel, decision) : ReferenceEquals(row.Submit.Intent, decision)))
+                !(decision.Cancel ? ReferenceEquals(row.Cancel, decision) : ReferenceEquals(row.Submit, decision)))
                 return Refused();
             ChatQuestionResolution outcome;
             try

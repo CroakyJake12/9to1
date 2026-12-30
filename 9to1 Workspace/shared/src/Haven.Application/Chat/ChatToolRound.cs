@@ -84,7 +84,8 @@ internal static class ChatToolRound
         {
             Title = SensitiveTextRedactor.Redact(result.Activity.Title, 200),
             Detail = SensitiveTextRedactor.Redact(result.Activity.Detail, 1200),
-            OutputExcerpt = SensitiveTextRedactor.Redact(result.Activity.OutputExcerpt ?? result.Output, ToolOutputArchive.Excerpt),
+            OutputExcerpt = ToolOutputArchive.JournalExcerpt(result.Activity.OutputExcerpt ?? result.Output,
+                result.Activity.ArtifactPath),
             ArgumentSummary = SensitiveTextRedactor.Redact(result.Activity.ArgumentSummary ??
                 JsonSerializer.Serialize(call.Arguments), 1024)
         };
