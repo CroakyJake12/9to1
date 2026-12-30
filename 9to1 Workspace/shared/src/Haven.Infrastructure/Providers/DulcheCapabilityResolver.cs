@@ -249,10 +249,28 @@ public sealed class DulcheCapabilityResolver(IDulcheCapabilityPreferences? prefe
             using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = false });
             return AcceptsFormat(doc.RootElement, model);
         }
-        if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)) return null;
+        if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity or
+            HttpStatusCode.RequestEntityTooLarge)) return null;
         var detail = await ProviderStreamDeadline.ReadErrorAsync(response.Content, token).ConfigureAwait(false);
         ObserveLimit(provider, endpoint, model, detail);
-        return detail.Contains("tool", StringComparison.OrdinalIgnoreCase) || detail.Contains("function", StringComparison.OrdinalIgnoreCase)
+        return response.StatusCode == HttpStatusCode.RequestEntityTooLarge ? null : ProbeRefusal(detail);
+    }
+
+    // A context error may list the cost of a function schema. Mentioning
+    // tools in an error does not establish that their format was refused.
+    internal static bool? ProbeRefusal(string detail)
+    {
+        var text = detail[..Math.Min(detail.Length, 16_000)].ToLowerInvariant();
+        if (ContextLimit.IsMatch(text) || text.Contains("context length") || text.Contains("context_length") ||
+            text.Contains("context window") || text.Contains("context_window") || text.Contains("too many tokens") ||
+            text.Contains("prompt is too long") || text.Contains("max_tokens") || text.Contains("max_completion_tokens")) return null;
+        var format = text.Contains("tool_choice") || text.Contains("tool choice") || text.Contains("tools") ||
+            text.Contains("tool call") || text.Contains("tool use") || text.Contains("function call") ||
+            text.Contains("function_call") || text.Contains("functions");
+        if (!format) return null;
+        return text.Contains("unsupported") || text.Contains("not support") || text.Contains("not available") ||
+            text.Contains("not allowed") || text.Contains("doesn't support") || text.Contains("unknown parameter") ||
+            text.Contains("unrecognized") || text.Contains("unrecognised") || text.Contains("not permitted")
             ? false : null;
     }
 

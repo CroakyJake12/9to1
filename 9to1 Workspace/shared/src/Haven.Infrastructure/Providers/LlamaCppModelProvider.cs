@@ -431,7 +431,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
                 {
-                    return ex.Message.Contains("tool", StringComparison.OrdinalIgnoreCase) ? false : null;
+                    return DulcheCapabilityResolver.ProbeRefusal(ex.Message);
                 }
             } : null, token, probed).ConfigureAwait(false);
         lock (_sync)
