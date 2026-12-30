@@ -6,8 +6,11 @@ using HavenOS.Apps.Spaces.Chat;
 
 namespace Haven.Desktop.Views.Pages.Chat;
 
-internal sealed record ChatCompactionLink(Func<Guid, Task, bool> Open,
-    Func<Conversation, CancellationToken, Task<ChatCompactionPolicy>> Read);
+internal delegate Task<ChatToolRegisterPreview> InspectChatRegister(Conversation chat,
+    ModelDescriptor model, ChatActionMode mode, ConversationApprovalSnapshot policy, CancellationToken token);
+
+internal sealed record ChatOptionsLinks(Func<Guid, Task, bool> OpenCompaction,
+    Func<Conversation, CancellationToken, Task<ChatCompactionPolicy>> ReadCompaction, InspectChatRegister? Inspect);
 
 internal interface IHostedOptionsSource
 {
@@ -23,15 +26,37 @@ internal sealed record HostedOptionsPort(
     internal Func<ChatBranchOptions, Func<bool>, CancellationToken, Task<string?>>? OpenCompaction { get; init; }
     internal Func<ChatBranchOptions, CancellationToken, Task<ChatCompactionPolicy?>>? ReadCompaction { get; init; }
 
+    internal Func<ChatBranchOptions, ModelDescriptor?>? ToolModel { get; init; }
+    internal Func<ChatBranchOptions, ChatActionMode, ConversationApprovalSnapshot, CancellationToken,
+        Task<ChatToolRegisterPreview>>? Inspect { get; init; }
+
     internal static HostedOptionsPort Create(Func<ChatBranchOptions?> observe,
         Func<ChatBranchOptions, ChatActionMode, GenerativeUiResponseMode, CancellationToken, Task<string?>> save,
-        ChatBranchOptionsOwner owner, ChatComposerCuiView composer, ChatCompactionLink? link)
+        ChatBranchOptionsOwner owner, ChatComposerCuiView composer, ChatOptionsLinks? link,
+        Func<ChatBranchOptions, ModelDescriptor?> selected)
     {
+        async Task<ChatToolRegisterPreview> InspectAsync(ChatBranchOptions target, ChatActionMode mode,
+            ConversationApprovalSnapshot policy, CancellationToken token)
+        {
+            var stale = ChatToolRegisterPreview.Unavailable("This chat changed. Reopen the register.");
+            if (link?.Inspect is not { } inspect || !ReferenceEquals(target, observe())) return stale;
+            if (policy.Level == ConversationApprovalLevel.BlockAllActions || RuntimeSafetyState.IsSafeMode)
+                return ChatToolRegisterPreview.Unavailable("All actions are blocked. No tools will be offered.");
+            if (mode == ChatActionMode.JustChat)
+                return ChatToolRegisterPreview.Unavailable("This chat has tools turned off.");
+            if (selected(target) is not { } model || !model.Supports(ToolCapability.Tools))
+                return ChatToolRegisterPreview.Unavailable("Choose an available model with tool support to inspect its functions.");
+            if (await AttemptAsync(() => owner.DemandCurrentAsync(target, token)) is not null) return stale;
+            var result = await inspect(target.Conversation, model, mode, policy, token);
+            if (await AttemptAsync(() => owner.DemandCurrentAsync(target, token)) is not null) return stale;
+            return ReferenceEquals(target, observe()) && ReferenceEquals(model, selected(target)) ? result : stale;
+        }
+
         async Task<ChatCompactionPolicy?> ReadAsync(ChatBranchOptions target, CancellationToken token)
         {
             if (link is null || !ReferenceEquals(target, observe())) return null;
             if (await AttemptAsync(() => owner.DemandCurrentAsync(target, token)) is not null) return null;
-            var saved = await link.Read(target.Conversation, token);
+            var saved = await link.ReadCompaction(target.Conversation, token);
             return ReferenceEquals(target, observe()) ? saved : null;
         }
 
@@ -44,13 +69,15 @@ internal sealed record HostedOptionsPort(
             if (issue is not null) return issue;
             token.ThrowIfCancellationRequested();
             if (!current() || !ReferenceEquals(target, observe()) || link is null ||
-                !link.Open(target.Conversation.Id, settlement)) return "Reopen the original chat before changing context settings.";
+                !link.OpenCompaction(target.Conversation.Id, settlement)) return "Reopen the original chat before changing context settings.";
             return null;
         }
         return new(observe, save)
         {
             OpenCompaction = link is null ? null : OpenAsync,
-            ReadCompaction = link is null ? null : ReadAsync
+            ReadCompaction = link is null ? null : ReadAsync,
+            ToolModel = selected,
+            Inspect = link?.Inspect is null ? null : InspectAsync
         };
     }
 
@@ -68,13 +95,13 @@ internal sealed record HostedOptionsPort(
 
 public sealed partial class ChatSpacePage
 {
-    internal void BindHostedOptions(ChatBranchOptionsOwner owner, ChatCompactionLink? openCompaction = null)
+    internal void BindHostedOptions(ChatBranchOptionsOwner owner, ChatOptionsLinks? links = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _controller.BindOriginalOptions(owner);
         var source = (ChatSpaceComposerSource)_composerView.Source;
         source.OptionsPort = HostedOptionsPort.Create(() => _controller.State.ThreadSettings?.Original,
-            SaveHostedOptionsAsync, owner, _composerView, openCompaction);
+            SaveHostedOptionsAsync, owner, _composerView, links, _controller.ObserveToolModel);
         if (_teamPolicy is not null) source.ConversationActions = new TeamPolicyOptions(this, owner, _teamPolicy);
     }
 
@@ -186,12 +213,13 @@ public sealed partial class NewChatPage
     // no-row observation. It cannot bind controls or authorise an action.
     private (OriginalConversationTarget Target, ChatBranchOptions Source)? _legacyTaskOrigin;
 
-    internal void BindHostedOptions(ChatBranchOptionsOwner owner, ChatCompactionLink? openCompaction = null)
+    internal void BindHostedOptions(ChatBranchOptionsOwner owner, ChatOptionsLinks? links = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _chatOptionsOwner = owner;
         _scene.ComposerSource.OptionsPort = HostedOptionsPort.Create(CurrentHostedOptions, SaveHostedOptionsAsync,
-            owner, _scene.ComposerView, openCompaction);
+            owner, _scene.ComposerView, links,
+            target => OwnsHostedOptions(target) && CanUseSelectedModel && !IsSending ? _selectedModel : null);
     }
 
     private ChatBranchOptions? CurrentHostedOptions()

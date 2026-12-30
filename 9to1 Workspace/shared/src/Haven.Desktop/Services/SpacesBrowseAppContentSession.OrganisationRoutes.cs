@@ -279,7 +279,7 @@ internal sealed partial class SpacesBrowseAppContentSession
                     active.PublishedConversationId == target.Conversation.Id &&
                     shown.Conversation?.Id == target.Conversation.Id && shown.Conversation.CurrentBranchId == target.Branch.Id &&
                     ReferenceEquals(shown.ThreadSettings?.Original, target);
-            }), CompactionLink);
+            }), OptionsLinks);
             actualPage.BindHostedSingleModelReturn(convId => ReturnToSingleModelFromTeamAsync(actualPage, convId));
             actualPage.BindHostedInitialCoordination((saveWithAdmit, scope) =>
                 ExecuteHostedInitialCoordinationAsync(actualPage, saveWithAdmit, scope));

@@ -26,6 +26,16 @@ public sealed partial class ChatSpaceController
             ? _modelDescriptors[index] : null;
     }
 
+    /// <summary>Observe the existing model for this exact Options page.
+    /// No discovery, fallback, state change or provider request.</summary>
+    public ModelDescriptor? ObserveToolModel(ChatBranchOptions target)
+    {
+        lock (_gate)
+            return !_state.IsSafetyLocked && !_state.IsLoading && !_state.Composer.IsSending &&
+                ReferenceEquals(_state.ThreadSettings?.Original, target)
+                ? SelectedModel(_state.Composer) : null;
+    }
+
     private static string? ResolveSelectedModel(string? explicitSelection, ChatSpaceModelInventory inventory)
     {
         var requested = explicitSelection ?? inventory.PreferredModelName;

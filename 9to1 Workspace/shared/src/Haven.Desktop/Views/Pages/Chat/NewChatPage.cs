@@ -4104,16 +4104,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         return firstLine.Length <= 160 ? firstLine : firstLine[..157] + "…";
     }
 
-    private IReadOnlyList<ActiveCapability> ActiveCapabilitiesForCurrentChat()
-    {
-        IEnumerable<CapabilityDefinition> allowed = EffectiveChatActionMode switch
-        {
-            ChatActionMode.JustChat => [],
-            ChatActionMode.AllowBasicActions => _availableCapabilities.Where(item => item.RiskClass is CapabilityRiskClass.ReadOnly or CapabilityRiskClass.Low),
-            _ => _availableCapabilities
-        };
-        return allowed.Select(ActiveCapability.FromDefinition).ToArray();
-    }
+    private IReadOnlyList<ActiveCapability> ActiveCapabilitiesForCurrentChat() =>
+        ChatToolRegisterPreview.VisibleCapabilities(_availableCapabilities, EffectiveChatActionMode);
 
     private string? BuildRegisteredContext(IEnumerable<string>? attachmentContext = null, string? prompt = null, bool translating = false)
     {

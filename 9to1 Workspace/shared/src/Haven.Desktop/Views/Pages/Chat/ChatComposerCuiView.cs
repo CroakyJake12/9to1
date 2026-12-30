@@ -298,7 +298,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool TryGetValue(string path, out object? value)
     {
         if (path.StartsWith("Translate.", StringComparison.Ordinal)) return TranslationValue(path, out value);
-        if (TryGetConversationOptionValue(path, out value) || TryReadQueue(path, out value)) return true;
+        if (TryGetConversationOptionValue(path, out value) || TryReadQueue(path, out value) ||
+            TryReadRegister(path, out value)) return true;
         if (TryGetHavenContextValue(path, out value)) return true;
         value = null;
         const string actionChoice = "Composer.ActionChoice.";
@@ -454,6 +455,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         if (path.StartsWith("Translate.", StringComparison.Ordinal)) return SetTranslationValue(path, value);
         if (TrySetHavenContextValue(path, value)) return true;
+        if (path == "Composer.RegisterFilter") return ChangeRegisterFilter(value);
         if (path == "Composer.Draft")
         {
             if (_source.IsSafetyLocked) return false;
@@ -529,6 +531,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             "composer.temporary" => HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true,
             "composer.compact-context" => CanCompactNow,
             "composer.compaction-settings" => CanOpenCompactionSettings,
+            "composer.register-open" => CanInspectRegister && !RegisterVisible,
+            "composer.register-select" => RegisterCurrent,
             "composer.cancel-options" => _settingsOpen && _savingOptionsGeneration != _optionsGeneration,
             "composer.save-options" => CanSaveOptions,
             "composer.set-action-mode" or "composer.set-response-mode" => CanEditOptions,
@@ -614,7 +618,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
                 return ForgetApprovalsAsync(false);
             case "composer.forget-profile-grants":
                 return ForgetApprovalsAsync(true);
+            case "composer.register-open":
+                return InspectRegisterAsync(cancellationToken);
+            case "composer.register-select":
+                ShowRegisterItem(parameter);
+                return ValueTask.CompletedTask;
             case "composer.toggle-permissions" when HasCurrentOptions:
+                if (RegisterVisible) { RegisterBack(); return ValueTask.CompletedTask; }
                 _permissionsExpanded = !_permissionsExpanded;
                 Refresh();
                 return ValueTask.CompletedTask;
@@ -714,6 +724,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         if (_detachingOptions) return;
         var generation = ++_optionsGeneration;
+        ClearRegister();
         _returnToDraft = false;
         ResetGrantReview();
         OptionsOpenedFromPermissions = permissions;
@@ -876,6 +887,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             _detachingOptions = false;
             _optionsTarget = null;
             _openingBranchOptions = null;
+            ClearRegister();
             _contextPreview = null;
             _optionsSaveProblem = null;
             _optionsConversationOwner = null;
@@ -978,6 +990,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             };
             return value != null;
         }
+        if (item is RegisterItem registered) return ReadRegisterItem(registered, path, out value);
         if (item is ChatQueuedText queued) return ReadQueueItem(queued, path, out value);
         if (item is ConversationApprovalLevel level) return TryGetApprovalItem(level, path, out value);
         if (TryGetHavenContextItemValue(item, path, out value)) return true;
@@ -1502,6 +1515,30 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             e.Handled = true;
             _bindings.DismissOptions(restoreFocus: true);
         }
+        // The clicked row is removed when the register changes pages. Keep Escape,
+        // Tab and typing in the retained popup instead of falling back to the draft.
+        long registerFocus = 0;
+        void OnRegisterPageChanged()
+        {
+            var version = ++registerFocus;
+            var focused = TopLevel.GetTopLevel(panel)?.FocusManager?.GetFocusedElement();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (version != registerFocus || _closing || !ReferenceEquals(_optionsPopup, popup) || !popup.IsOpen ||
+                    _bindings.OptionsGeneration != openingGeneration || owner is Window { IsActive: false } ||
+                    !Equals(_bindings.Source.ActionIdentity, openingContext)) return;
+                var now = TopLevel.GetTopLevel(panel)?.FocusManager?.GetFocusedElement();
+                if (now is Control live && !ReferenceEquals(now, focused) && !ReferenceEquals(now, FindComposerTextBox()) &&
+                    live.IsAttachedToVisualTree() && live.IsEffectivelyVisible) return;
+                var controls = panel.GetVisualDescendants().OfType<Control>()
+                    .Where(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
+                Control? next = controls.OfType<TextBox>().FirstOrDefault(c =>
+                    AutomationProperties.GetAutomationId(c) == "register-filter");
+                next ??= controls.OfType<Button>().FirstOrDefault(c =>
+                    AutomationProperties.GetAutomationId(c) == "options-permissions-toggle");
+                next?.Focus(NavigationMethod.Unspecified);
+            }, DispatcherPriority.Input);
+        }
         void OnPresentationChoiceClick(object? sender, RoutedEventArgs args)
         {
             // Keep the real MenuItem command in the CUI original-action pipeline. The
@@ -1552,6 +1589,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             popup.Closed -= OnClosed;
             owner.SizeChanged -= OnOwnerSizeChanged;
             panel.KeyDown -= OnKeyDown;
+            _bindings.RegisterPageChanged -= OnRegisterPageChanged;
             foreach (var choice in presentationChoices) choice.Click -= OnPresentationChoiceClick;
             if (presentationMenu is not null) presentationMenu.Closed -= OnPresentationMenuClosed;
             if (presentation is not null) presentation.PropertyChanged -= OnPresentationMenuTransition;
@@ -1605,6 +1643,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             popup.Child = panel;
             popup.Closed += OnClosed;
             panel.KeyDown += OnKeyDown;
+            _bindings.RegisterPageChanged += OnRegisterPageChanged;
             owner.SizeChanged += OnOwnerSizeChanged;
             popup.Open();
             panel.UpdateLayout();

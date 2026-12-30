@@ -5,6 +5,7 @@
     <Action name="shelf.next" command="shelf.next" />
     <Action name="shelf.previous" command="shelf.previous" />
     <Action name="composer.submit" command="composer.submit" parameter="{Binding Event}" />
+    <Action name="composer.register-select.Key" command="composer.register-select" parameter="{Binding registered.Key}" />
     <Action name="composer.followup-toggle.Id" command="composer.followup-toggle" parameter="{Binding followup.Id}" />
     <Action name="composer.followup-earlier.Id" command="composer.followup-earlier" parameter="{Binding followup.Id}" />
     <Action name="composer.followup-later.Id" command="composer.followup-later" parameter="{Binding followup.Id}" />
@@ -387,7 +388,7 @@
             </Container>
           </Button>
           <Container id="options-permission-fields" Row="1" Type="Vertical Stack" CellGap="10" MinHeight="0"
-                     IsVisible="{Binding Composer.PermissionsExpanded}" VerticalScrolling="True" HorizontalScrolling="False">
+                     IsVisible="{Binding Composer.ScopeFieldsVisible}" VerticalScrolling="True" HorizontalScrolling="False">
             <Container Type="Wrap" CellGap="6">
               <Button action="composer.set-action-mode.JustChat" Content="No tools" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.JustChat}" />
               <Button action="composer.set-action-mode.AllowBasicActions" Content="Low risk" MinHeight="44" Padding="8 4" Selected="{Binding Composer.ActionChoice.AllowBasicActions}" />
@@ -395,6 +396,41 @@
             </Container>
             <Text Text="Choose which tools the model can see. Low risk includes reads and Code Mode. Choose Full set for Blitz or Ritz. The permission picker controls when those tools must ask."
                   FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            <Button id="inspect-tool-register" Action="composer.register-open" Content="9to1 Tool Register"
+                    AccessibleName="Inspect global tool functions and arguments" HorizontalContentAlignment="Left"
+                    IsVisible="{Binding Composer.RegisterAvailable}" IsEnabled="{Binding Composer.RegisterCanOpen}"
+                    ToolTip="Inspect the active tool set and its arguments" MinHeight="40" />
+          </Container>
+          <!-- Reserve the same desired space across category, filter and schema changes.
+               The actual register stays in the viewport-limited 1fr row on smaller windows. -->
+          <Container Row="1" Type="Grid" Height="416" IsHitTestVisible="False" IsVisible="{Binding Composer.RegisterHasTools}" />
+          <Container id="options-tool-register" Row="1" Type="Grid" RowSizes="Auto Auto 1fr" MinHeight="0" MaxHeight="416"
+                     CellGap="8" IsVisible="{Binding Composer.RegisterOpen}">
+            <Text Text="{Binding Composer.RegisterNotice}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
+            <Input Row="1" Type="Text" id="register-filter" Value="{Binding Composer.RegisterFilter, mode=TwoWay}"
+                   PlaceholderText="Find a function or category" AccessibleName="Find a registered function"
+                   IsVisible="{Binding Composer.RegisterList}" MinHeight="36" />
+            <Container Row="2" Type="Vertical Stack" CellGap="5" MinHeight="0" MaxHeight="350"
+                       IsVisible="{Binding Composer.RegisterList}" VerticalScrolling="True" HorizontalScrolling="False">
+              <Text Text="{Binding Composer.RegisterHeading}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+              <Text Text="No matching functions." IsVisible="{Binding Composer.RegisterEmpty}" FontSize="13" />
+              <Repeat Source="{Binding Composer.RegisterItems}" As="registered" Key="{Binding registered.Key}">
+                <Button Action="composer.register-select.Key" IsEnabled="{Binding registered.Enabled}" MinHeight="36"
+                        Padding="9 5" HorizontalContentAlignment="Stretch" AccessibleName="{Binding registered.Label}">
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="7">
+                    <Text Text="{Binding registered.Label}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Text Column="1" Text="{Binding registered.Count}" FontSize="13" VerticalAlignment="Center" />
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+            <Container Row="2" Type="Vertical Stack" CellGap="8" MinHeight="0" MaxHeight="365"
+                       IsVisible="{Binding Composer.RegisterDetails}" VerticalScrolling="True" HorizontalScrolling="False">
+              <Text Text="{Binding Composer.RegisterTool}" FontSize="15" FontWeight="700" TextWrapping="Wrap" />
+              <Text Text="{Binding Composer.RegisterDescription}" FontSize="13" TextWrapping="Wrap" />
+              <Text Text="Parameters" FontSize="13" FontWeight="650" />
+              <Text Text="{Binding Composer.RegisterParameters}" FontSize="13" TextWrapping="Wrap" />
+            </Container>
           </Container>
           <Container id="options-scroll-body" Row="1" Type="Vertical Stack" CellGap="12" MinHeight="0"
                      IsVisible="{Binding Composer.ShowMainOptions}" VerticalScrolling="True" HorizontalScrolling="False">

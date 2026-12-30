@@ -133,6 +133,7 @@ public sealed partial class ChatComposerBindings
             case "Composer.ForgetProfileLabel": value = _confirmProfile == true ? "Confirm clear for this profile" : "Clear Always Allow choices"; return true;
             case "Composer.GrantNotice": value = _grantNotice; return true;
             case "Composer.PermissionsExpanded": value = _permissionsExpanded; return true;
+            case "Composer.ScopeFieldsVisible": value = _permissionsExpanded && !RegisterVisible; return true;
             case "Composer.ShowMainOptions": value = !_permissionsExpanded; return true;
             case "Composer.ActionChoiceLabel":
                 value = _draftActionMode switch
@@ -155,9 +156,10 @@ public sealed partial class ChatComposerBindings
             // Both views share the original staged choices and save action.
             // Back only changes what is shown, never the opening receipt.
             case "Composer.ShowPermissionFooter":
-                value = !HasApprovalMenu && (_permissionsExpanded || PendingOptions || _optionsSaveProblem is not null); return true;
+                value = !HasApprovalMenu && !RegisterVisible && (_permissionsExpanded || PendingOptions || _optionsSaveProblem is not null); return true;
             case "Composer.OptionsTitle":
-                value = HasApprovalMenu ? "Permissions" : _permissionsExpanded ? "Tool availability" : "Options";
+                value = HasApprovalMenu ? "Permissions" : RegisterVisible ? "9to1 Tool Register" :
+                    _permissionsExpanded ? "Tool availability" : "Options";
                 return true;
             case "Composer.OptionsPanelWidth": value = HasApprovalMenu ? 390d : 400d; return true;
             case "Composer.CanSetApproval": value = CanSetApproval; return true;
@@ -171,7 +173,7 @@ public sealed partial class ChatComposerBindings
                     ? ApprovalIcon(approval.Level) : "avares://Haven/Assets/composer-permissions.svg";
                 return true;
             case "Composer.PermissionsHeading":
-                value = _permissionsExpanded ? "Back to options" : "Tool availability";
+                value = RegisterVisible ? RegisterBackLabel : _permissionsExpanded ? "Back to options" : "Tool availability";
                 return true;
             case "Composer.PermissionLabel":
                 if (_source.ConversationActions?.Current is { SupportsApprovalPolicy: true } current)
@@ -214,6 +216,7 @@ public sealed partial class ChatComposerBindings
         if (!_settingsOpen) return OpenOptionsAsync(permissions: true);
         if (!HasCurrentOptions)
             return ValueTask.FromException(new InvalidOperationException("The original conversation options are no longer current."));
+        ClearRegister();
         OptionsOpenedFromPermissions = true;
         _permissionsExpanded = true;
         Refresh();

@@ -1239,7 +1239,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
 
     // The authenticated options owner rechecks the exact branch on both
     // Single and Team surfaces before handing this navigation to the host.
-    private ChatCompactionLink? CompactionLink => _hostQueueNavigation is null ||
+    private ChatOptionsLinks? OptionsLinks => _hostQueueNavigation is null ||
         _services.GetService<IChatCompactionPolicyReader>() is null ? null : new((chat, settlement) =>
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -1248,7 +1248,24 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             var address = global::Haven.Desktop.Views.Pages.Home.HomeSettingsCatalog.CompactionAddress(chat);
             return _hostQueueNavigation(new BrowseNavigationIntent(_request.TabId, address, OpenInNewTab: true), settlement);
         }, (chat, token) => _services.GetRequiredService<ChatSessionService>()
-            .ReadCompactionPolicyAsync(chat, _request.ProfileId, token));
+            .ReadCompactionPolicyAsync(chat, _request.ProfileId, token),
+            OperatingSystem.IsLinux() && _services.GetService<PlatformToolRuntime>() is not null
+                ? InspectRegisterAsync : null);
+
+    private async Task<ChatToolRegisterPreview> InspectRegisterAsync(Conversation chat, ModelDescriptor model,
+        ChatActionMode mode, ConversationApprovalSnapshot policy, CancellationToken caller)
+    {
+        if (_historyOriginalActor is not { } actor || !IsPublicationCurrent ||
+            actor.ProfileId != _request.ProfileId || _spacesPage?.Controller.State.Selection?.Id != chat.SpaceId)
+            return ChatToolRegisterPreview.Unavailable("Reopen this chat with the active profile.");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(caller, _token);
+        void Acquire(Action body) => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { body(); return true; });
+        var source = _services.GetRequiredService<OriginalSpaceRequestPolicySource>();
+        var result = await source.ReadToolRegisterAsync(chat, actor, model, mode, policy, Acquire, stop.Token);
+        return IsPublicationCurrent && _historyOriginalActor == actor &&
+            _spacesPage?.Controller.State.Selection?.Id == chat.SpaceId ? result :
+            ChatToolRegisterPreview.Unavailable("The active Space changed. Reopen the register.");
+    }
 
     private HavenOS.Apps.Spaces.Chat.ChatBranchOptionsOwner CreateOptionsOwner(
         Func<HavenOS.Apps.Spaces.Chat.ChatBranchOptions, bool> originalPage)
@@ -1551,7 +1568,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             page.StorageOwner = _services.GetService<SpacesOriginalStoreSetupBackend>();
             page.StorageReviewActor = _historyOriginalActor;
             page.BindHostedOptions(CreateOptionsOwner(target => ReferenceEquals(_publishedChatRoute?.Page, page) &&
-                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)), CompactionLink);
+                ReferenceEquals(_chatPage, page) && page.OwnsHostedOptions(target)), OptionsLinks);
             page.CanReviewStorage = () =>
             {
                 lock (_gate) return IsPublicationCurrent && ReferenceEquals(_publishedChatRoute?.Page, page);
