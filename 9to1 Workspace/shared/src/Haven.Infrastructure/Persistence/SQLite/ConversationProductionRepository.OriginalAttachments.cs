@@ -202,10 +202,17 @@ public sealed partial class ConversationProductionRepository
             intent.OriginalConversation != read.OriginalConversation || intent.CandidateDraft.BranchId != read.BranchId ||
             intent.CandidateDraft.ConversationId != read.OriginalConversation.Id || !Enum.IsDefined(intent.Mutation) ||
             intent.OriginalDraft != originalDraft.Draft || intent.Attachment.ConversationId != read.OriginalConversation.Id ||
-            intent.CandidateDraft.CatalogueReferencesJson != originalDraft.Draft?.CatalogueReferencesJson ||
+            intent.CandidateDraft.Content != (originalDraft.Draft?.Content ?? "") ||
+            intent.CandidateDraft.CatalogueReferencesJson != ChatInlineDraftEdit.ForAttachment(originalDraft.Draft,
+                intent.Attachment.Id, intent.Mutation, intent.InlineAnchor) ||
             intent.CandidateDraft.QueuedMessagesJson != originalDraft.Draft?.QueuedMessagesJson ||
             intent.Attachment.BranchId != read.BranchId || intent.Attachment.MessageId is not null)
             throw new UnauthorizedAccessException("The exact source-issued attachment and draft snapshot are required.");
+        var ids = ConversationDraftWriteValue.From(originalDraft.Draft).AttachmentIds;
+        var desired = intent.Mutation == CanonicalAttachmentDraftMutation.Import
+            ? ids.Append(intent.Attachment.Id) : ids.Where(id => id != intent.Attachment.Id);
+        if (!desired.SequenceEqual(ConversationDraftWriteValue.From(intent.CandidateDraft).AttachmentIds))
+            throw new UnauthorizedAccessException("The approved draft file selection changed.");
         void Demand() { _attachmentProducer.DemandOriginalImportCommit(intent); DemandOriginalAttachmentWriter(lease); }
         lease.InvokeOriginalSource(() => { Demand(); lease.Connection.DefaultTimeout = 1; });
         await AttachmentExecute(lease, command => { Demand(); command.CommandText = "PRAGMA busy_timeout=1;"; }, token).ConfigureAwait(false);
@@ -236,12 +243,13 @@ public sealed partial class ConversationProductionRepository
         {
             Demand();
             command.CommandText = originalDraft.Draft is null
-                ? "INSERT INTO conversation_drafts(conversation_id,branch_id,content,attachment_ids_json,updated_at) VALUES($conversation,$branch,$content,$attachments,$updated);"
-                : "UPDATE conversation_drafts SET content=$content,attachment_ids_json=$attachments,updated_at=$updated WHERE conversation_id=$conversation AND branch_id IS $branch;";
+                ? "INSERT INTO conversation_drafts(conversation_id,branch_id,content,attachment_ids_json,catalogue_references_json,updated_at) VALUES($conversation,$branch,$content,$attachments,$references,$updated);"
+                : "UPDATE conversation_drafts SET content=$content,attachment_ids_json=$attachments,catalogue_references_json=$references,updated_at=$updated WHERE conversation_id=$conversation AND branch_id IS $branch;";
             command.Parameters.AddWithValue("$conversation", intent.CandidateDraft.ConversationId.ToString());
             command.Parameters.AddWithValue("$branch", (object?)read.BranchId?.ToString() ?? DBNull.Value);
             command.Parameters.AddWithValue("$content", intent.CandidateDraft.Content);
             command.Parameters.AddWithValue("$attachments", intent.CandidateDraft.AttachmentIdsJson);
+            command.Parameters.AddWithValue("$references", (object?)intent.CandidateDraft.CatalogueReferencesJson ?? DBNull.Value);
             command.Parameters.AddWithValue("$updated", intent.CandidateDraft.UpdatedAt.ToString("O"));
         }, token).ConfigureAwait(false);
         if (changed != 1) throw new InvalidDataException("The original draft update did not affect exactly one row.");

@@ -11,11 +11,14 @@ public sealed partial class AssistantOriginalAttachmentSource
 {
     public Task<MessageAttachment> ImportOriginalAsync(AssistantConversationBinding binding, string selectedPath,
         Guid? branchId, CancellationToken token) => ChangeDraft(binding, selectedPath, null, branchId, token);
+    public Task<MessageAttachment> ImportInlineOriginalAsync(AssistantConversationBinding binding, string selectedPath,
+        Guid? branchId, ChatInlineAnchor? anchor, CancellationToken token) =>
+        ChangeDraft(binding, selectedPath, null, branchId, token, anchor);
     public Task RemoveOriginalAsync(AssistantConversationBinding binding, Guid attachmentId, CancellationToken token) =>
         ChangeDraft(binding, null, attachmentId, null, token);
 
     private Task<MessageAttachment> ChangeDraft(AssistantConversationBinding binding, string? selectedPath,
-        Guid? detachedId, Guid? branchId, CancellationToken callerToken)
+        Guid? detachedId, Guid? branchId, CancellationToken callerToken, ChatInlineAnchor? anchor = null)
     {
         callerToken.ThrowIfCancellationRequested();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -119,15 +122,16 @@ public sealed partial class AssistantOriginalAttachmentSource
                                 file.RevisionId, file.Sha256, processingNotice = processed.Notice }), now, now);
                         ids = [.. ids, attachment.Id];
                     }
+                    var mutation = detachedId is null ? CanonicalAttachmentDraftMutation.Import : CanonicalAttachmentDraftMutation.Detach;
                     var candidate = new ConversationDraft(original.OriginalConversation.Id, branchId,
                         snapshot.Draft?.Content ?? string.Empty, JsonSerializer.Serialize(ids), now)
                     {
-                        CatalogueReferencesJson = snapshot.Draft?.CatalogueReferencesJson,
+                        CatalogueReferencesJson = ChatInlineDraftEdit.ForAttachment(snapshot.Draft, attachment.Id, mutation, anchor),
                         QueuedMessagesJson = snapshot.Draft?.QueuedMessagesJson
                     };
                     await source.ReadCleanup(() => sql.CloseAndDrainAsync()).ConfigureAwait(false); sql = null;
                     var intent = new WriteIntent(this, original, snapshot, attachment, candidate, selected, processed, content,
-                        detachedId is null ? CanonicalAttachmentDraftMutation.Import : CanonicalAttachmentDraftMutation.Detach, Guid.NewGuid());
+                        mutation, Guid.NewGuid(), anchor);
                     _writeIntents.Add(intent, new());
                     Task<ICanonicalAttachmentImportAcknowledgment>? command = null;
                     try

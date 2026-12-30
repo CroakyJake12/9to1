@@ -70,6 +70,8 @@ public interface IConversationProductionRepository
 
     Task<ConversationDraft?> GetDraftAsync(Guid conversationId, Guid? branchId, CancellationToken cancellationToken);
     Task SaveDraftAsync(ConversationDraft draft, CancellationToken cancellationToken);
+    Task SaveInlineDraftAsync(ConversationDraft draft, ChatInlineDraftEdit edit, CancellationToken cancellationToken) =>
+        SaveDraftAsync(draft, cancellationToken);
     bool SupportsUnsentChatDraft => false;
     /// <summary>
     /// Atomically creates a saved Chat, its current branch and its unsent composer.

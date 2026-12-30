@@ -137,6 +137,8 @@ public sealed record AssistantTaskInput(string Prompt, ModelDescriptor Model,
     string? ProviderId = null)
 {
     public ModelOutcome? RequestedOutcome { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ChatInlineInput? InlineInput { get; init; }
 }
 public sealed record AssistantModelChoice(ModelDescriptor Model, string ProviderId);
 
@@ -152,6 +154,9 @@ public interface IAssistantOriginalAttachmentOwner
 {
     Task<MessageAttachment> ImportOriginalAsync(AssistantConversationBinding binding,
         string selectedPath, Guid? branchId, CancellationToken token);
+    Task<MessageAttachment> ImportInlineOriginalAsync(AssistantConversationBinding binding, string selectedPath,
+        Guid? branchId, ChatInlineAnchor? anchor, CancellationToken token) =>
+        ImportOriginalAsync(binding, selectedPath, branchId, token);
     Task RemoveOriginalAsync(AssistantConversationBinding binding, Guid attachmentId, CancellationToken token);
 }
 
@@ -318,6 +323,12 @@ public interface IAssistantCanonicalBridge
         CancellationToken token = default);
     Task SaveConversationDraftAsync(AssistantConversationBinding binding, Guid? branchId,
         string content, IReadOnlyList<Guid> attachmentIds, CancellationToken token = default);
+    Task SaveInlineConversationDraftAsync(AssistantConversationBinding binding, Guid? branchId, string content,
+        IReadOnlyList<Guid> attachmentIds, ChatInlineDraftEdit edit, CancellationToken token) =>
+        SaveConversationDraftAsync(binding, branchId, content, attachmentIds, token);
+    Task<MessageAttachment> ImportInlineAttachmentOriginalAsync(AssistantConversationBinding binding,
+        string selectedPath, Guid? branchId, ChatInlineAnchor? anchor, CancellationToken token) =>
+        ImportAttachmentOriginalAsync(binding, selectedPath, branchId, token);
     Task<MessageAttachment> ImportAttachmentOriginalAsync(AssistantConversationBinding binding,
         string selectedPath, Guid? branchId, CancellationToken token = default);
     Task RemoveAttachmentOriginalAsync(AssistantConversationBinding binding, Guid attachmentId,

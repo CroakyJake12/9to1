@@ -47,14 +47,18 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
         first.Capabilities.SetEquals(second.Capabilities);
 
     public Task<MessageAttachment> ImportAttachmentOriginalAsync(AssistantConversationBinding binding, string selectedPath,
-        Guid? branchId, CancellationToken token = default) => _originals.Admit(async () =>
+        Guid? branchId, CancellationToken token = default) =>
+        ImportInlineAttachmentOriginalAsync(binding, selectedPath, branchId, null, token);
+
+    public Task<MessageAttachment> ImportInlineAttachmentOriginalAsync(AssistantConversationBinding binding,
+        string selectedPath, Guid? branchId, ChatInlineAnchor? anchor, CancellationToken token) => _originals.Admit(async () =>
     {
         if (_attachments is null) throw new AssistantCommandRefusedException("The actual selected-file owner is not composed.");
         var current = await ValidateBindingAsync(binding, token).ConfigureAwait(false);
         await ValidateBranchAsync(current.Conversation.Id, branchId, token).ConfigureAwait(false);
         Task<MessageAttachment>? original = null;
         MessageAttachment result;
-        try { result = await _originals.Source(() => original = _attachments.ImportOriginalAsync(binding, selectedPath, branchId, token)).ConfigureAwait(false); }
+        try { result = await _originals.Source(() => original = _attachments.ImportInlineOriginalAsync(binding, selectedPath, branchId, anchor, token)).ConfigureAwait(false); }
         catch
         {
             if (original is not null && _attachments is IAssistantOriginalAttachmentCommandSource issuer)
@@ -118,7 +122,7 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
         // model tool request. Only approved reads can leave this chat.
         ConfiguredChatReads? reads = null;
         var options = OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments)
-            with { RequestedOutcome = input.RequestedOutcome };
+            with { RequestedOutcome = input.RequestedOutcome, InlineInput = input.InlineInput };
         if (model.Supports(ToolCapability.Tools) && _capabilities is not null &&
             options.OriginalPersistentMemoryInput is null && options.OriginalAttachmentInput is null &&
             options.OriginalPrivateContext is null && !RuntimeSafetyState.IsSafeMode)
@@ -186,7 +190,7 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
                     prepared, () => _chat.StartObservedOriginalProjectTaskSendAsync(prepared.OriginalConversation,
                         prepared, input.Prompt, model, input.Effort, selected.Active,
                         current.Definition.Configuration.Name, current.Definition.Configuration.Instructions,
-                        DuoMode.Solo, token, generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection, RequestedOutcome = input.RequestedOutcome },
+                        DuoMode.Solo, token, generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection, RequestedOutcome = input.RequestedOutcome, InlineInput = input.InlineInput },
                         filePermission: selected.FilePermission, commandPermission: selected.CommandPermission,
                         browserPermission: selected.BrowserPermission, explicitCapabilities: selected.RequiredModel,
                         availableCapabilities: selected.Active), CapabilityScope, _originals.Retain)).ConfigureAwait(false);
@@ -216,7 +220,7 @@ public sealed partial class DenAssistantCanonicalBridge : IAssistantOriginalConv
                 filePermission: selected.FilePermission, commandPermission: selected.CommandPermission,
                 browserPermission: selected.BrowserPermission, explicitCapabilities: selected.RequiredModel,
                 availableCapabilities: selected.Active,
-                generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection, RequestedOutcome = input.RequestedOutcome })).ConfigureAwait(false);
+                generationOptions: OriginalAttachmentRoutingOptions(OriginalMemoryRoutingOptions(memory), attachments) with { RequestedToolSelectionConstraints = selected.ToolSelection, RequestedOutcome = input.RequestedOutcome, InlineInput = input.InlineInput })).ConfigureAwait(false);
         }
 
         if (!_chat.IsIssuedOriginalTaskObservation(lease)) throw new InvalidOperationException("The actual Chat owner did not issue this observation.");

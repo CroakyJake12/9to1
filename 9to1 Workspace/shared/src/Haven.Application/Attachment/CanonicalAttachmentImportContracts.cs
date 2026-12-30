@@ -31,6 +31,7 @@ public interface ICanonicalAttachmentImportIntent
     Conversation OriginalConversation { get; }
     ConversationDraft? OriginalDraft { get; }
     ConversationDraft CandidateDraft { get; }
+    ChatInlineAnchor? InlineAnchor => null;
     MessageAttachment Attachment { get; }
     ICanonicalAttachmentOriginalSelection? OriginalSelection { get; }
     OriginalMessageAttachmentProcessingResult? OriginalProcessing { get; }

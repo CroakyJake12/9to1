@@ -566,13 +566,28 @@ public sealed partial class ConversationProductionRepository(
     /// <summary>
     /// Performs save draft asynchronously so I/O does not block the caller's thread.
     /// </summary>
-    public async Task SaveDraftAsync(ConversationDraft draft, CancellationToken cancellationToken)
+    public Task SaveDraftAsync(ConversationDraft draft, CancellationToken cancellationToken) =>
+        SaveDraftCoreAsync(draft, null, cancellationToken);
+
+    public Task SaveInlineDraftAsync(ConversationDraft draft, ChatInlineDraftEdit edit, CancellationToken cancellationToken) =>
+        SaveDraftCoreAsync(draft, new(edit.Positions.ToArray(), edit.Tools?.ToArray()), cancellationToken);
+
+    private async Task SaveDraftCoreAsync(ConversationDraft draft, ChatInlineDraftEdit? edit, CancellationToken cancellationToken)
     {
         await EnsureSchemaAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await factory.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var before = await ReadConversationDraftAsync(connection, transaction, draft.ConversationId, draft.BranchId, cancellationToken)
             .ConfigureAwait(false);
+        if (edit is not null)
+        {
+            var files = ConversationDraftWriteValue.From(draft).AttachmentIds;
+            // Editing a prompt can position a file. Only the original
+            // attachment writer below Home review may attach or detach it.
+            if (!files.SequenceEqual(ConversationDraftWriteValue.From(before).AttachmentIds))
+                throw new ConversationDraftConflictException();
+            draft = draft with { CatalogueReferencesJson = edit.Merge(before, draft.Content, files) };
+        }
         if (draft.QueuedMessagesJson is not null && draft.QueuedMessagesJson != before?.QueuedMessagesJson)
             throw new ConversationDraftConflictException();
         await DeleteDraftCoreAsync(connection, transaction, draft.ConversationId, draft.BranchId, cancellationToken).ConfigureAwait(false);

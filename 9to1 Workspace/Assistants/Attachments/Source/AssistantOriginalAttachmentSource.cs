@@ -94,7 +94,8 @@ public sealed partial class AssistantOriginalAttachmentSource : IAssistantOrigin
     private sealed class WriteIntent(AssistantOriginalAttachmentSource owner, ReadSelection read,
         ConversationProductionRepository.OriginalAttachmentDraft original, MessageAttachment attachment, ConversationDraft draft,
         ICanonicalAttachmentOriginalSelection? selected, OriginalMessageAttachmentProcessingResult? processed,
-        ICanonicalAttachmentOriginalContentLease? content, CanonicalAttachmentDraftMutation mutation, Guid operation) : ICanonicalAttachmentImportIntent
+        ICanonicalAttachmentOriginalContentLease? content, CanonicalAttachmentDraftMutation mutation, Guid operation,
+        ChatInlineAnchor? anchor) : ICanonicalAttachmentImportIntent
     {
         internal AssistantOriginalAttachmentSource Owner => owner;
         internal ReadSelection Read => read;
@@ -115,6 +116,7 @@ public sealed partial class AssistantOriginalAttachmentSource : IAssistantOrigin
         public Conversation OriginalConversation => read.OriginalConversation;
         public ConversationDraft? OriginalDraft => original.Draft;
         public ConversationDraft CandidateDraft => draft;
+        public ChatInlineAnchor? InlineAnchor => anchor;
         public MessageAttachment Attachment => attachment;
         public ICanonicalAttachmentOriginalSelection? OriginalSelection => selected;
         public OriginalMessageAttachmentProcessingResult? OriginalProcessing => processed;

@@ -1,10 +1,12 @@
 using HavenOS.Apps.Assistants.Contracts;
+using Haven.Application;
 
 namespace HavenOS.Apps.Assistants.NativeUI;
 
 public sealed partial class AssistantsNativeCuiSurface
 {
     private IAssistantOriginalAttachmentPicker? _attachmentPicker;
+    public Func<ChatInlineAnchor>? AttachmentInsertion { private get; set; }
     public void BindOriginalAttachmentPicker(IAssistantOriginalAttachmentPicker actual)
     {
         ArgumentNullException.ThrowIfNull(actual);
@@ -41,6 +43,7 @@ public sealed partial class AssistantsNativeCuiSurface
         var picker = _attachmentPicker ?? throw new InvalidOperationException("File selection is unavailable in this window.");
         var binding = _controller.Snapshot.ConversationBinding ?? throw new InvalidOperationException("Open a conversation first.");
         var generation = PresentationGeneration;
+        var anchor = AttachmentInsertion?.Invoke();
         PublishSynchronous(() => { Bindings.SetConversationStatus(""); Bindings.SetAttachmentBusy(true); Bindings.SetAttachmentStatus("Choose a registered text, DOCX, PPTX or XLSX file from Files."); });
         try
         {
@@ -55,8 +58,8 @@ public sealed partial class AssistantsNativeCuiSurface
                 return;
             }
             PublishSynchronous(() => Bindings.SetAttachmentStatus("Your draft is saved. Review the file in Home."));
-            await SourceAsync(() => _controller.ImportAttachmentAsync(path,
-                AssistantDraftAttachmentProjection.CurrentBranch(_controller.Snapshot.Conversation), token));
+            await SourceAsync(() => _controller.ImportInlineAttachmentAsync(path,
+                AssistantDraftAttachmentProjection.CurrentBranch(_controller.Snapshot.Conversation), anchor, token));
             if (!IsPresentationCurrent(binding, generation)) return;
             await RefreshOriginalAttachmentsAsync(binding, generation, "File attached to the saved draft.", token);
         }

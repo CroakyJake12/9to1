@@ -89,6 +89,27 @@ public sealed record ConversationDraftWriteValue(string Content, IReadOnlyList<G
 /// editor of the actual tool list supplies an explicit list of capability IDs.</summary>
 public sealed record ChatInlineDraftEdit(IReadOnlyList<ChatInlinePosition> Positions, IReadOnlyList<Guid>? Tools = null)
 {
+    // Called independently by the protected import owner and the SQLite
+    // writer. A file operation may move only the named attachment into or
+    // out of the presentation. It cannot replace other draft references.
+    public static string? ForAttachment(ConversationDraft? prior, Guid file, CanonicalAttachmentDraftMutation mutation,
+        ChatInlineAnchor? anchor)
+    {
+        var value = ConversationDraftWriteValue.From(prior);
+        var original = value.CatalogueReferencesJson;
+        var catalogue = original is null ? ChatDraftCatalogue.Empty : ChatDraftCatalogue.Read(original)
+            ?? throw new InvalidDataException("The saved attachment positions are unavailable.");
+        var positions = catalogue.Positions(value.Content, value.AttachmentIds);
+        if (mutation == CanonicalAttachmentDraftMutation.Detach)
+        {
+            if (!positions.Any(p => p.Kind == "attachment" && p.Id == file)) return original;
+            return catalogue.Encode(value.Content, value.AttachmentIds.Where(id => id != file).ToArray(), positions);
+        }
+        if (anchor is not { } at) return original;
+        return catalogue.Encode(value.Content, [.. value.AttachmentIds, file],
+            at.Insert(positions, value.Content, "attachment", file));
+    }
+
     public string? Merge(ConversationDraft? prior, string content, IReadOnlyList<Guid> files)
     {
         var json = prior?.CatalogueReferencesJson;

@@ -328,21 +328,30 @@ public sealed partial class AssistantsWorkspaceController : IAsyncDisposable
         }, false, token);
     }
 
-    public Task SaveDraftAsync(Guid? branchId, string content, IReadOnlyList<Guid> attachmentIds, CancellationToken token = default)
+    public Task SaveDraftAsync(Guid? branchId, string content, IReadOnlyList<Guid> attachmentIds, CancellationToken token = default) =>
+        SaveInlineDraftAsync(branchId, content, attachmentIds, new([]), token);
+
+    public Task SaveInlineDraftAsync(Guid? branchId, string content, IReadOnlyList<Guid> attachmentIds,
+        ChatInlineDraftEdit edit, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(content); ArgumentNullException.ThrowIfNull(attachmentIds);
         var binding = DemandBinding(); var ids = Freeze(attachmentIds);
+        var captured = new ChatInlineDraftEdit(Freeze(edit.Positions), edit.Tools is null ? null : Freeze(edit.Tools));
         return CommandAsync(async () =>
         {
-            await ObserveSourceAsync(() => _bridge.SaveConversationDraftAsync(binding, branchId, content, ids, token)).ConfigureAwait(false);
+            await ObserveSourceAsync(() => _bridge.SaveInlineConversationDraftAsync(binding, branchId, content, ids, captured, token)).ConfigureAwait(false);
             return true;
         }, true, token);
     }
 
-    public Task<MessageAttachment> ImportAttachmentAsync(string selectedPath, Guid? branchId, CancellationToken token = default)
+    public Task<MessageAttachment> ImportAttachmentAsync(string selectedPath, Guid? branchId, CancellationToken token = default) =>
+        ImportInlineAttachmentAsync(selectedPath, branchId, null, token);
+
+    public Task<MessageAttachment> ImportInlineAttachmentAsync(string selectedPath, Guid? branchId,
+        ChatInlineAnchor? anchor, CancellationToken token)
     {
         var binding = DemandBinding();
-        return CommandAsync(() => ObserveSourceAsync(() => _bridge.ImportAttachmentOriginalAsync(binding, selectedPath, branchId, token)), false, token);
+        return CommandAsync(() => ObserveSourceAsync(() => _bridge.ImportInlineAttachmentOriginalAsync(binding, selectedPath, branchId, anchor, token)), false, token);
     }
 
     public Task RemoveAttachmentAsync(Guid attachmentId, CancellationToken token = default)

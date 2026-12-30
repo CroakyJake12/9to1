@@ -198,14 +198,18 @@ public sealed partial class DenAssistantCanonicalBridge
     });
 
     public Task SaveConversationDraftAsync(AssistantConversationBinding binding, Guid? branchId,
-        string content, IReadOnlyList<Guid> attachmentIds, CancellationToken token = default) => _originals.Admit(async () =>
+        string content, IReadOnlyList<Guid> attachmentIds, CancellationToken token = default) =>
+        SaveInlineConversationDraftAsync(binding, branchId, content, attachmentIds, new([]), token);
+
+    public Task SaveInlineConversationDraftAsync(AssistantConversationBinding binding, Guid? branchId, string content,
+        IReadOnlyList<Guid> attachmentIds, ChatInlineDraftEdit edit, CancellationToken token) => _originals.Admit(async () =>
     {
         var current = await ValidateBindingAsync(binding, token).ConfigureAwait(false);
         await ValidateBranchAsync(current.Conversation.Id, branchId, token).ConfigureAwait(false);
         await ValidateAttachmentsAsync(current.Conversation.Id, attachmentIds, token).ConfigureAwait(false);
         await ValidateBindingAsync(binding, token).ConfigureAwait(false);
-        await _originals.Source(() => _production.SaveDraftAsync(new(current.Conversation.Id, branchId, content,
-            JsonSerializer.Serialize(attachmentIds), DateTimeOffset.UtcNow), token)).ConfigureAwait(false);
+        await _originals.Source(() => _production.SaveInlineDraftAsync(new(current.Conversation.Id, branchId, content,
+            JsonSerializer.Serialize(attachmentIds), DateTimeOffset.UtcNow), edit, token)).ConfigureAwait(false);
         return true;
     });
 
