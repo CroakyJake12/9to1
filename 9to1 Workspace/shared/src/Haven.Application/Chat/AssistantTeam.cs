@@ -1,13 +1,8 @@
 namespace Haven.Application;
 
-/// <summary>Persistent Assistant Team (SPUI-155–163): a named, durable roster of canonical
-/// Assistants bound to one Multi-Agent conversation. The team references participants by their
-/// stable catalogue identity (<c>namespace:definition</c>) only — instructions, tools and model
-/// preferences stay with the canonical Assistant definitions and are resolved at send time, so
-/// disabling or archiving an Assistant removes it from the effective roster without rewriting
-/// the team. Coordination mode, optional designated leader, Assistant–Assistant visibility and
-/// the round bound persist with the team; a leader who is no longer eligible refuses
-/// designated-leader admission rather than silently widening to automatic coordination.</summary>
+/// <summary>Canonical Assistants are always resolved by identity at send
+/// time. Model instances belong only to a bound conversation. Their IDs
+/// share the same ordered roster and designated-leader validation.</summary>
 public sealed record AssistantTeam(
     Guid TeamId,
     string Name,
@@ -26,6 +21,11 @@ public sealed record AssistantTeam(
     [System.Text.Json.Serialization.JsonIgnore]
     public bool NeedsLinkReview { get; init; }
 
+    // Only the revisioned Chat store persists these. Never include them
+    // in a portable, reusable team or legacy Assistant export.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ChatModelInstance> ModelInstances { get; init; } = [];
+
     /// <summary>Creates a validated, normalized team. Revision and timestamps are assigned by
     /// the store on save; until then they remain 0/default.</summary>
     public static AssistantTeam Create(string name, IEnumerable<string> participantIds,
@@ -33,10 +33,11 @@ public sealed record AssistantTeam(
         CollaborativeCoordinationMode coordinationMode = CollaborativeCoordinationMode.Automatic,
         string? leaderParticipantId = null,
         AssistantAssistantChatVisibility assistantAssistantVisibility = AssistantAssistantChatVisibility.Relevant,
-        int maximumRounds = 8, Guid? teamId = null)
+        int maximumRounds = 8, Guid? teamId = null, IEnumerable<ChatModelInstance>? modelInstances = null)
         => new AssistantTeam(teamId ?? Guid.NewGuid(), name, participantIds?.ToArray() ?? [],
                conversationId, coordinationMode, leaderParticipantId,
-               assistantAssistantVisibility, maximumRounds).Validate();
+               assistantAssistantVisibility, maximumRounds)
+               { ModelInstances = modelInstances?.ToArray() ?? [] }.Validate();
 
     /// <summary>Returns a normalized copy (trimmed name/identities; leader cleared in automatic
     /// mode) or throws <see cref="ArgumentException"/> when the team cannot define a roster.</summary>
@@ -56,6 +57,13 @@ public sealed record AssistantTeam(
             throw new ArgumentException("Participant identities must be non-blank and at most 512 characters.", nameof(ParticipantIds));
         if (participants.Distinct(StringComparer.Ordinal).Count() != participants.Length)
             throw new ArgumentException("Participant identities must be distinct.", nameof(ParticipantIds));
+        var models = ModelInstances?.ToArray() ?? throw new ArgumentException("The chat model list is missing.");
+        if (models.Length > ChatModelInstance.MaximumCount || models.Any(instance => instance is null))
+            throw new ArgumentException($"Choose up to {ChatModelInstance.MaximumCount} chat models.");
+        foreach (var model in models) model.Validate();
+        if (!participants.Where(ChatModelInstance.IsInstance).SequenceEqual(models.Select(m => m.ParticipantId), StringComparer.Ordinal) ||
+            models.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != models.Length)
+            throw new ArgumentException("Every chat model needs one distinct name and a matching roster entry.");
         if (MaximumRounds is < 1 or > 256)
             throw new ArgumentException("Maximum rounds must be between 1 and 256.", nameof(MaximumRounds));
         string? leader = null;
@@ -68,7 +76,8 @@ public sealed record AssistantTeam(
         return this with
         {
             Name = trimmedName,
-            ParticipantIds = participants,
+            ParticipantIds = Array.AsReadOnly(participants),
+            ModelInstances = Array.AsReadOnly(models),
             LeaderParticipantId = leader,
         };
     }

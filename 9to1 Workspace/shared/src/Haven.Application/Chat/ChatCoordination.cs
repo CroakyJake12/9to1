@@ -14,7 +14,10 @@ public sealed record ChatCoordinationSnapshot(
         ConversationPresentationReader.DemandSameScope(Conversation, current.Conversation);
         if (BranchId == Guid.Empty || BranchId != current.BranchId || IsSingleModel != current.IsSingleModel ||
             Roster?.TeamId != current.Roster?.TeamId || Roster?.Revision != current.Roster?.Revision ||
-            Roster?.ConversationId != current.Roster?.ConversationId)
+            Roster?.ConversationId != current.Roster?.ConversationId ||
+            Roster is { } saved && current.Roster is { } observed &&
+            (!saved.ParticipantIds.SequenceEqual(observed.ParticipantIds, StringComparer.Ordinal) ||
+             !saved.ModelInstances.SequenceEqual(observed.ModelInstances)))
             throw new InvalidOperationException("This branch or roster changed. Reopen the roster before continuing.");
     }
 
@@ -27,7 +30,7 @@ public sealed record ChatCoordinationSnapshot(
             team.MaximumRounds != collaboration.MaximumRounds ||
             team.AssistantAssistantVisibility != collaboration.AssistantAssistantVisibility ||
             !team.ParticipantIds.SequenceEqual(collaboration.Participants.Select(person => person.ParticipantId), StringComparer.Ordinal))
-            throw new InvalidOperationException("Choose and save the active assistants and mode on this branch before sending.");
+            throw new InvalidOperationException("Choose and save the participants and mode on this branch before sending.");
         return team;
     }
 }
