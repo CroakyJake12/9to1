@@ -245,6 +245,12 @@ public sealed partial class CanvasNativeCuiSurface
         }
         if (args.KeyModifiers == KeyModifiers.None && args.Key == Key.Escape && _activeBlock.HasValue)
         {
+            if (_choices.Count > 0)
+            {
+                _choices = [];
+                RefreshBlockSelection();
+                return true;
+            }
             _activeBlock = null;
             _copyAll = false;
             _viewport.Focus();

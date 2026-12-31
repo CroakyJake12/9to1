@@ -51,7 +51,6 @@ public partial class CanvasNativeViewport
             _outline.IsHitTestVisible = false;
             _outline.IsVisible = false;
             _outline.ZIndex = 1;
-            Children.Add(_outline);
             _move = Grip(_moveLoader, false);
             _size = Grip(_sizeLoader, true);
             owner.ViewChanged += Reproject;
@@ -93,7 +92,6 @@ public partial class CanvasNativeViewport
                     Moved?.Invoke(selected.ObjectId, changed);
             }, RoutingStrategies.Tunnel);
             grip.PointerCaptureLost += (_, _) => CancelMove();
-            Children.Add(grip);
             return grip;
         }
 
@@ -141,7 +139,25 @@ public partial class CanvasNativeViewport
             _editing = editable;
             IsHitTestVisible = editable;
             _active = selected;
-            _move.IsVisible = _size.IsVisible = _outline.IsVisible = Active is not null && editable;
+            // Keep dormant handles out of the projected tree, including after
+            // deleting a block or switching to a drawing tool during a draft.
+            var show = Active is not null && editable;
+            if (show != Children.Contains(_outline))
+            {
+                if (show)
+                {
+                    Children.Add(_outline);
+                    Children.Add(_move);
+                    Children.Add(_size);
+                }
+                else
+                {
+                    Children.Remove(_size);
+                    Children.Remove(_move);
+                    Children.Remove(_outline);
+                }
+            }
+            _move.IsVisible = _size.IsVisible = _outline.IsVisible = show;
             InvalidateArrange();
             InvalidateVisual();
         }
@@ -227,6 +243,8 @@ public partial class CanvasNativeViewport
                 fields[(row, column)] = field;
                 if (printing is not null) return;
                 var target = new BlockFocus(item.ObjectId, row, column);
+                field.ClearSelectionOnLostFocus = false;
+                field.IsInactiveSelectionHighlightEnabled = false;
                 field.GotFocus += (_, _) => { if (_editing) Selected?.Invoke(target, field); };
                 field.AddHandler(PointerPressedEvent, (_, _) =>
                 {
@@ -250,9 +268,12 @@ public partial class CanvasNativeViewport
         {
             foreach (var block in _visible.Values)
                 block.View.Measure(ContentSize(block.Item, GeometryOf(block.Item)));
-            _outline.Measure(availableSize);
-            _move.Measure(new Size(64, 28));
-            _size.Measure(new Size(28, 28));
+            if (_editing && Active is not null)
+            {
+                _outline.Measure(availableSize);
+                _move.Measure(new Size(64, 28));
+                _size.Measure(new Size(28, 28));
+            }
             return default;
         }
 

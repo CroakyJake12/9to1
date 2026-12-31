@@ -64,6 +64,7 @@ public sealed partial class CanvasNativeCuiSurface
         _copyAll = false;
         if (_tools?.Selected != CanvasPrimaryTool.Select)
         {
+            _choices = [];
             _activeBlock = null;
         }
         RefreshBlockSelection();
@@ -80,6 +81,7 @@ public sealed partial class CanvasNativeCuiSurface
     {
         if (_bindingWork || !_available || _draftLocked || _disposed || _tools?.Selected != CanvasPrimaryTool.Select) return;
         if (_selection is { CanCapture: true, HasTarget: true }) _selection.ClearTarget();
+        if (_activeBlock != target) _choices = [];
         _activeBlock = target;
         _copyAll = false;
         if (input is not null) input.IsReadOnly = !WorkEditable || SelectedBlock is not { } item || !EditableLayer(item.LayerId);
@@ -139,6 +141,7 @@ public sealed partial class CanvasNativeCuiSurface
     private void ApplyStep(CanvasObject[] blocks, BlockFocus? focus, bool typing)
     {
         _workGeneration++;
+        _choices = [];
         _copyAll = false;
         var changed = !ReferenceEquals(_blocks, blocks);
         _blocks = blocks;

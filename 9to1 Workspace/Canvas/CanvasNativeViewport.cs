@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application.Canvas;
 using CakeOS.Cui.Runtime;
 using System.Runtime.InteropServices;
@@ -59,6 +60,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         KeyDown += (_, args) =>
         {
             if (args.Key != Key.Space || args.KeyModifiers != KeyModifiers.None || _panPointer is not null) return;
+            // A space belongs to the focused field, including inside an editable table.
+            if (args.Source is TextBox || args.Source is Control control && control.FindAncestorOfType<TextBox>() is not null) return;
             _temporaryPan = true;
             args.Handled = true;
         };

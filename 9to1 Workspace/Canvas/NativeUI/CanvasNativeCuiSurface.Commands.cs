@@ -10,11 +10,19 @@ namespace HavenOS.Apps.Canvas;
 public sealed partial class CanvasNativeCuiSurface
 {
     private const string WorkPrefix = "9to1.Canvas.Work.";
-    private sealed record TableChoice(string Label, Action Execute);
+    private sealed record TableChoice(string Label, Action Execute) : CakeOS.Cui.ICuiBindingContext
+    {
+        public bool TryGetValue(string path, out object? value)
+        {
+            value = path == nameof(Label) ? Label : null;
+            return value is not null;
+        }
+    }
     private IReadOnlyList<TableChoice> _choices = [];
     private BlockFocus? _choiceTarget;
     private long _choiceGeneration;
-    private bool ShowingChoices => _choices.Count > 0 && _choiceTarget == _activeBlock && _choiceGeneration == _workGeneration;
+    private bool ShowingChoices => _tools?.Selected == CanvasPrimaryTool.Select && _choices.Count > 0 &&
+        _choiceTarget == _activeBlock && _choiceGeneration == _workGeneration;
 
     private bool WorkBinding(string path, out object? value)
     {
@@ -37,6 +45,8 @@ public sealed partial class CanvasNativeCuiSurface
             "WorkHasContent" => edit && HasContent,
             "WorkHasStroke" => selectingStroke(),
             "WorkShowChoices" => ShowingChoices,
+            "WorkCellMenuOpen" => ShowingChoices && _cellMenu,
+            "WorkTableMenuOpen" => ShowingChoices && !_cellMenu,
             "WorkChoices" => ShowingChoices ? _choices : Array.Empty<TableChoice>(),
             "WorkTitle" => selected?.ObjectTypeId == "table" && _activeBlock is { } cell
                 ? $"Row {cell.Row + 1} · Col {cell.Column + 1}" : selected?.Accessibility.Name ?? "Block",
@@ -145,6 +155,7 @@ public sealed partial class CanvasNativeCuiSurface
                     break;
                 case "Delete": DeleteBlock(); break;
                 case "Clear":
+                    _choices = [];
                     _activeBlock = null;
                     _viewport.Focus();
                     RefreshBlockSelection();
