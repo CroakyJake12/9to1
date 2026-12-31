@@ -35,13 +35,13 @@
   </Actions>
   <Theme Name="user_preference">
     <Page id="frame-page" Role="main" AccessibleName="Frame" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
-      <Container Type="Grid" RowSizes="Auto 1fr" Margin="18 14 18 18" CellGap="13">
+      <Container Type="Grid" RowSizes="Auto 1fr Auto" Margin="18 14 18 18" CellGap="13">
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" VerticalAlignment="Center">
           <Container Type="Wrap" CellGap="12">
             <Text Text="Frame" FontRole="PageTitle" FontSize="22" VerticalAlignment="Center"/>
             <Text Text="{Binding title}" Foreground="{Resource CuiTextSoftBrush}" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
           </Container>
-          <Container Column="1" Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" IsEnabled="{Binding idle}">
+          <Container Column="1" Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" IsEnabled="{Binding notPreviewing}">
             <Button Action="Gallery" Content="Recent" Selected="{Binding gallery}" Padding="15 8" CornerRadius="18" MinHeight="36"/>
             <Button Action="New" Content="+ New" Padding="15 8" CornerRadius="18" MinHeight="36"/>
             <Button Action="Export" Content="Export PNG" IsVisible="{Binding hasImage}" AccentRole="Primary" Padding="16 8" CornerRadius="18" MinHeight="36"/>
@@ -65,7 +65,7 @@
             </Container>
           </Container>
           <Container Row="{Binding sideRow}" Column="{Binding sideColumn}" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="16" Padding="8 7">
-            <Container Type="Wrap" CellGap="4" Padding="3" CornerRadius="21" Background="{Resource CuiPanelBrush}" HorizontalAlignment="Left" IsEnabled="{Binding idle}">
+            <Container Type="Wrap" CellGap="4" Padding="3" CornerRadius="21" Background="{Resource CuiPanelBrush}" HorizontalAlignment="Left" IsEnabled="{Binding notPreviewing}">
               <Button Action="Compose" Content="Generate" Selected="{Binding composing}" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="34" CornerRadius="17" Padding="15 7"/>
               <Button Action="Edit" Content="Layers" Selected="{Binding editing}" IsEnabled="{Binding hasImage}" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="34" CornerRadius="17" Padding="15 7"/>
             </Container>
@@ -95,12 +95,12 @@
                 <Button Action="Ellipse" Content="+ Ellipse" Padding="12 7" CornerRadius="16"/>
               </Container>
               <Repeat Source="{Binding layers}" As="layer" Key="{Binding layer.id}">
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="7">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="7" IsEnabled="{Binding notPreviewing}">
                   <Button Action="SelectLayer" Selected="{Binding layer.selected}" Content="{Binding layer.title}" AccessibleName="{Binding layer.title}" CornerRadius="14" Padding="13 9" HorizontalContentAlignment="Left"/>
                   <Button Column="1" Action="Visibility" Content="{Binding layer.visibility}" CornerRadius="15" Padding="13 8" FontSize="13"/>
                 </Container>
               </Repeat>
-              <Container Type="Wrap" CellGap="6">
+              <Container Type="Wrap" CellGap="6" IsEnabled="{Binding notPreviewing}">
                 <Button Action="Lock" Content="{Binding lockLabel}" IsVisible="{Binding selectedLayer}" CornerRadius="16" Padding="12 7" FontSize="13"/>
                 <Button Action="Previous" Content="Undo" IsEnabled="{Binding canUndo}" CornerRadius="16" Padding="12 7" FontSize="13"/>
                 <Button Action="Next" Content="Redo" IsEnabled="{Binding canRedo}" CornerRadius="16" Padding="12 7" FontSize="13"/>
@@ -161,15 +161,10 @@
                 <Input Type="Select" ItemsSource="{Binding blends}" SelectedIndex="{Binding blend, mode=TwoWay}" AccessibleName="Layer blend" MinHeight="35"/>
                 <Text Text="Layer mask" FontWeight="650" FontSize="13"/>
                 <Input Type="Select" ItemsSource="{Binding masks}" SelectedIndex="{Binding mask, mode=TwoWay}" AccessibleName="Layer mask" MinHeight="35"/>
-                <Text Text="Preview · Changes are unsaved" IsVisible="{Binding draft}" FontSize="13" FontWeight="650"/>
-                <Container Type="Wrap" CellGap="7" IsVisible="{Binding draft}">
-                  <Button Action="Apply" Content="Apply" AccentRole="Primary" CornerRadius="16" Padding="12 7"/>
-                  <Button Action="Restore" Content="Discard" CornerRadius="16" Padding="12 7"/>
-                </Container>
               </Container>
               <Text Text="Caption" FontWeight="650" FontSize="14" Margin="0 8 0 0"/>
-              <Input Type="Text" Value="{Binding caption, mode=TwoWay}" PlaceholderText="Add a short line of text" AccessibleName="Caption" MinHeight="38" Padding="13 9"/>
-              <Container Type="Wrap" CellGap="7">
+              <Input Type="Text" Value="{Binding caption, mode=TwoWay}" Interactive="{Binding notPreviewing}" PlaceholderText="Add a short line of text" AccessibleName="Caption" MinHeight="38" Padding="13 9"/>
+              <Container Type="Wrap" CellGap="7" IsEnabled="{Binding notPreviewing}">
                 <Button Action="Colour" Content="{Binding ink}" CornerRadius="17" Padding="14 7"/>
                 <Button Action="AddText" Content="Add text" AccentRole="Primary" CornerRadius="17" Padding="14 7"/>
               </Container>
@@ -190,9 +185,16 @@
                 </Button>
               </Repeat>
             </Container>
-            <Text Text="{Binding status}" IsVisible="{Binding hasStatus}" AccessibleName="Frame status" Role="status" FontSize="14" TextWrapping="Wrap"/>
-            <Button Action="Cancel" Content="Cancel" IsVisible="{Binding cancellable}" HorizontalAlignment="Left" Padding="17 9" CornerRadius="19"/>
           </Container>
+        </Container>
+        <Container id="frame-feedback" Type="Grid" Row="2" ColumnSizes="1fr Auto Auto" CellGap="10" MinHeight="40">
+          <Text Text="{Binding status}" IsVisible="{Binding hasStatus}" AccessibleName="Frame status" Role="status"
+                FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          <Container Type="Horizontal Stack" Column="1" CellGap="7" IsVisible="{Binding draft}" IsEnabled="{Binding idle}" VerticalAlignment="Center">
+            <Button Action="Restore" Content="Discard" AccessibleName="Discard layer changes" CornerRadius="16" Padding="14 8"/>
+            <Button Action="Apply" Content="Apply" AccessibleName="Apply layer changes" AccentRole="Primary" CornerRadius="16" Padding="14 8"/>
+          </Container>
+          <Button Column="2" Action="Cancel" Content="Cancel" IsVisible="{Binding cancellable}" Padding="17 9" CornerRadius="19"/>
         </Container>
       </Container>
     </Page>

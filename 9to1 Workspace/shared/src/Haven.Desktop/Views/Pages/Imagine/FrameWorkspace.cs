@@ -405,6 +405,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             _preview = false;
             _accepted = null;
             _saved = session.Project.UpdatedAt;
+            if (command == "frame.caption") Set("caption", "");
             Status("Layer change saved.");
         }
         catch

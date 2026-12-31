@@ -55,7 +55,7 @@ internal sealed partial class FrameWorkspace
                 catch (OperationCanceledException) when (job.IsCancellationRequested) { }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
-                    if (!job.IsCancellationRequested) Status(error is ArgumentException ? error.Message :
+                    if (!job.IsCancellationRequested) Status(error is ArgumentException or InvalidDataException ? error.Message :
                         "Preview unavailable. Check the layer values or discard the edit.");
                 }
             });
@@ -120,10 +120,17 @@ internal sealed partial class FrameWorkspace
     {
         double Value(string field) => double.TryParse(Field(field), NumberStyles.Float,
             CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n :
-            throw new ArgumentException("Enter a number for " + field + ".");
+            throw new ArgumentException(field switch
+            {
+                "x" or "y" => "Enter a number for the " + field.ToUpperInvariant() + " position.",
+                "w" => "Enter a width in pixels.",
+                "h" => "Enter a height in pixels.",
+                _ => "Enter a rotation in degrees."
+            });
         int Whole(string field) => int.TryParse(Field(field), NumberStyles.None,
             CultureInfo.InvariantCulture, out var n) ? n :
-            throw new ArgumentException("Use whole numbers for opacity and font size.");
+            throw new ArgumentException(field == "alpha" ? "Enter a whole percentage from 0 to 100 for opacity."
+                : "Enter a whole text size from 6 to 512 pixels.");
         if (_inspecting is not { } layer || _vm.Get("blend") is not int blend || _vm.Get("mask") is not int mask)
             throw new InvalidOperationException("Select a layer, blend mode and mask.");
         session.EditFrameLayer(layer.Id, Field("layerName"),

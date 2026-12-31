@@ -36,9 +36,10 @@ public sealed record FrameLayerProperties(int Opacity = 100, FrameBlend Blend = 
 
     private void Validate()
     {
-        if (Opacity is < 0 or > 100 || TextSize is < 6 or > 512 ||
-            !Enum.IsDefined(Blend) || !Enum.IsDefined(Mask))
-            throw new InvalidDataException("Check the opacity, font size, blend and mask.");
+        if (Opacity is < 0 or > 100) throw new InvalidDataException("Opacity must be between 0% and 100%.");
+        if (TextSize is < 6 or > 512) throw new InvalidDataException("Text size must be between 6 and 512 pixels.");
+        if (!Enum.IsDefined(Blend)) throw new InvalidDataException("Choose a blend mode.");
+        if (!Enum.IsDefined(Mask)) throw new InvalidDataException("Choose a layer mask.");
     }
 }
 
