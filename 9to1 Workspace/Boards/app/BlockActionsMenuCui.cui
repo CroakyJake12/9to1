@@ -6,6 +6,11 @@
        (Program.cs:694) and the insert menu (ToolbarBuilder.cs:409), because a 232-unit list cannot live
        inside the 32-unit block gutter column. -->
   <Actions>
+    <Action name="CopyBlock" command="CopyBlock" />
+    <Action name="CutBlock" command="CutBlock" />
+    <Action name="PasteBelow" command="PasteBelow" />
+    <Action name="PasteTable" command="PasteTable" />
+    <Action name="PasteMarkdown" command="PasteMarkdown" />
     <Action name="ToggleMoveMenu" command="ToggleMoveMenu" />
     <Action name="ToggleDesignMenu" command="ToggleDesignMenu" />
     <Action name="MoveUp" command="ApplyBlockAction" parameter="{Binding MoveUpRequest}" />
@@ -29,12 +34,25 @@
               IsEnabled="{Binding CanManage}" AccessibleName="Delete block" Height="34" MinHeight="34" />
       <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockDuplicate" Content="Duplicate" IconSource="icon:duplicate" Action="Duplicate"
               IsEnabled="{Binding CanManage}" AccessibleName="Duplicate block" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockCopy" Content="{Binding CopyLabel}" Active="{Binding CanCopyBlock}"
+              IconSource="icon:copy" Action="CopyBlock" AccessibleName="{Binding CopyLabel}" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockCut" Content="Cut block" Active="{Binding CanCutBlock}"
+              IconSource="icon:cut" Action="CutBlock" AccessibleName="Cut block" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockPasteBelow" Content="Paste below" Active="{Binding CanPasteBlock}"
+              IconSource="icon:paste" Action="PasteBelow" AccessibleName="Paste below this block" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockPasteTable" Content="Paste as table" Active="{Binding CanImportText}"
+              IconSource="icon:table" Action="PasteTable" AccessibleName="Paste as table"
+              AccessibleDescription="Use comma, semicolon or tab separated columns. The first row becomes the header."
+              Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockPasteMarkdown" Content="Paste Markdown" Active="{Binding CanImportText}"
+              IconSource="icon:edit" Action="PasteMarkdown" AccessibleName="Paste formatted Markdown below"
+              Height="34" MinHeight="34" />
       <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveMenuToggle" Content="Move Block" IconSource="icon:move"
               Action="ToggleMoveMenu" IsEnabled="{Binding CanManage}" AccessibleName="Move block menu"
               Height="34" MinHeight="34" AccessibleDescription="{Binding MoveMenuDescription}" />
       <Container Type="Vertical Stack" ID="BlockMoveMenu" CellGap="2" Active="{Binding IsMoveExpanded}"
                  AccessibleName="Move block submenu" Padding="26 0 0 0">
-        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveUp" Content="Move up" IconSource="icon:chevron-down" Action="MoveUp"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveUp" Content="Move up" IconSource="icon:chevron-up" Action="MoveUp"
                 IsEnabled="{Binding CanMoveUp}" AccessibleName="Move block up" Height="30" MinHeight="30" />
         <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveDown" Content="Move down" IconSource="icon:chevron-down" Action="MoveDown"
                 IsEnabled="{Binding CanMoveDown}" AccessibleName="Move block down" Height="30" MinHeight="30" />

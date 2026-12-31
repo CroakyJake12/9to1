@@ -22,7 +22,7 @@ public sealed record CanvasSharedInkScene(HomeProductivityObjectRenderResult Ren
 
 /// <summary>Reusable canonical ink preparation and donor rendering. No artifact, Files identity,
 /// persistence or history is created here; the current app owns the resulting Home bundles.</summary>
-public static class CanvasSharedInkStrokeFactory
+public static partial class CanvasSharedInkStrokeFactory
 {
     public const int MaximumObjects = 256;
     public const int MaximumSamples = 100_000;
@@ -115,12 +115,41 @@ public static class CanvasSharedInkStrokeFactory
     public static CanvasSharedInkScene RenderScene(HomeProductivityEngine engine, HomeProductivityContext context,
         Guid layerId, IReadOnlyList<JsonElement> sources) => RenderScene(engine, context, layerId, sources, null);
 
-    // Layer hosts can reuse the exact validated strokes without painting Rnote's opaque page.
+    // Layer hosts can reuse the exact validated samples for live feedback.
     public static CanvasSharedInkScene RenderScene(HomeProductivityEngine engine, HomeProductivityContext context,
         Guid layerId, IReadOnlyList<JsonElement> sources, Action<IReadOnlyList<RnotePointerSample>, CanvasRnoteInkStyle>? prepareOverlay)
     {
         var captured = Snapshot(engine, new(context, layerId, "render", sources));
         var objects = captured.Bundles.SelectMany(bundle => engine.ParseBundle(bundle.GetRawText()).Objects).ToArray();
+        return PaintGroup(layerId, objects, prepareOverlay, 2048);
+    }
+
+    /// <summary>Render an already opened document layer using the same bounded
+    /// donor path as Home bundles. No owner, model or file is opened here.</summary>
+    public static CanvasSharedInkScene RenderGroup(IReadOnlyList<CanvasInkStroke> strokes, int edge = 1024)
+    {
+        if (strokes is not { Count: >= 1 and <= MaximumObjects } || strokes[0] is not { } first ||
+            first.LayerId == Guid.Empty || edge is < 1 or > 2048)
+            throw new InvalidDataException("Choose a drawing with visible strokes.");
+        var remaining = MaximumSamples;
+        var objects = new HomeProductivityObject[strokes.Count];
+        for (var i = 0; i < objects.Length; i++)
+        {
+            var stroke = strokes[i];
+            if (stroke is null || stroke.LayerId != first.LayerId || stroke.PathGeometry is not null ||
+                stroke.Transform != new CanvasTransform() || stroke.Samples is not { Count: > 0 } ||
+                stroke.Samples.Count > remaining || stroke.Samples.Any(sample => sample is null ||
+                    Math.Abs(sample.X) > 100_000 || Math.Abs(sample.Y) > 100_000))
+                throw new InvalidDataException("The drawing exceeds the supported area.");
+            remaining -= stroke.Samples.Count;
+            objects[i] = Handler.Create(stroke.StrokeId, JsonSerializer.SerializeToElement(stroke));
+        }
+        return PaintGroup(first.LayerId, objects, null, edge);
+    }
+
+    private static CanvasSharedInkScene PaintGroup(Guid layerId, HomeProductivityObject[] objects,
+        Action<IReadOnlyList<RnotePointerSample>, CanvasRnoteInkStyle>? prepareOverlay, int edge)
+    {
         if (objects.Length > MaximumObjects || objects.Select(value => value.ObjectId).Distinct().Count() != objects.Length)
             throw new InvalidDataException("The shared scene exceeds its object bound or repeats an object identity.");
         var sampleCount = 0;
@@ -141,16 +170,14 @@ public static class CanvasSharedInkStrokeFactory
         // to any user artifact. Both the donor and raster/materializer must work before pen is enabled.
         if (objects.Length == 0) native.DrawStroke([new(1, 1, .5), new(2, 2, .5)]);
         using var durable = RnoteCanvasEngine.Open(native.Save());
-        var vector = durable.Render();
-        if (!double.IsFinite(vector.X) || !double.IsFinite(vector.Y) || !double.IsFinite(vector.Width) ||
-            !double.IsFinite(vector.Height) || vector.Width <= 0 || vector.Height <= 0 || vector.Width > 100_000 || vector.Height > 100_000)
-            throw new InvalidDataException("The donor returned invalid shared drawing bounds.");
-        var scale = Math.Min(2, 2048 / Math.Max(vector.Width, vector.Height));
-        var pixels = CanvasSvgRasterizer.Render(vector.Svg, Math.Max(1, (int)Math.Ceiling(vector.Width * scale)), Math.Max(1, (int)Math.Ceiling(vector.Height * scale)));
+        var frame = durable.Paint(edge, inkOnly: true);
+        if (frame.Width > 100_000 || frame.Height > 100_000)
+            throw new InvalidDataException("The drawing is too large for this layer.");
+        var pixels = frame.Raster;
         var id = "shared-ink-" + layerId.ToString("N");
         var rendered = new HomeProductivityObjectRenderResult($"<Cui><Object Type=\"spe.raster\" id=\"{id}\" /></Cui>", unsupported)
         { RasterBindings = [new(id, layerId, new(pixels.Width, pixels.Height, pixels.Stride, pixels.PremultipliedBgra))] };
-        return new(rendered, vector.X, vector.Y, vector.Width, vector.Height, objects.Length == 0);
+        return new(rendered, frame.X, frame.Y, frame.Width, frame.Height, objects.Length == 0);
     }
 
     /// <summary>Owner-neutral preparation using the SAME real Rnote whole-stroke

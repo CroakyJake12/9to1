@@ -18,7 +18,24 @@ public sealed record CanvasImportCompatibilityReport(string SourceFormat, IReadO
 public sealed class CanvasRnoteDocument : IDisposable
 {
     private const string StateKey = "9to1.Canvas.RnoteState";
+    // Schema 1 readers use this historical value for compatibility only.
+    // The renderer actually used to create each payload is recorded separately.
     public const string DonorRevision = "1a728d6a85db3528f9c79dc0990700e91b22696f";
+    private sealed record RendererSource(string UpstreamRevision, string SourceManifestSha256);
+
+    private static readonly Lazy<RendererSource> Producer = new(() =>
+    {
+        using var source = typeof(CanvasRnoteDocument).Assembly.GetManifestResourceStream("9to1.Canvas.RendererSource")
+            ?? throw new InvalidDataException("The drawing engine source record is missing.");
+        using var bytes = new MemoryStream();
+        source.CopyTo(bytes);
+        var manifest = bytes.ToArray();
+        using var record = JsonDocument.Parse(manifest);
+        return new(record.RootElement.GetProperty("upstream_revision").GetString() ??
+            throw new InvalidDataException("The drawing engine revision is missing."),
+            Convert.ToHexString(SHA256.HashData(manifest)));
+    });
+
     private readonly object _gate = new();
     private RnoteCanvasEngine _engine;
     private readonly CanvasArtifactSession _session;
@@ -30,16 +47,23 @@ public sealed class CanvasRnoteDocument : IDisposable
     {
         _engine = engine;
         CompatibilityReport = report;
+        // Embedded PDFs, pictures and imported donor layouts retain their own
+        // page limits. Only the native freeform sheet has unbounded input.
+        ExpandsWithContent = artifact.CanvasMode == CanvasDocumentMode.Infinite && report.SourceFormat == "9to1c";
         try
         {
             ValidateNativeStrokeBindings(artifact, engine);
-            artifact.DocumentSettings = SettingsWithEngineState(artifact.DocumentSettings, engine, report);
+            // Opening an older document must not rewrite its bytes, checksum
+            // or producer. A subsequent engine edit will create a new snapshot.
+            if (!artifact.DocumentSettings.Properties.ContainsKey(StateKey))
+                artifact.DocumentSettings = SettingsWithEngineState(artifact.DocumentSettings, engine, report);
             _session = new CanvasArtifactSession(artifact);
         }
         catch { engine.Dispose(); throw; }
     }
 
     public CanvasImportCompatibilityReport CompatibilityReport { get; }
+    public bool ExpandsWithContent { get; }
     public CanvasArtifact Snapshot { get { lock (_gate) { EnsureOpen(); return _session.GetArtifactSnapshot(); } } }
     /// <summary>Exact current identity/revision without copying retained donor bytes. Not a resource grant.</summary>
     public (Guid ArtifactId, Guid RevisionId) Identity
@@ -52,6 +76,16 @@ public sealed class CanvasRnoteDocument : IDisposable
         return new CanvasRnoteDocument(artifact, engine, new("9to1c", [PrecisionIssue(artifact.ArtifactId)]));
     }
 
+    public static CanvasRnoteDocument ImportPdf(byte[] source, CanvasPdfPages pages, string? name = null)
+    {
+        var artifact = CanvasArtifact.Create(name);
+        var report = new CanvasImportCompatibilityReport("pdf", [
+            new(artifact.ArtifactId.ToString(), "PDF pages", CanvasCompatibilityDisposition.Translated,
+                "Pages become background images. Draw over them in Canvas. Text, links and forms stay in the original PDF.")
+        ]);
+        return new CanvasRnoteDocument(artifact, RnoteCanvasEngine.ImportPdf(source, pages), report);
+    }
+
     public static CanvasRnoteDocument Import(byte[] source, string format, string? name = null, double xoppDpi = 96)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -59,6 +93,16 @@ public sealed class CanvasRnoteDocument : IDisposable
         var normalized = format.TrimStart('.').ToLowerInvariant();
         var engine = RnoteCanvasEngine.ImportDrawingSource(source, normalized, xoppDpi);
         var artifact = CanvasArtifact.Create(name);
+        if (normalized is "png" or "jpg" or "jpeg" or "svg")
+        {
+            var picture = new CanvasImportCompatibilityReport(normalized, [
+                new(artifact.ArtifactId.ToString(), "Picture", CanvasCompatibilityDisposition.Translated,
+                    normalized == "svg"
+                        ? "The drawing stays vector-based. Fonts may change. You can draw over it as a single picture."
+                        : "Your picture becomes a background image. You can draw over it in Canvas.")
+            ]);
+            return new CanvasRnoteDocument(artifact, engine, picture);
+        }
         // Imported donor entities remain fully editable by Rnote. Per-entity
         // mapping into shared Canvas IDs is an explicit integration gate.
         var report = new CanvasImportCompatibilityReport(normalized, [
@@ -69,6 +113,18 @@ public sealed class CanvasRnoteDocument : IDisposable
             PrecisionIssue(artifact.ArtifactId)
         ]);
         return new CanvasRnoteDocument(artifact, engine, report);
+    }
+
+    /// <summary>The imported copy starts an independent Files identity and
+    /// history. Strokes, layers, page objects and exact engine bindings stay together.</summary>
+    public static CanvasRnoteDocument ImportCopy(byte[] bytes)
+    {
+        var copy = CanvasArtifactCodec.Deserialize(bytes);
+        copy.ArtifactId = Guid.NewGuid();
+        copy.RevisionId = Guid.NewGuid();
+        copy.SemanticHistory = null;
+        copy.CollaborationMetadata = new CanvasCollaborationMetadata();
+        return Open(CanvasArtifactCodec.Serialize(copy));
     }
 
     public static CanvasRnoteDocument Open(byte[] nativeArtifact)
@@ -473,6 +529,31 @@ public sealed class CanvasRnoteDocument : IDisposable
         Rename(name, new CanvasMutationRequest(expectedRevision, Guid.NewGuid(), new("canvas.input", "Canvas native input")));
     }
 
+    // Called only on the private candidate for an exact, frozen Files request.
+    // A rejection leaves the owner's document, draft and undo stack untouched.
+    internal void ApplyWorkChanges(CanvasDrawingBatch changes, CanvasActorContext actor, CancellationToken token)
+    {
+        if (changes.Removed.Count + changes.Updated.Count + changes.Added.Count == 0) return;
+        lock (_gate)
+        {
+            EnsureOpen();
+            var page = _session.GetArtifactSnapshot().Pages.SingleOrDefault(p => p.PageId == changes.PageId)
+                ?? throw new InvalidDataException("The page changed before saving.");
+            var byId = page.Objects.ToDictionary(item => item.ObjectId);
+            foreach (var id in changes.Removed.Concat(changes.Updated.Select(item => item.ObjectId)))
+                if (!byId.TryGetValue(id, out var original) || !CanvasWorkContent.IsBlock(original))
+                    throw new InvalidDataException("An object changed before saving.");
+            CanvasMutationRequest Request()
+            {
+                token.ThrowIfCancellationRequested();
+                return new(_session.CurrentRevisionId, Guid.NewGuid(), actor);
+            }
+            if (changes.Removed.Count > 0) RequireSuccess(_session.RemoveSharedObjects(Request(), page.PageId, changes.Removed));
+            foreach (var updated in changes.Updated) RequireSuccess(_session.UpdateSharedObject(Request(), page.PageId, updated));
+            if (changes.Added.Count > 0) RequireSuccess(_session.InsertSharedObjects(Request(), page.PageId, changes.Added));
+        }
+    }
+
     public void Rename(string name, CanvasMutationRequest request)
     {
         lock (_gate) { EnsureOpen(); RequireSuccess(_session.RenameArtifact(request, name)); }
@@ -509,6 +590,20 @@ public sealed class CanvasRnoteDocument : IDisposable
             }
             finally { candidate?.Dispose(); }
         }
+    }
+
+    /// <summary>Match the precision of saved ink and include embedded PDF pages.
+    /// Take the immutable snapshot under the lock, then paint away from input.</summary>
+    public CanvasPaintFrame Paint(int edge)
+    {
+        string payload;
+        lock (_gate)
+        {
+            EnsureOpen();
+            payload = ReadPersistedState(_session.GetArtifactSnapshot()).PayloadBase64;
+        }
+        using var durable = RnoteCanvasEngine.Open(Convert.FromBase64String(payload));
+        return durable.Paint(edge);
     }
 
     public RnoteRenderFrame Render()
@@ -586,7 +681,7 @@ public sealed class CanvasRnoteDocument : IDisposable
         var retained = nativeStrokeKeys ?? (settings.Properties.TryGetValue(StateKey, out var prior)
             ? prior.Deserialize<RnotePersistedState>()?.NativeStrokeKeys : null);
         var payload = new RnotePersistedState(1, DonorRevision, Convert.ToBase64String(bytes), Convert.ToHexString(SHA256.HashData(bytes)), report,
-            retained is null ? null : new Dictionary<Guid, ulong>(retained));
+            retained is null ? null : new Dictionary<Guid, ulong>(retained), Producer.Value);
         var properties = new Dictionary<string, JsonElement>(settings.Properties, StringComparer.Ordinal) { [StateKey] = JsonSerializer.SerializeToElement(payload) };
         return settings with { Properties = properties };
     }
@@ -641,5 +736,6 @@ public sealed class CanvasRnoteDocument : IDisposable
     }
 
     private sealed record RnotePersistedState(int SchemaVersion, string DonorRevision, string PayloadBase64, string Sha256,
-        CanvasImportCompatibilityReport CompatibilityReport, IReadOnlyDictionary<Guid, ulong>? NativeStrokeKeys = null);
+        CanvasImportCompatibilityReport CompatibilityReport, IReadOnlyDictionary<Guid, ulong>? NativeStrokeKeys = null,
+        RendererSource? Renderer = null);
 }

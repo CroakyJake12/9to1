@@ -34,16 +34,11 @@
     <Action name="CommitNewPage" command="DonorCommitCreateCard" parameter="{Binding Event}" />
     <Action name="StartRenameSection" command="DonorRenameGroupStart" parameter="{Binding group.Id}" />
     <Action name="CommitSectionTitle" command="DonorCommitGroupTitle" parameter="{Binding Event}" />
-    <Action name="CreateCardAtTop" command="DonorCreateCardAtTop" parameter="{Binding group.Id}" />
     <Action name="RenameGroupStart" command="DonorRenameGroup" parameter="{Binding group.Id}" />
-    <Action name="HideGroup" command="DonorHideGroup" parameter="{Binding group.Id}" />
     <Action name="DeleteGroupConfirm" command="DonorDeleteGroup" parameter="{Binding group.Id}" />
     <Action name="OpenHiddenGroup" command="DonorOpenHiddenGroup" parameter="{Binding hidden.Id}" />
     <Action name="ExpandHiddenGroups" command="DonorExpandHiddenGroups" />
     <Action name="CollapseHiddenGroups" command="DonorCollapseHiddenGroups" />
-    <Action name="OpenLayoutSettings" command="DonorOpenLayoutSettings" />
-    <Action name="OpenFilterEditor" command="DonorOpenFilterEditor" />
-    <Action name="SwitchToDatabaseView" command="DonorSwitchToGrid" />
     <Action name="CreateGroup" command="DonorCreateGroup" />
     <Action name="OpenTab" command="DonorOpenTab" parameter="{Binding tab.Id}" />
     <Action name="ToggleSection" command="DonorToggleSection" parameter="{Binding section.Id}" />
@@ -166,32 +161,12 @@
                   FontSize="16" AccessibleName="New page tab" ToolTip="New page" />
         </Container>
         <Container Type="Grid" RowSizes="Auto 1fr" Row="1" CellGap="6" Background="{Resource CuiWorkspaceMaterial}">
-      <!-- Donor: the database tab bar row. The settings cluster is right-aligned, 20 high. -->
-      <Container Type="Grid" ColumnSizes="1fr Auto" RowSizes="Auto" Row="0" CellGap="8" ID="DonorBoardTabBar">
-        <Container Type="Horizontal Stack" Column="0" CellGap="8" VerticalAlignment="Center">
-          <Text ID="DonorBoardTitle" Text="{Binding DonorBoardTitle}" FontSize="18" FontWeight="Bold"
-                VerticalAlignment="Center" AccessibleName="Board title" />
-          <!-- Stage-one only seam: leaves this surface and returns to the 9to1 Boards presentation, so the owner
-               can compare the two. It is not a donor control and is labelled as the seam that it is. -->
-          <Button ID="DonorExitStageOne" Content="Leave AppFlowy re-UI" Action="ExitStageOne"
-                  AccessibleName="Leave the AppFlowy re-UI surface" ToolTip="Return to the 9to1 Boards surface" />
-          <Text ID="DonorStageOneNotice" Text="{Binding DonorStageOneNotice}" FontSize="12"
-                Foreground="{Resource CuiMutedBrush}" VerticalAlignment="Center"
-                AccessibleName="What this surface still is not" />
-        </Container>
-        <Container Type="Horizontal Stack" Column="1" CellGap="2" Height="20" VerticalAlignment="Center"
-                   ID="DonorBoardSettingBar" AccessibleName="Board settings row">
-          <Button ID="DonorFilterButton" Content="Filter" Action="OpenFilterEditor" Height="20" Padding="6 0"
-                  Background="Transparent" BorderWidth="0" Interactive="{Binding DonorCanFilter}"
-                  AccessibleName="Filter this board" />
-          <If Condition="{Binding DonorIsViewReference}">
-            <Button ID="DonorViewDatabaseButton" Content="View database" Action="SwitchToDatabaseView" Height="20"
-                    Padding="6 0" Background="Transparent" BorderWidth="0" AccessibleName="Open the underlying database view" />
-          </If>
-          <Button ID="DonorSettingButton" Content="Settings" Action="OpenLayoutSettings" Height="20" Padding="6 0"
-                  Background="Transparent" BorderWidth="0" AccessibleName="Board layout settings" />
-        </Container>
-      </Container>
+          <Container Type="Grid" ColumnSizes="1fr Auto" Row="0" CellGap="8" ID="DonorBoardTabBar">
+            <Text ID="DonorBoardTitle" Column="0" Text="{Binding DonorBoardTitle}" FontSize="18" FontWeight="Bold"
+                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AccessibleName="Board title" />
+            <Button ID="DonorExitStageOne" Column="1" Content="Back to pages" Action="ExitStageOne"
+                    AccessibleName="Back to the page editor" />
+          </Container>
 
       <!-- Donor: the board itself slides horizontally; the hidden-groups column comes first. -->
       <!-- Measured donor constraint, board_page.dart:352 - groupConstraints BoxConstraints.tightFor(width:
@@ -275,9 +250,9 @@
                    /tmp/opencode/e3-crop.png. The donor's own popover is limited to 168 x 300; that limit stays
                    unexpressed here and is recorded as a fidelity gap rather than forced through an unsupported
                    attribute. -->
-              <Button Column="3" ID="DonorGroupNewCardAtTop" Width="20" Height="20" Padding="0"
-                      Action="CreateCardAtTop" Background="Transparent" BorderWidth="0" FontSize="16"
-                      ToolTip="Add page to the top of the section" AccessibleName="Add page to the top of the section">+
+              <Button Column="3" ID="DonorGroupAddPage" Width="20" Height="20" Padding="0"
+                      Action="CreateCardInGroup" Background="Transparent" BorderWidth="0" FontSize="16"
+                      ToolTip="Add a page to this section" AccessibleName="Add a page to this section">+
               </Button>
               <Container Column="4" Type="Menu" ID="DonorGroupOptions">
                 <Button Type="Menu Item" ID="DonorGroupOptionsButton" IconSource="icon:more" IconOnly="True"
@@ -286,9 +261,6 @@
                 <Button Type="Menu Item" ID="DonorGroupRename" Content="Rename section" Action="StartRenameSection" Height="26"
                         IsEnabled="{Binding group.CanRename}" Interactive="{Binding group.CanRename}"
                         AccessibleName="Rename this section" />
-                <Button Type="Menu Item" ID="DonorGroupHide" Content="Hide section" Action="HideGroup" Height="26"
-                        IsEnabled="{Binding group.CanHide}" Interactive="{Binding group.CanHide}"
-                        AccessibleName="Hide this section" />
                 <Button Type="Menu Item" ID="DonorGroupDelete" Content="Delete section" Action="DeleteGroupConfirm"
                         Height="26" IsEnabled="{Binding group.CanDelete}" Interactive="{Binding group.CanDelete}"
                         AccessibleName="Delete this section" />

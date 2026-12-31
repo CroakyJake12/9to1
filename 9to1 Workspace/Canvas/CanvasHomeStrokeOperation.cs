@@ -35,7 +35,7 @@ public sealed class CanvasStrokeWriteIntent
     public CanvasRnoteInkStyle Style { get; }
     public IReadOnlyList<ResourceScope> Scopes { get; }
     public JsonElement Arguments => _arguments.Clone();
-    internal IReadOnlyList<RnotePointerSample> Samples => _samples;
+    public IReadOnlyList<RnotePointerSample> Samples => _samples;
 
     /// <summary>Explicit original-store-bound successor. Never infers the store from the current save provider.</summary>
     public static CanvasStrokeWriteIntent Capture(HostedItemId fileId,FilesRevisionId expectedFilesRevision,Guid artifactId,
@@ -83,6 +83,20 @@ public sealed class CanvasStrokeBatch
         : Strokes.All(stroke => stroke.Style.IsShape) ? $"{Count} shapes"
         : Strokes.Any(stroke => stroke.Style.IsShape) ? $"{Count} drawing items" : $"{Count} strokes";
 
+    /// <summary>Paint only the frozen draft. This creates no Files revision or mutation grant.</summary>
+    public CanvasPaintFrame PaintDraft(int edge, CancellationToken cancellationToken)
+    {
+        using var ink = RnoteCanvasEngine.Create();
+        foreach (var stroke in Strokes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ink.DrawStroke(stroke.Samples, stroke.Style);
+        }
+        using var durable = RnoteCanvasEngine.Open(ink.Save());
+        cancellationToken.ThrowIfCancellationRequested();
+        return durable.Paint(edge, inkOnly: true);
+    }
+
     public static CanvasStrokeBatch Capture(IEnumerable<CanvasStrokeWriteIntent> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
@@ -127,21 +141,28 @@ public sealed class CanvasHomeStrokeOperation(CanvasFilesArtifactBridge files, H
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(intent);
-        return ExecuteCoreAsync([intent], intent.Arguments, capability, cancellationToken);
+        return ExecuteCoreAsync(CanvasDrawingBatch.Target.For(intent), [intent], intent.Arguments, capability, cancellationToken);
     }
 
     public Task<CanvasHomeStrokeCommit> ExecuteBatchAsync(CanvasStrokeBatch batch, HomeResourceExecutionCapability capability,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(batch);
-        return ExecuteCoreAsync(batch.Strokes, batch.Arguments, capability, cancellationToken);
+        return ExecuteCoreAsync(CanvasDrawingBatch.Target.For(batch.Strokes[0]), batch.Strokes, batch.Arguments, capability, cancellationToken);
     }
 
-    private async Task<CanvasHomeStrokeCommit> ExecuteCoreAsync(IReadOnlyList<CanvasStrokeWriteIntent> strokes,
-        JsonElement arguments, HomeResourceExecutionCapability capability, CancellationToken cancellationToken)
+    public Task<CanvasHomeStrokeCommit> ExecuteDrawingAsync(CanvasDrawingBatch batch, HomeResourceExecutionCapability capability,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        return ExecuteCoreAsync(batch.Destination, batch.Ink?.Strokes ?? [], batch.Arguments, capability, cancellationToken, batch);
+    }
+
+    private async Task<CanvasHomeStrokeCommit> ExecuteCoreAsync(CanvasDrawingBatch.Target intent,
+        IReadOnlyList<CanvasStrokeWriteIntent> strokes, JsonElement arguments, HomeResourceExecutionCapability capability,
+        CancellationToken cancellationToken, CanvasDrawingBatch? batch = null)
     {
         ArgumentNullException.ThrowIfNull(capability);
-        var intent = strokes[0];
         var actor = await actors.GetCurrentAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("No current authenticated Home actor is available.");
         var opened = intent.ExpectedStoreId==Guid.Empty
@@ -159,6 +180,7 @@ public sealed class CanvasHomeStrokeOperation(CanvasFilesArtifactBridge files, H
             stroke = candidate.DrawStroke(item.Samples, new CanvasMutationRequest(
                 candidate.Identity.RevisionId, item.OperationId, author), item.Style);
         }
+        if (batch is not null) candidate.ApplyWorkChanges(batch, author, cancellationToken);
         var snapshot = candidate.Snapshot;
         var claimed = await home.ClaimExecutionAsync(capability, CanvasStrokeWriteIntent.TargetAppId, CanvasStrokeWriteIntent.ActionId,
             intent.Scopes, arguments, cancellationToken).ConfigureAwait(false);

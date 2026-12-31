@@ -20,9 +20,8 @@ namespace CakeOS.Apps.Boards.App;
 /// itself: durability stays with the board session's own save path, so a stage-one view cannot invent a second
 /// persistence route.
 ///
-/// Two donor features stay unavailable and are reported, not faked: hiding a group (9to1 Boards has no hidden
-/// section concept yet) and the filter/settings panel (no board filter model yet). Their controls render disabled
-/// with the notice line stating why.
+/// The section header and footer both append a page using the session's supported operation.
+/// Only actions supported by this document are shown.
 /// </remarks>
 internal sealed class AppFlowyBoardStageOneSurface : ICuiBindingContext, ICuiWritableBindingContext,
     ICuiActionDispatcher, INotifyPropertyChanged
@@ -85,10 +84,6 @@ internal sealed class AppFlowyBoardStageOneSurface : ICuiBindingContext, ICuiWri
             case "DonorHasHiddenGroups":
             case "DonorHiddenGroupsCollapsed":
             case "DonorHiddenGroupsExpanded":
-            case "DonorIsViewReference":
-            case "DonorCanFilter":
-                // Absent in 9to1 Boards today: 9to1 Boards has no hidden sections, no reference views and no board
-                // filter model, so those donor branches render absent instead of showing empty donor chrome.
                 value = false;
                 return true;
             case "DonorHiddenGroups":
@@ -132,18 +127,11 @@ internal sealed class AppFlowyBoardStageOneSurface : ICuiBindingContext, ICuiWri
             case "DonorHasOpenTabs":
                 value = _openTabs.Count > 0;
                 return true;
-            case "DonorStageOneNotice":
-                value = _notice;
-                return true;
             default:
                 value = null;
                 return false;
         }
     }
-
-    private string _notice =
-        "AppFlowy board structure, wired to this real board: New page creates a page in that section, Rename and " +
-        "Delete act on the section, and opening a page goes to its block editor.";
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
@@ -159,15 +147,6 @@ internal sealed class AppFlowyBoardStageOneSurface : ICuiBindingContext, ICuiWri
                 return;
             case "DonorCreateCard" when parameter is string sectionId:
                 await _createCardInSection(sectionId, null).ConfigureAwait(false);
-                Rebuild();
-                Raise();
-                return;
-            case "DonorCreateCardAtTop" when parameter is string sectionId:
-                // The donor inserts at the column head; 9to1 page creation appends. Recorded honestly rather than
-                // silently pretending the ordering matches.
-                await _createCardInSection(sectionId, null).ConfigureAwait(false);
-                _notice = "Created at the end of the column: 9to1 page creation does not yet position a page, so " +
-                          "the donor's insert-at-top is not reproduced.";
                 Rebuild();
                 Raise();
                 return;
@@ -224,20 +203,9 @@ internal sealed class AppFlowyBoardStageOneSurface : ICuiBindingContext, ICuiWri
                 Rebuild();
                 Raise();
                 return;
-            case "DonorHideGroup":
-                _notice = "Hiding a section is not wired: 9to1 Boards has no hidden-section concept yet.";
-                Raise();
-                return;
             case "DonorCreateGroup":
                 await _createSection().ConfigureAwait(false);
                 Rebuild();
-                Raise();
-                return;
-            case "DonorOpenLayoutSettings":
-            case "DonorOpenFilterEditor":
-            case "DonorSwitchToGrid":
-                _notice = "'" + command + "' is not wired: 9to1 Boards has no board filter, layout-setting panel or " +
-                          "grid view yet, so the donor's controls for them stay out of the way instead of doing nothing.";
                 Raise();
                 return;
             case "DonorOpenSidebarPage":

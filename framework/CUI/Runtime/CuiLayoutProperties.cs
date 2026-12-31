@@ -14,6 +14,12 @@ namespace CakeOS.Cui.Runtime;
 public static class CuiLayoutProperties
 {
     private static readonly ConditionalWeakTable<Control, Projection> Projections = new();
+    /// <summary>Place generated document content in an absolute panel's own
+    /// coordinate space. The position follows that surface when it scrolls or
+    /// changes size. Authored UI retains its inherited coordinate conventions.</summary>
+    public static void SetDocumentCenter(Control control, Point center) =>
+        CuiAbsoluteLayout.SetDocumentCenter(control, center);
+
     public static bool SetLiteral(Control control, string property, string value,
         CuiPropertyLevel level = CuiPropertyLevel.Instance, string source = "CUI runtime assignment", long order = 0) =>
         Projections.GetValue(control, target => new(target)).Set(property, value, level, source, order);

@@ -100,6 +100,18 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         _embeddedArtifacts = new BoardsEmbeddedArtifactSurface(embeddedArtifactHost, viewModel, content);
     }
 
+    public Guid DocumentId => _documentId;
+
+    public void BindWorkClipboard(HavenOS.Home.Core.HomeProductivityEngine engine,
+        Func<bool> current, Func<Task> demandCurrent, CancellationToken lifetime)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ThrowIfDisposed();
+        ViewModel.BindWorkClipboard(Content, _documentId, engine,
+            () => !_disposed && Content.IsEffectivelyVisible && current(), demandCurrent, lifetime);
+        QueueRender();
+    }
+
     public string SourceId { get; }
     public string SourceRevision => _sourceRevision;
     public bool HasUnsavedChanges => _session.HasUnsavedChanges;
@@ -119,6 +131,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     public async Task<IBoardsPresentationClosePreparation?> PrepareToCloseAsync(CancellationToken cancellationToken = default)
     {
         if (_disposed) return CompletedBoardsPresentationClosePreparation.Instance;
+        await ViewModel.SettleClipboardAsync(cancellationToken);
         var databases = await ViewModel.PrepareDatabaseCloseAsync(cancellationToken).ConfigureAwait(false);
         if (databases is null) return null;
         try
@@ -133,6 +146,31 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     public HavenBoardDocument Document => HavenBoardDocumentCodec.Deserialize(_initialDocumentBytes);
     public Task<HavenBoardDocument> GetCurrentDocumentAsync(CancellationToken cancellationToken = default) =>
         _session.GetDetachedContractDocumentAsync(cancellationToken);
+
+    /// <summary>Attach a user-initiated picture picker to this exact writable Files view.
+    /// A source lease authorises the destination only. The OS chooser selects each input.</summary>
+    public void BindEmbeddedPicturePicker(Func<bool> isCurrent, Func<Task> demandCurrent)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(isCurrent);
+        ArgumentNullException.ThrowIfNull(demandCurrent);
+        bool CanPick() => !_disposed && ViewModel.CanEdit && ViewModel.IsEditMode && isCurrent();
+        ViewModel.PickEmbeddedPictureAsync = async () =>
+        {
+            if (!CanPick()) return null;
+            var revision = SourceRevision;
+            await demandCurrent();
+            if (!CanPick() || revision != SourceRevision) return null;
+            var path = await BoardsFilePicker.PickAsync(Content, "image", CanPick);
+            if (path is null || !CanPick() || revision != SourceRevision) return null;
+            var picture = await BoardsViewModel.PreparePictureAsync(path);
+            if (!CanPick()) return null;
+            await demandCurrent();
+            return CanPick() && revision == SourceRevision ? picture : null;
+        };
+        ViewModel.RefreshCuiContext();
+    }
 
     public static async Task<BoardsWritablePresentation> OpenWritableDocumentAsync(
         ReadOnlyMemory<byte> verifiedDocument,
@@ -459,11 +497,16 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     {
         _renderQueue = new BoardsPresentationRenderQueue(RenderAsync, error =>
         {
-            if (!_disposed) ViewModel.Set("StatusText", "Boards view could not be refreshed: " + error.Message.Split('\n')[0]);
+            if (_disposed) return;
+            if (Environment.GetEnvironmentVariable("BOARDS_DIAG") == "1")
+                Console.Error.WriteLine("[Boards] " + error.GetType().Name + " in " + error.TargetSite?.Name +
+                    (error.Message.StartsWith("Board picture loader: ", StringComparison.Ordinal) ? " " + error.Message : ""));
+            ViewModel.ShowEditIssue("Couldn’t refresh this view. Reopen the page to try again.");
         });
         ViewModel.RebuildRequested += QueueRender;
         ViewModel.NavRebuildRequested += QueueRender;
-        ViewModel.SelectionChanged += QueueRender;
+        ViewModel.NavigationLabelChanged += QueueNavigation;
+        ViewModel.SelectionChanged += RefreshToolbar;
         ViewModel.ToolbarChanged += RefreshToolbar;
         ViewModel.OpenBoardPropertiesAsync = ShowBoardPropertiesAsync;
         _surfaceLifecycle = new BoardsEmbeddedSurfaceLifecycle(root, ViewModel, QueueRender);
@@ -500,9 +543,17 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         if (Dispatcher.UIThread.CheckAccess()) Refresh(); else Dispatcher.UIThread.Invoke(Refresh);
     }
 
+    private int _needsBody = 1;
+
+    private void QueueNavigation()
+    {
+        if (!_disposed) _renderQueue?.Queue();
+    }
+
     private void QueueRender()
     {
         if (_disposed) return;
+        Interlocked.Exchange(ref _needsBody, 1);
         _renderQueue?.Queue();
     }
 
@@ -519,6 +570,14 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     {
         if (_disposed || _surfaceLifecycle?.IsReady != true) return;
         using var themeScope = BoardsTheme.UseSurface(Content, _themeContext);
+        // Title keystrokes only change a navigation label. Replacing every
+        // editor during typing loses the next pointer-down and its focus.
+        if (Interlocked.Exchange(ref _needsBody, 0) == 0)
+        {
+            if (BoardsCuiControlFinder.FindByAutomationId<StackPanel>(Content, "NavHost") is { } navigation)
+                NavBuilder.Rebuild(navigation, ViewModel);
+            return;
+        }
         // The authored page has mutually exclusive native and embedded content
         // hosts. BlocksHost is absent while Write/Canvas is selected, so it
         // cannot guard rendering of the embedded owner surface.
@@ -546,13 +605,15 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         ViewModel.CancelSectionIconSuggestionForClose();
         ViewModel.RebuildRequested -= QueueRender;
         ViewModel.NavRebuildRequested -= QueueRender;
-        ViewModel.SelectionChanged -= QueueRender;
+        ViewModel.NavigationLabelChanged -= QueueNavigation;
+        ViewModel.SelectionChanged -= RefreshToolbar;
         ViewModel.ToolbarChanged -= RefreshToolbar;
         ViewModel.OpenBoardPropertiesAsync = null;
         _renderQueue?.Dispose();
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             ViewModel.PickFileAsync = null;
+            ViewModel.PickEmbeddedPictureAsync = null;
             _boardProperties.Close();
             _surfaceLifecycle?.Dispose();
         });

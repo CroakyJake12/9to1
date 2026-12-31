@@ -30,6 +30,8 @@
     <ProjectReference Include="..\..\..\framework\CUI\Runtime\CakeOS.Cui.Runtime.csproj" />
     <ProjectReference Include="..\contract\CakeOS.Apps.Boards.Contract.csproj" />
     <ProjectReference Include="../../Data/RecordsUI/HavenOS.Data.RecordsUI.csproj" />
+    <ProjectReference Include="../../Canvas/HavenOS.Canvas.csproj" />
+    <ProjectReference Include="../../Home/NativeUI/HavenOS.Home.NativeUI.csproj" />
     <ProjectReference Include="..\..\shared\src\Haven.UI\Haven.UI.csproj" />
   </ItemGroup>
 

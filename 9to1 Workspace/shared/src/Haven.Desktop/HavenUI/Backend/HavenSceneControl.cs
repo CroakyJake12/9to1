@@ -692,6 +692,22 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         base.OnPointerWheelChanged(e);
         TrackCommandTip(null);
         if (IsNativeControlSource(e.Source)) return;
+        ScrollAtPointer(e);
+    }
+
+    /// <summary>Opt in only for hosted artwork with no scroll model of its own.
+    /// Native fields, popups, captures and other hosts keep their wheel input.</summary>
+    internal void ForwardArtworkWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Handled || e.Pointer.Captured is not null || sender is not Control host ||
+            !host.IsEffectivelyVisible || !IsNativeControlSource(host) ||
+            !ReferenceEquals(host, e.Source) && !(e.Source is Visual child && host.IsVisualAncestorOf(child))) return;
+        TrackCommandTip(null);
+        ScrollAtPointer(e);
+    }
+
+    private void ScrollAtPointer(PointerWheelEventArgs e)
+    {
         var p = e.GetPosition(this);
         if (_input?.Scroll(new HavenPoint(p.X, p.Y), -e.Delta.X * 48d, -e.Delta.Y * 48d) == true)
         {
@@ -907,6 +923,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         Key.Right => HavenKey.Right,
         Key.Up => HavenKey.Up,
         Key.Down => HavenKey.Down,
+        Key.PageUp => HavenKey.PageUp,
+        Key.PageDown => HavenKey.PageDown,
         Key.Home => HavenKey.Home,
         Key.End => HavenKey.End,
         Key.Back => HavenKey.Backspace,
@@ -1159,6 +1177,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             }
             case HavenLineCommand line: context.DrawLine(new Pen(Resolve(line.Pen.Brush), line.Pen.Thickness), new Point(line.Start.X, line.Start.Y), new Point(line.End.X, line.End.Y)); break;
             case HavenEllipseCommand ellipse: context.DrawEllipse(Resolve(ellipse.Brush), ellipse.Pen is null ? null : new Pen(Resolve(ellipse.Pen.Brush), ellipse.Pen.Thickness), new Point(ellipse.Rect.X + ellipse.Rect.Width / 2, ellipse.Rect.Y + ellipse.Rect.Height / 2), ellipse.Rect.Width / 2, ellipse.Rect.Height / 2); break;
+            case Haven.Desktop.Views.Pages.Work.WorkVectorCommand vector: vector.Draw(context); break;
             case HavenGeometryCommand geometry: context.DrawGeometry(geometry.Fill is null ? null : Resolve(geometry.Fill), geometry.Stroke is null ? null : new Pen(Resolve(geometry.Stroke.Brush), geometry.Stroke.Thickness), CreateGeometry(geometry.Geometry, geometry.Rect)); break;
             case HavenIconCommand icon:
             {

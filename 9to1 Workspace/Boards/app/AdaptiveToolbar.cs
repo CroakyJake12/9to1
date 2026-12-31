@@ -165,9 +165,14 @@ internal static class AdaptiveToolbar
                 "ContextTextMode" => capability.Text && capability.Editable,
                 "TableMode" => !target.IsDrawMode && block?.Kind == "table",
                 "ImageMode" => !target.IsDrawMode && block?.Kind == "image",
-                "OtherMode" => !target.IsDrawMode && !text && block?.Kind is not ("table" or "image"),
+                "OtherMode" => !target.IsDrawMode && !text && block?.Kind is not ("table" or "image" or "drawing"),
+                "DrawingBlockMode" => target.CanEditDrawing,
+                "CanCopyDrawing" => !target.IsDrawMode && block?.Kind == "drawing" && target.CanCopyBlock(block.Id),
+                "CanShrinkDrawing" => target.CanEditDrawing && block?.Width > 24,
+                "CanEnlargeDrawing" => target.CanEditDrawing && block?.Width < 720,
                 "DrawingMode" => target.IsDrawMode,
                 "CanEditToolbar" => target.CanEdit && target.IsEditMode,
+                "CanManageStyles" => target.IsStandalonePresentation && target.CanEdit && target.IsEditMode,
                 "CanUseTypography" => capability.Typography,
                 "CanUseParagraphStyle" => capability.ParagraphStyle,
                 "CanUseParagraphAlignment" => capability.ParagraphLayout,
@@ -184,6 +189,7 @@ internal static class AdaptiveToolbar
                 "SpaceAfterLabel" => "After: " + (block?.SpaceAfter ?? 0).ToString("0.##", CultureInfo.InvariantCulture) + " px",
                 "AlignmentControlHint" => listRow ? ListSettingUnavailable : "Alignment: " + alignment,
                 "ListControlHint" => listRow ? "List type changes are unavailable for individual list items." : "List type",
+                "CanChoosePicture" => target.CanChoosePicture && capability.Editable,
                 "CanUseProperties" => capability.Properties,
                 "PropertiesSelected" => _owner.Get("AdaptivePropertiesVisible") is true,
                 "StyleNames" => OrderedStyles(target).Select(item => item.Id == "normal" ? "Paragraph" : item.Id.StartsWith("heading-", StringComparison.Ordinal) ? "Heading " + item.Id[8..] : item.Name).ToArray(),
@@ -215,7 +221,12 @@ internal static class AdaptiveToolbar
                 "SpacingLabel" => "Spacing " + spacingLabel,
                 "IndentLabel" => "Indent " + indent.ToString(CultureInfo.InvariantCulture),
                 "ObjectLabel" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(block?.Kind ?? "Block"),
-                "ImageFitLabel" => "Fit: " + (block?.Image?.FitMode ?? "contain"),
+                "ImageFitLabel" => block?.Image?.FitMode switch
+                {
+                    "fill" => "Stretch", "natural" => "Natural size", "cover" => "Fill frame", _ => "Fit inside"
+                },
+                "CanCopyPageInk" => target.CanCopyPageInk,
+                "InkCopyLabel" => target.IsDrawMode ? target.InkCopyLabel : "",
                 "InkLabel" => target.InkTool,
                 "InkToolIcon" => target.InkTool switch
                 {
@@ -333,6 +344,12 @@ internal static class AdaptiveToolbar
                 case "InkZoomIn": await target.SetInkZoomAsync(target.InkZoom * 1.25); break;
                 case "InkZoomOut": await target.SetInkZoomAsync(target.InkZoom / 1.25); break;
                 case "InkResetView": await target.ResetInkViewAsync(); break;
+                case "CopyDrawing" when block?.Kind == "drawing" && target.CanCopyBlock(block.Id):
+                    await target.TransferBlockAsync(block.Id, copy: true); break;
+                case "DrawingSmaller": case "DrawingLarger": case "DrawingBlue": case "DrawingGreen":
+                case "DrawingPurple": case "DrawingRed": case "DrawingBlack":
+                    await target.EditDrawingAsync(command, cancellationToken); break;
+                case "CopyPageInk": await target.CopyPageInkAsync(); break;
                 case "InkPen": target.SetInkTool("Pen"); break;
                 case "InkHighlighter": target.SetInkTool("Highlighter"); break;
                 case "InkEraser": target.SetInkTool("Eraser"); break;

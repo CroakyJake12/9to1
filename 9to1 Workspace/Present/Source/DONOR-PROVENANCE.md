@@ -1,5 +1,11 @@
 # Present LibreOffice source
 
+## Shared release source for Write and Present
+
+The native engine source is [LibreOffice 26.8.4.1](https://github.com/LibreOffice/core/commit/5c56e20be6e87f32decd2f2b2a1193561a2fb49b) at the shared gitlink in `9to1 Workspace/shared/Source/LibreOffice`. The upstream release is unmodified. Keep the corresponding source and all package notices with the engine. This supersedes the two old app-specific submodule declarations, which had no gitlinks at the December baseline. The earlier UI material below is historical and is not a build input.
+
+## Previous materialisations
+
 Canonical repository https://git.libreoffice.org/core and its GitHub mirror https://github.com/LibreOffice/core (`master`) matched at the selected revision; controlled fork https://github.com/CroakyJake12/libreoffice is pinned to `d3fca73f81dfb19a72a0da41598b7390eaf5845b` (selected 2026-09-24 UTC). Actual unmodified source is in `Source/LibreOffice/`; `COPYING`, `COPYING.MPL` and `COPYING.LGPL` retain MPL-2.0 / LGPL-3.0-or-later terms. No patches. The Impress/LibreOfficeKit worker's ABI with this revision is unverified; its current headless tests do not establish donor-runtime compatibility.
 
 ## LibreOffice pinned snapshot (2026-10-31, Stage A UI mirror)

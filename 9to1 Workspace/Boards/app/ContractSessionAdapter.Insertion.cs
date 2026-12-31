@@ -29,6 +29,7 @@ public sealed partial class ContractSessionAdapter
         var wholeList = insertion.WholeList;
         var insertTabber = preparedView.Kind == "tabber";
         var insertDatabase = preparedView.Kind == "database";
+        var insertImage = preparedView.Kind == "image";
         var insertCanvas = preparedView.Kind == "freeform";
         var prepared = insertTabber || insertCanvas ? null : MergeDeltas.PrepareInsertion(preparedView);
         if (!insertTabber && !insertCanvas && prepared is null || (insertTabber || insertCanvas) && attachmentSource is not null)
@@ -76,6 +77,15 @@ public sealed partial class ContractSessionAdapter
                 // Applicable runs again under the canonical gate, including lifetime/content checks.
                 // A completed immutable blob is retained on refusal; another reference/history may own it.
             }
+            int? position = null;
+            if (prepared is not null && placement != BlockInsertionPlacement.Replace && (split < 0 || wholeList))
+            {
+                var source = _real.Rich.Sections.SelectMany(section => section.Pages).Single(p => p.Id == target.PageId);
+                var index = source.Blocks.FindIndex(b => b.Id == parentId);
+                position = await BoardsEngine.InsertIndexAsync(source,
+                    index + (placement == BlockInsertionPlacement.Below ? 1 : 0), [prepared], cancellationToken)
+                    .ConfigureAwait(false);
+            }
             string? selected = null;
             var applied = await _real.MutateIfAsync(Applicable, rich =>
             {
@@ -121,17 +131,22 @@ public sealed partial class ContractSessionAdapter
                         inserted.Width = anchor.Width; inserted.Height = anchor.Height; inserted.ZOrder = anchor.ZOrder;
                         HavenRichNotesOps.RemoveBlock(rich, page.Id, anchor.Id);
                     }
+                    else if (position is { } destination) at = destination;
                     else if (placement == BlockInsertionPlacement.Below) at++;
                     page.Blocks.Insert(at, inserted);
                 }
                 for (var index = 0; index < page.Blocks.Count; index++) page.Blocks[index].Order = index;
                 HavenRichNotesOps.TouchNotes(rich);
                 selected = inserted.Items.Count > 0 ? inserted.Id + ":" + inserted.Items[0].Id : inserted.Id;
-            }, cancellationToken, requireReadableDocument: insertTabber || insertDatabase || insertCanvas || attachmentSource is not null).ConfigureAwait(false);
+            }, cancellationToken, requireReadableDocument: insertTabber || insertDatabase || insertImage || insertCanvas || attachmentSource is not null).ConfigureAwait(false);
             if (!applied) return new(false, "StaleOrReadOnly", null);
             RefreshView();
             return new(true, "Applied", selected);
         }
+        catch (BoardEngineException error)
+        { return new(false, "InsertionFailed", null, error.Message); }
+        catch (InvalidDataException) when (insertImage)
+        { return new(false, "InvalidImageInsertion", null, "This image won’t fit in this board. Choose a smaller picture."); }
         catch (InvalidDataException error) when (insertTabber || insertDatabase || insertCanvas || attachmentSource is not null)
         { return new(false, insertTabber ? "InvalidTabberInsertion" : insertDatabase ? "InvalidDatabaseInsertion" : insertCanvas ? "InvalidFreeformInsertion" : "InvalidAttachmentInsertion", null, error.Message.Split('\n')[0]); }
         finally { _mergeGate.Release(); }

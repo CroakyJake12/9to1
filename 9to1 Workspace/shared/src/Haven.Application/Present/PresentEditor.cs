@@ -168,7 +168,7 @@ public sealed partial class PresentEditor
         if (element.Locked) return false;
         var value = text ?? string.Empty;
         if (string.Equals(element.Text, value, StringComparison.Ordinal)) return false;
-        Mutate(() => { element.Text = value; element.TextRuns = []; });
+        Mutate(() => EditText(element, value));
         return true;
     }
 
@@ -181,17 +181,23 @@ public sealed partial class PresentEditor
         {
             foreach (var element in selected)
             {
-                element.TextStyle = new PresentTextStyle
+                // A whole-object action changes the requested attributes across
+                // the selection without flattening unrelated range formatting.
+                var original = element.TextStyle;
+                foreach (var run in element.TextRuns)
                 {
-                    FontFamily = style.FontFamily,
-                    FontSizePoints = style.FontSizePoints,
-                    Bold = style.Bold,
-                    Italic = style.Italic,
-                    Underline = style.Underline,
-                    Color = style.Color,
-                    HorizontalAlignment = style.HorizontalAlignment,
-                    VerticalAlignment = style.VerticalAlignment
-                };
+                    var next = CloneTextStyle(run.Style);
+                    if (original.FontFamily != style.FontFamily) next.FontFamily = style.FontFamily;
+                    if (original.FontSizePoints != style.FontSizePoints) next.FontSizePoints = style.FontSizePoints;
+                    if (original.Bold != style.Bold) next.Bold = style.Bold;
+                    if (original.Italic != style.Italic) next.Italic = style.Italic;
+                    if (original.Underline != style.Underline) next.Underline = style.Underline;
+                    if (original.Color != style.Color) next.Color = style.Color;
+                    next.HorizontalAlignment = style.HorizontalAlignment;
+                    next.VerticalAlignment = style.VerticalAlignment;
+                    run.Style = next;
+                }
+                element.TextStyle = CloneTextStyle(style);
             }
         });
         return true;
@@ -248,13 +254,7 @@ public sealed partial class PresentEditor
         return true;
     }
 
-    internal static PresentTextStyle CloneTextStyle(PresentTextStyle style) => new()
-    {
-        FontFamily = style.FontFamily, FontSizePoints = style.FontSizePoints,
-        Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
-        Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
-        VerticalAlignment = style.VerticalAlignment
-    };
+    internal static PresentTextStyle CloneTextStyle(PresentTextStyle style) => style.Copy();
 
     private static void AddRun(List<PresentTextRunData> runs, string text, PresentTextStyle style)
     {
@@ -859,11 +859,40 @@ public sealed partial class PresentEditor
         var source = JsonSerializer.Deserialize<List<PresentElement>>(clipboardJson, SnapshotOptions) ?? [];
         if (source.Count == 0) return [];
         DemandLegacySharedObjectCloneSupported(source);
+        foreach (var element in source)
+            if (element.VectorShape is { } shape)
+                element.VectorShape = DocumentVectorShapes.CloneForInsertion(shape);
+        return PasteCore(source, slideId, offset);
+    }
+
+    /// <summary>Insert already detached, typed Work objects as one undoable selection. Shared
+    /// strokes arrive with fresh IDs from the Home clone handler and retain that identity.</summary>
+    public IReadOnlyList<Guid> PasteWorkSelection(List<PresentElement> source, IPresentSharedObjectBridge bridge)
+    {
+        if (source.Count == 0 || source.Count > 256 || IsLiveTextEditActive) return [];
+        var ids = new HashSet<Guid>();
+        foreach (var element in source)
+        {
+            if (element.Id == Guid.Empty || !ids.Add(element.Id) ||
+                element.Kind is not (PresentElementKind.Text or PresentElementKind.Shape or
+                    PresentElementKind.Table or PresentElementKind.SharedObject) ||
+                Document.Slides.Any(s => s.Elements.Any(e => e.Id == element.Id))) return [];
+            if (element.Kind != PresentElementKind.SharedObject) continue;
+            if (element.SharedProductivityBundle is not { } bundle) return [];
+            var capture = bridge.Capture(bundle);
+            if (capture.ObjectId != element.Id || capture.ObjectType != "drawing.ink" || capture.SchemaVersion != 1) return [];
+        }
+        return PasteCore(source, null, 0);
+    }
+
+    private IReadOnlyList<Guid> PasteCore(List<PresentElement> source, Guid? slideId, double offset)
+    {
         var target = slideId is { } id ? RequireSlide(id) : SelectedSlide;
         var pastedIds = new List<Guid>();
         Mutate(() =>
         {
-            var idMap = source.ToDictionary(element => element.Id, _ => Guid.NewGuid());
+            var idMap = source.ToDictionary(element => element.Id, element =>
+                element.Kind == PresentElementKind.SharedObject ? element.Id : Guid.NewGuid());
             var sourceIds = idMap.Keys.ToHashSet();
             var offsetX = Math.Clamp(offset, -source.Min(element => element.X), Math.Max(0, 1 - source.Max(element => element.X + element.Width)));
             var offsetY = Math.Clamp(offset, -source.Min(element => element.Y), Math.Max(0, 1 - source.Max(element => element.Y + element.Height)));
@@ -877,6 +906,10 @@ public sealed partial class PresentEditor
                 element.ParentGroupId = element.ParentGroupId is { } parent && sourceIds.Contains(parent)
                     ? idMap[parent]
                     : null;
+                if (element.ConnectorFromId is { } from && idMap.TryGetValue(from, out var clonedFrom))
+                    element.ConnectorFromId = clonedFrom;
+                if (element.ConnectorToId is { } to && idMap.TryGetValue(to, out var clonedTo))
+                    element.ConnectorToId = clonedTo;
                 element.X += offsetX;
                 element.Y += offsetY;
                 target.Elements.Add(element);

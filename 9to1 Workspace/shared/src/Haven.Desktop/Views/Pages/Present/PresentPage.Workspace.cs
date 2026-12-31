@@ -29,7 +29,10 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         var text = string.Join("\n", slide.Elements.Where(item => item.Kind == PresentElementKind.Text &&
                 PresentSlideCanvas.IsEffectivelyVisible(slide, item, forReference: true))
             .OrderBy(item => item.Order).Select(item => item.Text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        var label = $"Slide {_slideIndex + 1} · {slide.Title}";
+        var number = $"Slide {_slideIndex + 1}";
+        var name = slide.Title.Trim();
+        var label = name.Length == 0 || name.Equals(number, StringComparison.OrdinalIgnoreCase)
+            ? number : $"{number} · {name}";
         var excerpt = string.IsNullOrWhiteSpace(text) ? label : text;
         return new("present", "Present", deck.Id.ToString("N"), deck.Title,
             $"v{deck.Version}.{_editGeneration}", "presentation", excerpt, "slide", slide.Id.ToString("N"),
@@ -48,6 +51,7 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         _route.AddTableRequested += OnAddTableRequested;
         _route.AddChartRequested += OnAddChartRequested;
         _route.InlineTextChanged += OnInlineTextChanged;
+        _route.TableEditRequested += OnTableEdit;
         _route.TableSizeRequested += OnTableSizeRequested;
         _route.TableDataRequested += OnTableDataRequested;
         _route.ChartTypeRequested += OnChartTypeRequested;
@@ -311,26 +315,41 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         EditField(() => _editor.SetElementText(_editor.Selection.SlideId, elementId, text));
     });
 
+    private void OnTableEdit(Guid id, Func<NotesTableData, bool> edit) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor?.SelectedElements is not [{ Kind: PresentElementKind.Table, Locked: false } selected] ||
+            selected.Id != id || _playback is not null || _busy || _closePreparing) return;
+        _editor.EditTable(_editor.Selection.SlideId, id, edit);
+    });
+
     private void OnTableSizeRequested(int rows, int columns) => RunOriginalPresentEvent(() =>
     {
-        if (_editor?.SelectedElements is not { Count: 1 } selected || selected[0].Kind != PresentElementKind.Table) return;
+        if (_editor?.SelectedElements is not { Count: 1 } selected ||
+            selected[0] is not { Kind: PresentElementKind.Table, Locked: false }) return;
+        _route.SlideCanvas.CommitTextEdit();
         _editor.ResizeTable(_editor.Selection.SlideId, selected[0].Id, rows, columns);
     });
 
     private void OnTableDataRequested(string text) => RunOriginalPresentEvent(() =>
     {
-        if (_editor?.SelectedElements is not { Count: 1 } selected || selected[0].Kind != PresentElementKind.Table) return;
-        var rows = (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        if (rows.Length == 0) return;
-        var parsed = rows.Select(row => row.Split('|').Select(cell => cell.Trim()).ToArray()).ToArray();
-        var rowCount = Math.Clamp(parsed.Length, 1, 100);
-        var columnCount = Math.Clamp(parsed.Max(row => row.Length), 1, 100);
-        _editor.ResizeTable(_editor.Selection.SlideId, selected[0].Id, rowCount, columnCount);
-        for (var row = 0; row < rowCount; row++)
-        for (var column = 0; column < columnCount; column++)
-            _editor.SetTableCellText(_editor.Selection.SlideId, selected[0].Id, row, column,
-                column < parsed[row].Length ? parsed[row][column] : string.Empty);
-        PublishOriginalPresentSource(() => _route.SetStatus($"Updated {rowCount} × {columnCount} table cells."));
+        if (_editor?.SelectedElements is not { Count: 1 } selected ||
+            selected[0] is not { Kind: PresentElementKind.Table, Locked: false }) return;
+        _route.SlideCanvas.CommitTextEdit();
+        try
+        {
+            var parsed = DocumentTable.ParseRows(text ?? string.Empty, '|');
+            if (parsed.Any(row => row.Length != parsed[0].Length))
+            {
+                PublishOriginalPresentSource(() => _route.SetStatus("Each row needs the same number of cells."));
+                return;
+            }
+            if (_editor.UpdateTableValues(_editor.Selection.SlideId, selected[0].Id, parsed))
+                PublishOriginalPresentSource(() => _route.SetStatus($"Updated the {parsed.Count} × {parsed[0].Length} table."));
+        }
+        catch (InvalidDataException error)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus(error.Message));
+        }
     });
 
 
@@ -377,6 +396,7 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         }
         _exportSlideIds = slideIds;
         _exportIncludeNotes = includeNotes;
+        _exportExtension = _route.ExportExtension;
         ObserveOriginalPresentEvent(async () => await RunBusyAsync(PickExportAsync, "export this presentation"));
     });
 
@@ -404,16 +424,29 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
                 "Export scope contains no slides; nothing would be exported."));
             return;
         }
-        var report = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(snapshot, "export" + extension));
+        var report = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(snapshot,
+            extension == ".9to1p" ? "export.9to1p" : "export.pptx")) with { Format = extension };
         LastCompatibilityReport = report;
-        var lines = report.Issues.Select(issue => $"\u2022 {issue.Description}").ToArray();
-        var text = report.HasBlockingIssues
-            ? $"Compatibility errors for {extension} (export blocked):\n" + string.Join("\n", lines)
-            : lines.Length == 0
-                ? $"No compatibility issues for {extension}. Export can proceed."
-                : $"Compatibility warnings for {extension} (export continues):\n" + string.Join("\n", lines);
+        var text = PresentExportDetails(report, extension);
         PublishOriginalPresentSource(() => _route.SetExportCompatibilityText(text));
     });
+
+    private static string PresentExportDetails(PresentCompatibilityReport? report, string extension)
+    {
+        var lines = report?.Issues.Select(issue => issue.FeatureType switch
+        {
+            "presentation-structure" or "slide-layout" => "Custom masters, layouts and sections stay in the original presentation.",
+            "slide-background" => "Image backgrounds are replaced by the theme background.",
+            "animation" or "transition" => "Animations and slide transitions are omitted.",
+            _ => issue.Description
+        }).Distinct().ToList() ?? [];
+        if (extension is ".pdf" or ".png")
+            lines.Insert(0, "Text and objects are flattened. Notes, actions and animations stay in Present.");
+        if (extension == ".odp")
+            lines.Insert(0, "Fonts and layout can change in OpenDocument.");
+        if (report?.HasBlockingIssues == true) lines.Insert(0, "Resolve these issues before exporting.");
+        return lines.Count == 0 ? "No known conversion issues for this selection." : string.Join("\n\n", lines);
+    }
 
     private IReadOnlyList<Guid>? ResolveExportRange(int fromSlide, int toSlide)
     {
@@ -455,6 +488,7 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         _route.OpenDocumentRequested -= OnOpenDocumentRequested; _route.PinDocumentRequested -= OnPinDocumentRequested; _route.TemplateRequested -= OnTemplateRequested;
         _route.ReturnToLibraryRequested -= OnReturnToLibraryRequested; _route.AiCreateRequested -= OnAiCreateRequested; _route.AiEditRequested -= OnAiEditRequested;
         _route.AddImageRequested -= OnAddImageRequested; _route.AddMediaRequested -= OnAddMediaRequested; _route.AddTableRequested -= OnAddTableRequested; _route.AddChartRequested -= OnAddChartRequested;
+        _route.TableEditRequested -= OnTableEdit;
         _route.InlineTextChanged -= OnInlineTextChanged; _route.TableSizeRequested -= OnTableSizeRequested; _route.TableDataRequested -= OnTableDataRequested; _route.ChartTypeRequested -= OnChartTypeRequested; _route.ChartDataRequested -= OnChartDataRequested;
         _route.ChartSourceRequested -= OnChartSourceRequested; _route.ExportWithScopeRequested -= OnExportWithScopeRequested; _route.ExportCompatibilityCheckRequested -= OnExportCompatibilityCheckRequested;
         _route.DistributeHorizontalRequested -= OnDistributeHorizontalRequested; _route.DistributeVerticalRequested -= OnDistributeVerticalRequested;

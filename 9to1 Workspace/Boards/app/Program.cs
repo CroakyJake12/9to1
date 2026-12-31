@@ -688,7 +688,7 @@ internal sealed class BoardsApp : Application
             if (root is null)
             {
                 loader.Dispose();
-                _viewModel.Set("StatusText", "The AppFlowy re-UI document did not mount; the normal Boards surface is unchanged.");
+                _viewModel.Set("StatusText", "Couldn’t open the board layout. Your page is still open.");
                 return;
             }
 
@@ -697,11 +697,12 @@ internal sealed class BoardsApp : Application
             _stageOneRoot = root;
             loader.WireBindings(root);
             _window.Content = root;
-            _window.Title = "AppFlowy re-UI (stage one) — Boards";
+            _window.Title = "Board layout — Boards";
         }
         catch (Exception error)
         {
-            _viewModel.Set("StatusText", "AppFlowy re-UI could not open: " + error.Message.Split('\n')[0]);
+            Console.Error.WriteLine("[Boards] Could not open the board layout: " + error.GetType().Name);
+            _viewModel.Set("StatusText", "Couldn’t open the board layout. Your page is still open.");
         }
     }
 

@@ -8,7 +8,7 @@ use futures::executor::block_on;
 
 use crate::{
     CanvasCoordinateSpace, CanvasPenStyle, CanvasPointerSample, CanvasRenderFormat, CanvasShape,
-    CanvasTool, CanvasViewport, HeadlessCanvasEngine,
+    CanvasTool, HeadlessCanvasEngine,
 };
 
 pub const CAKE_CANVAS_ABI_VERSION: u32 = 3;
@@ -25,6 +25,7 @@ pub const CAKE_CANVAS_SHAPE_ELLIPSE: u32 = 1;
 pub const CAKE_CANVAS_SHAPE_LINE: u32 = 2;
 pub const CAKE_CANVAS_SHAPE_ARROW: u32 = 3;
 pub const CAKE_CANVAS_RENDER_FORMAT_SVG: u32 = 1;
+pub const CAKE_CANVAS_RENDER_FORMAT_BGRA_PREMUL: u32 = 2;
 pub const CAKE_CANVAS_COORDINATE_SPACE_DOCUMENT: u32 = 1;
 
 #[repr(i32)]
@@ -351,6 +352,87 @@ pub extern "C" fn cake_canvas_export_selected_strokes(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_engine_from_picture(
+    data: *const u8, len: usize, kind: u32, out_handle: *mut *mut c_void,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_handle.is_null() { return CakeCanvasStatus::InvalidArgument; }
+        unsafe { *out_handle = ptr::null_mut(); }
+        if data.is_null() || len == 0 || len > 24 * 1024 * 1024 || !(1..=3).contains(&kind) {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let input = unsafe { slice::from_raw_parts(data, len) };
+        match HeadlessCanvasEngine::from_picture(input, kind) {
+            Ok(engine) => {
+                unsafe { *out_handle = Box::into_raw(Box::new(engine)).cast::<c_void>(); }
+                CakeCanvasStatus::Ok
+            }
+            Err(_) => CakeCanvasStatus::EngineError,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_add_export_block(
+    handle: *mut c_void, data: *const u8, len: usize, x: f64, y: f64, w: f64, h: f64,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if data.is_null() || len == 0 || len > 24 * 1024 * 1024 {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let input = unsafe { slice::from_raw_parts(data, len) };
+        match with_engine_mut(handle, |engine| engine.add_export_block(input, x, y, w, h)) {
+            None => CakeCanvasStatus::InvalidHandle,
+            Some(Err(_)) => CakeCanvasStatus::EngineError,
+            Some(Ok(())) => CakeCanvasStatus::Ok,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_export_pdf(
+    handle: *const c_void, out_buffer: *mut CakeCanvasBuffer,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_buffer.is_null() { return CakeCanvasStatus::InvalidArgument; }
+        unsafe { *out_buffer = CakeCanvasBuffer::default(); }
+        let Some(result) = with_engine(handle, |engine| block_on(engine.export_pdf())) else {
+            return CakeCanvasStatus::InvalidHandle;
+        };
+        match result {
+            Ok(bytes) if !bytes.is_empty() && bytes.len() <= MAXIMUM_NATIVE_PAYLOAD_BYTES => {
+                unsafe { *out_buffer = owned_buffer(bytes); }
+                CakeCanvasStatus::Ok
+            }
+            _ => CakeCanvasStatus::EngineError,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_engine_from_pdf(
+    data: *const u8, len: usize, first: u32, last: u32, borders: u32, color: u32,
+    out_handle: *mut *mut c_void,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_handle.is_null() { return CakeCanvasStatus::InvalidArgument; }
+        unsafe { *out_handle = ptr::null_mut(); }
+        if data.is_null() || len == 0 || len > MAXIMUM_NATIVE_PAYLOAD_BYTES
+            || borders > 1 || (first == 0 && last != 0) || first > last {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let input = unsafe { slice::from_raw_parts(data, len) };
+        match HeadlessCanvasEngine::from_pdf(input, first, last, borders != 0, color) {
+            Ok(engine) => {
+                unsafe { *out_handle = Box::into_raw(Box::new(engine)).cast::<c_void>(); }
+                CakeCanvasStatus::Ok
+            }
+            Err(_) => CakeCanvasStatus::EngineError,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cake_canvas_engine_from_xopp(
     data: *const u8, len: usize, dpi: f64, out_handle: *mut *mut c_void,
 ) -> CakeCanvasStatus {
@@ -485,6 +567,15 @@ pub extern "C" fn cake_canvas_set_shape(
             Ok(()) => CakeCanvasStatus::Ok,
             Err(_) => CakeCanvasStatus::InvalidState,
         }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_set_texture(handle: *mut c_void, seed: u32) -> CakeCanvasStatus {
+    guard_status(|| match with_engine_mut(handle, |engine| engine.set_texture(seed)) {
+        None => CakeCanvasStatus::InvalidHandle,
+        Some(Err(_)) => CakeCanvasStatus::InvalidState,
+        Some(Ok(())) => CakeCanvasStatus::Ok,
     })
 }
 
@@ -751,6 +842,22 @@ pub extern "C" fn cake_canvas_render_frame(
     handle: *const c_void,
     out_frame: *mut CakeCanvasRenderFrame,
 ) -> CakeCanvasStatus {
+    render_content(handle, out_frame, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_render_ink(
+    handle: *const c_void,
+    out_frame: *mut CakeCanvasRenderFrame,
+) -> CakeCanvasStatus {
+    render_content(handle, out_frame, true)
+}
+
+fn render_content(
+    handle: *const c_void,
+    out_frame: *mut CakeCanvasRenderFrame,
+    selection: bool,
+) -> CakeCanvasStatus {
     guard_status(|| {
         if out_frame.is_null() {
             return CakeCanvasStatus::InvalidArgument;
@@ -759,7 +866,7 @@ pub extern "C" fn cake_canvas_render_frame(
             *out_frame = CakeCanvasRenderFrame::default();
         }
 
-        let Some(result) = with_engine(handle, |engine| block_on(engine.render_frame())) else {
+        let Some(result) = with_engine(handle, |engine| engine.render_content(selection)) else {
             return CakeCanvasStatus::InvalidHandle;
         };
         let frame = match result {
@@ -778,6 +885,42 @@ pub extern "C" fn cake_canvas_render_frame(
                 height: frame.bounds.height,
                 data: buffer.data,
                 len: buffer.len,
+            };
+        }
+        CakeCanvasStatus::Ok
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_render_pixels(
+    handle: *const c_void, edge: u32, selection: u32,
+    out_frame: *mut CakeCanvasRenderFrame, out_width: *mut u32, out_height: *mut u32,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_frame.is_null() || out_width.is_null() || out_height.is_null() {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        unsafe {
+            *out_frame = CakeCanvasRenderFrame::default();
+            *out_width = 0;
+            *out_height = 0;
+        }
+        if !(1..=4096).contains(&edge) || selection > 1 {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let Some(result) = with_engine(handle, |engine| engine.paint_pixels(edge, selection != 0)) else {
+            return CakeCanvasStatus::InvalidHandle;
+        };
+        let Ok((bounds, width, height, pixels)) = result else { return CakeCanvasStatus::EngineError; };
+        let buffer = owned_buffer(pixels);
+        unsafe {
+            *out_width = width;
+            *out_height = height;
+            *out_frame = CakeCanvasRenderFrame {
+                format: CAKE_CANVAS_RENDER_FORMAT_BGRA_PREMUL,
+                coordinate_space: CAKE_CANVAS_COORDINATE_SPACE_DOCUMENT,
+                x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+                data: buffer.data, len: buffer.len,
             };
         }
         CakeCanvasStatus::Ok

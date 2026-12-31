@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using HavenOS.Home.Core;
 using Avalonia.Platform.Storage;
 using Haven.Application;
+using Haven.Desktop.Views.Pages.Work;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Present;
@@ -11,7 +12,6 @@ public sealed partial class PresentPage
 {
     private IPresentImportService? _importer;
     private PresentEditor? _editor;
-    private string _objectClipboard = string.Empty;
     private PresentPlaybackSession? _playback;
 
     internal PresentEditor? Editor => _editor;
@@ -31,8 +31,11 @@ public sealed partial class PresentPage
         _route.MoveSlideLaterRequested += OnMoveSlideLaterRequested;
         _route.AddTextRequested += OnAddTextRequested;
         _route.AddShapeRequested += OnAddShapeRequested;
+        _route.SlideCanvas.ObjectClipboardRequested += OnObjectClipboard;
+        _route.StageFocusRequested += FocusSelectedSlide;
         _route.CopyRequested += OnCopyRequested;
         _route.PasteRequested += OnPasteRequested;
+        _route.SlideNavigator.PasteRequested += OnPasteRequested;
         _route.DeleteObjectRequested += OnDeleteObjectRequested;
         _route.GroupRequested += OnGroupRequested;
         _route.UngroupRequested += OnUngroupRequested;
@@ -86,6 +89,7 @@ public sealed partial class PresentPage
         _route.CanvasVectorHandleMoveRequested += OnCanvasVectorHandleMoveRequested;
         _route.CanvasTitleTextPreviewRequested += OnCanvasTitleTextPreviewRequested;
         _route.CanvasElementTextPreviewRequested += OnCanvasElementTextPreviewRequested;
+        _route.SlideCanvas.TableCellPreviewRequested += OnTableCellPreview;
         _route.CanvasTextEditCommitRequested += OnCanvasTextEditCommitRequested;
         _route.CanvasTextEditCancelRequested += OnCanvasTextEditCancelRequested;
         InitializeDesignPlayback();
@@ -96,6 +100,8 @@ public sealed partial class PresentPage
         ArgumentNullException.ThrowIfNull(document);
         DetachSharedInkOwner();
         if (_editor is not null) _editor.Changed -= OnEditorChanged;
+        _cellDraft = null;
+        RestoreLegacyInkBounds(document);
         _editor = new PresentEditor(document);
         _slideIndex = Math.Clamp(_slideIndex, 0, document.Slides.Count - 1);
         if (_slideIndex > 0) _editor.SelectSlide(document.Slides[_slideIndex].Id);
@@ -109,7 +115,6 @@ public sealed partial class PresentPage
         }
         _editor.Changed += OnEditorChanged;
         _playback = null;
-        _objectClipboard = string.Empty;
         RestorePersonalViewState();
     }
 
@@ -204,7 +209,7 @@ public sealed partial class PresentPage
 
     private void OnImportRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
     {
-        await RunBusyAsync(PickImportAsync, "import this PowerPoint presentation");
+        await RunBusyAsync(PickImportAsync, "import this presentation");
     });
 
     private void OnPresentRequested(object? sender, EventArgs e)
@@ -349,19 +354,15 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Added"));
     });
 
-    private void OnCopyRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    private void FocusSelectedSlide() => RunOriginalPresentEvent(() =>
     {
-        if (_editor is null) return;
-        _objectClipboard = _editor.CopySelection();
-        PublishOriginalPresentSource(() => _route.SetStatus(string.IsNullOrEmpty(_objectClipboard) ? "Select an object to copy." : "Copied selected presentation object(s)."));
+        if (_disposed || _busy || _closePreparing || _playback is not null || !IsEffectivelyVisible ||
+            _editor?.Selection.ElementIds.Count != 1 || _route.SlideCanvas.IsTextEditing) return;
+        PublishOriginalPresentSource(() => Scene.FocusElement(_route.SlideCanvas));
     });
 
-    private void OnPasteRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        if (_editor is null || string.IsNullOrWhiteSpace(_objectClipboard)) return;
-        _editor.Paste(_objectClipboard);
-        PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Pasted"));
-    });
+    private void OnCopyRequested(object? sender, EventArgs e) => OnObjectClipboard(PresentClipboardCommand.Copy);
+    private void OnPasteRequested(object? sender, EventArgs e) => OnObjectClipboard(PresentClipboardCommand.Paste);
 
     private void OnDeleteObjectRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
@@ -443,13 +444,7 @@ public sealed partial class PresentPage
         });
     }
 
-    private static PresentTextStyle CloneRangeStyle(PresentTextStyle style) => new()
-    {
-        FontFamily = style.FontFamily, FontSizePoints = style.FontSizePoints,
-        Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
-        Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
-        VerticalAlignment = style.VerticalAlignment
-    };
+    private static PresentTextStyle CloneRangeStyle(PresentTextStyle style) => style.Copy();
 
     private static PresentTextStyle StyleAtPosition(PresentElement element, int position)
     {
@@ -592,12 +587,7 @@ public sealed partial class PresentPage
     private void OnSendBackwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.SendBackward());
 
     // s8.B.c.i.5 Edit commands directed at the current object selection.
-    private void OnCutRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        if (_editor is null) return;
-        _objectClipboard = _editor.CopySelection();
-        if (_objectClipboard.Length > 0) _editor.RemoveSelectedElements();
-    });
+    private void OnCutRequested(object? sender, EventArgs e) => OnObjectClipboard(PresentClipboardCommand.Cut);
 
     private void OnDuplicateObjectRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
@@ -823,32 +813,116 @@ public sealed partial class PresentPage
             PublishOriginalPresentSource(() => _route.SetStatus("Editing text on slide · Ctrl+Enter or Esc to commit"));
     });
 
+    private sealed record CellDraft(PresentEditor Owner, bool WasDirty, DateTimeOffset UpdatedAt, long Generation);
+    private CellDraft? _cellDraft;
+
+    private void OnTableCellPreview(Guid elementId, int row, int column, string value) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is not { } editor) return;
+        var initial = _cellDraft is { } draft && draft.Owner == editor && draft.Generation == _editGeneration
+            ? draft : new CellDraft(editor, _dirty, editor.Document.UpdatedAt, _editGeneration);
+        if (!editor.PreviewTableCell(editor.Selection.SlideId, elementId, row, column, value)) return;
+        _cellDraft = initial with { Generation = ++_editGeneration };
+        _dirty = true;
+        PublishOriginalPresentSource(() =>
+        {
+            _route.UpdateTextEdit(true, false);
+            _route.SetStatus("Enter to finish editing the cell · Tab for the next cell · Esc to cancel");
+        });
+    });
+
     private void OnCanvasTextEditCommitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        _editor?.CommitLiveTextEdit();
+        FinishPreview(cancel: false);
     });
     private void OnCanvasTextEditCancelRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        _editor?.CancelLiveTextEdit();
+        FinishPreview(cancel: true);
     });
 
-    internal Task<bool> ImportFromPathAsync(string sourcePath, CancellationToken cancellationToken = default) => RunOriginalPresentAsync(async () =>
+    private void FinishPreview(bool cancel)
+    {
+        var initial = _cellDraft;
+        _cellDraft = null;
+        if (_editor is not { } editor) return;
+        var generation = _editGeneration;
+        var active = editor.IsLiveTextEditActive;
+        var settled = cancel ? editor.CancelLiveTextEdit() : editor.CommitLiveTextEdit();
+        if (initial is null)
+        {
+            if (active && ReferenceEquals(_editor, editor) && !editor.IsLiveTextEditActive)
+                PublishOriginalPresentSource(() =>
+                {
+                    RefreshSaveIndicator();
+                    _route.SetStatus(cancel ? "Text edit cancelled." : "");
+                });
+            return;
+        }
+        if (initial.Owner != editor || initial.Generation != generation) return;
+        // Cancelling restores a snapshot and raises Changed. Do not mark an unchanged
+        // deck as a fresh unsaved edit, or clear an unrelated pending change.
+        if (cancel && settled && _editGeneration == generation + 1 ||
+            !cancel && !settled && _editGeneration == generation)
+        {
+            editor.Document.UpdatedAt = initial.UpdatedAt;
+            _dirty = initial.WasDirty;
+        }
+        PublishOriginalPresentSource(() =>
+        {
+            RefreshSaveIndicator();
+            _route.SetStatus(cancel ? "Cell edit cancelled." : "");
+        });
+    }
+
+    internal Task<bool> ImportFromPathAsync(string sourcePath, CancellationToken cancellationToken = default,
+        string? displayName = null) => RunOriginalPresentAsync(async () =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         if (_importer is null) { PublishOriginalPresentSource(() => _route.SetStatus("Presentation import service is unavailable.")); return false; }
         if (Document is not null && _dirty && !await SaveAsync("Autosave before presentation import", cancellationToken)) return false;
         try
         {
-            var imported = await AwaitOriginalPresentSource(() => _importer.ImportAsync(sourcePath, cancellationToken));
+            var original = Document;
+            var generation = _editGeneration;
+            bool Current() => !_disposed && !_originalPresentWork.IsRetiring && CanAdmitOriginalPresentation &&
+                ReferenceEquals(Document, original) && generation == _editGeneration && !_dirty;
+            var format = OfficeExchange.FormatOf(sourcePath);
+            PresentDocument imported;
+            if (OfficeExchange.Supported && format is "pptx" or "odp")
+            {
+                var request = new OfficeReviewRequest("Present", Path.GetFileName(displayName ?? sourcePath), format,
+                    true, "New deck in the Present library",
+                    "Text, tables, rectangles and speaker notes are editable. Fonts, layouts and themes can change. " +
+                    "Charts, custom shapes, media and animations may be omitted. Keep the original for these details.",
+                    ct => OfficeExchange.ReadAsync(sourcePath, ct));
+                var choice = await AwaitOriginalPresentSource(() => OfficeReview.ShowAsync(this, request, cancellationToken));
+                if (choice is null) { PublishOriginalPresentSource(() => _route.SetStatus("Import cancelled.")); return false; }
+                if (!Current()) return false;
+                imported = await AwaitOriginalPresentSource(() => OfficeExchange.ImportAsync(choice,
+                    request.ExchangeFormat, _importer.ImportAsync, cancellationToken));
+                if (choice.OpenDocumentPresentation is { } source)
+                    await AwaitOriginalPresentSource(() => Task.Run(() =>
+                        Haven.Infrastructure.OpenDocumentPresentation.ApplyStyles(imported, source, cancellationToken),
+                        cancellationToken));
+                imported.Title = choice.Name;
+            }
+            else imported = await AwaitOriginalPresentSource(() => _importer.ImportAsync(sourcePath, cancellationToken));
+            if (!Current()) return false;
             var saved = await AwaitOriginalPresentSource(() => _repository.SaveAsync(imported, "Imported presentation", cancellationToken));
             imported.Version = saved.Version;
             await RefreshDocumentsAsync(cancellationToken);
+            if (!Current())
+            {
+                if (CanAdmitOriginalPresentation) PublishOriginalPresentSource(() =>
+                    _route.SetStatus("The new copy is in the library. Your current presentation is still open."));
+                return false;
+            }
             Document = imported; _deckIndex = IndexOfDocument(imported.Id); _slideIndex = 0; _dirty = false;
             AttachEditor(imported); RenderCurrent();
             var nativePackage = Path.GetExtension(sourcePath).Equals(".9to1p", StringComparison.OrdinalIgnoreCase);
             PublishOriginalPresentSource(() => _route.SetStatus(nativePackage
                 ? "Imported " + Path.GetFileName(sourcePath) + " · native presentation content and embedded assets preserved"
-                : "Imported " + Path.GetFileName(sourcePath) + " · " + _importer.Support.Description));
+                : "Imported " + Path.GetFileName(displayName ?? sourcePath) + " · " + _importer.Support.Description));
             PublishOriginalPresentSource(() => _bus.Fire("Present.Document.Imported"));
             return true;
         }
@@ -865,7 +939,8 @@ public sealed partial class PresentPage
             Title = "Open or import presentation", AllowMultiple = false,
             FileTypeFilter =
             [
-                new FilePickerFileType("9to1 or PowerPoint presentation") { Patterns = ["*.9to1p", "*.pptx"] }
+                new FilePickerFileType("Presentations") { Patterns = OfficeExchange.Available
+                    ? ["*.9to1p", "*.pptx", "*.odp"] : ["*.9to1p", "*.pptx"] }
             ]
         }));
         if (files.Count == 0) return;
@@ -873,6 +948,7 @@ public sealed partial class PresentPage
         if (!string.IsNullOrWhiteSpace(localPath)) { await ImportFromPathAsync(localPath); return; }
         var temporaryExtension = Path.GetExtension(file.Name);
         if (!temporaryExtension.Equals(".pptx", StringComparison.OrdinalIgnoreCase) &&
+            !temporaryExtension.Equals(".odp", StringComparison.OrdinalIgnoreCase) &&
             !temporaryExtension.Equals(".9to1p", StringComparison.OrdinalIgnoreCase))
             temporaryExtension = ".9to1p";
         var temporary = Path.Combine(Path.GetTempPath(), $"haven-present-import-{Guid.NewGuid():N}{temporaryExtension}");
@@ -881,7 +957,7 @@ public sealed partial class PresentPage
             await UseOriginalPresentStreamAsync(() => file.OpenReadAsync(), source =>
                 UseOriginalPresentStreamAsync(() => File.Create(temporary), destination =>
                     AwaitOriginalPresentSource(() => source.CopyToAsync(destination))));
-            await ImportFromPathAsync(temporary);
+            await ImportFromPathAsync(temporary, displayName: file.Name);
         }
         finally { AcquireOriginalPresentSource(() => { TryDeleteTemporary(temporary); return true; }); }
     }
@@ -899,6 +975,9 @@ public sealed partial class PresentPage
         _route.MoveSlideEarlierRequested -= OnMoveSlideEarlierRequested;
         _route.MoveSlideLaterRequested -= OnMoveSlideLaterRequested;
         _route.AddTextRequested -= OnAddTextRequested; _route.AddShapeRequested -= OnAddShapeRequested;
+        _route.SlideCanvas.ObjectClipboardRequested -= OnObjectClipboard;
+        _route.SlideNavigator.PasteRequested -= OnPasteRequested;
+        _route.StageFocusRequested -= FocusSelectedSlide;
         _route.CopyRequested -= OnCopyRequested; _route.PasteRequested -= OnPasteRequested; _route.DeleteObjectRequested -= OnDeleteObjectRequested;
         _route.GroupRequested -= OnGroupRequested; _route.UngroupRequested -= OnUngroupRequested;
         _route.BringFrontRequested -= OnBringFrontRequested; _route.SendBackRequested -= OnSendBackRequested;
@@ -934,6 +1013,7 @@ public sealed partial class PresentPage
         _route.CanvasVectorHandleMoveRequested -= OnCanvasVectorHandleMoveRequested;
         _route.CanvasTitleTextPreviewRequested -= OnCanvasTitleTextPreviewRequested;
         _route.CanvasElementTextPreviewRequested -= OnCanvasElementTextPreviewRequested;
+        _route.SlideCanvas.TableCellPreviewRequested -= OnTableCellPreview;
         _route.CanvasTextEditCommitRequested -= OnCanvasTextEditCommitRequested;
         _route.CanvasTextEditCancelRequested -= OnCanvasTextEditCancelRequested;
         DisposeDesignPlayback();

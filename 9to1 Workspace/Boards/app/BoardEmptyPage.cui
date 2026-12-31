@@ -1,0 +1,13 @@
+<Cui>
+  <Page>
+    <Container Type="Vertical Stack" Margin="0 24" CellGap="12" HorizontalAlignment="Center">
+      <Text Text="{Binding EmptyPageLabel}" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" />
+      <Container Type="Wrap" CellGap="8" HorizontalAlignment="Center" Active="{Binding IsEditingMode}">
+        <Button ID="EmptyPageAdd" Content="Add your first block" Action="AddBlock" IconSource="icon:plus" IconSize="16"
+                AccessibleName="Add your first block" ToolTip="Add a paragraph" AccentRole="Primary" />
+        <Button ID="EmptyPagePaste" Content="Paste" Action="PasteFirstBlock" Active="{Binding CanPasteFirstBlock}"
+                AccessibleName="Paste on this page" ToolTip="Paste a block or text (Ctrl+V)" />
+      </Container>
+    </Container>
+  </Page>
+</Cui>

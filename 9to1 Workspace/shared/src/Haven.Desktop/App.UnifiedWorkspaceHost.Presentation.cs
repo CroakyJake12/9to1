@@ -1,5 +1,6 @@
 #if !ANDROID
 using System.ComponentModel;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
@@ -32,6 +33,8 @@ public sealed partial class App
         private void OnSelectedAppPresentationChanged(object? sender, PropertyChangedEventArgs args) =>
             RefreshSelectedAppPresentation();
 
+        private Guid? _lastWorkTab;
+
         private void RefreshSelectedAppPresentation()
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -39,6 +42,19 @@ public sealed partial class App
             _scene.UpdatePresentationScope(PresentationForAddress(workspace.State.SelectedTab.Address));
             _inspector?.PageChanged();
             _workWidget?.Observe();
+            var current = workspace.State.SelectedTab;
+            if (_lastWorkTab == current.Id) return;
+            _lastWorkTab = current.Id;
+            if (current.Address.Namespace != AppContentNamespace.NativeApp || current.Address.Authority != "canvas") return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!IsCurrent || !workspace.IsOriginalPublicationCurrent || workspace.State.SelectedTabId != current.Id ||
+                    !_actualWindow.IsActive || !workspace.CanUseHostShortcuts || _shellBindings?.HasOpenPanel == true ||
+                    _actualWindow.FocusManager?.GetFocusedElement() is not (null or Button { Name: "BrowseTabButton" }) ||
+                    _chrome?.ObserveOriginalAppContent(current.Id) is not IBrowseNativeAppContentSession
+                        { IsPublicationCurrent: true, OriginalNativeView: HavenOS.Apps.Canvas.CanvasHostSurface surface }) return;
+                surface.RestoreDocumentFocus();
+            }, DispatcherPriority.Input);
         }
     }
 }

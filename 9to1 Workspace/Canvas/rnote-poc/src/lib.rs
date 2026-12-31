@@ -8,20 +8,26 @@ pub mod ffi;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::path::Path;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
+#[cfg(test)]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use nalgebra::Vector2;
 use rnote_compose::penevent::PenEvent;
 use rnote_compose::penpath::Element;
 use rnote_compose::style::smooth::SmoothOptions;
+use rnote_compose::style::textured::TexturedOptions;
 use rnote_compose::utils::{add_xml_header, wrap_svg_root};
 use rnote_compose::builders::{PenPathBuilderType, ShapeBuilderType};
 use rnote_compose::Color;
 use rnote_engine::engine::export::{DocExportFormat, DocExportPrefs};
 use rnote_engine::engine::{EngineConfig, EngineConfigShared};
 use rnote_engine::engine::EngineSnapshot;
-use rnote_engine::engine::import::XoppImportPrefs;
+use rnote_engine::engine::import::{PdfImportPagesType, PdfImportPrefs, XoppImportPrefs};
+use rnote_engine::store::chrono_comp::StrokeLayer;
+use rnote_engine::strokes::{BitmapImage, VectorImage, resize::ImageSizeOption};
+use rnote_engine::document::Layout;
 use rnote_engine::store::StrokeKey;
 use rnote_engine::fileformats::{FileFormatLoader, xoppformat::XoppFile};
 use rnote_engine::strokes::Stroke;
@@ -244,6 +250,7 @@ pub struct HeadlessCanvasEngine {
     stroke_active: bool,
     tool: CanvasTool,
     shape: CanvasShape,
+    texture_seed: Option<u32>,
     pen_style: CanvasPenStyle,
     marker_style: CanvasPenStyle,
     shaper_style: CanvasPenStyle,
@@ -277,6 +284,7 @@ impl HeadlessCanvasEngine {
             stroke_active: false,
             tool: CanvasTool::Pen,
             shape: CanvasShape::Rectangle,
+            texture_seed: None,
             pen_style: seeded.pen,
             marker_style: seeded.marker,
             shaper_style: seeded.shaper,
@@ -303,6 +311,7 @@ impl HeadlessCanvasEngine {
             anyhow::bail!("cannot change Canvas stroke tool while a stroke is active");
         }
         self.tool = tool;
+        self.texture_seed = None;
         self.configure_tool();
         Ok(())
     }
@@ -316,6 +325,17 @@ impl HeadlessCanvasEngine {
         if self.tool == CanvasTool::Shape {
             self.configure_tool();
         }
+        Ok(())
+    }
+
+    /// Set a repeatable grain for this pen or shape only. Selecting another
+    /// instrument returns to its ordinary style, including on an older client.
+    pub fn set_texture(&mut self, seed: u32) -> Result<()> {
+        if self.stroke_active || !matches!(self.tool, CanvasTool::Pen | CanvasTool::Shape) {
+            anyhow::bail!("Texture needs an idle pen or shape");
+        }
+        self.texture_seed = Some(seed);
+        self.configure_tool();
         Ok(())
     }
 
@@ -340,6 +360,29 @@ impl HeadlessCanvasEngine {
                 .apply_to(&mut config.pens_config.brush_config.marker_options);
             self.shaper_style
                 .apply_to(&mut config.pens_config.shaper_config.smooth_options);
+            config.pens_config.brush_config.replay_seed = None;
+            config.pens_config.shaper_config.textured_options = None;
+            if let Some(seed) = self.texture_seed {
+                let style = if self.tool == CanvasTool::Shape {
+                    &config.pens_config.shaper_config.smooth_options
+                } else {
+                    &config.pens_config.brush_config.solid_options
+                };
+                let texture = TexturedOptions {
+                    stroke_color: style.stroke_color,
+                    stroke_width: style.stroke_width,
+                    seed: Some(u64::from(seed)),
+                    ..TexturedOptions::default()
+                };
+                if self.tool == CanvasTool::Shape {
+                    config.pens_config.shaper_config.textured_options = Some(texture);
+                } else {
+                    let pen = &mut config.pens_config.brush_config;
+                    pen.style = BrushStyle::Textured;
+                    pen.replay_seed = texture.seed;
+                    pen.textured_options = texture;
+                }
+            }
             config.pens_config.eraser_config.width = self.eraser_width;
             config.pens_config.eraser_config.style = if self.eraser_split_colliding {
                 EraserStyle::SplitCollidingStrokes
@@ -575,28 +618,33 @@ impl HeadlessCanvasEngine {
             .context("Rnote SVG export failed")
     }
 
-    /// Produce the stable renderer-neutral frame consumed by HUI.
-    ///
-    /// Rnote's document exporter first selects the page range containing content,
-    /// then `StrokeContent::gen_svg` normalizes that rectangle to a zero-based SVG
-    /// viewBox. The frame therefore carries the original document-space content
-    /// rectangle while the SVG bytes remain normalized. HUI subtracts the frame
-    /// origin when selecting a source rectangle and keeps its viewport in document
-    /// coordinates.
+    /// The Canvas document includes the paper, grid and original page origin.
     pub async fn render_frame(&self) -> Result<CanvasRenderFrame> {
+        self.render_content(false)
+    }
+
+    /// A shared selection must not paint opaque paper over other objects.
+    /// Preserve its document origin while Rnote normalizes the SVG view box.
+    fn render_content(&self, selection: bool) -> Result<CanvasRenderFrame> {
         let prefs = DocExportPrefs {
             export_format: DocExportFormat::Svg,
             ..DocExportPrefs::default()
         };
-        let content = self.engine.extract_document_content();
+        let mut content = self.engine.extract_document_content();
+        if selection {
+            // StrokeContent computes the union of its non-trashed strokes when
+            // no document bounds are supplied. This includes the actual nib.
+            content.bounds = None;
+            content.background = None;
+        }
         let source_bounds = content
             .bounds()
             .context("Rnote document content has no renderable bounds")?;
         let generated = content
             .gen_svg(
-                prefs.with_background,
-                prefs.with_pattern,
-                prefs.optimize_printing,
+                !selection && prefs.with_background,
+                !selection && prefs.with_pattern,
+                !selection && prefs.optimize_printing,
                 0.0,
             )?
             .context("Rnote document SVG generation returned no content")?;
@@ -623,6 +671,52 @@ impl HeadlessCanvasEngine {
             bounds,
             bytes,
         })
+    }
+
+    /// Paint the document directly with Rnote. This keeps bitmap pages out
+    /// of the SVG importer and retains document-space coordinates for input.
+    fn paint_pixels(&self, edge: u32, selection: bool) -> Result<(CanvasDocumentBounds, u32, u32, Vec<u8>)> {
+        if self.stroke_active || !(1..=4096).contains(&edge) {
+            anyhow::bail!("Finish the current stroke before painting a bounded frame");
+        }
+        let mut content = self.engine.extract_document_content();
+        if selection {
+            content.bounds = None;
+            content.background = None;
+        }
+        let mut bounds = content.bounds().context("Empty drawing")?;
+        let size = bounds.extents();
+        if (0..2).any(|i| !bounds.mins[i].is_finite() || !bounds.maxs[i].is_finite()
+            || !size[i].is_finite() || !(0.0..=1_000_000.0).contains(&size[i])) {
+            anyhow::bail!("Unsupported document bounds");
+        }
+        // Image::gen_with_cairo pads by one logical unit in each direction.
+        let scale = (f64::from(edge) / (size.max() + 2.0)).min(if selection { 3.0 } else { 8.0 });
+        for i in 0..2 {
+            if (size[i] + 2.0) * scale < 1.0 {
+                bounds.maxs[i] = bounds.mins[i] + 1.0 / scale - 2.0;
+            }
+        }
+        let image = rnote_engine::Image::gen_with_cairo(
+            |cx| content.draw_to_cairo(cx, !selection, !selection, false, 0.0, scale),
+            bounds, scale,
+        )?;
+        image.assert_valid()?;
+        let extent = image.rect.bounds();
+        let mut pixels = image.data.to_vec();
+        if !matches!(image.memory_format, rnote_engine::image::ImageMemoryFormat::R8g8b8a8Premultiplied)
+            || image.pixel_width > edge || image.pixel_height > edge
+            || pixels.len() != image.pixel_width as usize * image.pixel_height as usize * 4 {
+            anyhow::bail!("Unexpected image format");
+        }
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let frame = CanvasDocumentBounds {
+            x: extent.mins.x, y: extent.mins.y,
+            width: extent.extents().x, height: extent.extents().y,
+        };
+        Ok((frame, image.pixel_width, image.pixel_height, pixels))
     }
 
     /// Save a native Rnote payload for compatibility/interchange testing.
@@ -1007,6 +1101,104 @@ impl HeadlessCanvasEngine {
         Ok(())
     }
 
+    /// Import a picture on the document layer. The input is owned by the
+    /// caller. The native engine never receives a path or a resource resolver.
+    fn from_picture(data: &[u8], kind: u32) -> Result<Self> {
+        let stroke = Self::picture(data, kind, Vector2::zeros(), ImageSizeOption::RespectOriginalSize)?;
+        let mut canvas = Self::new();
+        let _ = canvas.engine.import_generated_content(vec![(stroke, Some(StrokeLayer::Document))], true);
+        Ok(canvas)
+    }
+
+    fn picture(data: &[u8], kind: u32, pos: Vector2<f64>, fit: ImageSizeOption) -> Result<Stroke> {
+        let stroke = match kind {
+            1 | 2 => {
+                let format = if kind == 1 { image::ImageFormat::Png } else { image::ImageFormat::Jpeg };
+                if image::guess_format(data)? != format { anyhow::bail!("Image type mismatch"); }
+                let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(data), format)
+                    .into_dimensions()?;
+                if w == 0 || h == 0 || w > 16384 || h > 16384 || u64::from(w) * u64::from(h) > 24_000_000 {
+                    anyhow::bail!("Picture dimensions exceed the drawing limits");
+                }
+                Stroke::BitmapImage(BitmapImage::from_image_bytes(data, pos, fit)?)
+            }
+            3 => {
+                let text = std::str::from_utf8(data)?;
+                let parsed = roxmltree::Document::parse(text)?;
+                let root = parsed.root_element();
+                if !root.has_tag_name(("http://www.w3.org/2000/svg", "svg")) ||
+                    parsed.descendants().any(|node| node.is_element() &&
+                        (matches!(node.tag_name().name(), "image" | "feImage" | "script" | "style" | "foreignObject") ||
+                        node.attributes().any(|a| a.name() == "href" && !a.value().starts_with('#')))) {
+                    anyhow::bail!("SVG must contain only local drawing resources");
+                }
+                Stroke::VectorImage(VectorImage::from_svg_str(text, pos, fit)?)
+            }
+            _ => anyhow::bail!("Unsupported picture format"),
+        };
+        Self::validate_import_bounds(&stroke)?;
+        let size = stroke.bounds().extents();
+        if size.min() < 1.0 || size.max() > 16384.0 {
+            anyhow::bail!("Unsupported picture size");
+        }
+        Ok(stroke)
+    }
+
+    // Callers use a detached export snapshot. Rendered Work content is never
+    // substituted for the editable objects in an owning Canvas document.
+    fn add_export_block(&mut self, data: &[u8], x: f64, y: f64, w: f64, h: f64) -> Result<()> {
+        if self.stroke_active || !x.is_finite() || !y.is_finite() || x.abs() > 100_000.0 ||
+            y.abs() > 100_000.0 || !(1.0..=16384.0).contains(&w) || !(1.0..=16384.0).contains(&h) {
+            anyhow::bail!("Block is outside the printable range");
+        }
+        let target = ImageSizeOption::ImposeSize(Vector2::new(w, h));
+        let stroke = Self::picture(data, 1, Vector2::new(x, y), target)?;
+        let _ = self.engine.import_generated_content(vec![(stroke, Some(StrokeLayer::UserLayer(1)))], false);
+        let _ = self.engine.change_pen_style(PenStyle::Brush);
+        Ok(())
+    }
+
+    async fn export_pdf(&self) -> Result<Vec<u8>> {
+        if self.stroke_active { anyhow::bail!("Finish the active stroke before exporting"); }
+        let prefs = DocExportPrefs {
+            export_format: DocExportFormat::Pdf,
+            ..DocExportPrefs::default()
+        };
+        self.engine.export_doc("Canvas".to_string(), Some(prefs)).await
+            .context("The PDF renderer closed before exporting")?
+    }
+
+    /// Import a detached page range as an annotatable document. Owned input
+    /// only, without opening a path, external document links or an editor.
+    fn from_pdf(bytes: &[u8], first: u32, last: u32, borders: bool, color: u32) -> Result<Self> {
+        let mut canvas = Self::new();
+        let format = &mut canvas.engine.document.config.format;
+        format.show_borders = borders;
+        format.border_color = Color::from(color);
+        let options = PdfImportPrefs {
+            pages_type: PdfImportPagesType::Bitmap,
+            adjust_document: true,
+            bitmap_scalefactor: 1.5,
+            ..PdfImportPrefs::default()
+        };
+        let range = (first > 0).then(|| (first - 1) as usize..last as usize);
+        let pages = BitmapImage::open_pdf_pages(bytes, options, range, format)?;
+        // Native snapshots carry base64 RGBA. Leave headroom for the document
+        // and subsequent ink below the existing expanded payload allowance.
+        let bytes: usize = pages.iter().map(|page| page.image.data.len()).sum();
+        if pages.is_empty() || bytes > 144 * 1024 * 1024 {
+            anyhow::bail!("Choose a smaller PDF page range");
+        }
+        let mut strokes = Vec::with_capacity(pages.len());
+        for page in pages {
+            let stroke = Stroke::BitmapImage(page);
+            Self::validate_import_bounds(&stroke)?;
+            strokes.push((stroke, Some(StrokeLayer::Document)));
+        }
+        let _ = canvas.engine.import_generated_content(strokes, true);
+        Ok(canvas)
+    }
+
     fn validate_import_bounds(stroke: &Stroke) -> Result<()> {
         let bounds = stroke.bounds();
         if (0..2).any(|axis| !bounds.mins[axis].is_finite() || !bounds.maxs[axis].is_finite()
@@ -1054,7 +1246,25 @@ impl HeadlessCanvasEngine {
         Ok(Self::from_snapshot(snapshot))
     }
 
-    fn from_snapshot(snapshot: EngineSnapshot) -> Self {
+    fn from_snapshot(mut snapshot: EngineSnapshot) -> Self {
+        // File coordinates round separately to 0.001. Reconcile only a fixed
+        // sheet count that differs by at most the accumulated rounding error,
+        // before the donor expands a two-page document to three pages.
+        let doc = &mut snapshot.document;
+        if matches!(doc.config.layout, Layout::FixedSize) {
+            let format = &mut doc.config.format;
+            let fit = |length: f64, unit: f64| {
+                let count = (length / unit).round();
+                if count >= 2.0 && count.is_finite() &&
+                    (length - unit * count).abs() <= (count + 1.0) * 0.00051 {
+                    length / count
+                } else {
+                    unit
+                }
+            };
+            format.set_width(fit(doc.width, format.width()));
+            format.set_height(fit(doc.height, format.height()));
+        }
         let mut engine = Engine::default();
         let config = EngineConfigShared::from(EngineConfig::default());
         let _ = engine.install_config(&config, None);
@@ -1065,6 +1275,7 @@ impl HeadlessCanvasEngine {
             stroke_active: false,
             tool: CanvasTool::Pen,
             shape: CanvasShape::Rectangle,
+            texture_seed: None,
             pen_style: seeded.pen,
             marker_style: seeded.marker,
             shaper_style: seeded.shaper,

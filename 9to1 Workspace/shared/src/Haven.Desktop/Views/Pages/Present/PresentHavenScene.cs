@@ -87,7 +87,7 @@ internal sealed partial class PresentHavenScene : IDisposable
 
         InspectorPane = new Container { Name = "Present.Inspector.Pane", Layout = HavenLayout.Vertical };
         InspectorPane.SetValue(HavenProperties.Column, 2);
-        InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(270));
+        InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(InspectorWidth));
         InspectorPane.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         InspectorPane.SetValue(HavenProperties.Responsive, true);
         InspectorPane.SetValue(HavenProperties.Background, "SurfaceRaised");
@@ -165,8 +165,9 @@ internal sealed partial class PresentHavenScene : IDisposable
             _notesSlideNumber = slideIndex + 1;
             UpdatePositionText();
             UpdateNotesHeading();
-            var rich = slide.Elements.Count(element => element.Kind != PresentElementKind.Text);
-            RichContentText.Content = rich == 0 ? "All slide content in this view is directly editable." : $"{rich} richer 9to1 element{(rich == 1 ? string.Empty : "s")} preserved in this slide.";
+            var count = slide.Elements.Count(element => element.Kind != PresentElementKind.Text ||
+                !string.IsNullOrWhiteSpace(element.Text));
+            RichContentText.Content = count == 1 ? "1 object on this slide" : $"{count} objects on this slide";
         }
         finally { _suppressChanges = false; }
     }
@@ -228,6 +229,7 @@ internal sealed partial class PresentHavenScene : IDisposable
     private static HavenButton NewButton(string name, string label)
     {
         var button = new HavenButton { Name = name, Variant = ButtonVariant.Ghost, Content = label };
+        DocumentOmnibar.ConfigureFeedback(button);
         button.Accessibility.AccessibleName = label;
         button.SetValue(HavenProperties.FontSize, 12d);
         button.SetValue(HavenProperties.FontWeight, 600);

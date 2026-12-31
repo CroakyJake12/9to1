@@ -2,7 +2,7 @@ namespace Haven.Infrastructure;
 
 /// <summary>
 /// Configuration for the Linux LibreOfficeKit-backed Haven Write helper.
-/// The helper is intentionally external to the HUI process for crash and ABI isolation.
+/// The helper runs outside the UI process for crash and ABI isolation.
 /// </summary>
 public sealed record LibreOfficeWriteEngineOptions
 {

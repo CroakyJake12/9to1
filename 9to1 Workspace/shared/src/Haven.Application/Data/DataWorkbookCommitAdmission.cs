@@ -38,3 +38,13 @@ public interface IDataGuardedWorkbookRepository : IDataWorkbookRepository, IData
     Task<DataSaveResult> SaveAsync(DataWorkbook workbook, string reason, IDataWorkbookCommitAdmission admission,
         CancellationToken cancellationToken);
 }
+
+/// <summary>A Data-owned, immutable edition. A digest identifies bytes,
+/// never a permission to read them.</summary>
+public sealed record DataPinnedRevision(DataArtifactReference Source, string Digest);
+
+public interface IDataPinnedWorkbookReader
+{
+    Task<DataWorkbook> LoadPinnedAsync(DataPinnedRevision pin, IDataWorkbookCommitAdmission admission,
+        CancellationToken cancellationToken);
+}

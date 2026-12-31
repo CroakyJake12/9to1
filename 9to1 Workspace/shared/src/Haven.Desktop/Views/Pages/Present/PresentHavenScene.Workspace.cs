@@ -1,4 +1,5 @@
 using Haven.Application;
+using Haven.Desktop.Views.Pages.Work;
 using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
@@ -45,6 +46,7 @@ internal sealed partial class PresentHavenScene
     public event EventHandler? DistributeHorizontalRequested;
     public event EventHandler? DistributeVerticalRequested;
     public event EventHandler? AiEditRequested;
+    public event Action? StageFocusRequested;
     public event Action<string?>? ShapeFillRequested;
     public event Action<string?>? ShapeStrokeRequested;
     public event Action<double>? ShapeStrokeWidthRequested;
@@ -67,6 +69,9 @@ internal sealed partial class PresentHavenScene
     public Container AdvancedPanel { get; private set; } = null!;
     public Container ContextPill { get; private set; } = null!;
     public Container StructuredEditor { get; private set; } = null!;
+    private readonly Container _tableProperties = new() { Name = "Present.Table.Properties", Layout = HavenLayout.Vertical };
+    private readonly Container _chartProperties = new() { Name = "Present.Chart.Properties", Layout = HavenLayout.Vertical };
+    private HavenButton _pinnedChart = null!, _liveChart = null!;
     public Input InlineTextInput { get; private set; } = null!;
     public Input TableRowsInput { get; private set; } = null!;
     public Input TableColumnsInput { get; private set; } = null!;
@@ -173,7 +178,8 @@ internal sealed partial class PresentHavenScene
         inspectorTitle.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         inspectorHeader.Add(inspectorTitle);
         InspectorCloseButton = ActionButton("Present.Inspector.Close", "X", ButtonVariant.Ghost, () => SetInspectorVisible(false));
-        InspectorCloseButton.Accessibility.AccessibleName = "Close inspector";
+        DocumentOmnibar.ConfigureCommand(InspectorCloseButton, "close", "Close properties");
+        InspectorCloseButton.SetValue(HavenProperties.Padding, HavenThickness.Zero);
         InspectorCloseButton.SetValue(HavenProperties.Column, 1);
         InspectorCloseButton.SetValue(HavenProperties.Width, HavenLength.Px(32));
         InspectorCloseButton.SetValue(HavenProperties.Height, HavenLength.Px(32));
@@ -194,6 +200,13 @@ internal sealed partial class PresentHavenScene
         InlineTextInput.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(4)));
         InlineTextInput.TextChanged += OnInlineTextInvalidated;
         InspectorPane.Add(InlineTextInput);
+        StructuredEditor = new Container { Name = "Present.StructuredEditor", Layout = HavenLayout.Vertical };
+        StructuredEditor.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        _tableProperties.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        _chartProperties.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        StructuredEditor.Add(_tableProperties);
+        StructuredEditor.Add(_chartProperties);
+        InspectorPane.Add(StructuredEditor);
     }
 
     private void BuildWorkspaceControls()
@@ -366,24 +379,8 @@ internal sealed partial class PresentHavenScene
         _contextArrangeButton = ActionButton("Present.Context.Arrange", "Arrange", ButtonVariant.Ghost, () => ShowArrangeMenu(_contextArrangeButton));
         _contextDeleteButton = ActionButton("Present.Context.Delete", "Delete", ButtonVariant.Ghost, () => DeleteObjectRequested?.Invoke(this, EventArgs.Empty));
         // Formatting belongs to the middle pill. Keep the slide free of floating command overlays.
-        StructuredEditor = new Container { Name = "Present.StructuredEditor", Layout = HavenLayout.Vertical };
-        StructuredEditor.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
-        StructuredEditor.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
-        StructuredEditor.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Start);
-        StructuredEditor.SetValue(HavenProperties.Margin, HavenThickness.Parse("112px 8px 0px 0px"));
-        StructuredEditor.SetValue(HavenProperties.Width, HavenLength.Px(270));
-        StructuredEditor.SetValue(HavenProperties.MaxHeight, HavenLength.Px(360));
-        StructuredEditor.SetValue(HavenProperties.Background, "SurfaceRaised");
-        StructuredEditor.SetValue(HavenProperties.BorderColor, "Border");
-        StructuredEditor.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        StructuredEditor.SetValue(HavenProperties.Padding, HavenThickness.Parse("12px"));
-        StructuredEditor.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        StructuredEditor.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
-        StructuredEditor.SetValue(HavenProperties.Shadow, "Card");
-        StructuredEditor.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
-        StructuredEditor.SetValue(HavenProperties.ZIndex, 61);
-        StructuredEditor.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
-        StructuredEditor.Add(SectionHeading("Structured object"));
+        _tableProperties.Add(SectionHeading("Table"));
+        _tableProperties.Add(Caption("Rows and columns"));
         var tableRow = new Container { Name = "Present.Table.Size", Layout = HavenLayout.Horizontal };
         tableRow.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         TableRowsInput = new Input { Name = "Present.Table.Rows", Placeholder = "Rows" };
@@ -394,13 +391,16 @@ internal sealed partial class PresentHavenScene
         TableColumnsInput.SetValue(HavenProperties.Width, HavenLength.Px(80));
         tableRow.Add(TableRowsInput); tableRow.Add(TableColumnsInput);
         tableRow.Add(ActionButton("Present.Table.ApplySize", "Apply", ButtonVariant.Tertiary, ApplyTableSize));
-        StructuredEditor.Add(tableRow);
+        _tableProperties.Add(tableRow);
         TableDataInput = new Input { Name = "Present.Table.Data", Multiline = true, Placeholder = "Cell | Cell\nCell | Cell" };
         TableDataInput.Accessibility.AccessibleName = "Table cell data";
         TableDataInput.SetValue(HavenProperties.Height, HavenLength.Px(110));
         TableDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
-        StructuredEditor.Add(TableDataInput);
-        StructuredEditor.Add(ActionButton("Present.Table.ApplyData", "Apply table data", ButtonVariant.Tertiary, () => TableDataRequested?.Invoke(TableDataInput.Text)));
+        _tableProperties.Add(Caption("Double-click a cell to edit it."));
+        _tableProperties.Add(Caption("Use | between cells"));
+        _tableProperties.Add(TableDataInput);
+        _tableProperties.Add(ActionButton("Present.Table.ApplyData", "Apply table data", ButtonVariant.Tertiary, () => TableDataRequested?.Invoke(TableDataInput.Text)));
+        _chartProperties.Add(SectionHeading("Chart"));
         var chartTypes = new Container { Name = "Present.Chart.Types", Layout = HavenLayout.Wrap };
         chartTypes.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         foreach (var type in new[] { PresentChartType.Column, PresentChartType.Bar, PresentChartType.Line, PresentChartType.Area, PresentChartType.Pie })
@@ -408,25 +408,25 @@ internal sealed partial class PresentHavenScene
             var captured = type;
             chartTypes.Add(ActionButton($"Present.Chart.{captured}", captured.ToString(), ButtonVariant.Ghost, () => ChartTypeRequested?.Invoke(captured)));
         }
-        StructuredEditor.Add(chartTypes);
+        _chartProperties.Add(chartTypes);
         ChartDataInput = new Input { Name = "Present.Chart.Data", Multiline = true, Placeholder = "Category, value\nCategory, value" };
         ChartDataInput.Accessibility.AccessibleName = "Chart data";
         ChartDataInput.SetValue(HavenProperties.Height, HavenLength.Px(110));
         ChartDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
-        StructuredEditor.Add(ChartDataInput);
-        StructuredEditor.Add(ActionButton("Present.Chart.ApplyData", "Apply chart data", ButtonVariant.Tertiary, () => ChartDataRequested?.Invoke(ChartDataInput.Text)));
+        _chartProperties.Add(ChartDataInput);
+        _chartProperties.Add(ActionButton("Present.Chart.ApplyData", "Apply chart data", ButtonVariant.Tertiary, () => ChartDataRequested?.Invoke(ChartDataInput.Text)));
         ChartSourceWorkbookInput = new Input { Name = "Present.Chart.SourceWorkbook", Placeholder = "Data workbook ID" };
         ChartSourceWorkbookInput.Accessibility.AccessibleName = "Chart Data source workbook identity";
-        StructuredEditor.Add(ChartSourceWorkbookInput);
+        _chartProperties.Add(ChartSourceWorkbookInput);
         ChartSourceSheetInput = new Input { Name = "Present.Chart.SourceSheet", Placeholder = "Sheet or table" };
         ChartSourceSheetInput.Accessibility.AccessibleName = "Chart Data source sheet or table";
-        StructuredEditor.Add(ChartSourceSheetInput);
+        _chartProperties.Add(ChartSourceSheetInput);
         ChartSourceRangeInput = new Input { Name = "Present.Chart.SourceRange", Placeholder = "Range, e.g. A1:B5" };
         ChartSourceRangeInput.Accessibility.AccessibleName = "Chart Data source range";
-        StructuredEditor.Add(ChartSourceRangeInput);
+        _chartProperties.Add(ChartSourceRangeInput);
         ChartSourceRevisionInput = new Input { Name = "Present.Chart.SourceRevision", Placeholder = "Pinned revision (optional)" };
         ChartSourceRevisionInput.Accessibility.AccessibleName = "Chart pinned source revision";
-        StructuredEditor.Add(ChartSourceRevisionInput);
+        _chartProperties.Add(ChartSourceRevisionInput);
         var chartPolicyRow = new Container { Name = "Present.Chart.SourcePolicy", Layout = HavenLayout.Wrap };
         chartPolicyRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         var pinnedButton = ActionButton("Present.Chart.SourcePinned", "Pinned", ButtonVariant.Ghost, () =>
@@ -437,13 +437,15 @@ internal sealed partial class PresentHavenScene
         {
             _chartSourceLive = true;
         });
+        _pinnedChart = pinnedButton;
+        _liveChart = liveButton;
         pinnedButton.SetState(HavenElementState.Selected, true);
         pinnedButton.Invoked += (_, _) => { pinnedButton.SetState(HavenElementState.Selected, true); liveButton.SetState(HavenElementState.Selected, false); };
         liveButton.Invoked += (_, _) => { liveButton.SetState(HavenElementState.Selected, true); pinnedButton.SetState(HavenElementState.Selected, false); };
         chartPolicyRow.Add(pinnedButton);
         chartPolicyRow.Add(liveButton);
-        StructuredEditor.Add(chartPolicyRow);
-        StructuredEditor.Add(ActionButton("Present.Chart.ApplySource", "Apply Data source", ButtonVariant.Tertiary, () =>
+        _chartProperties.Add(chartPolicyRow);
+        _chartProperties.Add(ActionButton("Present.Chart.ApplySource", "Apply Data source", ButtonVariant.Tertiary, () =>
         {
             long? revision = long.TryParse((ChartSourceRevisionInput.Text ?? string.Empty).Trim(), out var parsed) ? parsed : null;
             ChartSourceRequested?.Invoke(ChartSourceWorkbookInput.Text ?? string.Empty,
@@ -452,7 +454,6 @@ internal sealed partial class PresentHavenScene
                 ChartSourceRangeInput.Text ?? string.Empty,
                 _chartSourceLive, revision);
         }));
-        CanvasOverlay.Add(StructuredEditor);
 
         BuildStatisticsPanel();
         BuildHelpAndVersionsPanels();
@@ -662,7 +663,7 @@ internal sealed partial class PresentHavenScene
         RefreshStatisticsPanel();
         // Pure projection of the actual selection the page passed in: the
         // status row describes it, this call never changes it.
-        UpdateSelectionStatus(elements.Length, elements.Length == 1 ? elements[0].Kind.ToString() : null);
+        UpdateSelectionStatus(elements.Length, elements.Length == 1 ? ObjectKindLabel(elements[0]) : null);
         _shapeThemeColors = document.Theme.Colors;
         var single = elements.Length == 1 ? elements[0] : null;
         var isShape = single?.Kind == PresentElementKind.Shape;
@@ -674,7 +675,10 @@ internal sealed partial class PresentHavenScene
         _shapeEditPointsButton.Content = pointEditing ? "Done" : "Edit points";
         _shapeEditPointsButton.Accessibility.AccessibleName = pointEditing ? "Finish editing vector points" : "Edit vector points";
         UpdateOmnibarSelection(single, elements.Length);
-        StructuredEditor.SetValue(HavenProperties.Visibility, elements.Length == 1 && elements[0].Kind is PresentElementKind.Table or PresentElementKind.Chart ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        SetContextVisibility(StructuredEditor, single?.Kind is PresentElementKind.Table or PresentElementKind.Chart);
+        SetContextVisibility(_chartProperties, single?.Kind == PresentElementKind.Chart);
+        SetContextVisibility(_tableProperties, single?.Kind == PresentElementKind.Table);
+        StructuredEditor.SetValue(HavenProperties.Enabled, single is { Locked: false });
 
         _inlineTextElementId = elements.Length == 1 && elements[0].Kind == PresentElementKind.Text ? elements[0].Id : null;
         if (_inlineTextElementId is not null)
@@ -692,8 +696,7 @@ internal sealed partial class PresentHavenScene
             var table = elements[0].ReadTable();
             TableRowsInput.Text = table.Rows.ToString(System.Globalization.CultureInfo.InvariantCulture);
             TableColumnsInput.Text = table.Columns.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            TableDataInput.Text = string.Join("\n", Enumerable.Range(0, table.Rows)
-                .Select(row => string.Join(" | ", Enumerable.Range(0, table.Columns).Select(column => table.GetCell(row, column).Text))));
+            TableDataInput.Text = DocumentTable.Delimited(DocumentTable.FromPresentation(table), '|');
             TableDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             ChartDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         }
@@ -710,6 +713,8 @@ internal sealed partial class PresentHavenScene
                 ChartSourceRangeInput.Text = chart.SourceRange;
                 ChartSourceRevisionInput.Text = chart.SourceRevision?.ToString() ?? string.Empty;
                 _chartSourceLive = chart.RevisionPolicy == PresentChartRevisionPolicy.Live;
+                _pinnedChart.SetState(HavenElementState.Selected, !_chartSourceLive);
+                _liveChart.SetState(HavenElementState.Selected, _chartSourceLive);
             }
             ChartDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         }
@@ -777,6 +782,7 @@ internal sealed partial class PresentHavenScene
     private static HavenButton ActionButton(string name, string content, ButtonVariant variant, Action action)
     {
         var button = new HavenButton { Name = name, Content = content, Variant = variant };
+        DocumentOmnibar.ConfigureFeedback(button);
         button.Accessibility.AccessibleName = content;
         button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
         button.Invoked += (_, _) => action();
@@ -787,11 +793,10 @@ internal sealed partial class PresentHavenScene
     [
         new PopupMenuItem("New presentation", () => NewDeckRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Open presentation…", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Open / import PowerPoint", () => ImportRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Import presentation…", () => ImportRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save", () => SaveRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save a copy", () => SaveCopyRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Export…", () => SetExportPanelVisible(true)),
-        new PopupMenuItem("Print — unavailable: no print service connected to Present", () => { }, false, "", false),
         new PopupMenuItem("Version history", () => VersionHistoryRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Document tools", () => ShowDocumentToolsMenu(anchor)),
         new PopupMenuItem("Back to presentations", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
@@ -864,7 +869,8 @@ internal sealed partial class PresentHavenScene
         _shapeEditPointsButton.SetState(HavenElementState.Selected, enable);
         _shapeEditPointsButton.Content = enable ? "Done" : "Edit points";
         _shapeEditPointsButton.Accessibility.AccessibleName = enable ? "Finish editing vector points" : "Edit vector points";
-        SetStatus(enable ? "Point editing · drag nodes and Bézier handles." : "Shape editing · drag to move, resize or rotate.");
+        SetStatus(enable ? "Drag a point or curve handle." : "Drag the shape to move it, or use the handles to resize or rotate.");
+        StageFocusRequested?.Invoke();
     }
 
     private void ShowShapeFillMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Shape fill",
@@ -1212,14 +1218,20 @@ internal sealed partial class PresentHavenScene
         _exportBody.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         _exportBody.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         ExportPanel.Add(_exportBody);
+        _exportBody.Add(Caption("Slides"));
         ExportScopeSelect = new Select { Name = "Present.Export.Scope", Items = new[] { "All slides", "Selected slide", "Range" } };
+        ExportScopeSelect.SelectedFill = "AccentSubtle";
         ExportScopeSelect.Accessibility.AccessibleName = "Export slide scope";
         ExportScopeSelect.SelectedIndex = 0;
         _exportBody.Add(ExportScopeSelect);
-        ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "From slide (1-based)" };
+        var fromLabel = Caption("First slide");
+        _exportBody.Add(fromLabel);
+        ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "First slide" };
         ExportFromInput.Accessibility.AccessibleName = "Export range from slide number";
         _exportBody.Add(ExportFromInput);
-        ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "To slide (1-based)" };
+        var toLabel = Caption("Last slide");
+        _exportBody.Add(toLabel);
+        ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "Last slide" };
         ExportToInput.Accessibility.AccessibleName = "Export range to slide number";
         _exportBody.Add(ExportToInput);
         ExportNotesToggleButton = ActionButton("Present.Export.IncludeNotes", "Include speaker notes: Off", ButtonVariant.Ghost, () =>
@@ -1231,36 +1243,77 @@ internal sealed partial class PresentHavenScene
         _exportBody.Add(ExportNotesToggleButton);
         // viii.1 preflight: the compatibility report for the chosen format is
         // shown here before any derived output is created.
-        ExportFormatSelect = new Select { Name = "Present.Export.Format", Items = new[] { "PowerPoint (.pptx)", "9to1 presentation (.9to1p)" } };
-        ExportFormatSelect.Accessibility.AccessibleName = "Format to check compatibility for";
+        _exportBody.Add(Caption("Format"));
+        ExportFormatSelect = new Select
+        {
+            Name = "Present.Export.Format",
+            Items = OfficeExchange.Available
+                ? ["PowerPoint (.pptx)", "9to1 presentation (.9to1p)", "OpenDocument (.odp)", "PDF (.pdf)", "Slide image (.png)"]
+                : ["PowerPoint (.pptx)", "9to1 presentation (.9to1p)"]
+        };
+        ExportFormatSelect.SelectedFill = "AccentSubtle";
+        ExportFormatSelect.Accessibility.AccessibleName = "Export format";
         ExportFormatSelect.SelectedIndex = 0;
         _exportBody.Add(ExportFormatSelect);
-        ExportCompatibilityText = new HavenText("Compatibility report appears here after checking.") { Name = "Present.Export.Compatibility", Level = TextLevel.Caption };
+        ExportCompatibilityText = new HavenText("") { Name = "Present.Export.Compatibility", Level = TextLevel.Caption };
         _exportBody.Add(ExportCompatibilityText);
+        void UpdateOptions()
+        {
+            if (ExportExtension == ".png" && ExportScopeSelect.SelectedIndex != 1)
+                ExportScopeSelect.SelectedIndex = 1;
+            var range = ExportScopeSelect.SelectedIndex == 2;
+            ExportScopeSelect.SetValue(HavenProperties.Enabled, ExportExtension != ".png");
+            SetContextVisibility(ExportNotesToggleButton, CanIncludeNotes);
+            SetContextVisibility(fromLabel, range);
+            SetContextVisibility(ExportFromInput, range);
+            SetContextVisibility(toLabel, range);
+            SetContextVisibility(ExportToInput, range);
+            ExportCompatibilityText.Content = ExportExtension switch
+            {
+                ".pdf" => "Export the slides as fixed pages. Speaker notes stay in Present.",
+                ".png" => "Save the current slide as a single image.",
+                ".9to1p" => "Keep the presentation editable, including native objects.",
+                _ => "Check which elements can change during conversion."
+            };
+        }
+        ExportScopeSelect.SelectionChanged += (_, _) => UpdateOptions();
+        ExportFormatSelect.SelectionChanged += (_, _) => UpdateOptions();
+        UpdateOptions();
         var footer = new Container { Name = "Present.Export.Footer", Layout = HavenLayout.Vertical };
         footer.SetValue(HavenProperties.Row, 2);
         footer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         footer.Add(ActionButton("Present.Export.CheckCompatibility", "Check compatibility", ButtonVariant.Ghost, () =>
         {
             var (scope, from, to) = ReadExportScope();
-            var extension = ExportFormatSelect.SelectedIndex == 1 ? ".9to1p" : ".pptx";
-            ExportCompatibilityCheckRequested?.Invoke(scope, from, to, _exportIncludeNotes, extension);
+            ExportCompatibilityCheckRequested?.Invoke(scope, from, to, CanIncludeNotes && _exportIncludeNotes, ExportExtension);
         }));
         footer.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
         {
             var (scope, from, to) = ReadExportScope();
+            if (scope == "Range" && (from < 1 || to < from || to > (StatisticsDocument?.Slides.Count ?? 0)))
+            {
+                ExportCompatibilityText.Content = "Enter the first and last slide numbers in order, within this presentation.";
+                return;
+            }
             SetExportPanelVisible(false);
-            ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
+            ExportWithScopeRequested?.Invoke(scope, from, to, CanIncludeNotes && _exportIncludeNotes);
         }));
         ExportPanel.Add(footer);
         StageHost.Add(ExportPanel);
     }
 
+    internal string ExportExtension => ExportFormatSelect.SelectedIndex switch
+    {
+        1 => ".9to1p", 2 => ".odp", 3 => ".pdf", 4 => ".png", _ => ".pptx"
+    };
+
+    private bool CanIncludeNotes => ExportExtension is not (".pdf" or ".png");
+
     private (string Scope, int From, int To) ReadExportScope()
     {
         var scope = ExportScopeSelect.SelectedIndex switch { 1 => "Selected", 2 => "Range", _ => "All" };
-        var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 1;
-        var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : int.MaxValue;
+        var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 0;
+        var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : 0;
         return (scope, from, to);
     }
 
@@ -1681,7 +1734,7 @@ internal sealed partial class PresentHavenScene
                 InspectorPane.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
                 InspectorPane.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
                 InspectorPane.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
-                InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(270));
+                InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(InspectorWidth));
                 InspectorPane.SetValue(HavenProperties.Height, HavenLength.Percent(100));
                 InspectorPane.SetValue(HavenProperties.ZIndex, 250);
                 CanvasOverlay.Add(InspectorPane);
@@ -1758,7 +1811,7 @@ internal sealed partial class PresentHavenScene
             return;
         }
         var rail = _slideRailVisible ? "216px" : "0px";
-        var inspector = _inspectorVisible ? "270px" : "0px";
+        var inspector = _inspectorVisible ? $"{InspectorWidth}px" : "0px";
         WorkspaceHost.Columns = $"{rail} 1fr {inspector}";
     }
 
@@ -1953,7 +2006,12 @@ internal sealed partial class PresentHavenScene
             SetStatus("Enter whole-number rows and columns.");
             return;
         }
-        TableSizeRequested?.Invoke(Math.Clamp(rows, 1, 100), Math.Clamp(columns, 1, 100));
+        if (rows is < 1 or > 100 || columns is < 1 or > 100)
+        {
+            SetStatus("Choose between 1 and 100 rows and columns.");
+            return;
+        }
+        TableSizeRequested?.Invoke(rows, columns);
     }
 
     private void OnInlineTextInvalidated(object? sender, EventArgs e)

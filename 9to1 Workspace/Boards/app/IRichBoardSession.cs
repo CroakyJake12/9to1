@@ -111,6 +111,9 @@ public sealed class RichBoardPage
     public bool SnapToGrid { get; set; }
     public string LayoutMode { get; set; } = HavenRichPageLayoutModes.Locked;
     public List<RichBoardBlock> Blocks { get; set; } = [];
+    public int DrawingStrokeCount { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal int[] SelectedInk { get; set; } = [];
     public double InkPanX { get; set; }
     public double InkPanY { get; set; }
     public double InkZoom { get; set; } = 1;
@@ -164,6 +167,9 @@ public sealed class RichBoardBlock
     public int TableCols { get; set; }
     public List<double> ColumnWidths { get; set; } = [];
     public List<double> RowHeights { get; set; } = [];
+    public bool IsVector { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal (double Width, double Height)? InkSize { get; init; }
     public RichImageView? Image { get; set; }
     public RichDividerView? Divider { get; set; }
     public RichGraphView? Graph { get; set; }
@@ -234,6 +240,9 @@ public sealed class RichTableCellSpanView
 /// <summary>Image payload surfaced to the editor (bytes only while importing).</summary>
 public sealed class RichImageView
 {
+    // Transient layout observation only. Natural sizing in the saved file remains zero.
+    [System.Text.Json.Serialization.JsonIgnore] internal (double Width, double Height)? DisplaySize { get; set; }
+    public long SizeBytes { get; set; }
     public string DisplayName { get; set; } = "image";
     public string MediaType { get; set; } = "image/png";
     public string? DataBase64 { get; set; }

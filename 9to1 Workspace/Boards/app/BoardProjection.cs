@@ -5,6 +5,7 @@
 // blocks, ink strokes) survives editor round-trips untouched.
 
 using CakeOS.Apps.Boards.Contract;
+using Haven.Core;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -67,6 +68,8 @@ internal static class Projector
         IsCanvasLocked = page.IsCanvasLocked,
         SnapToGrid = page.SnapToGrid,
         LayoutMode = page.LayoutMode,
+        DrawingStrokeCount = page.Ink.Count,
+        SelectedInk = page.Ink.Select((stroke, index) => stroke.Selected ? index : -1).Where(i => i >= 0).ToArray(),
         InkPanX = page.InkView?.PanX ?? 0,
         InkPanY = page.InkView?.PanY ?? 0,
         InkZoom = page.InkView?.Zoom ?? 1,
@@ -150,11 +153,20 @@ internal static class Projector
                     blocks.Add(new RichBoardBlock { Id = block.Id, Kind = "tabber", Tabber =
                         new HavenTabber { SelectedPaneId = block.Tabber.SelectedPaneId, Panes = block.Tabber.Panes.ToList() } });
                     break;
-                case HavenRichBlockKind.Database when block.Database is not null:
+                case HavenRichBlockKind.DataLinked or HavenRichBlockKind.Database when block.Database is not null:
                     blocks.Add(new RichBoardBlock { Id = block.Id, Kind = "database", Database = block.Database });
                     break;
                 case HavenRichBlockKind.Table when block.Table is not null:
                     blocks.Add(ProjectTable(notes, page, block));
+                    break;
+                case HavenRichBlockKind.Drawing when block.Drawing is not null:
+                    blocks.Add(new RichBoardBlock
+                    {
+                        Id = block.Id, Kind = "drawing", IsVector = block.Drawing.Shape is not null,
+                        InkSize = block.Drawing.Shape is null ?
+                            HavenOS.Apps.Canvas.CanvasSharedInkStrokeFactory.MeasureGroup(block.Drawing.Ink) : null,
+                        Text = block.Drawing.Shape?.Name ?? "Drawing"
+                    });
                     break;
                 case HavenRichBlockKind.Image when block.Image is not null:
                     blocks.Add(new RichBoardBlock
@@ -167,6 +179,7 @@ internal static class Projector
                         {
                             DisplayName = block.Image.DisplayName,
                             MediaType = block.Image.MediaType,
+                            SizeBytes = block.Image.SizeBytes,
                             DataBase64 = null,
                             Width = block.Image.Width,
                             Height = block.Image.Height,
@@ -368,6 +381,55 @@ internal static class MergeDeltas
         return block;
     }
 
+    // The mounted draft can be newer than the last committed table. Resolve
+    // its visible slots without mutating the authoritative cell identities.
+    internal static NotesTableData TableContent(RichBoardBlock block)
+    {
+        int Count(bool rows)
+        {
+            var explicitSize = rows ? block.TableRows : block.TableCols;
+            if (explicitSize > 0) return explicitSize;
+            var best = 0;
+            foreach (var key in block.TableCells.Keys)
+            {
+                var cut = key.IndexOf(',');
+                if (cut >= 0 && int.TryParse(rows ? key[..cut] : key[(cut + 1)..], out var value))
+                    best = Math.Max(best, value);
+            }
+            return best + 1;
+        }
+        var rows = Math.Clamp(Count(true), 1, 100);
+        var columns = Math.Clamp(Count(false), 1, 100);
+        var style = block.TableStyle;
+        var grid = new NotesTableData
+        {
+            HeaderRow = style.HasHeaderRow, HasCoveredSlots = true,
+            Format = new DocumentTableFormat(style.HasHeaderColumn, style.AlternatingRows, style.Background,
+                style.BorderColor, style.BorderWidth, style.BorderStyle, style.CornerRadius, style.Alignment,
+                style.Width, block.ColumnWidths.Take(columns).ToArray(), block.RowHeights.Take(rows).ToArray())
+        };
+        for (var y = 0; y < rows; y++)
+        {
+            var row = new NotesTableRow { IsHeader = style.HasHeaderRow && y == 0 };
+            grid.Rows.Add(row);
+            for (var x = 0; x < columns; x++)
+            {
+                var key = $"{y},{x}";
+                block.CellSpans.TryGetValue(key, out var span);
+                var cell = block.CellStyles.GetValueOrDefault(key) ?? new RichCellStyleView();
+                row.Cells.Add(new NotesTableCell
+                {
+                    Text = block.TableCells.GetValueOrDefault(key) ?? "",
+                    ColumnSpan = span?.ColumnSpan ?? 1, RowSpan = span?.RowSpan ?? 1,
+                    Background = cell.Background, VerticalAlignment = cell.AlignV,
+                    Format = new DocumentCellFormat(cell.Bold, cell.Italic, cell.Underline,
+                        cell.Foreground, cell.AlignH, cell.Baseline)
+                });
+            }
+        }
+        return grid;
+    }
+
     public static bool HasChanges(RichBoardDocument view, RichBoardDocument baseline) =>
         !WorkerJson(view).Equals(WorkerJson(baseline), StringComparison.Ordinal);
 
@@ -498,6 +560,8 @@ internal static class MergeDeltas
                 case "database":
                     viewBlock.Database?.Validate();
                     if (viewBlock.Database is null) throw new InvalidDataException("Database reference missing.");
+                    if ((viewBlock.Database.Placement is not null) != (contractBlock.Kind == HavenRichBlockKind.DataLinked))
+                        throw new InvalidDataException("Review this Data reference before changing its type.");
                     contractBlock.Database = viewBlock.Database;
                     break;
                 case "paragraph":
@@ -518,6 +582,12 @@ internal static class MergeDeltas
                     MergeTableStructure(rich, page, contractBlock, viewBlock, baselineBlock);
                     MergeTableCells(rich, page, contractBlock, viewBlock, baselineBlock);
                     MergeTableStyle(rich, page, contractBlock, viewBlock, baselineBlock);
+                    break;
+                case "drawing":
+                    // Layout belongs to the enclosing block. Content edits are
+                    // applied to the original drawing by captured page actions.
+                    if (contractBlock.Drawing is null || contractBlock.Kind != HavenRichBlockKind.Drawing)
+                        throw new InvalidDataException("This drawing has changed.");
                     break;
                 case "image":
                     MergeImage(rich, page, contractBlock, viewBlock, baselineBlock);
@@ -959,7 +1029,8 @@ internal static class MergeDeltas
             {
                 var reference = viewBlock.Database ?? throw new InvalidDataException("The database reference is missing.");
                 reference.Validate();
-                var block = HavenRichNotesOps.ImportBlock(page, HavenRichBlockKind.Database, viewBlock.Id);
+                var block = HavenRichNotesOps.ImportBlock(page,
+                    reference.Placement is null ? HavenRichBlockKind.Database : HavenRichBlockKind.DataLinked, viewBlock.Id);
                 block.Database = reference;
                 break;
             }
@@ -1019,63 +1090,13 @@ internal static class MergeDeltas
             case "table":
             {
                 var block = HavenRichNotesOps.ImportBlock(page, HavenRichBlockKind.Table, viewBlock.Id);
-                if (block.Table is not null)
-                {
-                    var targetRows = Math.Clamp(viewBlock.TableRows, 1, 100);
-                    while (block.Table.Rows.Count < targetRows)
-                    {
-                        var row = new HavenRichTableRow();
-                        for (var c = 0; c < 3; c++)
-                            row.Cells.Add(new HavenRichTableCell());
-                        block.Table.Rows.Add(row);
-                    }
-                    while (block.Table.Rows.Count > targetRows)
-                        block.Table.Rows.RemoveAt(block.Table.Rows.Count - 1);
-                    var targetCols = Math.Clamp(viewBlock.TableCols, 1, 50);
-                    foreach (var row in block.Table.Rows)
-                    {
-                        while (row.Cells.Count < targetCols)
-                            row.Cells.Add(new HavenRichTableCell());
-                        while (row.Cells.Count > targetCols)
-                            row.Cells.RemoveAt(row.Cells.Count - 1);
-                    }
-                    foreach (var (key, text) in viewBlock.TableCells)
-                    {
-                        if (TryCellPosition(key, block.Table, out var row, out var col))
-                            block.Table.Rows[row].Cells[col].Text = text;
-                    }
-                    foreach (var (key, style) in viewBlock.CellStyles)
-                    {
-                        if (TryCellPosition(key, block.Table, out var row, out var col))
-                        {
-                            var cell = block.Table.Rows[row].Cells[col];
-                            cell.AlignmentH = ParseAlignment(style.AlignH);
-                            cell.AlignmentV = ParseCellV(style.AlignV);
-                            cell.Background = style.Background;
-                            cell.Foreground = style.Foreground;
-                            cell.Bold = style.Bold;
-                            cell.Italic = style.Italic;
-                            cell.Underline = style.Underline;
-                            cell.Baseline = ParseBaseline(style.Baseline);
-                        }
-                    }
-                    block.Table.Background = viewBlock.TableStyle.Background;
-                    block.Table.BorderColor = viewBlock.TableStyle.BorderColor;
-                    block.Table.BorderWidth = viewBlock.TableStyle.BorderWidth;
-                    block.Table.BorderStyle = ParseBorderStyle(viewBlock.TableStyle.BorderStyle);
-                    block.Table.CornerRadius = viewBlock.TableStyle.CornerRadius;
-                    block.Table.AlternatingRows = viewBlock.TableStyle.AlternatingRows;
-                    block.Table.HasHeaderRow = viewBlock.TableStyle.HasHeaderRow;
-                    block.Table.HasHeaderColumn = viewBlock.TableStyle.HasHeaderColumn;
-                    block.Table.Width = viewBlock.TableStyle.Width;
-                    block.Table.Alignment = ParseAlignment(viewBlock.TableStyle.Alignment);
-                    block.Table.ColumnWidths = [.. viewBlock.ColumnWidths];
-                    block.Table.RowHeights = [.. viewBlock.RowHeights];
-                }
+                block.Table = BoardWorkContent.ImportTable(TableContent(viewBlock));
                 if (!string.IsNullOrEmpty(viewBlock.StyleId))
                     block.StyleId = viewBlock.StyleId;
                 break;
             }
+            case "drawing":
+                throw new InvalidDataException("Choose the drawing again before inserting it.");
             case "image":
             {
                 if (viewBlock.Image?.DataBase64 is { Length: > 0 } data)
@@ -1090,6 +1111,7 @@ internal static class MergeDeltas
                         {
                             DisplayName = viewBlock.Image.DisplayName,
                             MediaType = viewBlock.Image.MediaType,
+                            SizeBytes = viewBlock.Image.SizeBytes,
                             DataBase64 = data,
                             Width = viewBlock.Image.Width,
                             Height = viewBlock.Image.Height,
@@ -1216,6 +1238,7 @@ internal static class MergeDeltas
                 if (!string.IsNullOrEmpty(current.DataBase64))
                 {
                     image.DataBase64 = current.DataBase64;
+                    image.SizeBytes = current.SizeBytes;
                     image.LocalReference = null;
                 }
             });
@@ -1439,6 +1462,7 @@ internal static class MergeDeltas
         TableCols = source.TableCols,
         ColumnWidths = [.. source.ColumnWidths],
         RowHeights = [.. source.RowHeights],
+        IsVector = source.IsVector,
         Image = source.Image,
         Divider = source.Divider,
         Graph = source.Graph,
@@ -1689,21 +1713,8 @@ internal static class BoardTextRanges
     internal static void ReplaceText(RichBoardBlock block, string next)
     {
         if (block.Runs.Count == 0 || !Matches(block)) { block.Text = next; return; }
-        var old = block.Text; var prefix = 0; var suffix = 0;
-        while (prefix < Math.Min(old.Length, next.Length) && old[prefix] == next[prefix]) ++prefix;
-        while (suffix < Math.Min(old.Length, next.Length) - prefix && old[^(suffix + 1)] == next[^(suffix + 1)]) ++suffix;
-        var removedEnd = old.Length - suffix;
-        var inserted = next.Substring(prefix, next.Length - prefix - suffix);
-        var runs = Copy(block.Runs); var offset = 0; var target = runs.Count - 1; var local = 0; var found = false;
-        for (var i = 0; i < runs.Count; ++i)
-        {
-            var run = runs[i]; var length = run.Text.Length;
-            if (!found && prefix <= offset + length) { target = i; local = Math.Clamp(prefix - offset, 0, length); found = true; }
-            var from = Math.Max(prefix, offset); var to = Math.Min(removedEnd, offset + length);
-            if (to > from) run.Text = run.Text.Remove(from - offset, to - from);
-            offset += length;
-        }
-        if (inserted.Length > 0) runs[target].Text = runs[target].Text.Insert(Math.Min(local, runs[target].Text.Length), inserted);
+        var runs = Copy(block.Runs);
+        DocumentTextEdit.Replace(runs, next);
         block.Text = next; block.Runs = runs;
     }
 }

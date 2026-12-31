@@ -2,7 +2,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
-using CakeOS.Apps.Boards.Contract;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
@@ -71,21 +70,26 @@ internal sealed class InsertTypeCatalogue : ICuiBindingContext, ICuiActionDispat
         var rows = new List<TypeRow>();
         void Group(string heading, IReadOnlyList<(string Label, string Tag)> entries)
         {
-            var matches = string.IsNullOrWhiteSpace(filter) ? entries :
-                entries.Where(entry => entry.Label.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (matches.Count == 0) return;
-            rows.Add(new TypeRow("heading:" + rows.Count, heading.ToUpperInvariant(), null, null, null));
-            foreach (var (label, tag) in matches)
+            var showHeading = true;
+            foreach (var (label, tag) in entries)
             {
-                var unavailable = tag == "data-linked" ? HavenRichNotesOps.DataLinkedInsertionUnavailableReason :
-                    menu.AnchorBlockId is not null ? vm.RelativeInsertionUnavailableReason(tag, menu.AnchorBlockId, menu.Placement) : null;
+                if (!string.IsNullOrWhiteSpace(filter) && !label.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (tag == "image" && !vm.CanChoosePicture ||
+                    tag == "attachment" && (vm.PickFileAsync is null || vm.Session is not ContractSessionAdapter { CanImportLocalAttachments: true }) ||
+                    menu.AnchorBlockId is not null && vm.RelativeInsertionUnavailableReason(tag, menu.AnchorBlockId, menu.Placement) is not null)
+                    continue;
+                if (showHeading)
+                {
+                    rows.Add(new TypeRow("heading:" + rows.Count, heading.ToUpperInvariant(), null, null, null));
+                    showHeading = false;
+                }
                 // The snapshot is immutable for its CUI loader lifetime; a new search/destination gets a new
                 // loader and content version. The generated key is unique even if a custom style repeats a label.
-                rows.Add(new TypeRow("choice:" + rows.Count, label, tag, "icon:" + InsertionIcon(tag), unavailable));
+                rows.Add(new TypeRow("choice:" + rows.Count, label, tag, "icon:" + InsertionIcon(tag), null));
             }
         }
 
-        Group("Data", [("Data-linked block", "data-linked")]);
         if (vm.DatabaseBlocks.IsAvailable)
         {
             if (menu.AnchorBlockId is null && vm.FindBlock(vm.SelectedBlockId) is { Kind: "database", Database: not null })

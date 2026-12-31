@@ -186,20 +186,7 @@ public sealed partial class WriteDocumentEditor
         {
             var from = block.Id == start.BlockId ? start.Offset : 0;
             var to = block.Id == end.BlockId ? end.Offset : EditableText(block).Length;
-            var clipped = new NotesBlock { Kind = block.Kind, StyleId = block.StyleId,
-                ListMarker = from == 0 && to > 0 ? block.ListMarker : null };
-            WriteNamedStyleOperations.CopyParagraph(block.Paragraph, clipped.Paragraph);
-            var at = 0;
-            foreach (var run in block.Runs)
-            {
-                var left = Math.Max(0, from - at);
-                var right = Math.Min(run.Text.Length, to - at);
-                if (right > left) clipped.Runs.Add(WithText(run, run.Text[left..right]));
-                at += run.Text.Length;
-            }
-            if (block.Runs.Count == 0) clipped.Runs.Add(new NotesTextRun { Text = block.PlainText[from..to] });
-            clipped.PlainText = EditableText(clipped);
-            result.Add(clipped);
+            result.Add(DocumentTextEdit.Fragment(block, from, to));
             if (block.Id == end.BlockId) break;
         }
         return result;

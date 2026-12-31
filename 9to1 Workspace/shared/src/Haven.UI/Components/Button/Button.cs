@@ -53,6 +53,23 @@ public sealed class Button : HavenElement, IHavenKeyboardInputTarget
     public static readonly HavenProperty<string> ContentProperty = HavenPropertyRegistry.Register(new HavenProperty<string>("Button.Content", string.Empty));
     public static readonly HavenProperty<string> IconKeyProperty = HavenPropertyRegistry.Register(new HavenProperty<string>("Button.IconKey", string.Empty));
     private bool _wasPressed;
+    private static readonly HavenProperty<bool> InteractionScaleProperty = HavenPropertyRegistry.Register(
+        new HavenProperty<bool>("Button.InteractionScale", true));
+    private static readonly HavenProperty<string> SelectedFillProperty = HavenPropertyRegistry.Register(
+        new HavenProperty<string>("Button.SelectedFill", "AccentMuted"));
+
+    /// <summary>Compact commands can retain state feedback without changing the hit target geometry.</summary>
+    public bool InteractionScale
+    {
+        get => GetValue(InteractionScaleProperty);
+        set { SetValue(InteractionScaleProperty, value); ApplyState(); }
+    }
+
+    public string SelectedFill
+    {
+        get => GetValue(SelectedFillProperty);
+        set => SetValue(SelectedFillProperty, value);
+    }
 
     // Measurement and painting must agree on the room reserved before a
     // command label. Compact controls still keep their full hit area.
@@ -154,15 +171,15 @@ public sealed class Button : HavenElement, IHavenKeyboardInputTarget
 
         if (State.HasFlag(HavenElementState.Pressed))
         {
-            SetValue(HavenProperties.Scale, .94d, HavenValueSource.State);
+            if (InteractionScale) SetValue(HavenProperties.Scale, .94d, HavenValueSource.State);
             SetValue(HavenProperties.Transition, ButtonDefaults.PressedTransition, HavenValueSource.State);
-            _wasPressed = true;
+            _wasPressed = InteractionScale;
             return;
         }
 
         if (_wasPressed)
         {
-            SetValue(HavenProperties.Animation, ButtonDefaults.ReleaseAnimation, HavenValueSource.State);
+            if (InteractionScale) SetValue(HavenProperties.Animation, ButtonDefaults.ReleaseAnimation, HavenValueSource.State);
             _wasPressed = false;
         }
 
@@ -170,7 +187,7 @@ public sealed class Button : HavenElement, IHavenKeyboardInputTarget
         {
             SetValue(HavenProperties.HoverProgress, 1d, HavenValueSource.State);
             SetValue(HavenProperties.Glow, defaults.HoverGlow, HavenValueSource.State);
-            SetValue(HavenProperties.Scale, 1.018d, HavenValueSource.State);
+            if (InteractionScale) SetValue(HavenProperties.Scale, 1.018d, HavenValueSource.State);
             SetValue(HavenProperties.Transition, ButtonDefaults.HoverTransition, HavenValueSource.State);
         }
     }

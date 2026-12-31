@@ -63,12 +63,6 @@ internal sealed partial class PresentHavenScene
         AdvancedPanel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
         AdvancedPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
         AdvancedPanel.ClearValue(HavenProperties.MaxHeight, HavenValueSource.Explicit);
-        // 300px minimum: the size row (Rows 70 + Columns 80 + Apply) plus
-        // 12px padding each side overflows a 224px pane and clips controls.
-        StructuredEditor.SetValue(HavenProperties.Width, HavenLength.Px(300));
-        StructuredEditor.SetValue(HavenProperties.Margin, HavenThickness.Parse("8px 0px 8px 0px"));
-        StructuredEditor.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
-        StructuredEditor.ClearValue(HavenProperties.MaxHeight, HavenValueSource.Explicit);
 
         if (StageHost.Children.FirstOrDefault(child => child.Name == "Present.NotesBar") is Container notesBar)
         {

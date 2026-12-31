@@ -317,13 +317,25 @@ public sealed partial class NotesDocumentValidator : INotesDocumentValidator
         void ValidateTable(NotesBlock block)
         {
             if (block.Table is null) { Error($"blocks[{block.Id}].table", "Table blocks require table data."); return; }
-            if (block.Table.Rows.Count is 0 or > 10_000) Error($"blocks[{block.Id}].table.rows", "Tables require 1–10,000 rows.");
-            var columnCount = block.Table.Rows.FirstOrDefault()?.Cells.Sum(cell => Math.Max(1, cell.ColumnSpan)) ?? 0;
-            if (columnCount is 0 or > 500) Error($"blocks[{block.Id}].table.columns", "Tables require 1–500 effective columns.");
+            if (block.Table.Rows.Count is 0 or > DocumentTable.MaxDocumentRows)
+                Error($"blocks[{block.Id}].table.rows", "Tables require 1–10,000 rows.");
+            // Compact legacy rows omit covered cells. An explicit grid has every slot,
+            // including those under a span. Validate the full two-dimensional topology
+            // in that case so overlap and out-of-bounds spans still fail before save.
+            long Width(NotesTableRow row) => block.Table.HasCoveredSlots
+                ? row.Cells.Count : row.Cells.Sum(cell => (long)Math.Max(1, cell.ColumnSpan));
+            var columnCount = block.Table.Rows.FirstOrDefault() is { } first ? Width(first) : 0;
+            if (columnCount is 0 or > DocumentTable.MaxDocumentColumns)
+                Error($"blocks[{block.Id}].table.columns", "Tables require 1–500 effective columns.");
+            if (block.Table.HasCoveredSlots || block.Table.Format is not null)
+            {
+                try { _ = DocumentTable.Anchors(DocumentTable.Expand(block.Table)); }
+                catch (InvalidDataException error) { Error($"blocks[{block.Id}].table", error.Message); }
+            }
             foreach (var row in block.Table.Rows)
             {
                 AddId(row.Id, $"blocks[{block.Id}].table.rows[{row.Id}]");
-                var effectiveColumns = row.Cells.Sum(cell => Math.Max(1, cell.ColumnSpan));
+                var effectiveColumns = Width(row);
                 if (effectiveColumns != columnCount) Error($"blocks[{block.Id}].table.rows[{row.Id}]", "Every table row must cover the same effective column count after spans.");
                 foreach (var cell in row.Cells)
                 {

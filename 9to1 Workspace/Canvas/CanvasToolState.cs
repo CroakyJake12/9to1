@@ -24,7 +24,7 @@ public sealed class CanvasToolState : IDisposable
         [new("selection.move", "Move preview", CanvasToolOptionKind.Number, Minimum: -1_000_000, Maximum: 1_000_000)], "canvas.selection"),
         Define(CanvasPrimaryTool.Pan, "pan", "Pan", "hand", "H", "grab", [], "canvas.viewport.pan"),
         Define(CanvasPrimaryTool.Pen, "pen", "Pen", "pen", "P", "crosshair",
-        [new("ink.kind", "Ink engine", CanvasToolOptionKind.Choice, ["solid", "marker"]),
+        [new("ink.kind", "Brush", CanvasToolOptionKind.Choice, ["solid", "pencil", "marker"]),
          new("ink.colour", "Colour", CanvasToolOptionKind.Colour),
          new("ink.width", "Width", CanvasToolOptionKind.Number, Minimum: 0.5, Maximum: 200),
          new("ink.opacity", "Opacity", CanvasToolOptionKind.Number, Minimum: 0, Maximum: 1)], "canvas.ink.rnote"),

@@ -1,7 +1,9 @@
 using System.Globalization;
 using Haven.Application;
 using Haven.Core;
+using HavenOS.Home.Core;
 using Haven.UI;
+using Haven.Desktop.Views.Pages.Work;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
@@ -74,6 +76,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     }
 
     public event EventHandler? SelectionChanged;
+    internal event Action? PageBreakRequested;
     public double Zoom => _userZoom;
     public string SelectedText => SelectedTableText ?? _editor?.SelectedDocumentText ?? string.Empty;
 
@@ -107,6 +110,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     public void SetReadOnly(bool readOnly)
     {
         if (_readOnly == readOnly && _frozen == readOnly && !_suggesting) return;
+        EndObjectGesture();
         _readOnly = readOnly; _frozen = readOnly; _suggesting = false; _pointerSelecting = false;
     }
 
@@ -121,6 +125,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         var frozen = hostReadOnly || mode == WriteEditingMode.View;
         var suggesting = !hostReadOnly && mode == WriteEditingMode.Suggest;
         if (_frozen == frozen && _suggesting == suggesting && _readOnly == (frozen || suggesting)) return;
+        EndObjectGesture();
         _frozen = frozen; _suggesting = suggesting; _readOnly = frozen || suggesting; _pointerSelecting = false;
         Accessibility.Description = frozen
             ? "Document editor, read-only. Select and copy text to read."
@@ -133,7 +138,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     public void SetEditor(WriteDocumentEditor editor)
     {
-        if (!ReferenceEquals(editor, _editor)) { _spellCache.Clear(); _ignoredWords.Clear(); }
+        if (!ReferenceEquals(editor, _editor)) { EndObjectGesture(); _spellCache.Clear(); _ignoredWords.Clear(); }
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
         Accessibility.Description = $"Document editor. {editor.Statistics.Words} words.";
         InvalidateDocument();
@@ -271,6 +276,11 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             return true;
         }
         if (TryTableTextInput(text)) return true;
+        if (_editor?.SelectedBlock is { } selected && !IsTextBlock(selected))
+        {
+            InputLimitation?.Invoke("Select a paragraph or a table cell to type.");
+            return true;
+        }
         if (text == " " && _editor?.TryHeadingShortcut() == true) { RefreshAfterEdit(); return true; }
         if (_editor?.InsertDocumentText(text) != true)
         {
@@ -286,6 +296,22 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private bool KeyDownCore(HavenKey key, HavenInputModifiers modifiers)
     {
         if (_editor is null) return false;
+        if (key is HavenKey.PageUp or HavenKey.PageDown && modifiers == default &&
+            _objectDragMode == WriteObjectDragMode.None && !_pointerSelecting)
+        {
+            // Keep the caret and selection while reading the next screenful.
+            for (var parent = Parent; parent is not null; parent = parent.Parent)
+                if (parent is Haven.UI.Components.Container viewport &&
+                    viewport.GetValue(HavenProperties.Overflow) == HavenOverflow.Scroll && viewport.MaxScrollY > 0)
+                    return viewport.ScrollBy(0, viewport.ViewportSize.Height * (key == HavenKey.PageUp ? -.9 : .9));
+            return false;
+        }
+        if (key == HavenKey.Escape && _objectDragMode != WriteObjectDragMode.None)
+        {
+            EndObjectGesture();
+            Invalidate();
+            return true;
+        }
         if (modifiers.Meta) modifiers = modifiers with { Control = true };
         if (modifiers.Control && !modifiers.Alt)
         {
@@ -301,8 +327,25 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             return true;
         }
         if (TryTableKeyDown(key, modifiers)) return true;
+        if (_editor.SelectedBlock is { } selected && !IsTextBlock(selected) &&
+            key is HavenKey.Backspace or HavenKey.Delete or HavenKey.Enter)
+        {
+            if (key == HavenKey.Enter && selected.Table?.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { } first)
+            {
+                _editor.SelectTableCell(selected.Id, first.Id);
+                _activeTableCellId = first.Id;
+                _tableCellSelection = null;
+                _tableCellCaret = 0;
+                RefreshAfterEdit();
+            }
+            else if (key == HavenKey.Delete && _activeTableCellId is null && !modifiers.Control &&
+                !_suggesting && _editor.DeleteSelected()) FinishBlockPaste();
+            return true;
+        }
         if (modifiers.Control)
         {
+            if (key == HavenKey.Enter && !modifiers.Alt && !modifiers.Shift && _editor.AllowsDirectEdit)
+            { PageBreakRequested?.Invoke(); return true; }
             if (key == HavenKey.A) { _editor.SelectAllDocumentText(); SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; }
             if (!modifiers.Alt && key is HavenKey.B or HavenKey.I or HavenKey.U)
             {
@@ -328,14 +371,14 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }
         switch (key)
         {
-            case HavenKey.Left: if (_editor.MoveDocumentCaret(-1, modifiers.Shift)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
-            case HavenKey.Right: if (_editor.MoveDocumentCaret(1, modifiers.Shift)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
+            case HavenKey.Left: if (_editor.MoveDocumentCaret(-1, modifiers.Shift, modifiers.Control)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
+            case HavenKey.Right: if (_editor.MoveDocumentCaret(1, modifiers.Shift, modifiers.Control)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
             case HavenKey.Up: if (MoveVertical(-1, modifiers.Shift)) return true; break;
             case HavenKey.Down: if (MoveVertical(1, modifiers.Shift)) return true; break;
             case HavenKey.Home: _editor.MoveDocumentCaretToBoundary(false, modifiers.Shift); SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true;
             case HavenKey.End: _editor.MoveDocumentCaretToBoundary(true, modifiers.Shift); SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true;
-            case HavenKey.Backspace: if (_editor.BackspaceDocument()) { InvalidateDocument(); return true; } break;
-            case HavenKey.Delete: if (_editor.DeleteForwardDocument()) { InvalidateDocument(); return true; } break;
+            case HavenKey.Backspace: if (_editor.BackspaceDocument(modifiers.Control)) { InvalidateDocument(); return true; } break;
+            case HavenKey.Delete: if (_editor.DeleteForwardDocument(modifiers.Control)) { InvalidateDocument(); return true; } break;
             case HavenKey.Enter:
                 if (_editor.InsertDocumentText("\n")) { RefreshAfterEdit(); return true; }
                 if (_suggesting)
@@ -376,6 +419,11 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     {
         if (_frozen || string.IsNullOrEmpty(text)) return false;
         if (ActiveTableCell() is not null) return TextInputCore(text);
+        if (_editor?.SelectedBlock is { } selected && !IsTextBlock(selected))
+        {
+            InputLimitation?.Invoke("Select a paragraph or a table cell to paste text.");
+            return false;
+        }
         if (_editor?.InsertDocumentText(text) != true)
         {
             if (_suggesting) InputLimitation?.Invoke("Suggest text within a paragraph, or use Edit mode to paste multiple paragraphs.");
@@ -385,7 +433,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         return true;
     });
 
-    public bool KeyUp(HavenKey key) => key is HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down or HavenKey.Home or HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Enter or HavenKey.Tab or HavenKey.A or HavenKey.Z or HavenKey.Y;
+    public bool KeyUp(HavenKey key) => key is HavenKey.PageUp or HavenKey.PageDown or HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down or HavenKey.Home or HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Enter or HavenKey.Tab or HavenKey.A or HavenKey.Z or HavenKey.Y;
 
     private static HavenInputModifiers ToInputModifiers(HavenKeyInput input) => new(
         Shift: input.Shift,
@@ -423,6 +471,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     {
         _retiring = true;
         _pointerSelecting = false;
+        EndObjectGesture();
     }
 
     public void Draw(HavenDrawingContext context, double opacity)
@@ -591,10 +640,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                     if (!string.IsNullOrWhiteSpace(media.Caption)) context.Add(new HavenTextCommand(new HavenRect(rect.X, rect.Bottom + 4, rect.Width, 22 * _zoom), new HavenTextLayout(media.Caption, "Montserrat", 11 * _zoom, 400, rect.Width), new HavenSolidBrush(255, 75, 82, 94), opacity));
                 }
                 break;
-            case NotesBlockKind.Shape:
-                context.Add(new HavenFillRoundedRectCommand(rect, new HavenSolidBrush(26, 57, 110, 220), 10, opacity));
-                context.Add(new HavenStrokeRoundedRectCommand(rect, new HavenPen(new HavenSolidBrush(255, 57, 110, 220), 2), 10, opacity));
-                context.Add(new HavenTextCommand(rect, new HavenTextLayout(block.VectorShape?.Name ?? "Shape", "Montserrat", 14 * _zoom, 600, rect.Width, true), new HavenSolidBrush(255, 30, 45, 65), opacity));
+            case NotesBlockKind.Shape when block.VectorShape is { }:
+                context.Add(new WorkVectorCommand(rect, WorkShapeFrame.WritePaths(block), opacity));
                 break;
             case NotesBlockKind.Canvas when block.SharedProductivityBundles is not null:
                 context.Add(new HavenFillRoundedRectCommand(rect, new HavenSolidBrush(255, 255, 255, 255), 4, opacity));
@@ -702,7 +749,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             context.Add(new HavenFillRoundedRectCommand(underline, colour, 1, opacity));
         }
 
-        if (State.HasFlag(HavenElementState.Focused) && _editor.DocumentCaret.BlockId == block.Id)
+        if (State.HasFlag(HavenElementState.Focused) && _editor.SelectedBlockId == block.Id && _editor.DocumentCaret.BlockId == block.Id)
         {
             var caret = Math.Clamp(_editor.DocumentCaret.Offset, 0, text.Length);
             context.Add(new HavenCaretCommand(rect, fullLayout, DefaultTextBrush(), opacity)
@@ -731,32 +778,15 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     private void DrawTable(HavenDrawingContext context, BlockLayout layout, double opacity)
     {
-        if (layout.Block.Table is not { Rows.Count: > 0 } table) return;
+        if (layout.Block.Table is not { Rows.Count: > 0 }) return;
         foreach (var cellLayout in BuildTableCellLayouts(layout))
         {
             var cell = cellLayout.Cell;
             var cellRect = Absolute(cellLayout.Rect);
-            if (cellLayout.Row == 0 && table.HeaderRow && _workspaceForeground is null)
-                context.Add(new HavenFillRoundedRectCommand(cellRect, new HavenSolidBrush(255, 244, 246, 250), 0, opacity));
-            if (Colour(cell.Background, transparentFallback: true) is HavenSolidBrush { A: > 0 } background)
-                context.Add(new HavenFillRoundedRectCommand(cellRect, background, 0, opacity));
-            if (_activeTableCellId == cell.Id)
-                context.Add(new HavenFillRoundedRectCommand(cellRect, new HavenSolidBrush(28, 57, 110, 220), 0, opacity));
-            var selected = _activeTableCellId == cell.Id;
-            context.Add(new HavenStrokeRoundedRectCommand(cellRect, new HavenPen(selected ? new HavenSolidBrush(210, 57, 110, 220) : new HavenSolidBrush(80, 92, 103, 117), selected ? 2 : 1), 0, opacity));
-            var textRect = new HavenRect(cellRect.X + 6, cellRect.Y + 4, Math.Max(1, cellRect.Width - 12), Math.Max(1, cellRect.Height - 8));
-            var paragraph = ShapeTableCell(cellLayout);
-            var textOrigin = new HavenPoint(textRect.X, textRect.Y + Math.Max(0, (textRect.Height - paragraph.Size.Height) / 2));
-            var textLayout = ParagraphDescriptor(paragraph, textOrigin, textRect.Width);
-            if (_tableCellSelection is { } tableSelection && tableSelection.CellId == cell.Id && tableSelection.Length > 0)
-                context.Add(new HavenTextSelectionCommand(textRect, textLayout, tableSelection.Start, tableSelection.Length, new HavenTokenBrush("Accent"), opacity * .45));
-            context.Add(new HavenTextCommand(textRect, textLayout, cellLayout.Foreground, opacity));
-            if (State.HasFlag(HavenElementState.Focused) && selected)
-            {
-                var caret = Math.Clamp(_tableCellCaret, 0, cell.Text.Length);
-                context.Add(new HavenCaretCommand(textRect, textLayout, cellLayout.Foreground, opacity)
-                { FullLayout = textLayout, CaretIndex = caret });
-            }
+            var selected = _editor?.SelectedBlockId == layout.Block.Id && _activeTableCellId == cell.Id;
+            WorkTableRenderer.Draw(context, cellLayout.Visual, cellRect, cellLayout.Paragraph, _zoom, opacity, selected,
+                State.HasFlag(HavenElementState.Focused) && selected ? _tableCellCaret : null,
+                selected && _tableCellSelection is { } range && range.CellId == cell.Id ? (range.Start, range.Length) : null);
         }
     }
 
@@ -996,6 +1026,12 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
+    private WorkShapeFrame ShapeSize(NotesBlock block, double available)
+    {
+        var size = WorkShapeFrame.WriteSize(block).Fit(Math.Max(1, available / _zoom), 768);
+        return new(size.Width * _zoom, size.Height * _zoom);
+    }
+
     private MeasureResult Measure(NotesBlock block, double width)
     {
         var listInset = block.ListMarker is { } item ? MarkerWidth(item) + Math.Clamp(item.Level, 0, 8) * 20 : 0;
@@ -1011,7 +1047,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             NotesBlockKind.Table => table!.Height + topInset,
             NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video => Math.Clamp((block.Media?.Height ?? 240) * _zoom, 120 * _zoom, 380 * _zoom) + (string.IsNullOrWhiteSpace(block.Media?.Caption) ? 0 : 28 * _zoom),
             NotesBlockKind.Canvas when block.SharedProductivityBundles is not null => available * 540 / 960,
-            NotesBlockKind.Shape => 180 * _zoom,
+            NotesBlockKind.Shape when block.VectorShape is { } =>
+                ShapeSize(block, available).Height + topInset + Math.Max(0, block.VectorShape.Transform.TranslateY * _zoom),
             NotesBlockKind.Equation => 70 * _zoom,
             NotesBlockKind.Divider => 18 * _zoom,
             _ => 54 * _zoom

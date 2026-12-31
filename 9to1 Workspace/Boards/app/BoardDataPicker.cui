@@ -1,0 +1,67 @@
+<Cui>
+  <Actions>
+    <Action name="OpenBook" command="OpenBook" parameter="{Binding book.Id}" />
+    <Action name="ChooseRegion" command="ChooseRegion" parameter="{Binding region.Id}" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page ID="ChooseData">
+      <Container Type="Grid" RowSizes="Auto Auto 1fr Auto Auto" Padding="20" CellGap="12" Background="{Resource CuiPanelBrush}">
+        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+          <Text Text="Link a Data view" FontRole="SectionTitle" FontSize="20" VerticalAlignment="Center" />
+          <Button Column="1" Content="Create in Data" Action="NewBook" Active="{Binding ShowCreate}" Interactive="{Binding Idle}" />
+        </Container>
+        <Input Row="1" ID="SearchData" Type="Text" Value="{Binding Search}" PlaceholderText="Search Data"
+               AccessibleName="Search Data" Active="{Binding Browsing}" Interactive="{Binding Idle}" />
+        <Container Row="1" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" Active="{Binding Creating}" Interactive="{Binding Idle}">
+          <Input ID="BookName" Type="Text" Value="{Binding Name}" PlaceholderText="Name the new workbook" AccessibleName="Workbook name" />
+          <Button Column="1" Content="Create workbook" Action="Create" Interactive="{Binding ValidName}" />
+          <Button Column="2" Content="Back" Action="Back" />
+        </Container>
+        <Container Row="2" Type="Vertical Stack" CellGap="8" VerticalScrolling="True" Active="{Binding Creating}">
+          <Text Text="This creates a separate workbook in Data with Name, Status, Start and End fields." TextWrapping="Wrap" />
+          <Text Text="You can then choose a table, board or calendar view. Cancelling the link leaves the workbook in Data."
+                Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        </Container>
+        <Container Row="2" Type="Grid" ColumnSizes="1fr 1fr" CellGap="12" Active="{Binding Browsing}" Interactive="{Binding Idle}">
+          <Container Type="Vertical Stack" CellGap="6" VerticalScrolling="True" AccessibleName="Workbooks">
+            <Text Text="Workbooks" FontWeight="SemiBold" />
+            <Text Text="{Binding Empty}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Active="{Binding NoBooks}" />
+            <Repeat Source="{Binding Workbooks}" As="book" Key="{Binding book.Id}">
+              <Button Action="OpenBook" Selected="{Binding book.Selected}" HorizontalContentAlignment="Stretch" Padding="10 8"
+                      AccessibleName="{Binding book.Name}" Tooltip="{Binding book.Name}">
+                <Container Type="Vertical Stack" CellGap="4">
+                  <Text Text="{Binding book.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+                  <Text Text="{Binding book.Detail}" FontSize="12" TextWrapping="Wrap" />
+                </Container>
+              </Button>
+            </Repeat>
+          </Container>
+          <Container Column="1" Type="Vertical Stack" VerticalScrolling="True" CellGap="6" AccessibleName="Saved views">
+            <Text Text="Tables and saved views" FontWeight="SemiBold" />
+            <Text Text="{Binding RegionHint}" Foreground="{Resource CuiTextSoftBrush}" Active="{Binding NoViews}" TextWrapping="Wrap" />
+            <Repeat Source="{Binding Regions}" As="region" Key="{Binding region.Id}">
+              <Button Action="ChooseRegion" Content="{Binding region.Label}" Selected="{Binding region.Selected}"
+                      HorizontalContentAlignment="Left" Tooltip="{Binding region.Label}" />
+            </Repeat>
+            <Container Type="Vertical Stack" CellGap="6" Active="{Binding HasPreview}" Background="{Resource CuiPanel2Brush}" Padding="10" CornerRadius="8">
+              <Text Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <Text Text="{Binding Preview}" TextWrapping="Wrap" />
+              <Text Text="{Binding Revision}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Container Type="Wrap" CellGap="6" Active="{Binding CanPin}">
+                <Button Content="Live" Action="Live" Selected="{Binding Live}" Tooltip="Follow changes in Data" />
+                <Button Content="Pinned" Action="Pin" Selected="{Binding Pinned}" Tooltip="Keep the selected Data revision" />
+              </Container>
+              <Text Text="{Binding PolicyHint}" FontSize="12" TextWrapping="Wrap" />
+            </Container>
+          </Container>
+        </Container>
+        <Text Row="3" Text="{Binding Status}" TextWrapping="Wrap" Active="{Binding HasStatus}" />
+        <Container Row="4" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
+          <Text Text="{Binding Destination}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Tooltip="{Binding Destination}" />
+          <Button Column="1" Content="Cancel" Action="Cancel" Interactive="{Binding CanClose}" />
+          <Button Column="2" Content="Insert link" Action="Insert" Interactive="{Binding CanInsert}" Active="{Binding Browsing}" />
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

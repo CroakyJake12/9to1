@@ -281,14 +281,39 @@ public enum HavenRichBlockKind
     Divider = 7,
     Graph = 8,
     Database = 9,
-    Tabber = 10
+    Tabber = 10,
+    Drawing = 11,
+    DataLinked = 12
+}
+
+/// <summary>Placement metadata only. The Data source owns the records,
+/// permissions, view definition and any retained historical revision.</summary>
+public sealed record HavenBoardDataPlacement(string WorkbookName, string TableName, string ViewName,
+    int Version, Guid RevisionID, string? RetainedDigest = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Pinned => RetainedDigest is not null;
+
+    internal void Validate()
+    {
+        static bool Valid(string? value) => !string.IsNullOrWhiteSpace(value) &&
+            value.Length <= 512 && !value.Any(char.IsControl);
+        if (!Valid(WorkbookName) || !Valid(TableName) || !Valid(ViewName) ||
+            Version < 1 || RevisionID == Guid.Empty ||
+            RetainedDigest is { } digest && (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)))
+            throw new InvalidDataException("Choose a saved Data view and revision.");
+    }
 }
 
 /// <summary>A live Data reference. Record rows, field values and permissions remain owned by Data.</summary>
 public sealed record HavenBoardDatabaseReference(Guid StoreID, Guid WorkbookID, Guid TableID, Guid ViewID)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HavenBoardDataPlacement? Placement { get; init; }
+
     public void Validate()
     {
+        Placement?.Validate();
         if (StoreID == Guid.Empty || WorkbookID == Guid.Empty || TableID == Guid.Empty || ViewID == Guid.Empty)
             throw new InvalidDataException("A database block requires stable Data store, workbook, table and view identities.");
     }
@@ -320,6 +345,8 @@ public sealed class HavenRichBlock
     public HavenRichTable? Table { get; set; }
     public HavenRichAttachmentRef? Attachment { get; set; }
     public HavenRichImage? Image { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BoardDrawing? Drawing { get; set; }
     public HavenRichGraph? Graph { get; set; }
     public HavenRichDivider? Divider { get; set; }
     public HavenBoardDatabaseReference? Database { get; set; }
@@ -338,7 +365,7 @@ public sealed class HavenRichBlock
         new() { Kind = HavenRichBlockKind.Heading, PlainText = text, StyleId = "heading-1" };
 }
 
-public sealed class HavenRichTextRun
+public sealed class HavenRichTextRun : IDocumentTextRun
 {
     public string Text { get; set; } = string.Empty;
     public bool Bold { get; set; }
@@ -662,9 +689,11 @@ public static class HavenRichNotesValidator
         if (!Enum.IsDefined(block.Kind))
             throw new BoardsFailureException(BoardsFailureCode.UnsupportedBlockType, "Boards.Block.Validate", block.Id,
                 "Unsupported Board block kind.");
-        if (block.Kind == HavenRichBlockKind.Database)
+        if (block.Kind is HavenRichBlockKind.Database or HavenRichBlockKind.DataLinked)
         {
-            if (block.Database is null) throw new InvalidDataException("A database block has no Data reference.");
+            if (block.Database is null ||
+                (block.Database.Placement is not null) != (block.Kind == HavenRichBlockKind.DataLinked))
+                throw new InvalidDataException("The block and its Data reference do not match.");
             block.Database.Validate();
         }
         if (!HavenRichBlockLayouts.IsSupported(block.Layout))
@@ -700,6 +729,9 @@ public static class HavenRichNotesValidator
         if (block.Kind is HavenRichBlockKind.Checklist or HavenRichBlockKind.BulletList or HavenRichBlockKind.NumberedList)
             foreach (var item in block.Items)
                 ValidateListItemFormatting(item.FontFamily, item.FontSize, item.Background, item.LineSpacing);
+        if ((block.Kind == HavenRichBlockKind.Drawing) != (block.Drawing is not null))
+            throw new InvalidDataException("The drawing does not match the selected block.");
+        block.Drawing?.Validate();
         if (block.Kind == HavenRichBlockKind.Image)
         {
             if (block.Image is null)
@@ -798,7 +830,7 @@ public static class HavenRichNotesValidator
 public static partial class HavenRichNotesOps
 {
     public const string DataLinkedInsertionUnavailableReason =
-        "New database blocks have been retired. Data-linked insertion requires an authorised Data source picker, which is not available in this host.";
+        "Choose a workbook and saved view to link from Data.";
 
     public static HavenRichSection AddSection(HavenRichNotes notes, string? title = null)
     {
@@ -1452,6 +1484,8 @@ public static partial class HavenRichNotesOps
                     cell.CoveredByCellId = newAnchorId;
             }
         }
+        if (block.Drawing is not null)
+            block.Drawing = block.Drawing.Duplicate();
         if (block.Image is not null)
             block.Image.Id = "img-" + Guid.NewGuid().ToString("N")[..12];
         if (block.Graph is not null)
@@ -1483,6 +1517,26 @@ public static partial class HavenRichNotesOps
         var section = notes.Sections[index];
         notes.Sections.RemoveAt(index);
         notes.Sections.Insert(Math.Clamp(targetIndex, 0, notes.Sections.Count), section);
+        Touch(notes);
+    }
+
+    /// <summary>Move up/down operates on the visible level. Reassign only
+    /// sibling slots. Subtrees follow their stable parent ids and embedded
+    /// pane pages stay in their own positions.</summary>
+    public static void ReorderSibling(HavenRichNotes notes, string sectionId, string pageId, int targetIndex)
+    {
+        var section = RequireSection(notes, sectionId);
+        var page = section.Pages.Single(item => item.Id == pageId && item.TabberOwnerBlockId is null);
+        var slots = section.Pages.Select((item, index) => (item, index))
+            .Where(pair => pair.item.ParentPageId == page.ParentPageId && pair.item.TabberOwnerBlockId is null)
+            .ToArray();
+        if (targetIndex < 0 || targetIndex >= slots.Length) throw new ArgumentOutOfRangeException(nameof(targetIndex));
+        if (slots[targetIndex].item == page) return;
+        var ordered = slots.Select(pair => pair.item).ToList();
+        ordered.Remove(page);
+        ordered.Insert(targetIndex, page);
+        for (var i = 0; i < slots.Length; i++) section.Pages[slots[i].index] = ordered[i];
+        NormalizePages(section);
         Touch(notes);
     }
 
@@ -1531,7 +1585,7 @@ public static partial class HavenRichNotesOps
         var page = RequirePage(notes, pageId);
         // Keep the stored kind and ImportBlock path for existing references and
         // recovery. A new-authoring request must never turn into a paragraph.
-        if (kind == HavenRichBlockKind.Database)
+        if (kind is HavenRichBlockKind.Database or HavenRichBlockKind.DataLinked)
             throw new BoardsFailureException(BoardsFailureCode.UnsupportedBlockType, "Boards.Block.Add", pageId,
                 DataLinkedInsertionUnavailableReason);
         HavenRichBlock block = kind switch

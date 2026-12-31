@@ -85,6 +85,9 @@ public:
     PresentEngine& operator=(PresentEngine&&) noexcept;
 
     void open(std::string_view documentPathOrUrl);
+    // Open a private snapshot for the Work exchange review. Writer page rectangles
+    // address the continuous canvas, while Impress pages each have their own part.
+    [[nodiscard]] std::vector<TileRequest> openLayout(std::string_view localPath, bool writer);
     void close() noexcept;
     [[nodiscard]] bool isOpen() const noexcept;
 

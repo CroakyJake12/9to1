@@ -22,6 +22,10 @@ public partial class CanvasNativeViewport
         private IReadOnlyList<RnotePointerSample>? _pendingSamples;
         private CanvasRnoteInkStyle? _pendingStyle;
         private int _points;
+        private int _generation, _painted;
+        private bool _painting;
+        private Avalonia.Media.Imaging.WriteableBitmap? _paint;
+        private CanvasPaintFrame? _layer;
 
         internal CanvasInkDraft(CanvasNativeViewport view)
         {
@@ -30,7 +34,13 @@ public partial class CanvasNativeViewport
             ClipToBounds = true;
         }
 
+        internal Action? StrokeAdded { get; set; }
+        internal IReadOnlyList<CanvasStrokeWriteIntent> Pending => _entries.Select(entry => entry.Intent).ToArray();
+        internal void DiscardRedo() => _redo.Clear();
         internal int Count => _entries.Count;
+        internal IEnumerable<Rect> Extents => _entries.Select(entry =>
+            (entry.Path.Dot ? new Rect(entry.Path.Start, default(Size)) : entry.Path.Geometry.Bounds)
+                .Inflate(Math.Max(1, entry.Path.Pen.Thickness)));
         internal bool CanRedo => _redo.Count > 0;
         internal bool Fits(int sampleCount) => Count < CanvasStructuredStrokeTransactionLimits.MaximumEntriesPerSet
             && sampleCount <= CanvasStructuredStrokeTransactionLimits.MaximumAggregateSampleAndSegmentEntries - _points;
@@ -103,6 +113,32 @@ public partial class CanvasNativeViewport
             _points += _drawing.SampleCount;
             _redo.Clear();
             ClearPreview();
+            QueuePaint();
+            StrokeAdded?.Invoke();
+        }
+
+        // Prepare the whole clipboard selection before staging any of it.
+        // The owner records a single undo step for its blocks and strokes.
+        internal void StageGroup(IReadOnlyList<CanvasStrokeWriteIntent> strokes)
+        {
+            if (strokes.Count == 0) return;
+            var entries = new List<Entry>();
+            var points = _points;
+            foreach (var stroke in strokes)
+            {
+                if (!_view.HasCurrentFrame() || _view._frameIdentity != (stroke.ArtifactId, stroke.ExpectedArtifactRevision) ||
+                    Count + entries.Count >= CanvasStructuredStrokeTransactionLimits.MaximumEntriesPerSet ||
+                    stroke.Samples.Count > CanvasStructuredStrokeTransactionLimits.MaximumAggregateSampleAndSegmentEntries - points)
+                    throw new InvalidOperationException("The drawing changed or the selection is too large.");
+                var path = CreatePreview(stroke.Samples, stroke.Style) ?? throw new InvalidDataException("This stroke cannot be displayed.");
+                points += stroke.Samples.Count;
+                entries.Add(new(stroke, path));
+            }
+            _entries.AddRange(entries);
+            _points = points;
+            _redo.Clear();
+            InvalidateVisual();
+            QueuePaint();
         }
 
         internal void ClearPreview()
@@ -128,15 +164,91 @@ public partial class CanvasNativeViewport
                 _points += redo.Path.SampleCount;
             }
             else return false;
+            if (_painted > Count) ReleasePaint();
+            QueuePaint();
             InvalidateVisual();
             return true;
+        }
+
+        internal void ReleasePaint()
+        {
+            _paint?.Dispose();
+            _paint = null;
+            _layer = null;
+            _painted = 0;
+        }
+
+        // One native task and one transparent image per viewport. Pointer
+        // feedback remains immediate while the last complete draft is painted.
+        private void QueuePaint()
+        {
+            _generation++;
+            if (_painting || !_entries.Any(entry => entry.Intent.Style.TextureSeed.HasValue)) return;
+            _painting = true;
+            _ = ObservePaintAsync(_view._originalWork.RunOriginalAsync(PaintPendingAsync, _view._lifetime.Token));
+        }
+
+        private async Task ObservePaintAsync(Task paint)
+        {
+            try { await paint; }
+            catch (OperationCanceledException) when (_view._disposed) { }
+            catch (Exception)
+            {
+                // The viewport owner retains the exact failure for close and recovery.
+                if (_view._disposed) return;
+                _view._status.Text = "Pencil preview is unavailable. Your edits are still in this drawing.";
+                _view._status.IsVisible = true;
+            }
+        }
+
+        private async Task PaintPendingAsync(CancellationToken token)
+        {
+            try
+            {
+                while (Count > 0 && !_view._disposed && !token.IsCancellationRequested)
+                {
+                    var generation = _generation;
+                    var frozen = Capture();
+                    CanvasPaintFrame output;
+                    try { output = await Task.Run(() => frozen.PaintDraft(2048, token), token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                    if (_view._disposed || token.IsCancellationRequested || !_view.HasCurrentFrame()) return;
+                    if (generation != _generation) continue;
+                    var bitmap = CreateBitmap(output.Raster);
+                    ReleasePaint();
+                    _paint = bitmap;
+                    _layer = output;
+                    _painted = Count;
+                    InvalidateVisual();
+                    return;
+                }
+            }
+            finally { _painting = false; }
+        }
+
+        private Color PaintedSample(Point point, Color backdrop)
+        {
+            if (_layer is not { } layer) return backdrop;
+            var image = layer.Raster;
+            var x = (int)Math.Floor((point.X - layer.X) / layer.Width * image.Width);
+            var y = (int)Math.Floor((point.Y - layer.Y) / layer.Height * image.Height);
+            if (x < 0 || y < 0 || x >= image.Width || y >= image.Height) return backdrop;
+            var p = y * image.Stride + 4 * x;
+            var data = image.PremultipliedBgra;
+            var remaining = 1 - data[p + 3] / 255d;
+            var alpha = data[p + 3] + remaining * backdrop.A;
+            if (alpha <= 0) return backdrop;
+            byte Mix(int channel, byte under) => (byte)Math.Clamp(Math.Round(
+                (data[p + channel] * 255 + remaining * under * backdrop.A) / alpha), 0, 255);
+            return Color.FromArgb((byte)Math.Round(alpha), Mix(2, backdrop.R), Mix(1, backdrop.G), Mix(0, backdrop.B));
         }
 
         // The displayed sample includes local unsaved ink, but never cursors,
         // selection handles, the temporary ruler, or application controls.
         internal Color CompositeAt(Point point, Color backdrop)
         {
-            foreach (var entry in _entries)
+            backdrop = PaintedSample(point, backdrop);
+            foreach (var entry in _entries.Skip(_painted))
             {
                 var path = entry.Path;
                 if (path.Pen.Brush is not ISolidColorBrush brush ||
@@ -157,10 +269,12 @@ public partial class CanvasNativeViewport
         {
             base.Render(context);
             if (!_view.TryProjection(out var projection, out var frame)) return;
-            using var clip = context.PushClip(frame);
+            using var clip = context.PushClip(_view._document.ExpandsWithContent ? new Rect(Bounds.Size) : frame);
             using var transform = context.PushTransform(projection);
             BuildPreview();
-            foreach (var entry in _entries) Paint(context, entry.Path);
+            if (_paint is { } ink && _layer is { } layer)
+                context.DrawImage(ink, new Rect(ink.Size), new Rect(layer.X, layer.Y, layer.Width, layer.Height));
+            for (var i = _painted; i < Count; i++) Paint(context, _entries[i].Path);
             if (_drawing is { } current) Paint(context, current);
         }
 

@@ -12,6 +12,10 @@
     <!-- Original scene consumes this existing pinned ClipboardExtensions API. -->
     <Using Include="Avalonia.Input.Platform" />
     <Compile Include="WriteRetainedSceneControl.cs" />
+    <Compile Include="$(WriteOwnerRoot)/Haven.Desktop/Views/Pages/Write/WriteAttachmentImages.cs" Link="Owner/Write/WriteAttachmentImages.cs" />
+    <Compile Include="$(WriteOwnerRoot)/Haven.Desktop/Views/Pages/Work/WorkTableRenderer.cs;$(WriteOwnerRoot)/Haven.Desktop/Views/Pages/Work/WorkVectorCommand.cs" Link="Owner/Work/%(Filename)%(Extension)" />
+    <ProjectReference Include="$(WriteOwnerRoot)/../../Home/NativeUI/HavenOS.Home.NativeUI.csproj" />
+    <InternalsVisibleTo Include="NineToOne.Present.BrowserScene" />
     <Compile Include="WriteRetainedSceneResources.cs" />
     <Compile Include="PresentThumbnailControl.cs" />
     <Compile Include="$(WriteOwnerRoot)/Haven.Desktop/Controls/AcrylicSurface.cs" Link="Owner/AcrylicSurface.cs" />

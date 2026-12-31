@@ -3,6 +3,7 @@
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdint>
@@ -567,11 +568,80 @@ Json helloResult(const cakeos::present::PresentEngine& engine)
     };
 }
 
+// Desktop Work mode intentionally exposes a smaller protocol than the independent
+// Impress integration. File names are fixed inside an isolated, per-document mount.
+int workExchange()
+{
+    using namespace cakeos::present;
+    PresentEngine engine({"/engine/program", "file:///tmp/profile"});
+    std::vector<TileRequest> pages;
+    bool writer = false;
+    Frame frame;
+    while (readFrame(std::cin, frame)) {
+        Json id = nullptr;
+        try {
+            if (!frame.payload.empty()) throw std::invalid_argument("unexpected payload");
+            const Json request = Json::parse(frame.metadata);
+            id = request.at("id").get<std::uint32_t>();
+            const auto op = request.at("op").get<std::string>();
+            if (op == "quit") {
+                engine.close();
+                writeFrame(std::cout, success(id));
+                return 0;
+            }
+            if (op == "open" && pages.empty()) {
+                const auto type = request.at("format").get<std::string>();
+                writer = type == "docx" || type == "odt";
+                if (!writer && type != "pptx" && type != "odp") throw std::invalid_argument("format");
+                pages = engine.openLayout("/input/source." + type, writer);
+                Json geometry = Json::array();
+                for (const auto& page : pages) {
+                    geometry.push_back({{"width", page.tileWidthTwips}, {"height", page.tileHeightTwips}});
+                }
+                writeFrame(std::cout, success(id, Json{{"pages", std::move(geometry)}}));
+            } else if (op == "render" && !pages.empty()) {
+                const auto index = request.at("index").get<std::size_t>();
+                auto tile = pages.at(index);
+                const int edge = request.at("edge").get<int>();
+                if (edge < 64 || edge > MaxRenderDimension) throw std::invalid_argument("preview size");
+                const auto longer = std::max(tile.tileWidthTwips, tile.tileHeightTwips);
+                const auto dimension = [longer, edge](int twips) {
+                    return std::max(1, static_cast<int>((std::int64_t{twips} * edge + longer / 2) / longer));
+                };
+                tile.pixelWidth = dimension(tile.tileWidthTwips);
+                tile.pixelHeight = dimension(tile.tileHeightTwips);
+                validateRenderSize(tile.pixelWidth, tile.pixelHeight);
+                const auto image = engine.renderTile(tile);
+                writeFrame(std::cout, success(id, Json{
+                    {"width", image.pixelWidth}, {"height", image.pixelHeight},
+                    {"format", image.pixelFormat == PixelFormat::Rgba ? "RGBA" : "BGRA"}
+                }), image.pixels);
+            } else if (op == "convert" && !pages.empty()) {
+                const auto type = request.at("format").get<std::string>();
+                const bool allowed = type == "pdf" || (writer
+                    ? type == "docx" || type == "odt"
+                    : type == "pptx" || type == "odp");
+                if (!allowed) throw std::invalid_argument("conversion");
+                engine.saveAs("/output/result." + type, type);
+                writeFrame(std::cout, success(id));
+            } else {
+                throw std::invalid_argument("operation");
+            }
+        } catch (const std::exception&) {
+            writeFrame(std::cout, failure(id, "Unable to process this document."));
+            return 1;
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--work") return workExchange();
+        if (argc != 1) return 2;
         cakeos::present::PresentEngine engine;
         EventQueue eventQueue;
         ElementSnapshotState elementSnapshot;

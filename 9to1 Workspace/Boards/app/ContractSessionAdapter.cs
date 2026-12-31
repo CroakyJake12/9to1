@@ -7,6 +7,7 @@
 
 using System.Text.Json;
 using CakeOS.Apps.Boards.Contract;
+using CakeOS.Cui.Runtime;
 using Haven.Application;
 
 namespace CakeOS.Apps.Boards.App;
@@ -416,7 +417,7 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
         var page = _view.Sections.SelectMany(section => section.Pages).FirstOrDefault(value => value.Id == pageId);
         var index = page?.Blocks.FindIndex(block => block.Id == blockId) ?? -1;
         if (page is null || index < 0 ||
-            page.Blocks[index].Kind is not ("paragraph" or "heading" or "table" or "image" or "divider" or "graph" or
+            page.Blocks[index].Kind is not ("paragraph" or "heading" or "table" or "image" or "drawing" or "divider" or "graph" or
                 "checklist" or "bulleted" or "numbered" or "database" or "tabber"))
         { return null; }
         var count = page.Blocks.Count;
@@ -477,22 +478,27 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
                     (action != BoardBlockAction.MoveDown || index < page.Blocks.Count - 1);
             }
             if (!Applicable(_real.Rich)) return new(false, "StaleOrBoundary", null);
+            var source = _real.Rich.Sections.SelectMany(section => section.Pages).Single(p => p.Id == target.PageId);
+            var index = source.Blocks.FindIndex(b => b.Id == target.BlockId);
             string? selected = target.BlockId;
+            var destination = index;
+            if (action is BoardBlockAction.MoveUp or BoardBlockAction.MoveDown)
+                destination = await BoardsEngine.MoveIndexAsync(source, target.BlockId,
+                    index + (action == BoardBlockAction.MoveUp ? -1 : 1), cancellationToken).ConfigureAwait(false);
+            else if (action == BoardBlockAction.Delete)
+                selected = await BoardsEngine.DeleteAsync(source, target.BlockId, cancellationToken).ConfigureAwait(false);
+
             var applied = await _real.MutateIfAsync(Applicable, rich =>
             {
-                var page = rich.Sections.SelectMany(section => section.Pages).Single(value => value.Id == target.PageId);
-                var index = page.Blocks.FindIndex(block => block.Id == target.BlockId);
                 switch (action)
                 {
                     case BoardBlockAction.MoveUp:
-                        HavenRichNotesOps.MoveBlock(rich, page.Id, target.BlockId, index - 1); break;
                     case BoardBlockAction.MoveDown:
-                        HavenRichNotesOps.MoveBlock(rich, page.Id, target.BlockId, index + 1); break;
+                        HavenRichNotesOps.MoveBlock(rich, target.PageId, target.BlockId, destination); break;
                     case BoardBlockAction.Duplicate:
-                        selected = HavenRichNotesOps.DuplicateBlock(rich, page.Id, target.BlockId).Id; break;
+                        selected = HavenRichNotesOps.DuplicateBlock(rich, target.PageId, target.BlockId).Id; break;
                     case BoardBlockAction.Delete:
-                        HavenRichNotesOps.RemoveBlock(rich, page.Id, target.BlockId);
-                        selected = page.Blocks.ElementAtOrDefault(Math.Min(index, page.Blocks.Count - 1))?.Id; break;
+                        HavenRichNotesOps.RemoveBlock(rich, target.PageId, target.BlockId); break;
                 }
             }, cancellationToken).ConfigureAwait(false);
             if (!applied) return new(false, "StaleOrReadOnly", null);
@@ -590,9 +596,12 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
                 return page is not null && index >= 0 && destinationIndex < page.Blocks.Count;
             }
             if (!Applicable(_real.Rich)) return new(false, "StaleOrBoundary", null);
+            var source = _real.Rich.Sections.SelectMany(section => section.Pages).Single(p => p.Id == target.PageId);
+            var destination = await BoardsEngine.MoveIndexAsync(source, target.BlockId, destinationIndex, cancellationToken)
+                .ConfigureAwait(false);
             var applied = await _real.MutateIfAsync(Applicable, rich =>
             {
-                HavenRichNotesOps.MoveBlock(rich, target.PageId, target.BlockId, destinationIndex);
+                HavenRichNotesOps.MoveBlock(rich, target.PageId, target.BlockId, destination);
             }, cancellationToken).ConfigureAwait(false);
             if (!applied) return new(false, "StaleOrReadOnly", null);
             RefreshView();
@@ -924,120 +933,109 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
             [(x, y), (x + 60, y + 20), (x + 120, y - 10)], cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Selects the nearest stroke within radius of a point (Select tool).</summary>
-    public async ValueTask<bool> SelectInkAtPageAsync(
-        string pageId, double x, double y, double radius = 14, CancellationToken cancellationToken = default)
+    /// <summary>Selection belongs to the current view. A focus change cannot
+    /// create a document revision or consume an undo step.</summary>
+    public ValueTask<bool> SelectInkAtPageAsync(
+        string pageId, double x, double y, double radius = 14, CancellationToken cancellationToken = default) =>
+        SelectInkAtPageAsync(pageId, x, y, radius, extend: false, cancellationToken);
+
+    internal async ValueTask<bool> SelectInkAtPageAsync(
+        string pageId, double x, double y, double radius, bool extend, CancellationToken cancellationToken = default)
     {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(radius) || radius < 0)
+            throw new ArgumentException("Choose a point on the page.");
         ThrowIfDisposed();
         await _mergeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await MergeCoreAsync(cancellationToken).ConfigureAwait(false);
             var page = ContractPage(pageId);
-            var selected = false;
-            await _real.MutateAsync(rich =>
+            var view = _view.Sections.SelectMany(s => s.Pages).Single(p => p.Id == pageId);
+            var best = -1;
+            var nearest = radius;
+            for (var i = 0; i < page.Ink.Count; i++)
             {
-                var target = rich.Sections.SelectMany(s => s.Pages).First(p => p.Id == page.Id);
-                var best = -1;
-                var bestDistance = radius;
-                for (var i = 0; i < target.Ink.Count; i++)
-                {
-                    foreach (var point in target.Ink[i].Points)
-                    {
-                        var distance = Math.Sqrt(
-                            (point.X - x) * (point.X - x) + (point.Y - y) * (point.Y - y));
-                        if (distance <= bestDistance)
-                        {
-                            bestDistance = distance;
-                            best = i;
-                        }
-                    }
-                }
-                if (best >= 0)
-                {
-                    for (var i = 0; i < target.Ink.Count; i++)
-                        HavenRichNotesOps.SetInkStrokeSelection(rich, target.Id, i, i == best);
-                    selected = true;
-                }
-            }, cancellationToken).ConfigureAwait(false);
-            RefreshView();
-            return selected;
+                var distance = HavenRichNotesOps.DistanceToInk(page.Ink[i], x, y);
+                if (distance > nearest) continue;
+                nearest = distance;
+                best = i;
+            }
+            var selected = extend ? view.SelectedInk.ToHashSet() : new HashSet<int>();
+            if (best >= 0 && !selected.Add(best)) selected.Remove(best);
+            view.SelectedInk = selected.Order().ToArray();
+            return selected.Count != 0;
         }
-        finally
-        {
-            _mergeGate.Release();
-        }
+        finally { _mergeGate.Release(); }
     }
 
     public Task<HavenRichAttachmentRef> ImportAttachmentAsync(
         string sourcePath, CancellationToken cancellationToken = default) =>
         _real.ImportAttachmentAsync(sourcePath, cancellationToken);
 
-    /// <summary>Embedded image bytes without file IO (sidecars need the async path).</summary>
-    public byte[]? TryGetEmbeddedImageBytes(string blockId)
+    internal async Task<BoardDrawing> CaptureDrawingAsync(string pageId, string blockId, CancellationToken token)
     {
         ThrowIfDisposed();
-        var data = _real.HasRichNotes
-            ? _real.Rich.Sections.SelectMany(s => s.Pages).SelectMany(p => p.Blocks)
-                .FirstOrDefault(b => b.Id == blockId)?.Image?.DataBase64
-            : null;
-        if (string.IsNullOrEmpty(data))
-            return null;
+        await _mergeGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return Convert.FromBase64String(data);
+            ThrowIfDisposed();
+            var page = _real.Rich.Sections.SelectMany(section => section.Pages).SingleOrDefault(p => p.Id == pageId);
+            if (page?.Blocks.SingleOrDefault(b => b.Id == blockId) is not
+                { Kind: HavenRichBlockKind.Drawing, Drawing: { } drawing })
+                throw new InvalidDataException("This drawing is no longer on the page.");
+            return JsonSerializer.Deserialize<BoardDrawing>(JsonSerializer.SerializeToUtf8Bytes(drawing, Json), Json)
+                ?? throw new InvalidDataException("Could not read the drawing.");
         }
-        catch (FormatException)
+        finally { _mergeGate.Release(); }
+    }
+
+    private HavenRichImage? ImageFor(string blockId)
+    {
+        ThrowIfDisposed();
+        return _real.HasRichNotes
+            ? _real.Rich.Sections.SelectMany(s => s.Pages).SelectMany(p => p.Blocks)
+                .FirstOrDefault(b => b.Id == blockId)?.Image
+            : null;
+    }
+
+    /// <summary>A local board can reference one digest in its own sibling media folder.
+    /// A detached Files revision can only resolve embedded content.</summary>
+    public async Task<byte[]?> GetImageBytesAsync(string blockId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var image = ImageFor(blockId);
+        if (image is null) return null;
+        if (image.DataBase64 is { Length: > 0 } data)
+            return await Task.Run(() => DecodePicture(data), cancellationToken).ConfigureAwait(false);
+        if (!_real.CanImportLocalAttachments || string.IsNullOrWhiteSpace(_real.FilePath) ||
+            image.LocalReference is not { } reference || !reference.StartsWith("sidecar:", StringComparison.Ordinal))
+            return null;
+        var digest = reference["sidecar:".Length..];
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
+        try
+        {
+            var folder = new DirectoryInfo(RichBoardSession.SidecarDirectoryFor(_real.FilePath));
+            if (!folder.Exists || folder.LinkTarget is not null) return null;
+            var blob = new FileInfo(Path.Combine(folder.FullName, digest + ".blob"));
+            if (!blob.Exists || blob.LinkTarget is not null) return null;
+            return await CuiRasterAsset.ReadAsync(blob.FullName, image.SizeBytes > 0 ? image.SizeBytes : null,
+                digest, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return null;
         }
     }
 
-    /// <summary>Resolves display bytes for an image block (embedded or sidecar).</summary>
-    public Task<byte[]?> GetImageBytesAsync(string blockId, CancellationToken cancellationToken = default)
+    internal static byte[]? DecodePicture(string? data)
     {
-        ThrowIfDisposed();
-        cancellationToken.ThrowIfCancellationRequested();
-        var image = _real.HasRichNotes
-            ? _real.Rich.Sections.SelectMany(s => s.Pages).SelectMany(p => p.Blocks)
-                .FirstOrDefault(b => b.Id == blockId)?.Image
-            : null;
-        if (image is null)
-            return Task.FromResult<byte[]?>(null);
-        if (!string.IsNullOrEmpty(image.DataBase64))
-        {
-            try
-            {
-                return Task.FromResult<byte[]?>(Convert.FromBase64String(image.DataBase64));
-            }
-            catch (FormatException)
-            {
-                return Task.FromResult<byte[]?>(null);
-            }
-        }
-        if (!string.IsNullOrEmpty(image.LocalReference) &&
-            image.LocalReference.StartsWith("sidecar:", StringComparison.Ordinal))
-        {
-            if (string.IsNullOrWhiteSpace(_real.FilePath))
-                return Task.FromResult<byte[]?>(null);
-            try
-            {
-                var blob = Path.Combine(
-                    RichBoardSession.SidecarDirectoryFor(_real.FilePath),
-                    image.LocalReference["sidecar:".Length..] + ".blob");
-                return Task.FromResult<byte[]?>(File.Exists(blob) ? File.ReadAllBytes(blob) : null);
-            }
-            catch (IOException)
-            {
-                return Task.FromResult<byte[]?>(null);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return Task.FromResult<byte[]?>(null);
-            }
-        }
-        return Task.FromResult<byte[]?>(null);
+        if (string.IsNullOrEmpty(data) || data.Length > 4 * ((CuiRasterAsset.MaxBytes + 2) / 3)) return null;
+        try { return Convert.FromBase64String(data); }
+        catch (FormatException) { return null; }
     }
+
+    public byte[]? TryGetEmbeddedImageBytes(string blockId) => DecodePicture(ImageFor(blockId)?.DataBase64);
+
     public Task<HavenAttachmentResolution> ResolveAttachmentAsync(
         string attachmentId, CancellationToken cancellationToken = default)
     {
@@ -1772,15 +1770,45 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
         finally { _mergeGate.Release(); }
     }
 
-    public async ValueTask MovePageAsync(string pageId, string targetSectionId, int targetIndex, CancellationToken cancellationToken = default)
+    public ValueTask MovePageAsync(string pageId, string targetSectionId, int targetIndex,
+        CancellationToken cancellationToken = default) =>
+        MovePageIfAsync(pageId, targetSectionId, targetIndex, () => true, cancellationToken);
+
+    internal async ValueTask MovePageIfAsync(string pageId, string targetSectionId, int targetIndex,
+        Func<bool> stillEditable, CancellationToken cancellationToken = default, string[]? siblings = null)
     {
         ThrowIfDisposed();
         await _mergeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await MergeCoreAsync(cancellationToken).ConfigureAwait(false);
-            await _real.MutateAsync(rich =>
-                HavenRichNotesOps.MovePage(rich, pageId, targetSectionId, targetIndex), cancellationToken).ConfigureAwait(false);
+            var version = DocumentVersion;
+            var stamp = BlockActionStamp();
+            var section = _real.Rich.Sections.Single(item => item.Id == targetSectionId);
+            var parent = section.Id;
+            var ids = section.Pages.Select(item => item.Id).ToArray();
+            if (siblings is not null)
+            {
+                var page = section.Pages.SingleOrDefault(item => item.Id == pageId);
+                if (page is null || page.TabberOwnerBlockId is not null)
+                    throw new BoardEngineException("Choose a page in this section.");
+                parent = page.ParentPageId ?? section.Id;
+                ids = section.Pages.Where(item => item.ParentPageId == page.ParentPageId && item.TabberOwnerBlockId is null)
+                    .Select(item => item.Id).ToArray();
+                if (!ids.SequenceEqual(siblings) || targetIndex < 0 || targetIndex >= ids.Length)
+                    throw new BoardEngineException("The page order changed. Choose the page again.");
+            }
+            var destination = await BoardsEngine.PageIndexAsync(parent, ids, pageId, targetIndex, cancellationToken)
+                .ConfigureAwait(false);
+            var applied = await _real.MutateIfAsync(rich => !_disposed && CanEdit && rich.Version == version &&
+                    stillEditable() && stamp == BlockActionStamp(),
+                rich =>
+                {
+                    if (siblings is null) HavenRichNotesOps.MovePage(rich, pageId, targetSectionId, destination);
+                    else HavenRichNotesOps.ReorderSibling(rich, targetSectionId, pageId, destination);
+                }, cancellationToken, requireReadableDocument: true)
+                .ConfigureAwait(false);
+            if (!applied) throw new BoardEngineException("The board changed. Choose the page again.");
             RefreshView();
         }
         finally { _mergeGate.Release(); }
@@ -2108,7 +2136,8 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
     {
         ThrowIfDisposed();
         var page = ContractPage(pageId);
-        IReadOnlyList<InkStrokeView> strokes = page.Ink.Select(stroke => new InkStrokeView
+        var selected = _view.Sections.SelectMany(s => s.Pages).Single(p => p.Id == pageId).SelectedInk.ToHashSet();
+        IReadOnlyList<InkStrokeView> strokes = page.Ink.Select((stroke, index) => new InkStrokeView
         {
             Points = stroke.Points.Select(point => new InkPointView
             {
@@ -2119,7 +2148,7 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
             Width = stroke.Width,
             Color = stroke.Color,
             Tool = stroke.Tool.ToString(),
-            Selected = stroke.Selected,
+            Selected = selected.Contains(index),
         }).ToArray();
         return Task.FromResult(strokes);
     }

@@ -512,6 +512,8 @@ public sealed class PresentShadowStyle
 
 public sealed class PresentTextStyle
 {
+    public PresentTextStyle Copy() => (PresentTextStyle)MemberwiseClone();
+
     public string FontFamily { get; set; } = string.Empty;
     public double FontSizePoints { get; set; } = 22;
     public bool Bold { get; set; }
@@ -533,7 +535,7 @@ public sealed class PresentTextStyle
 
 /// <summary>ii.9 range formatting: a styled segment of an element's plain
 /// text. Element.Text remains the canonical plain-text concatenation.</summary>
-public sealed class PresentTextRunData
+public sealed class PresentTextRunData : IDocumentTextRun
 {
     public string Text { get; set; } = string.Empty;
     public PresentTextStyle Style { get; set; } = new();

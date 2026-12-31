@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application.Canvas;
 using CakeOS.Cui.Runtime;
 using System.Runtime.InteropServices;
@@ -28,11 +29,12 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
     private readonly CanvasOriginalWorkOwner _originalWork = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WriteableBitmap? _bitmap;
-    private RnoteRenderFrame? _frame;
+    private CanvasPaintFrame? _frame;
     private CanvasRasterFrame? _raster;
     internal DrawingAids Aids { get; }
     private (Guid ArtifactId, Guid RevisionId)? _frameIdentity;
     private bool _disposed;
+    private Rect? _fitContent;
     private double _zoom = 1;
     private Vector _pan;
     private IPointer? _panPointer;
@@ -59,6 +61,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         KeyDown += (_, args) =>
         {
             if (args.Key != Key.Space || args.KeyModifiers != KeyModifiers.None || _panPointer is not null) return;
+            // A space belongs to the focused field, including inside an editable table.
+            if (args.Source is TextBox || args.Source is Control control && control.FindAncestorOfType<TextBox>() is not null) return;
             _temporaryPan = true;
             args.Handled = true;
         };
@@ -66,8 +70,13 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         LostFocus += (_, _) => _temporaryPan = false;
         _camera.Children.Add(_image);
         InkDraft = new CanvasInkDraft(this);
+        Blocks = new WorkLayer(this);
         Aids = new DrawingAids(this);
-        Content = new Grid { Children = { _camera, InkDraft, Aids, _status, _selectionFeedback } };
+        Content = new Grid
+        {
+            Background = Brushes.Transparent,
+            Children = { _camera, InkDraft, Blocks, Aids, _status, _selectionFeedback }
+        };
         PointerWheelChanged += Wheel;
         PointerPressed += BeginPan;
         PointerMoved += ContinuePan;
@@ -89,16 +98,9 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             var before = await _originalWork.ObserveOriginalAsync(_readiness.CheckAsync(operation.Token).AsTask());
             if (before.State != CuiSceneAvailabilityState.Ready) { Clear(before.Message); return false; }
             var snapshot = _document.Identity;
-            var output = await _originalWork.ObserveOriginalAsync(Task.Run(() =>
-            {
-                var frame = _document.Render();
-                if (!double.IsFinite(frame.X) || !double.IsFinite(frame.Y) || !double.IsFinite(frame.Width) || !double.IsFinite(frame.Height) || frame.Width <= 0 || frame.Height <= 0)
-                    throw new InvalidDataException("Canvas returned invalid document bounds.");
-                var scale = 1600 / Math.Max(frame.Width, frame.Height);
-                var width = Math.Clamp((int)Math.Round(frame.Width * scale), 1, 1600);
-                var height = Math.Clamp((int)Math.Round(frame.Height * scale), 1, 1600);
-                return (Frame: frame, Raster: CanvasSvgRasterizer.Render(frame.Svg, width, height));
-            }, operation.Token));
+            var edge = _document.CompatibilityReport.SourceFormat is "pdf" or "png" or "jpg" or "jpeg" or "svg" or "rnote" or "xopp"
+                ? 4096 : 2048;
+            var output = await _originalWork.ObserveOriginalAsync(Task.Run(() => _document.Paint(edge), operation.Token));
             operation.Token.ThrowIfCancellationRequested();
             var after = await _originalWork.ObserveOriginalAsync(_readiness.CheckAsync(operation.Token).AsTask());
             operation.Token.ThrowIfCancellationRequested();
@@ -110,13 +112,9 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
                 return false;
             }
             var raster = output.Raster;
-            var bitmap = new WriteableBitmap(new(raster.Width, raster.Height), new(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            var bitmap = CreateBitmap(raster);
             try
             {
-                using (var buffer = bitmap.Lock())
-                    for (var row = 0; row < raster.Height; row++)
-                        Marshal.Copy(raster.PremultipliedBgra, row * raster.Stride,
-                            IntPtr.Add(buffer.Address, row * buffer.RowBytes), raster.Width * 4);
                 if (_document.Identity != snapshot)
                 {
                     bitmap.Dispose();
@@ -125,10 +123,14 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
                 }
                 var old = _bitmap;
                 _bitmap = bitmap;
-                _frame = output.Frame;
+                _frame = output;
                 _raster = raster;
                 _frameIdentity = snapshot;
                 _image.Source = bitmap;
+                CaptureFitContent();
+                UpdateCamera();
+                Blocks.IsVisible = true;
+                Blocks.InvalidateArrange();
                 _status.IsVisible = false;
                 old?.Dispose();
                 _selectionFeedback.Reproject();
@@ -146,13 +148,31 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         finally { _gate.Release(); }
     }
 
+    private static WriteableBitmap CreateBitmap(CanvasRasterFrame raster)
+    {
+        var bitmap = new WriteableBitmap(new(raster.Width, raster.Height), new(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        try
+        {
+            using (var buffer = bitmap.Lock())
+                for (var row = 0; row < raster.Height; row++)
+                    Marshal.Copy(raster.PremultipliedBgra, row * raster.Stride,
+                        IntPtr.Add(buffer.Address, row * buffer.RowBytes), raster.Width * 4);
+            return bitmap;
+        }
+        catch { bitmap.Dispose(); throw; }
+    }
+
     public Point? ToDocumentPoint(Point viewportPosition)
     {
         if (!HasCurrentFrame() || Bounds.Width <= 0 || Bounds.Height <= 0) return null;
         if (!double.IsFinite(viewportPosition.X) || !double.IsFinite(viewportPosition.Y) ||
             viewportPosition.X < 0 || viewportPosition.Y < 0 || viewportPosition.X > Bounds.Width || viewportPosition.Y > Bounds.Height) return null;
-        return TryProjection(out var projection, out var clip) && clip.Contains(viewportPosition) &&
-            projection.TryInvert(out var inverse) ? viewportPosition.Transform(inverse) : null;
+        if (!TryProjection(out var projection, out var clip) ||
+            !_document.ExpandsWithContent && !clip.Contains(viewportPosition) ||
+            !projection.TryInvert(out var inverse)) return null;
+        var point = viewportPosition.Transform(inverse);
+        if (_document.ExpandsWithContent && (Math.Abs(point.X) > 100000 || Math.Abs(point.Y) > 100000)) return null;
+        return point;
     }
 
     /// <summary>Changes only this native view, never the donor document or durable Files revision.</summary>
@@ -189,6 +209,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed) return;
+        CaptureFitContent();
         _zoom = 1; _pan = default; ApplyView();
     }
 
@@ -214,6 +235,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         base.OnPropertyChanged(change);
         if (change.Property == BoundsProperty && _selectionFeedback is not null)
         {
+            UpdateCamera();
             _selectionFeedback.Reproject();
             InkDraft?.InvalidateVisual();
             Aids.InvalidateVisual();
@@ -226,9 +248,45 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
            _frameIdentity is { } identity && _document.Identity == identity;
     private static bool ValidPan(Vector pan) => double.IsFinite(pan.X) && double.IsFinite(pan.Y) &&
         Math.Abs(pan.X) <= 1_000_000 && Math.Abs(pan.Y) <= 1_000_000;
+    // Freeze the framing until Fit or a newly opened revision. A drag, pen
+    // gesture or keystroke must never move the viewport under the pointer.
+    private void CaptureFitContent()
+    {
+        _fitContent = null;
+        if (!_document.ExpandsWithContent || _frame is not { } frame) return;
+        var extent = new Rect(frame.X, frame.Y, frame.Width, frame.Height);
+        foreach (var block in Blocks.Extents)
+            extent = extent.Union(block);
+        foreach (var gesture in InkDraft.Extents)
+            extent = extent.Union(gesture);
+        _fitContent = extent;
+    }
+
+    private Matrix Camera()
+    {
+        var scale = 1d;
+        var offset = default(Vector);
+        if (_fitContent is { } content && _frame is { } frame && _bitmap is { } bitmap &&
+            Bounds.Width > 0 && Bounds.Height > 0)
+        {
+            var fit = Math.Min(Bounds.Width / bitmap.PixelSize.Width, Bounds.Height / bitmap.PixelSize.Height);
+            var dx = bitmap.PixelSize.Width * fit / frame.Width;
+            var dy = bitmap.PixelSize.Height * fit / frame.Height;
+            scale = Math.Min(1, Math.Min(Bounds.Width / (content.Width * dx), Bounds.Height / (content.Height * dy)));
+            var centre = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            var shift = new Vector((content.Center.X - frame.X - frame.Width / 2) * dx,
+                (content.Center.Y - frame.Y - frame.Height / 2) * dy);
+            offset = centre - (centre + shift) * scale;
+        }
+        var translation = _pan + offset * _zoom;
+        return new Matrix(_zoom * scale, 0, 0, _zoom * scale, translation.X, translation.Y);
+    }
+
+    private void UpdateCamera() => _camera.RenderTransform = new MatrixTransform(Camera());
+
     private void ApplyView()
     {
-        _camera.RenderTransform = new MatrixTransform(new Matrix(_zoom, 0, 0, _zoom, _pan.X, _pan.Y));
+        UpdateCamera();
         _selectionFeedback.Reproject();
         InkDraft?.InvalidateVisual();
         Aids.InvalidateVisual();
@@ -265,10 +323,12 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         ReleasePan();
         _selectionFeedback.Clear();
         InkDraft.InvalidateVisual();
+        Blocks.IsVisible = false;
         _image.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;
         _frame = null;
+        _fitContent = null;
         _raster = null;
         Aids.Clear();
         _frameIdentity = null;
@@ -285,6 +345,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             var errors = new List<Exception>();
             try { _lifetime.Cancel(); } catch (Exception error) { errors.Add(error); }
             try { Clear("Canvas viewport closed."); } catch (Exception error) { errors.Add(error); }
+            try { Blocks.Release(); } catch (Exception error) { errors.Add(error); }
+            try { InkDraft.ReleasePaint(); } catch (Exception error) { errors.Add(error); }
             try { Aids.Dispose(); } catch (Exception error) { errors.Add(error); }
             try { _selectionBrushBinding.Dispose(); } catch (Exception error) { errors.Add(error); }
             try { _lifetime.Dispose(); } catch (Exception error) { errors.Add(error); }

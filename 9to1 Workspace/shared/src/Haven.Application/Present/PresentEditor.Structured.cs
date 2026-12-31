@@ -27,6 +27,16 @@ public sealed partial class PresentEditor
         return true;
     }
 
+    public bool EditTable(Guid slideId, Guid elementId, Func<NotesTableData, bool> change)
+    {
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
+        if (element.Locked || IsLiveTextEditActive) return false;
+        var grid = DocumentTable.FromPresentation(element.ReadTable());
+        if (!change(grid)) return false;
+        _ = DocumentTable.Anchors(grid);
+        return ApplyTableEdit(element, grid);
+    }
+
     public bool ResizeTable(Guid slideId, Guid elementId, int rows, int columns)
     {
         rows = Math.Clamp(rows, 1, 100);
@@ -34,51 +44,56 @@ public sealed partial class PresentEditor
         var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
         var table = element.ReadTable();
         if (table.Rows == rows && table.Columns == columns) return false;
-        Mutate(() =>
+
+        var draft = DocumentTable.FromPresentation(table);
+        DocumentTable.Resize(draft, rows, columns);
+        return ApplyTableEdit(element, draft);
+    }
+
+    public bool InsertTableRow(Guid slideId, Guid elementId, int index) =>
+        ChangeTableAxis(slideId, elementId, DocumentTableAxis.Row, index, false);
+
+    public bool DeleteTableRow(Guid slideId, Guid elementId, int index) =>
+        ChangeTableAxis(slideId, elementId, DocumentTableAxis.Row, index, true);
+
+    public bool InsertTableColumn(Guid slideId, Guid elementId, int index) =>
+        ChangeTableAxis(slideId, elementId, DocumentTableAxis.Column, index, false);
+
+    public bool DeleteTableColumn(Guid slideId, Guid elementId, int index) =>
+        ChangeTableAxis(slideId, elementId, DocumentTableAxis.Column, index, true);
+
+    private bool ChangeTableAxis(Guid slideId, Guid elementId, DocumentTableAxis axis, int index, bool remove)
+    {
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
+        var grid = DocumentTable.FromPresentation(element.ReadTable());
+        if (!remove) index = Math.Clamp(index, 0, axis == DocumentTableAxis.Row ? grid.Rows.Count : grid.Rows[0].Cells.Count);
+        return DocumentTable.EditAxis(grid, axis, index, remove) && ApplyTableEdit(element, grid);
+    }
+
+    private bool ApplyTableEdit(PresentElement element, NotesTableData grid)
+    {
+        var edited = DocumentTable.ToPresentation(grid);
+        Mutate(() => element.WriteTable(edited));
+        return true;
+    }
+
+    public bool UpdateTableValues(Guid slideId, Guid elementId, IReadOnlyList<string[]> values)
+    {
+        if (values.Count is 0 or > 100 || values.Any(row => row.Length is 0 or > 100)) return false;
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
+        var grid = DocumentTable.FromPresentation(element.ReadTable());
+        var columns = values.Max(row => row.Length);
+        var changed = grid.Rows.Count != values.Count || grid.Rows[0].Cells.Count != columns;
+        if (changed) DocumentTable.Resize(grid, values.Count, columns);
+        for (var row = 0; row < values.Count; row++)
+        for (var column = 0; column < columns; column++)
         {
-            while (table.Rows < rows) table.InsertRow(table.Rows);
-            while (table.Rows > rows) table.DeleteRow(table.Rows - 1);
-            while (table.Columns < columns) table.InsertColumn(table.Columns);
-            while (table.Columns > columns) table.DeleteColumn(table.Columns - 1);
-            element.WriteTable(table);
-        });
-        return true;
-    }
-
-    public bool InsertTableRow(Guid slideId, Guid elementId, int index)
-    {
-        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
-        var table = element.ReadTable();
-        if (table.Rows >= 100) return false;
-        Mutate(() => { table.InsertRow(index); element.WriteTable(table); });
-        return true;
-    }
-
-    public bool DeleteTableRow(Guid slideId, Guid elementId, int index)
-    {
-        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
-        var table = element.ReadTable();
-        if (table.Rows <= 1 || index < 0 || index >= table.Rows) return false;
-        Mutate(() => { table.DeleteRow(index); element.WriteTable(table); });
-        return true;
-    }
-
-    public bool InsertTableColumn(Guid slideId, Guid elementId, int index)
-    {
-        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
-        var table = element.ReadTable();
-        if (table.Columns >= 100) return false;
-        Mutate(() => { table.InsertColumn(index); element.WriteTable(table); });
-        return true;
-    }
-
-    public bool DeleteTableColumn(Guid slideId, Guid elementId, int index)
-    {
-        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
-        var table = element.ReadTable();
-        if (table.Columns <= 1 || index < 0 || index >= table.Columns) return false;
-        Mutate(() => { table.DeleteColumn(index); element.WriteTable(table); });
-        return true;
+            var cell = grid.Rows[row].Cells[column];
+            var text = column < values[row].Length ? values[row][column] : "";
+            changed |= cell.Text != text;
+            cell.Text = text;
+        }
+        return changed && ApplyTableEdit(element, grid);
     }
 
     public PresentElement AddChart(Guid slideId, PresentChartType type = PresentChartType.Column)

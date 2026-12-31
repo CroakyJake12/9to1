@@ -75,6 +75,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     private string _selectedPageId = "page-1";
     private string _selectedBlockId = "block-para";
     private long _tableSelectionEpoch;
+    private long _clipboardSelectionEpoch;
     private bool _syncing;
     private bool _isEditMode = true;
     // Owner correction 31 October 2026: "Tab view should be an option and disabled by default for abstraction."
@@ -133,6 +134,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         UpdateWindowLayout();
         Set("BoardRenameVisible", false);
         Set("AdaptivePropertiesVisible", false);
+        Set("HasBoardEditIssue", false);
+        Set("BoardEditIssue", "");
         if (!CanEdit) _isEditMode = false;
         Set("IsEditMode", _isEditMode);
         // The persistent Edit/View switch in the page chrome binds these, so they must be correct on
@@ -293,6 +296,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         IsStandalonePresentation = false;
         Set(nameof(IsStandalonePresentation), false);
         Set(nameof(IsEmbeddedPresentation), true);
+        RefreshBoardMutationAvailability();
     }
 
     public void SetEmbeddedPageStatus(bool unavailable, string message)
@@ -520,13 +524,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     public bool ShowNativeAuthoring => _isEditMode &&
         string.Equals(CurrentPage().PageType, HavenRichPageTypes.Native, StringComparison.Ordinal);
 
-    /// <summary>BOARD-UI-001 (18 November specification): the ONE compact toolbar (Add, Drawing, Format,
-    /// Edit/View, Collaborate, Page) stays presented on native pages in BOTH modes - its Edit/View
-    /// control is the route back from View mode, which is exactly what the 1 November 2026 native review
-    /// demanded be persistently visible. It deliberately differs from <see cref="ShowNativeAuthoring"/>,
-    /// which additionally requires edit mode because it drives the native editing surface itself. The
-    /// toolbar's formatting controls keep disabling themselves through their own CanEditToolbar-derived
-    /// bindings while viewing.</summary>
+    /// <summary>Keep the native page mode switch available when viewing.
+    /// Editing controls are scoped separately to ShowNativeAuthoring.</summary>
     public bool ShowCompactToolbar =>
         string.Equals(CurrentPage().PageType, HavenRichPageTypes.Native, StringComparison.Ordinal);
     public bool IsLanding => Get("IsLanding") as bool? ?? false;
@@ -589,6 +588,12 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     {
         var lastDot = path.LastIndexOf('.');
         var key = lastDot >= 0 ? path[(lastDot + 1)..] : path;
+        if (key == "EmptyPageLabel")
+        {
+            value = CurrentPage().DrawingStrokeCount > 0 ? "Add a block alongside your drawing." : "This page is empty.";
+            return true;
+        }
+        if (key == "CanPasteFirstBlock") { value = CanPasteBlocks && PageBlocks.Count == 0; return true; }
         return _properties.TryGetValue(key, out value);
     }
 
@@ -726,6 +731,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             LandingRequested?.Invoke();
             return;
         }
+        if (command == "DismissBoardEditIssue") { DismissEditIssue(); return; }
         if (command == "ShowStageOneSurface")
         {
             // Reading the donor-shaped view of this same board is not an edit, so it stays available in view
@@ -854,6 +860,10 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
                 await _session.SaveAsAsync(copyPath, cancellationToken);
                 PushDocumentToBindings();
                 RequestRebuild();
+                break;
+            case "PasteFirstBlock":
+                if (CanPasteBlocks && PageBlocks.Count == 0)
+                    await TransferBlockAsync("", copy: false);
                 break;
             case "AddBlock":
                 // The empty-page "+ Add your first block" affordance. It used to append a block whose
@@ -1319,6 +1329,9 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         Set("IsEditMode", enabled);
         Set("IsEditingMode", enabled);
         Set("IsViewingMode", !enabled);
+        if (!enabled) SetAdaptiveProperties(false);
+        UpdateWindowLayout();
+        RefreshHistoryAvailability();
         Set("CanChangeLayoutMode", CanChangeLayoutMode);
         // The page header's icon slot is displayed in both modes but only opens the picker while editing, so
         // the mode change has to republish it. Without this the slot keeps whatever activation state the last
@@ -1634,6 +1647,10 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     {
         if (_attachedRoot is not null) _attachedRoot.SizeChanged -= OnWindowSizeChanged;
         _attachedRoot = root;
+        // A stable keyboard destination for commands that remove their own
+        // source. It must never add a stop to the authored tab order.
+        CuiPropertyPresentation.Set(root, "Focusable", true, CuiPropertyLevel.Instance, "Boards document commands");
+        KeyboardNavigation.SetIsTabStop(root, false);
         _headerPresentationDetached = false;
         RefreshBoardMutationAvailability();
         root.SizeChanged += OnWindowSizeChanged;
@@ -1797,8 +1814,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (_session is ContractSessionAdapter adapter)
         {
             await adapter.CommitInkStrokeAsync(pageId, points, width, color, tool);
-            PushDocumentToBindings();
-            RequestRebuild();
+            // The drawing controller repaints after joining this mutation.
+            RefreshInkBindings();
             return;
         }
         AddInkStroke();
@@ -2083,7 +2100,6 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
                 _session.Document.Title = text;
                 Set("BoardTitle", text);
                 RefreshPageBreadcrumb();
-                _session.MarkDirty();
                 break;
             case "PageTitleBox":
             {
@@ -2093,8 +2109,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
                 page.Title = pageTitle;
                 Set("PageTitle", pageTitle);
                 RefreshPageBreadcrumb();
-                NavRebuildRequested?.Invoke();
-                _session.MarkDirty();
+                if (NavigationLabelChanged is { } refresh) refresh();
+                else NavRebuildRequested?.Invoke();
                 break;
             }
             case "NavSearchBox":
@@ -2551,6 +2567,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
 
     /// <summary>Raised when the navigation pane alone should rebuild (search, rename, reorder).</summary>
     public event Action? NavRebuildRequested;
+    internal event Action? NavigationLabelChanged;
     public event Action? LandingRequested;
 
     /// <summary>Raised when the File menu should open (host builds it).</summary>
@@ -3206,22 +3223,31 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         var section = _session.Document.Sections.FirstOrDefault(s => s.Id == sectionId);
         if (section is null)
             return;
-        var index = section.Pages.FindIndex(p => p.Id == pageId);
-        if (index < 0)
-            return;
-        var target = Math.Clamp(index + delta, 0, section.Pages.Count - 1);
-        if (target == index)
-            return;
+        var page = section.Pages.FirstOrDefault(p => p.Id == pageId && p.TabberOwnerBlockId is null);
+        if (page is null) return;
+        var slots = section.Pages.Select((item, position) => (item, position))
+            .Where(pair => pair.item.ParentPageId == page.ParentPageId && pair.item.TabberOwnerBlockId is null)
+            .ToArray();
+        var index = Array.FindIndex(slots, slot => slot.item == page);
+        var target = Math.Clamp(index + delta, 0, slots.Length - 1);
+        if (target == index) return;
         if (_session is ContractSessionAdapter adapter)
         {
-            await adapter.MovePageAsync(pageId, sectionId, target);
-            RefreshAfterEdit();
+            try
+            {
+                await adapter.MovePageIfAsync(pageId, sectionId, target,
+                    stillEditable: () => CanEdit && IsEditMode && ReferenceEquals(_session, adapter),
+                    siblings: slots.Select(pair => pair.item.Id).ToArray());
+                RefreshAfterEdit();
+            }
+            catch (BoardEngineException error) { ShowEditIssue(error.Message); return; }
         }
         else
         {
-            var page = section.Pages[index];
-            section.Pages.RemoveAt(index);
-            section.Pages.Insert(target, page);
+            var ordered = slots.Select(pair => pair.item).ToList();
+            ordered.RemoveAt(index);
+            ordered.Insert(target, page);
+            for (var i = 0; i < slots.Length; i++) section.Pages[slots[i].position] = ordered[i];
             PushDocumentToBindings();
             _session.MarkDirty();
             RequestRebuild();
@@ -3421,7 +3447,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         // genuine/rebound focus. A renderer replacing its TextBox then restoring
         // the SAME logical cell does not change selection and must not queue
         // another complete page rebuild via SelectionChanged.
-        InvalidateTableSelection();
+        InvalidateTableSelection(logicalChange: !sameSelection);
         SelectedCell = selection;
         RefreshCuiContext();
         if (!sameSelection) SelectionChanged?.Invoke();
@@ -3430,7 +3456,13 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     /// <summary>Currently focused table cell, if any (block id, row, column).</summary>
     public (string BlockId, int Row, int Col)? SelectedCell { get; private set; }
 
-    private void InvalidateTableSelection() => Interlocked.Increment(ref _tableSelectionEpoch);
+    private void InvalidateTableSelection(bool logicalChange = true)
+    {
+        Interlocked.Increment(ref _tableSelectionEpoch);
+        // Closing a toolbar menu restores native focus to the same logical
+        // cell. A whole-block copy is still valid across that focus rebound.
+        if (logicalChange) Interlocked.Increment(ref _clipboardSelectionEpoch);
+    }
 
     // ----- Block operations used by BlockRenderer -----
 
@@ -3452,6 +3484,13 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (string.Equals(kindTag, "freeform", StringComparison.OrdinalIgnoreCase))
         {
             await AddCanvasBoxAsync();
+            return;
+        }
+        if (kindTag == "image")
+        {
+            var anchor = insertBeforeBlockId ?? insertAfterBlockId ??
+                CurrentPage().Blocks.FirstOrDefault(item => item.Id == _selectedBlockId)?.Id;
+            await PutPictureAsync(anchor, above: insertBeforeBlockId is not null);
             return;
         }
         string? attachmentPath = null;
@@ -3525,12 +3564,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             _pendingTextFocus = (page.Id, block.Id, 0);
         PushDocumentToBindings();
         _session.MarkDirty();
-        if (kindTag == "image")
-            Set("StatusText", "Image block added — use Replace to choose a file");
         RequestRebuild();
-        if (kindTag == "image")
-            await ReplaceImageAsync(block.Id);
-        else if (kindTag == "attachment")
+        if (kindTag == "attachment")
             await AttachFileAsync(block.Id, attachmentPath);
     }
 
@@ -3968,89 +4003,30 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         return current;
     }
 
-    private readonly Dictionary<string, (long Version, byte[] Bytes)> _imageBytesCache = new(StringComparer.Ordinal);
+    // Cache by the projected image itself. Undo, replacement, or reopening another board
+    // may restore a previously observed version and block ID with a different payload.
+    private readonly ConditionalWeakTable<RichImageView, byte[]> _imageBytesCache = new();
 
-    /// <summary>Embedded image bytes without file IO (sidecars need the async path).</summary>
     public byte[]? TryResolveImageBytes(string blockId)
     {
-        if (_session is ContractSessionAdapter adapter)
-        {
-            var version = adapter.DocumentVersion;
-            if (_imageBytesCache.TryGetValue(blockId, out var cached) && cached.Version == version)
-                return cached.Bytes;
-            var bytes = adapter.TryGetEmbeddedImageBytes(blockId);
-            if (bytes is not null)
-                _imageBytesCache[blockId] = (version, bytes);
-            return bytes;
-        }
-        var view = FindBlock(blockId)?.Image?.DataBase64;
-        if (string.IsNullOrEmpty(view))
-            return null;
-        try
-        {
-            return Convert.FromBase64String(view);
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
+        if (FindBlock(blockId)?.Image is not { } picture) return null;
+        if (_imageBytesCache.TryGetValue(picture, out var cached)) return cached;
+        return _session is ContractSessionAdapter adapter
+            ? adapter.TryGetEmbeddedImageBytes(blockId)
+            : ContractSessionAdapter.DecodePicture(picture.DataBase64);
     }
 
-    /// <summary>Display bytes for an image block, resolved from the contract (never stored in the view).</summary>
-    public async Task<byte[]?> ResolveImageBytesAsync(string blockId)
+    public async Task<byte[]?> ResolveImageBytesAsync(string blockId, CancellationToken cancellationToken = default)
     {
-        var immediate = TryResolveImageBytes(blockId);
-        if (immediate is not null)
-            return immediate;
-        if (_session is ContractSessionAdapter adapter)
-        {
-            var bytes = await adapter.GetImageBytesAsync(blockId);
-            if (bytes is not null)
-                _imageBytesCache[blockId] = (adapter.DocumentVersion, bytes);
-            return bytes;
-        }
-        return null;
-    }
-
-    public async Task ReplaceImageAsync(string blockId)
-    {
-        if (!RequireEditMode()) return;
-        var block = FindBlock(blockId);
-        if (block is null || (block.Kind != "image" && block.Kind != "paragraph" && block.Kind != "heading"))
-            return;
-        if (PickFileAsync is null)
-        {
-            Set("StatusText", "Image pick needs the desktop host");
-            return;
-        }
-        var path = await PickFileAsync("image");
-        if (!RequireEditMode()) return;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            return;
-        var bytes = await File.ReadAllBytesAsync(path);
-        if (!RequireEditMode() || !ReferenceEquals(FindBlock(blockId), block)) return;
-        var mediaType = Path.GetExtension(path).ToLowerInvariant() switch
-        {
-            ".jpg" or ".jpeg" => "image/jpeg",
-            ".gif" => "image/gif",
-            ".bmp" => "image/bmp",
-            ".webp" => "image/webp",
-            _ => "image/png",
-        };
-        var target = block.Kind == "image" ? block : ConvertToImageBlock(block);
-        target.Image = new RichImageView
-        {
-            DisplayName = Path.GetFileName(path),
-            MediaType = mediaType,
-            DataBase64 = Convert.ToBase64String(bytes),
-            Width = target.Image?.Width ?? 0,
-            Alignment = target.Image?.Alignment ?? "inherit",
-            AltText = target.Image?.AltText ?? string.Empty,
-        };
-        target.Text = target.Image.DisplayName;
-        PushDocumentToBindings();
-        _session.MarkDirty();
-        RequestRebuild();
+        if (FindBlock(blockId)?.Image is not { } picture) return null;
+        if (_imageBytesCache.TryGetValue(picture, out var cached)) return cached;
+        var bytes = _session is ContractSessionAdapter adapter
+            ? await adapter.GetImageBytesAsync(blockId, cancellationToken)
+            : ContractSessionAdapter.DecodePicture(picture.DataBase64);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (bytes is null || _disposed || EditorLifetimeEnded ||
+            !ReferenceEquals(FindBlock(blockId)?.Image, picture)) return null;
+        return _imageBytesCache.GetValue(picture, _ => bytes);
     }
 
     public async Task AttachFileAsync(string blockId, string? pickedPath = null)
@@ -4175,12 +4151,31 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         _session.MarkDirty();
     }
 
+    internal event Action? InkViewChanged;
+
+    internal void RefreshInkBindings()
+    {
+        if (_disposed || EditorLifetimeEnded) return;
+        PushDocumentToBindings();
+        ToolbarChanged?.Invoke();
+        RefreshSharedToolbar();
+        if (InkViewChanged is null) RequestRebuild();
+    }
+
+    private void UpdateInkView()
+    {
+        if (InkViewChanged is not { } paint) { RequestRebuild(); return; }
+        ToolbarChanged?.Invoke();
+        RefreshSharedToolbar();
+        paint();
+    }
+
     public void SetInkTool(string tool)
     {
         if (!RequireEditMode()) return;
         InkTool = tool;
         Set("StatusText", $"Ink tool: {tool}");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     /// <summary>Turns the current note page into its contextual drawing state.</summary>
@@ -4192,7 +4187,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             // Say why the tool refused instead of leaving the toggle looking selected.
             Set("StatusText", "This board source is open read-only; Draw is unavailable.");
             Set("IsDrawMode", false);
-            RequestRebuild();
+            UpdateInkView();
             return Task.CompletedTask;
         }
         if (!_isEditMode)
@@ -4207,7 +4202,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         InkTool = "Pen";
         Set("InkTool", "Pen");
         Set("StatusText", "Draw mode — choose a pen tool and draw on the page");
-        RequestRebuild();
+        UpdateInkView();
         return Task.CompletedTask;
     }
 
@@ -4218,7 +4213,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         IsDrawMode = false;
         Set("IsDrawMode", false);
         Set("StatusText", "Editing notes");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public void SetInkColor(string hex)
@@ -4226,7 +4221,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (!RequireEditMode()) return;
         InkColor = string.IsNullOrWhiteSpace(hex) ? "#FF111111" : hex.Trim();
         PushDocumentToBindings();
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public void SetInkWidth(double width)
@@ -4234,7 +4229,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (!RequireEditMode()) return;
         InkWidth = Math.Clamp(width, 1, 32);
         PushDocumentToBindings();
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task SetInkZoomAsync(double zoom)
@@ -4248,7 +4243,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             _viewInkOverrides.Remove(SelectedPageId);
         }
         Set("StatusText", $"Ink zoom: {InkZoom:0.##}x");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task PanInkViewAsync(double dx, double dy)
@@ -4263,7 +4258,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             _viewInkOverrides.Remove(SelectedPageId);
         }
         Set("StatusText", $"Ink pan: {InkPanX:0}, {InkPanY:0}");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task ResetInkViewAsync()
@@ -4278,7 +4273,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             await adapter.SetInkViewAsync(SelectedPageId, 0, 0, 1);
             _viewInkOverrides.Remove(SelectedPageId);
         }
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task<IReadOnlyList<CanvasBoxView>> GetCanvasObjectsAsync()
@@ -4603,13 +4598,6 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         PushDocumentToBindings();
         _session.MarkDirty();
         RequestRebuild();
-    }
-
-    private RichBoardBlock ConvertToImageBlock(RichBoardBlock block)
-    {
-        block.Kind = "image";
-        block.Image ??= new RichImageView();
-        return block;
     }
 
     /// <summary>Checklist item ids are "parentId:itemId"; plain ids address the block itself.</summary>

@@ -349,7 +349,8 @@ public static class CuiPropertyPresentation
             if (control is TextBox)
             {
                 Watch("CuiTextBrush", "CaretBrush"); Watch("CuiTextSoftBrush", "PlaceholderForeground");
-                Watch("CuiSelectionBrush", "SelectionBrush"); Watch("CuiTextBrush", "SelectionForegroundBrush");
+                Watch("CuiTextSelectionBrush", "SelectionBrush");
+                Watch("CuiTextSelectionForegroundBrush", "SelectionForegroundBrush");
             }
         }
 

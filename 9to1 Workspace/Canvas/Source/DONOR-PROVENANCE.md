@@ -1,5 +1,21 @@
 # Canvas Rnote source
 
+## Maintained engine and saved drawings · 31 December 2026
+
+The [current renderer changes](../rnote-poc/fork/README.md) are part of the
+source checkout. Canvas, Boards and the other Work editors use the same
+headless library. Its Rnote base remains 8cac558fa73ee63d958cec05124ea2fdbd7d608d.
+The Linux builder verifies the bindings and source manifest and builds in a
+fresh target directory. The managed app embeds the same manifest.
+
+For schema 1, DonorRevision is the compatibility identifier. Retain it for
+readers that check it. The optional Renderer record on new engine snapshots
+contains the actual upstream revision and SHA-256 of the source manifest.
+Opening an old file preserves the original state and does not infer which
+producer created it. A new drawing or committed engine edit supplies the
+current producer for the new payload. The package receipt identifies the
+native binary and bridge sources.
+
 ## Local Linux desktop build · 26 December 2026
 
 The source pin for the build is [Rnote v0.14.2](https://github.com/flxzt/rnote/tree/8cac558fa73ee63d958cec05124ea2fdbd7d608d).

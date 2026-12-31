@@ -4,7 +4,7 @@ namespace Haven.UI;
 
 public enum HavenPointerKind { Mouse, Touch, Pen }
 public enum HavenPointerButton { Primary, Secondary, Middle }
-public enum HavenKey { Unknown, Enter, Space, Escape, Tab, Left, Right, Up, Down, Home, End, Backspace, Delete, A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z }
+public enum HavenKey { Unknown, Enter, Space, Escape, Tab, Left, Right, Up, Down, Home, End, Backspace, Delete, A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z, PageUp, PageDown }
 
 public sealed class HavenInputRouter(HavenElement root)
 {

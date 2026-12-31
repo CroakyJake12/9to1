@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -442,7 +443,8 @@ PresentEngine& PresentEngine::operator=(PresentEngine&&) noexcept = default;
 void PresentEngine::open(std::string_view documentPathOrUrl)
 {
     const auto url = pathToFileUrl(requireNonEmpty(documentPathOrUrl, "documentPathOrUrl"));
-    auto next = std::unique_ptr<lok::Document>(impl_->office->documentLoad(url.c_str()));
+    auto next = std::unique_ptr<lok::Document>(impl_->office->documentLoad(
+        url.c_str(), "Batch=true,MacroSecurityLevel=3,EnableMacrosExecution=false"));
     if (!next) {
         throw impl_->lastError("failed to open presentation");
     }
@@ -455,6 +457,59 @@ void PresentEngine::open(std::string_view documentPathOrUrl)
     next->registerCallback(&Impl::callbackThunk, impl_.get());
     impl_->document = std::move(next);
     impl_->clearHistory();
+}
+
+std::vector<TileRequest> PresentEngine::openLayout(std::string_view localPath, bool writer)
+{
+    std::vector<TileRequest> pages;
+    constexpr std::size_t maxPages = 10000;
+    if (!writer) {
+        open(localPath);
+        const int count = impl_->document->getParts();
+        if (count <= 0 || static_cast<std::size_t>(count) > maxPages) {
+            throw std::runtime_error("unsupported slide count");
+        }
+        for (int part = 0; part < count; ++part) {
+            setCurrentSlide(part);
+            long width = 0, height = 0;
+            impl_->document->getDocumentSize(&width, &height);
+            if (width <= 0 || height <= 0 || width > 10000000 || height > 10000000) {
+                throw std::runtime_error("invalid slide extent");
+            }
+            pages.push_back({part, 0, 0, 0, 0, static_cast<int>(width), static_cast<int>(height)});
+        }
+        setCurrentSlide(0);
+        return pages;
+    }
+
+    const auto url = pathToFileUrl(requireNonEmpty(localPath, "localPath"));
+    std::unique_ptr<lok::Document> next(impl_->office->documentLoad(
+        url.c_str(), "Batch=true,MacroSecurityLevel=3,EnableMacrosExecution=false"));
+    if (!next || next->getDocumentType() != LOK_DOCTYPE_TEXT) {
+        throw std::runtime_error("not a text document");
+    }
+    next->initializeForRendering();
+    std::istringstream input(impl_->takeString(next->getPartPageRectangles()));
+    std::string entry;
+    while (std::getline(input, entry, ';')) {
+        std::replace(entry.begin(), entry.end(), ',', ' ');
+        std::istringstream values(entry);
+        TileRequest page;
+        if (pages.size() >= maxPages ||
+            !(values >> page.tileXTwips >> page.tileYTwips >> page.tileWidthTwips >> page.tileHeightTwips) ||
+            page.tileWidthTwips <= 0 || page.tileHeightTwips <= 0 ||
+            page.tileWidthTwips > 10000000 || page.tileHeightTwips > 10000000 ||
+            page.tileXTwips < 0 || page.tileYTwips < 0 ||
+            page.tileXTwips > std::numeric_limits<int>::max() - page.tileWidthTwips ||
+            page.tileYTwips > std::numeric_limits<int>::max() - page.tileHeightTwips) {
+            throw std::runtime_error("invalid text page geometry");
+        }
+        pages.push_back(page);
+    }
+    if (pages.empty()) throw std::runtime_error("no text pages available");
+    impl_->document = std::move(next);
+    impl_->clearHistory();
+    return pages;
 }
 
 void PresentEngine::close() noexcept
@@ -721,7 +776,9 @@ void PresentEngine::redo()
 
 RenderedTile PresentEngine::renderTile(const TileRequest& request)
 {
-    impl_->requireSlideIndex(request.slideIndex);
+    impl_->requireDocument();
+    const bool writer = impl_->document->getDocumentType() == LOK_DOCTYPE_TEXT;
+    if (!writer) impl_->requireSlideIndex(request.slideIndex);
     if (request.pixelWidth <= 0 || request.pixelHeight <= 0 ||
         request.tileWidthTwips <= 0 || request.tileHeightTwips <= 0) {
         throw std::invalid_argument("tile dimensions must be positive");
@@ -734,7 +791,7 @@ RenderedTile PresentEngine::renderTile(const TileRequest& request)
         throw std::overflow_error("requested tile buffer is too large");
     }
 
-    setCurrentSlide(request.slideIndex);
+    if (!writer) setCurrentSlide(request.slideIndex);
     RenderedTile tile;
     tile.pixelWidth = request.pixelWidth;
     tile.pixelHeight = request.pixelHeight;

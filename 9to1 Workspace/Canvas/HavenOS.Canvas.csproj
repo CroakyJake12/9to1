@@ -17,6 +17,7 @@
   <ItemGroup>
     <CuiSourceRoot Include="$(MSBuildProjectDirectory)/UI;$(MSBuildProjectDirectory)/Host/UI" />
     <None Remove="CUI/DonorMirror/**/*.cui" />
+    <EmbeddedResource Include="rnote-poc/patches/source-patches.json" LogicalName="9to1.Canvas.RendererSource" />
   </ItemGroup>
   <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.props" />
   <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.targets" />

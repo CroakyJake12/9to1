@@ -668,11 +668,7 @@ internal sealed partial class WordWriteHavenScene
             Entry("Equation", () => InsertDocumentBlock(NotesBlockKind.Equation));
             group = "Structure";
             Entry("Divider", () => InsertDocumentBlock(NotesBlockKind.Divider));
-            Entry("Page break", () =>
-            {
-                _editor?.InsertPageBreak();
-                RebuildAll();
-            });
+            Entry("Page break", InsertPageBreak);
             group = "References";
             Entry("Footnote", () => OpenFootnoteForm(isEndnote: false));
             Entry("Endnote", () => OpenFootnoteForm(isEndnote: true));
@@ -691,6 +687,18 @@ internal sealed partial class WordWriteHavenScene
         FocusRequested?.Invoke(search);
     }
 
+    private void InsertPageBreak()
+    {
+        if (_editor is not { AllowsDirectEdit: true } editor || _hostReadOnly) return;
+        editor.InsertPageBreak();
+        RebuildAll();
+        DocumentSurface.FinishBlockPaste();
+        FocusDocumentRequested?.Invoke();
+        FollowInput();
+        if (editor.View == WriteDocumentView.Continuous)
+            SetStatus("Page break added. Choose Pages to see the boundary.");
+    }
+
     // Shared insertion command for the searchable catalogue and the ribbon/overflow Lists menu.
     // Existing-list conversion in Properties remains a distinct editor operation.
     private void InsertDocumentBlock(NotesBlockKind kind, NotesListKind listKind = NotesListKind.Bulleted, string? style = null)
@@ -703,6 +711,13 @@ internal sealed partial class WordWriteHavenScene
             _editor.ApplyStyle(style);
         }
         RebuildAll();
+        if (kind is NotesBlockKind.Paragraph or NotesBlockKind.Quote or NotesBlockKind.Heading)
+        {
+            _editor.SelectBlock(block.Id, block.PlainText.Length);
+            DocumentSurface.FinishBlockPaste();
+            FocusDocumentRequested?.Invoke();
+            FollowInput();
+        }
     }
 
     private void InsertSizedTable(int rows, int columns)

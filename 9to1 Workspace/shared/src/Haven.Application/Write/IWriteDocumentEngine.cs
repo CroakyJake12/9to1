@@ -2,7 +2,7 @@ namespace Haven.Application;
 
 /// <summary>
 /// Defines the platform-neutral document-engine boundary used by Haven Write.
-/// Implementations own document layout/editing state; HUI remains the visible UI.
+/// Implementations own document layout or editing state. The visible UI stays in 9UI.
 /// </summary>
 public interface IWriteDocumentEngine : IAsyncDisposable
 {

@@ -13,6 +13,14 @@ public sealed class Select : HavenElement
     private int _selectedIndex = -1;
     private int _popupFirstIndex = -1;
 
+    private static readonly HavenProperty<string> SelectedFillProperty = HavenPropertyRegistry.Register(
+        new HavenProperty<string>("Select.SelectedFill", "AccentMuted"));
+    public string SelectedFill
+    {
+        get => GetValue(SelectedFillProperty);
+        set => SetValue(SelectedFillProperty, value);
+    }
+
     public event EventHandler? SelectionChanged;
 
     public Select()

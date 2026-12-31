@@ -13,16 +13,40 @@ internal static class CuiAbsoluteLayout
     {
         public string? XMode, YMode;
         public double X, Y;
+        public Point? DocumentCenter;
+        public bool Registered;
     }
     private static readonly ConditionalWeakTable<Control, Placement> Placements = new();
     internal static bool HasPlacement(Control control) => Placements.TryGetValue(control, out var placement) &&
-        (placement.XMode is not null || placement.YMode is not null);
+        (placement.DocumentCenter.HasValue || placement.XMode is not null || placement.YMode is not null);
     internal static Placement For(Control control) => Placements.GetOrCreateValue(control);
+
+    internal static void SetDocumentCenter(Control control, Point center)
+    {
+        if (!double.IsFinite(center.X) || !double.IsFinite(center.Y))
+            throw new ArgumentException("Document coordinates must be finite.", nameof(center));
+        var placement = For(control);
+        if (placement.XMode is not null || placement.YMode is not null)
+            throw new InvalidOperationException("This item already has authored absolute coordinates.");
+        const string property = "DocumentCenter";
+        if (!placement.Registered)
+        {
+            CuiPropertyPresentation.Register(control, property, typeof(Point?), null, value =>
+            {
+                placement.DocumentCenter = (Point?)value;
+                control.GetVisualAncestors().OfType<CuiAbsolutePanel>().FirstOrDefault()?.InvalidateArrange();
+            });
+            placement.Registered = true;
+        }
+        CuiPropertyPresentation.Set(control, property, center, CuiPropertyLevel.Instance, "Document placement");
+    }
 
     internal static void Validate(Control control, string property, double value)
     {
         if (!double.IsFinite(value)) throw new FormatException("Absolute coordinates must be finite.");
         var placement = For(control);
+        if (placement.DocumentCenter.HasValue)
+            throw new InvalidOperationException("Document items already have a local position.");
         var mode = property.StartsWith('X') ? placement.XMode : placement.YMode;
         if (mode is not null && mode != property)
             throw new InvalidOperationException($"Only one absolute coordinate mode is permitted per axis: {mode} conflicts with {property}.");
@@ -65,8 +89,8 @@ internal sealed class CuiAbsolutePanel : Panel, IDisposable
             var child = (cell as Border)?.Child ?? cell;
             var position = CuiAbsoluteLayout.For(child);
             var size = cell.DesiredSize;
-            var x = Project(xScope, position.XMode, position.X, horizontal: true, finalSize);
-            var y = Project(yScope, position.YMode, position.Y, horizontal: false, finalSize);
+            var x = position.DocumentCenter?.X ?? Project(xScope, position.XMode, position.X, horizontal: true, finalSize);
+            var y = position.DocumentCenter?.Y ?? Project(yScope, position.YMode, position.Y, horizontal: false, finalSize);
             cell.Arrange(new Rect(x - size.Width / 2, y - size.Height / 2, size.Width, size.Height));
         }
         return finalSize;

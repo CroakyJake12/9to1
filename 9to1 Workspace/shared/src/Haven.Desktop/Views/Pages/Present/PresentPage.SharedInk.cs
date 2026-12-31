@@ -71,6 +71,51 @@ public sealed partial class PresentPage
         _sharedInkPreview.Clip = new RectangleGeometry(local);
     }
 
+    // Older pasted strokes occupied a full Rnote sheet, including its paper.
+    // Correct only untransformed sheet-sized placements in the opened model.
+    // The source and original bundle are unchanged. A user save records the crop.
+    private void RestoreLegacyInkBounds(PresentDocument document)
+    {
+        if (_sharedInkEngine is not { } engine || document.SlideSize is not { WidthInches: > 0, HeightInches: > 0 } size) return;
+        var height = Math.Max(540, 960 * size.HeightInches / size.WidthInches);
+        var width = height * size.WidthInches / size.HeightInches;
+        var context = new HomeProductivityContext("present", document.Id.ToString("D"), document.Version, [],
+            new HashSet<string>(StringComparer.Ordinal) { "drawing.ink" });
+        var remaining = MaximumSharedInkViews;
+        foreach (var slide in document.Slides)
+        foreach (var element in slide.Elements)
+        {
+            if (element.Kind != PresentElementKind.SharedObject || element.SharedProductivityBundle is not { } payload ||
+                element.X != 0 || element.Y != 0 || element.RotationDegrees != 0 || element.ParentGroupId != null ||
+                element.Properties.ContainsKey("9to1.ink.crop") ||
+                Math.Abs(element.Width - Math.Min(2, 1123 / width)) > 1e-8 ||
+                Math.Abs(element.Height - Math.Min(2, 1587 / height)) > 1e-8) continue;
+            if (remaining-- <= 0) return;
+            try
+            {
+                var parsed = engine.ParseBundle(payload.GetRawText());
+                if (parsed.Objects.Count != 1 || parsed.Objects[0].ObjectId != element.Id ||
+                    !parsed.Objects[0].Content.TryGetProperty("LayerId", out var layer) ||
+                    layer.ValueKind != JsonValueKind.String || !layer.TryGetGuid(out var source) || source != slide.Id)
+                    continue;
+                var scene = CanvasSharedInkStrokeFactory.RenderScene(engine, context, slide.Id, [payload]);
+                if (scene.IsEmpty || scene.Width > width || scene.Height > height ||
+                    scene.X < -scene.Width || scene.Y < -scene.Height || scene.X > width || scene.Y > height)
+                    continue;
+                element.X = scene.X / width;
+                element.Y = scene.Y / height;
+                element.Width = scene.Width / width;
+                element.Height = scene.Height / height;
+                element.Properties["9to1.ink.crop"] = "1";
+            }
+            catch (Exception error) when (error is InvalidDataException or NotSupportedException or JsonException
+                or InvalidOperationException or ArgumentException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                LastSharedInkError = error;
+            }
+        }
+    }
+
     // Called by the original Present render/update body, never by Draw or the native image resolver.
     // Current-slide objects take priority; other slide thumbnails borrow the same prepared resources.
     private void RefreshSharedInkMount()

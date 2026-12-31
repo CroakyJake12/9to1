@@ -1,6 +1,7 @@
 using Haven.Application;
 using Haven.Core;
 using Haven.UI;
+using Haven.Desktop.Views.Pages.Work;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
@@ -14,11 +15,42 @@ internal sealed partial class WriteDocumentSurface
     private WriteObjectDragMode _objectDragMode;
     private HavenPoint _objectDragStart;
     private HavenPoint _objectDragCurrent;
+    private NotesBlock? _dragBlock;
+    private long _dragRevision;
+    private double _dragZoom;
+
+    private void EndObjectGesture()
+    {
+        if (_objectDragMode != WriteObjectDragMode.None)
+            Accessibility.Description = "Document editor. Select text, table cells, images or shapes to edit them directly.";
+        _objectDragMode = WriteObjectDragMode.None;
+        _startVectorTransform = null;
+        _dragBlock = null;
+    }
+
+    public bool PointerCancelled(HavenPointerInput input) => OwnOriginalInput(() =>
+    {
+        var active = _pointerSelecting || _objectDragMode != WriteObjectDragMode.None;
+        _pointerSelecting = false;
+        EndObjectGesture();
+        if (active) Invalidate();
+        return active;
+    });
+
     private double _startMediaWidth;
     private double _startMediaHeight;
     private DocumentVectorTransform? _startVectorTransform;
+    private double _startVectorWidth, _startVectorHeight;
 
-    public Guid? ActiveTableCellId => _activeTableCellId;
+    public Guid? ActiveTableCellId => ActiveTableCell()?.Id;
+
+    internal void SyncTableSelection()
+    {
+        _activeTableCellId = _editor?.SelectedTableCellId;
+        _tableCellSelection = null;
+        _tableCellCaret = Math.Clamp(_tableCellCaret, 0, ActiveTableCell()?.Text.Length ?? 0);
+        RefreshAfterEdit();
+    }
 
     /// <summary>Test hook: places the document caret without pointer geometry.</summary>
     internal void SetCaretForTest(Guid blockId, int offset)
@@ -155,12 +187,13 @@ internal sealed partial class WriteDocumentSurface
         if (_editor is null) return false;
         if (HitTableCell(input.LocalPosition) is { } tableHit)
         {
-            _editor.SelectBlock(tableHit.Block.Id);
+            _editor.SelectTableCell(tableHit.Block.Id, tableHit.Cell.Id);
             _activeTableCellId = tableHit.Cell.Id;
             _tableCellSelection = null;
             _tableCellCaret = CaretForCellPoint(tableHit, input.LocalPosition);
+            if (input.ClickCount >= 2) SelectCellText(tableHit.Cell, notify: false);
             _pointerSelecting = false;
-            _objectDragMode = WriteObjectDragMode.None;
+            EndObjectGesture();
             Accessibility.Description = $"Editing table cell {tableHit.Row + 1}, {tableHit.Column + 1}. Tab moves between cells.";
             SelectionChanged?.Invoke(this, EventArgs.Empty);
             Invalidate();
@@ -182,8 +215,12 @@ internal sealed partial class WriteDocumentSurface
         _activeTableCellId = null;
         _tableCellSelection = null;
         _pointerSelecting = false;
-        _objectDragStart = input.LocalPosition;
-        _objectDragCurrent = input.LocalPosition;
+        // The toolbar and page layout can change on selection. Only actual
+        // pointer travel in the window should move an object.
+        _objectDragStart = _objectDragCurrent = input.Position;
+        _dragBlock = objectLayout.Block;
+        _dragRevision = _editRevision;
+        _dragZoom = _zoom;
         _objectDragMode = ResizeHandle(DisplayRectLocal(objectLayout)).Contains(input.LocalPosition) ? WriteObjectDragMode.Resize : WriteObjectDragMode.Move;
         if (objectLayout.Block.Media is { } media)
         {
@@ -192,6 +229,12 @@ internal sealed partial class WriteDocumentSurface
             _startMediaHeight = Math.Min(media.Height, rendered.Height / Math.Max(.001, _zoom));
         }
         _startVectorTransform = objectLayout.Block.VectorShape is { } shape ? CloneTransform(shape.Transform) : null;
+        if (_startVectorTransform is not null)
+        {
+            var dimensions = ShapeSize(objectLayout.Block, objectLayout.ContentRect.Width);
+            _startVectorWidth = dimensions.Width / _zoom;
+            _startVectorHeight = dimensions.Height / _zoom;
+        }
         Accessibility.Description = _objectDragMode == WriteObjectDragMode.Resize
             ? "Resizing selected document object. Hold Shift while dragging to rotate."
             : "Moving selected document object.";
@@ -203,15 +246,23 @@ internal sealed partial class WriteDocumentSurface
     private bool TryPointerMoveSpecial(HavenPointerInput input)
     {
         if (_objectDragMode == WriteObjectDragMode.None || _editor?.SelectedBlock is null) return false;
-        _objectDragCurrent = input.LocalPosition;
+        _objectDragCurrent = input.Position;
         Invalidate();
         return true;
     }
 
     private bool TryPointerReleaseSpecial(HavenPointerInput input)
     {
-        if (_objectDragMode == WriteObjectDragMode.None || _editor?.SelectedBlock is not { } block) return false;
-        _objectDragCurrent = input.LocalPosition;
+        if (_objectDragMode == WriteObjectDragMode.None) return false;
+        _objectDragCurrent = input.Position;
+        if (_editor?.SelectedBlock is not { } block || !ReferenceEquals(_dragBlock, block) ||
+            _editRevision != _dragRevision || _zoom != _dragZoom ||
+            Math.Max(Math.Abs(input.Position.X - _objectDragStart.X), Math.Abs(input.Position.Y - _objectDragStart.Y)) < 2)
+        {
+            EndObjectGesture();
+            Invalidate();
+            return true;
+        }
         var dx = (_objectDragCurrent.X - _objectDragStart.X) / Math.Max(.001, _zoom);
         var dy = (_objectDragCurrent.Y - _objectDragStart.Y) / Math.Max(.001, _zoom);
         var changed = false;
@@ -233,8 +284,8 @@ internal sealed partial class WriteDocumentSurface
                 if (input.Modifiers.HasFlag(HavenKeyModifiers.Shift)) next.RotationDegrees += dx * .35;
                 else
                 {
-                    next.ScaleX = ClampScale(start.ScaleX * (1 + dx / 220));
-                    next.ScaleY = ClampScale(start.ScaleY * (1 + dy / 160));
+                    next.ScaleX = ClampScale(start.ScaleX * Math.Max(40 / _zoom, _startVectorWidth + dx) / _startVectorWidth);
+                    next.ScaleY = ClampScale(start.ScaleY * Math.Max(40 / _zoom, _startVectorHeight + dy) / _startVectorHeight);
                 }
             }
             else
@@ -245,9 +296,7 @@ internal sealed partial class WriteDocumentSurface
             changed = _editor.UpdateSelectedCustomShape(shapeEditor => shapeEditor.SetTransform(next));
         }
 
-        _objectDragMode = WriteObjectDragMode.None;
-        _startVectorTransform = null;
-        Accessibility.Description = "Document editor. Select text, table cells, images or shapes to edit them directly.";
+        EndObjectGesture();
         if (changed) InvalidateDocument(); else Invalidate();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -272,28 +321,72 @@ internal sealed partial class WriteDocumentSurface
         return true;
     }
 
+    private void SelectCellText(NotesTableCell cell, bool notify = true)
+    {
+        _tableCellCaret = cell.Text.Length;
+        _tableCellSelection = _tableCellCaret == 0 ? null : (cell.Id, 0, _tableCellCaret);
+        if (!notify) return;
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+    }
+
+    private void MoveCellCaret(NotesTableCell cell, int offset, bool extend)
+    {
+        var anchor = _tableCellCaret;
+        if (extend && _tableCellSelection is { } selection && selection.CellId == cell.Id)
+            anchor = selection.Start == _tableCellCaret ? selection.Start + selection.Length : selection.Start;
+        anchor = Math.Clamp(anchor, 0, cell.Text.Length);
+        _tableCellCaret = Math.Clamp(offset, 0, cell.Text.Length);
+        _tableCellSelection = !extend || anchor == _tableCellCaret ? null :
+            (cell.Id, Math.Min(anchor, _tableCellCaret), Math.Abs(anchor - _tableCellCaret));
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+    }
+
     private bool TryTableKeyDown(HavenKey key, HavenInputModifiers modifiers)
     {
-        if (_editor is null || ActiveTableCell() is not { } cell || modifiers.Control) return false;
+        if (_editor is null || ActiveTableCell() is not { } cell) return false;
+        _tableCellCaret = Math.Clamp(_tableCellCaret, 0, cell.Text.Length);
+        // Keep the cell selected for Ctrl+A and editing keys. The editor's fallback
+        // document caret may refer to a completely unrelated paragraph.
+        if (modifiers.Control && key == HavenKey.A)
+        {
+            SelectCellText(cell);
+            return true;
+        }
+        if (modifiers.Control && key is not (HavenKey.Left or HavenKey.Right or HavenKey.Home or
+            HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Up or HavenKey.Down)) return false;
+        int Boundary(bool forward) => DocumentTextEdit.Boundary(cell.Text, _tableCellCaret, forward, modifiers.Control);
         switch (key)
         {
+            case HavenKey.Escape:
+                if (!CollapseTableCellSelection(toEnd: true))
+                {
+                    _activeTableCellId = null;
+                    _tableCellSelection = null;
+                    SelectionChanged?.Invoke(this, EventArgs.Empty);
+                    Invalidate();
+                }
+                return true;
             case HavenKey.Left:
-                if (CollapseTableCellSelection(toEnd: false)) return true;
-                _tableCellCaret = Math.Max(0, _tableCellCaret - 1); Invalidate(); return true;
             case HavenKey.Right:
-                if (CollapseTableCellSelection(toEnd: true)) return true;
-                _tableCellCaret = Math.Min(cell.Text.Length, _tableCellCaret + 1); Invalidate(); return true;
-            case HavenKey.Home: _tableCellSelection = null; _tableCellCaret = 0; Invalidate(); return true;
-            case HavenKey.End: _tableCellSelection = null; _tableCellCaret = cell.Text.Length; Invalidate(); return true;
+                if (!modifiers.Shift && CollapseTableCellSelection(key == HavenKey.Right)) return true;
+                MoveCellCaret(cell, Boundary(key == HavenKey.Right), modifiers.Shift);
+                return true;
+            case HavenKey.Home:
+            case HavenKey.End:
+                MoveCellCaret(cell, key == HavenKey.Home ? 0 : cell.Text.Length, modifiers.Shift);
+                return true;
             case HavenKey.Backspace:
                 if (DeleteTableCellSelection()) return true;
                 if (_tableCellCaret <= 0) return true;
-                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(_tableCellCaret - 1, 1));
-                _tableCellCaret--; InvalidateDocument(); return true;
+                var previous = Boundary(false);
+                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(previous, _tableCellCaret - previous));
+                _tableCellCaret = previous; InvalidateDocument(); return true;
             case HavenKey.Delete:
                 if (DeleteTableCellSelection()) return true;
                 if (_tableCellCaret >= cell.Text.Length) return true;
-                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(_tableCellCaret, 1));
+                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(_tableCellCaret, Boundary(true) - _tableCellCaret));
                 InvalidateDocument(); return true;
             case HavenKey.Enter: return TryTableTextInput("\n");
             case HavenKey.Tab: return MoveTableCell(modifiers.Shift ? -1 : 1);
@@ -303,37 +396,33 @@ internal sealed partial class WriteDocumentSurface
         }
     }
 
-    private bool MoveTableCell(int delta)
-    {
-        if (_editor?.SelectedBlock?.Table is not { } table || _activeTableCellId is null) return false;
-        var cells = table.Rows.SelectMany(row => row.Cells).ToArray();
-        var index = Array.FindIndex(cells, cell => cell.Id == _activeTableCellId);
-        if (index < 0 || cells.Length == 0) return false;
-        var next = Math.Clamp(index + delta, 0, cells.Length - 1);
-        _tableCellSelection = null;
-        _activeTableCellId = cells[next].Id;
-        _tableCellCaret = Math.Min(_tableCellCaret, cells[next].Text.Length);
-        SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate();
-        return true;
-    }
+    // Traverse visible anchors in exactly the same order used for paint and hit testing.
+    private bool MoveTableCell(int delta) => MoveCell(delta, vertical: false);
+    private bool MoveTableCellVertical(int deltaRow) => MoveCell(deltaRow, vertical: true);
 
-    private bool MoveTableCellVertical(int deltaRow)
+    private bool MoveCell(int delta, bool vertical)
     {
-        if (_editor?.SelectedBlock?.Table is not { } table || _activeTableCellId is null) return false;
-        for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+        if (_editor?.SelectedBlock is not { Table: { } } block || ActiveTableCell() is not { } active) return false;
+        BuildLayout();
+        var visible = _layouts.Where(layout => layout.Block.Id == block.Id)
+            .SelectMany(BuildTableCellLayouts).DistinctBy(c => c.Cell.Id).ToArray();
+        var index = Array.FindIndex(visible, c => c.Cell.Id == active.Id);
+        if (index < 0) return true;
+        var current = visible[index];
+        var next = visible[Math.Clamp(index + delta, 0, visible.Length - 1)];
+        if (vertical)
         {
-            var row = table.Rows[rowIndex];
-            var cellIndex = row.Cells.FindIndex(cell => cell.Id == _activeTableCellId);
-            if (cellIndex < 0) continue;
-            var targetRow = Math.Clamp(rowIndex + deltaRow, 0, table.Rows.Count - 1);
-            var target = table.Rows[targetRow].Cells[Math.Min(cellIndex, table.Rows[targetRow].Cells.Count - 1)];
-            _tableCellSelection = null;
-            _activeTableCellId = target.Id;
-            _tableCellCaret = Math.Min(_tableCellCaret, target.Text.Length);
-            SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate();
-            return true;
+            var row = delta < 0 ? current.Row - 1 : current.Row + current.Cell.RowSpan;
+            next = visible.FirstOrDefault(c => c.Row <= row && row < c.Row + c.Cell.RowSpan &&
+                c.Column <= current.Column && current.Column < c.Column + c.Cell.ColumnSpan) ?? current;
         }
-        return false;
+        _tableCellSelection = null;
+        _activeTableCellId = next.Cell.Id;
+        _editor.SelectTableCell(block.Id, next.Cell.Id);
+        _tableCellCaret = Math.Min(_tableCellCaret, next.Cell.Text.Length);
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+        return true;
     }
 
     private bool CollapseTableCellSelection(bool toEnd)
@@ -372,9 +461,8 @@ internal sealed partial class WriteDocumentSurface
 
     private int CaretForCellPoint(TableCellLayout hit, HavenPoint point)
     {
-        var paragraph = ShapeTableCell(hit);
-        var top = hit.Rect.Y + 4 + Math.Max(0, (hit.Rect.Height - 8 - paragraph.Size.Height) / 2);
-        return paragraph.HitTest(new HavenPoint(point.X - hit.Rect.X - 6, point.Y - top));
+        var origin = WorkTableRenderer.Origin(hit.Visual, hit.Rect, hit.Paragraph, _zoom);
+        return hit.Paragraph.HitTest(new HavenPoint(point.X - origin.X, point.Y - origin.Y));
     }
 
     private HavenRect DisplayRectLocal(BlockLayout layout)
@@ -387,7 +475,8 @@ internal sealed partial class WriteDocumentSurface
         else if (layout.Block.VectorShape is { } shape)
         {
             var transform = shape.Transform;
-            rect = new HavenRect(rect.X + transform.TranslateX * _zoom, rect.Y + transform.TranslateY * _zoom, Math.Max(60 * _zoom, rect.Width * Math.Abs(transform.ScaleX)), Math.Max(50 * _zoom, rect.Height * Math.Abs(transform.ScaleY)));
+            var size = ShapeSize(layout.Block, rect.Width);
+            rect = new HavenRect(rect.X + transform.TranslateX * _zoom, rect.Y + transform.TranslateY * _zoom, size.Width, size.Height);
         }
 
         if (_objectDragMode != WriteObjectDragMode.None && _editor?.SelectedBlockId == layout.Block.Id)
@@ -431,5 +520,5 @@ internal sealed partial class WriteDocumentSurface
     }
 
     private sealed record TableCellLayout(NotesBlock Block, NotesTableCell Cell, int Row, int Column, HavenRect Rect,
-        HavenParagraphLayout Paragraph, HavenBrush Foreground);
+        HavenParagraphLayout Paragraph, DocumentCellLayout Visual);
 }

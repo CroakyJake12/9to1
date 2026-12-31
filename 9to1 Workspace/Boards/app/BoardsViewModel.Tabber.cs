@@ -55,6 +55,8 @@ public sealed partial class BoardsViewModel
     {
         var child = new BoardsViewModel(_session, _embeddedArtifactHost, databaseSource: _explicitDatabaseSource);
         child.PickFileAsync = PickFileAsync;
+        child.PickEmbeddedPictureAsync = PickEmbeddedPictureAsync;
+        child._clipboard = _clipboard;
         if (!child.SelectPageById(pageID))
         { child.Dispose(); throw new InvalidOperationException("The Tabber page is unavailable."); }
         var page = child.CurrentPage();

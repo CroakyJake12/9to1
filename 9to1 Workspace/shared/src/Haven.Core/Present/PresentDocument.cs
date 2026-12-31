@@ -401,6 +401,8 @@ public sealed class PresentElement
     /// <summary>ii.9 explicit Auto-fit setting for text overflow.</summary>
     public bool AutoFit { get; set; }
     public List<PresentTextRunData> TextRuns { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PresentTextStructure? TextStructure { get; set; }
     public bool Locked { get; set; }
     // Connector endpoints (Kind == Connector): live target ids plus the last
     // known endpoint fractions used when a target was deleted (iii.3).
@@ -513,6 +515,13 @@ public sealed class PresentElement
         return normalized;
     }
 }
+
+/// <summary>Paragraph semantics that are independent of the slide layout and roles.
+/// The only text lives in the editable element. List rows describe boundaries only.</summary>
+public sealed record PresentTextStructure(NotesBlockKind Kind, string StyleId, NotesListMarker? Marker,
+    NotesListKind? ListKind, int StartNumber, PresentListRow[]? Rows);
+
+public sealed record PresentListRow(int Level, int LineCount);
 
 public sealed class PresentRecoveryState
 {

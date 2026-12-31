@@ -270,6 +270,7 @@
          Never replace a registered package library in place. -->
     <CanvasLinuxX64Library>$(MSBuildThisFileDirectory)../../../Canvas/obj/rnote-linux-x64/x86_64-unknown-linux-gnu/release/libcakeos_canvas_rnote_poc.so</CanvasLinuxX64Library>
     <CanvasLinuxX64SourceTool>$(MSBuildThisFileDirectory)../../../../eng/development/build_canvas_linux_x64.py</CanvasLinuxX64SourceTool>
+    <OfficeLinuxSourceTool>$(MSBuildThisFileDirectory)../../../../eng/development/build_office_linux_x64.py</OfficeLinuxSourceTool>
   </PropertyGroup>
   <ItemGroup Condition="'$(CanvasLinuxX64Library)' != '' and Exists('$(CanvasLinuxX64Library)')">
     <Content Include="$(CanvasLinuxX64Library)">
@@ -315,4 +316,15 @@
     </GetFileHash>
     <Error Condition="'$(_CanvasBuiltHash)' == '' Or '$(_CanvasBuiltHash)' != '$(_CanvasPublishedHash)'" Text="The published Canvas bridge differs from the admitted source build." />
   </Target>
+  <ItemGroup Condition="'$(OfficeLinuxSourceTool)' != ''">
+    <Content Include="Assets/Fonts/MontserratStatic/*.ttf;Assets/Fonts/OFL-Montserrat.txt;Assets/Fonts/Carlito/*.ttf;Assets/Fonts/Carlito/LICENSE"
+             Link="Tools/OfficeFonts/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="AdmitOfficeLinuxX64" BeforeTargets="PrepareForPublish" Condition="'$(OfficeLinuxSourceTool)' != ''">
+    <Exec Command="python3 -B &quot;$(OfficeLinuxSourceTool)&quot; --verify" />
+  </Target>
+  <Target Name="PublishOfficeLinuxX64" AfterTargets="Publish" Condition="'$(OfficeLinuxSourceTool)' != ''">
+    <Exec Command="python3 -B &quot;$(OfficeLinuxSourceTool)&quot; --verify --stage &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)Tools/Office'))&quot;" />
+  </Target>
+  <Import Project="../../../Boards/engine/Boards.targets" />
 </Project>

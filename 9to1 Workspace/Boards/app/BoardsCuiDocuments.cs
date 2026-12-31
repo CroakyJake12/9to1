@@ -11,6 +11,8 @@ namespace CakeOS.Apps.Boards.App;
 /// </summary>
 public static class BoardsCuiDocuments
 {
+    public const string EmptyPageSourceName = "BoardEmptyPage.cui";
+    public const string PictureSourceName = "BoardPicture.cui";
     public const string MainSourceName = "Boards.cui";
     public const string GraphSlidersSourceName = "GraphSliderCui.cui";
     public const string BlockGripSourceName = "BlockGripCui.cui";

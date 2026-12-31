@@ -16,11 +16,11 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Apps.Boards.Contract;
 using CakeOS.Cui.Runtime;
+using HavenOS.Home.NativeUI;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -274,6 +274,9 @@ public static class BlockRenderer
         }
         if (input is null || focused is null || string.IsNullOrEmpty(input.Name) ||
             !(host.IsVisualAncestorOf(input) || absoluteHost?.IsVisualAncestorOf(input) == true)) return null;
+        if (input.Name.StartsWith("t_", StringComparison.Ordinal) && input.Name != "t_" + vm.SelectedBlockId ||
+            input.Name.StartsWith("cell_", StringComparison.Ordinal) &&
+            !input.Name.StartsWith("cell_" + vm.SelectedBlockId + "_", StringComparison.Ordinal)) return null;
         var changed = false;
         void FocusChanged(object? sender, FocusChangedEventArgs args) => changed = true;
         top!.AddHandler(InputElement.GotFocusEvent, FocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -288,7 +291,7 @@ public static class BlockRenderer
         // Preserve newer focus intent, including Search and an explicit Enter/insert target.
         bool StillCurrent()
         {
-            if (!saved.IsCurrent()) return false;
+            if (!saved.IsCurrent() || vm.SelectedBlockId != saved.BlockId || vm.SelectedPageId != saved.PageId) return false;
             var focused = top.FocusManager?.GetFocusedElement();
             if (saved.ToolbarOwned)
                 return ReferenceEquals(focused, saved.FocusOwner) && TopLevel.GetTopLevel(saved.FocusOwner) is not null;
@@ -477,14 +480,11 @@ public static class BlockRenderer
 
         private readonly Panel _host;
         private readonly List<Placement> _placements = [];
-        private Size _lastSize;
-        private bool _hasSize;
         public double BottomExtent => _placements.Select(placement => placement.Top + placement.Height).DefaultIfEmpty(0).Max();
 
         public AbsoluteHostPlacementState(Panel host)
         {
             _host = host;
-            _host.SizeChanged += OnSizeChanged;
         }
 
         public void Reset()
@@ -502,7 +502,6 @@ public static class BlockRenderer
                 }
             }
             _placements.Clear();
-            _hasSize = false;
         }
 
         public void Add(Control cell, Control coordinateTarget, double left, double top, double width, double height)
@@ -517,58 +516,30 @@ public static class BlockRenderer
             var index = _placements.FindIndex(value => ReferenceEquals(value.Cell, cell));
             if (index < 0) _placements.Add(placement);
             else _placements[index] = placement;
-            Apply(placement);
-        }
-
-        private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
-        {
-            if (_hasSize && _lastSize == e.NewSize) return;
-            _hasSize = true;
-            _lastSize = e.NewSize;
-            foreach (var placement in _placements) Apply(placement);
-        }
-
-        private void Apply(Placement placement)
-        {
-            var xPixel = placement.Left + placement.Width / 2 - _host.Bounds.Width / 2;
-            var yPixel = _host.Bounds.Height / 2 - (placement.Top + placement.Height / 2);
-            if (!CuiLayoutProperties.SetLiteral(placement.CoordinateTarget, "XPixel",
-                    xPixel.ToString(CultureInfo.InvariantCulture), source: "Boards native block placement") ||
-                !CuiLayoutProperties.SetLiteral(placement.CoordinateTarget, "YPixel",
-                    yPixel.ToString(CultureInfo.InvariantCulture), source: "Boards native block placement"))
-                throw new InvalidOperationException("The authored AbsoluteBlocksHost does not expose CUI pixel placement.");
+            CuiLayoutProperties.SetDocumentCenter(coordinateTarget, new Point(left + width / 2, top + height / 2));
         }
     }
 
     private static Control BuildEmptyPageHint(BoardsViewModel vm)
     {
-        var panel = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 24, 0, 24) };
-        panel.Children.Add(new TextBlock
+        var loader = BoardsCuiDocuments.CreateLoader();
+        try
         {
-            Text = "Start typing or press + to add content.",
-            FontSize = 15,
-            Foreground = BoardsTheme.SecondaryTextBrush,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-        });
-        var add = new Button
-        {
-            Content = "+ Add your first block",
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 12, 0, 0),
-            Padding = new Thickness(16, 8),
-        };
-        ToolTip.SetTip(add, "Add a paragraph block");
-        Avalonia.Automation.AutomationProperties.SetName(add, "Add your first block");
-        add.Click += (_, _) => _ = vm.DispatchAsync("AddBlock", null);
-        panel.Children.Add(add);
-        return panel;
+            loader.SetBindingContext(vm);
+            loader.SetActionDispatcher(vm);
+            var (root, _) = loader.TryLoad(BoardsCuiDocuments.Load(BoardsCuiDocuments.EmptyPageSourceName));
+            if (root is null) throw new InvalidDataException("Couldn’t show the empty page.");
+            loader.WireBindings(root);
+            root.DetachedFromVisualTree += (_, _) => loader.Dispose();
+            return root;
+        }
+        catch { loader.Dispose(); throw; }
     }
 
     /// <summary>Container blocks are the ones the owner allows to be selected as a whole; a plain
     /// paragraph or heading is edited by typing and must not light up.</summary>
     private static bool IsContainerBlockKind(string? kind) =>
-        kind is "bulleted" or "numbered" or "checklist" or "table" or "image" or "graph" or "database"
+        kind is "bulleted" or "numbered" or "checklist" or "table" or "image" or "drawing" or "graph" or "database"
             or "canvas" or "ink" or "callout" or "toggle" or "code" or "embed" or "kanban" or "calendar";
 
     private static Color? AccentColorOf(Control anchor)
@@ -734,6 +705,21 @@ public static class BlockRenderer
                 gripControl.Opacity = opacity;
             }
         }
+        void UpdateSelection()
+        {
+            var next = string.Equals(vm.SelectedBlockId, selectId, StringComparison.Ordinal);
+            if (next == selected) return;
+            selected = next;
+            border.BorderBrush = selected && container ? BoardsTheme.AccentBrush : Brushes.Transparent;
+            UpdateGutterEmphasis();
+            UpdateBlockOutline();
+        }
+        border.AttachedToVisualTree += (_, _) =>
+        {
+            vm.SelectionChanged += UpdateSelection;
+            UpdateSelection();
+        };
+        border.DetachedFromVisualTree += (_, _) => vm.SelectionChanged -= UpdateSelection;
         UpdateGutterEmphasis();
         UpdateBlockOutline();
         if (gripControl is not null)
@@ -865,7 +851,7 @@ public static class BlockRenderer
         "database" => vm.DatabaseBlocks.Mount(block),
         "table" => BuildTable(vm, block),
         "divider" => BuildDivider(vm, block),
-        "image" => BuildImage(vm, block),
+        "image" or "drawing" => BuildImage(vm, block),
         "graph" => BuildGraph(vm, block),
         _ => BuildTextBlock(vm, block),
     };
@@ -1398,146 +1384,18 @@ public static class BlockRenderer
     private static Control BuildTable(BoardsViewModel vm, RichBoardBlock block)
     {
         var shell = BlockShell(vm, block);
-        var rows = block.TableRows > 0 ? block.TableRows : DerivedMax(block, row: true) + 1;
-        var cols = block.TableCols > 0 ? block.TableCols : DerivedMax(block, row: false) + 1;
-        rows = Math.Clamp(rows, 1, 100);
-        cols = Math.Clamp(cols, 1, 50);
-
-        var tableCornerRadius = new CornerRadius(Math.Clamp(block.TableStyle.CornerRadius, 0, 16));
-        var tableBorderWidth = Math.Clamp(block.TableStyle.BorderWidth > 0 ? block.TableStyle.BorderWidth : 1, 0.5, 8);
-        var tableBorder = new Border
+        var grid = MergeDeltas.TableContent(block);
+        var table = WorkTableView.Create(grid, BoardsCuiDocuments.CreateLoader(), (box, cell) =>
         {
-            Name = "BoardTableFrame_" + block.Id,
-            BorderBrush = TableBorderBrush(block),
-            BorderThickness = new Thickness(tableBorderWidth),
-            CornerRadius = tableCornerRadius,
-            Margin = new Thickness(0, 4, 0, 4),
-            Width = block.TableStyle.Width > 0 ? block.TableStyle.Width : double.NaN,
-            HorizontalAlignment = block.TableStyle.Alignment switch
-            {
-                "left" => HorizontalAlignment.Left,
-                "center" => HorizontalAlignment.Center,
-                "right" => HorizontalAlignment.Right,
-                _ => HorizontalAlignment.Stretch,
-            },
-        };
-        var hasTableBackground = TryBrush(block.TableStyle.Background, out var tableBackground);
-        if (hasTableBackground)
-            tableBorder.Background = tableBackground;
-        else
-            tableBorder.Background = BoardsTheme.CardBrush;
-
-        var grid = new Grid();
-        for (var r = 0; r < rows; r++)
-        {
-            var height = r < block.RowHeights.Count ? block.RowHeights[r] : 0;
-            grid.RowDefinitions.Add(new RowDefinition(height > 0 ? new GridLength(height) : GridLength.Auto));
-        }
-        for (var c = 0; c < cols; c++)
-        {
-            var width = c < block.ColumnWidths.Count && block.ColumnWidths[c] > 0
-                ? block.ColumnWidths[c]
-                : double.NaN;
-            grid.ColumnDefinitions.Add(new ColumnDefinition(
-                double.IsNaN(width) ? GridLength.Star : new GridLength(width)));
-        }
-
-        for (var r = 0; r < rows; r++)
-            for (var c = 0; c < cols; c++)
-            {
-                var key = $"{r},{c}";
-                var isHeaderCell = block.TableStyle.HasHeaderRow && r == 0 ||
-                    block.TableStyle.HasHeaderColumn && c == 0;
-                // Defaults follow the active CUI theme. Explicit cell and table
-                // colours below still win when the document carries an override.
-                var palette = BoardsTheme.SharedPalette;
-                var headerBackground = new SolidColorBrush(palette.AccentSoft);
-                block.CellSpans.TryGetValue(key, out var cellSpan);
-                if (cellSpan?.CoveredByCellId is not null) continue;
-                var rowSpan = Math.Clamp(cellSpan?.RowSpan ?? 1, 1, rows - r);
-                var columnSpan = Math.Clamp(cellSpan?.ColumnSpan ?? 1, 1, cols - c);
-                block.TableCells.TryGetValue(key, out var cellText);
-                block.CellStyles.TryGetValue(key, out var cellStyle);
-                var box = new TextBox
-                {
-                    Name = $"cell_{block.Id}_{r}_{c}",
-                    Text = cellText ?? string.Empty,
-                    // Table cell text is canonical board content: one undo owner, the session history.
-                    UndoLimit = 0,
-                    FontSize = 14,
-                    AcceptsReturn = true,
-                    TextWrapping = TextWrapping.Wrap,
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(0),
-                    Padding = new Thickness(8, 6),
-                    FontWeight = cellStyle?.Bold == true || isHeaderCell ? FontWeight.Bold : FontWeight.Normal,
-                    FontStyle = cellStyle?.Italic == true ? FontStyle.Italic : FontStyle.Normal,
-                    MinHeight = 30,
-                };
-                string? resolvedBackgroundHex = null;
-                if (cellStyle is not null && TryBrush(cellStyle.Background, out var cellBackground))
-                {
-                    box.Background = cellBackground;
-                    resolvedBackgroundHex = cellStyle.Background;
-                }
-                else if (hasTableBackground)
-                {
-                    box.Background = tableBackground;
-                    resolvedBackgroundHex = block.TableStyle.Background;
-                }
-                else if (isHeaderCell)
-                {
-                    box.Background = headerBackground;
-                    resolvedBackgroundHex = headerBackground.Color.ToString();
-                }
-                else if (block.TableStyle.AlternatingRows && r % 2 == 1)
-                {
-                    box.Background = new SolidColorBrush(palette.Panel3);
-                    resolvedBackgroundHex = palette.Panel3.ToString();
-                }
-                if (cellStyle is not null && TryBrush(cellStyle.Foreground, out var cellForeground))
-                    box.Foreground = cellForeground;
-                else
-                    box.Foreground = BoardsTheme.ContrastText(resolvedBackgroundHex);
-                ThemeApplier.SetDocumentTextSurface(box, box.Background ?? Brushes.Transparent);
-                box.TextAlignment = ParseAlignment(cellStyle?.AlignH ?? "inherit");
-                box.VerticalAlignment = cellStyle?.AlignV switch
-                {
-                    "top" => VerticalAlignment.Top,
-                    "bottom" => VerticalAlignment.Bottom,
-                    _ => VerticalAlignment.Center,
-                };
-                AutomationProperties.SetName(box, $"Table cell row {r + 1} column {c + 1}");
-                var rr = r;
-                var cc = c;
-                var captured = block.Id;
-                BindChangedText(box, value => vm.EditText($"cell_{captured}_{rr}_{cc}", value));
-                box.GotFocus += (_, _) => vm.FocusCell(captured, rr, cc);
-                var frame = new Border
-                {
-                    Child = box,
-                    BorderBrush = BoardsTheme.BorderBrush,
-                    BorderThickness = new Thickness(0, 0, c + columnSpan < cols ? 1 : 0, r + rowSpan < rows ? 1 : 0),
-                    Background = box.Background,
-                };
-                box.Background = Brushes.Transparent;
-                Grid.SetRow(frame, r);
-                Grid.SetColumn(frame, c);
-                Grid.SetRowSpan(frame, rowSpan);
-                Grid.SetColumnSpan(frame, columnSpan);
-                grid.Children.Add(frame);
-            }
-        // Clip cell fills to the rounded table interior without clipping the
-        // outer stroke itself. Clipping the frame can shave the border at its
-        // corners and at the maximum stroke width.
-        tableBorder.Child = new Border
-        {
-            Name = "BoardTableClip_" + block.Id,
-            CornerRadius = new CornerRadius(Math.Max(0, tableCornerRadius.TopLeft - tableBorderWidth)),
-            ClipToBounds = true,
-            Child = grid,
-        };
-        shell.Children.Add(tableBorder);
+            var input = $"cell_{block.Id}_{cell.Row}_{cell.Column}";
+            box.Name = input;
+            box.IsReadOnly = !vm.IsEditMode || !vm.CanEdit;
+            BindChangedText(box, value => vm.EditText(input, value));
+            box.GotFocus += (_, _) => vm.FocusCell(block.Id, cell.Row, cell.Column);
+        });
+        table.Name = "BoardTableFrame_" + block.Id;
+        table.Margin = new Thickness(0, 4);
+        shell.Children.Add(table);
         return shell;
     }
 
@@ -1579,165 +1437,8 @@ public static class BlockRenderer
     private static Control BuildImage(BoardsViewModel vm, RichBoardBlock block)
     {
         var shell = BlockShell(vm, block);
-        var image = block.Image;
-        var selected = vm.SelectedBlockId == block.Id;
-        // Bytes resolve asynchronously from the contract (the view never hauls
-        // payloads); a placeholder shows until the bitmap lands.
-        var frame = new Border
-        {
-            BorderBrush = BoardsTheme.AccentBrush,
-            BorderThickness = new Thickness(selected ? 2 : 0),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(selected ? 4 : 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 4, 0, 4),
-            Child = new TextBlock
-            {
-                Text = "Loading image…",
-                FontSize = 13,
-                Foreground = BoardsTheme.SecondaryTextBrush,
-            },
-        };
-        var captured = block.Id;
-        var alignment = image?.Alignment;
-        var alt = image?.AltText;
-        var displayName = image?.DisplayName ?? "image";
-        var width = image?.Width ?? 0;
-        var height = image?.Height ?? 0;
-        var keepAspect = image?.KeepAspectRatio != false;
-        var rotation = image?.RotationDegrees ?? 0;
-        var cropLeft = image?.CropLeft ?? 0;
-        var cropTop = image?.CropTop ?? 0;
-        var cropRight = image?.CropRight ?? 0;
-        var cropBottom = image?.CropBottom ?? 0;
-        var fitMode = image?.FitMode ?? "contain";
-        var caption = image?.Caption ?? string.Empty;
-        frame.PointerPressed += (_, _) => vm.FocusBlock(captured);
-        _ = LoadImageIntoAsync(frame, vm, captured, alignment, alt, displayName, width, height,
-            keepAspect, rotation, cropLeft, cropTop, cropRight, cropBottom, fitMode, caption);
-        shell.Children.Add(frame);
+        new BoardPicture(vm, block).Mount(shell);
         return shell;
-    }
-
-    private static async Task LoadImageIntoAsync(
-        Border frame, BoardsViewModel vm, string blockId,
-        string? alignment, string? altText, string displayName, double width, double height,
-        bool keepAspect, double rotation, double cropLeft, double cropTop, double cropRight, double cropBottom,
-        string fitMode, string caption)
-    {
-        // Embedded bytes resolve synchronously (cached per document version);
-        // only sidecar payloads take the async path below.
-        var immediate = vm.TryResolveImageBytes(blockId);
-        if (immediate is not null)
-        {
-            SetImageContent(frame, immediate, alignment, altText, displayName, width, height,
-                keepAspect, rotation, cropLeft, cropTop, cropRight, cropBottom, fitMode, caption);
-            return;
-        }
-        byte[]? bytes = null;
-        try
-        {
-            bytes = await vm.ResolveImageBytesAsync(blockId).ConfigureAwait(false);
-        }
-        catch
-        {
-            bytes = null;
-        }
-        if (bytes is null)
-        {
-            SetImagePlaceholder(frame, displayName);
-            return;
-        }
-        var captured = bytes;
-        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
-            SetImageContent(frame, captured, alignment, altText, displayName, width, height,
-                keepAspect, rotation, cropLeft, cropTop, cropRight, cropBottom, fitMode, caption);
-        else
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                SetImageContent(frame, captured, alignment, altText, displayName, width, height,
-                    keepAspect, rotation, cropLeft, cropTop, cropRight, cropBottom, fitMode, caption));
-    }
-
-    private static void SetImagePlaceholder(Border frame, string displayName) =>
-        frame.Child = new TextBlock
-        {
-            Text = displayName == "image (choose a file)"
-                ? "No image bytes yet — use Replace to choose a file."
-                : "Image unavailable: " + displayName,
-            FontSize = 13,
-            Foreground = BoardsTheme.SecondaryTextBrush,
-            Margin = new Thickness(0, 4, 0, 4),
-        };
-
-    private static void SetImageContent(
-        Border frame, byte[] bytes, string? alignment, string? altText, string displayName, double width,
-        double height, bool keepAspect, double rotation, double cropLeft, double cropTop,
-        double cropRight, double cropBottom, string fitMode, string caption)
-    {
-        try
-        {
-            using var stream = new MemoryStream(bytes);
-            var bitmap = new Bitmap(stream);
-            IImage source = bitmap;
-            var left = Math.Clamp((int)Math.Round(bitmap.PixelSize.Width * cropLeft), 0, bitmap.PixelSize.Width - 1);
-            var top = Math.Clamp((int)Math.Round(bitmap.PixelSize.Height * cropTop), 0, bitmap.PixelSize.Height - 1);
-            var right = Math.Clamp((int)Math.Round(bitmap.PixelSize.Width * (1 - cropRight)), left + 1, bitmap.PixelSize.Width);
-            var bottom = Math.Clamp((int)Math.Round(bitmap.PixelSize.Height * (1 - cropBottom)), top + 1, bitmap.PixelSize.Height);
-            if (left > 0 || top > 0 || right < bitmap.PixelSize.Width || bottom < bitmap.PixelSize.Height)
-                source = new CroppedBitmap(bitmap, new PixelRect(left, top, right - left, bottom - top));
-            var stretch = fitMode switch
-            {
-                "cover" => Stretch.UniformToFill,
-                "fill" => Stretch.Fill,
-                "natural" => Stretch.None,
-                _ => Stretch.Uniform
-            };
-            var fitHeight = height > 0 ? height : fitMode == "cover" && width > 0
-                ? Math.Min(720, width * 0.67)
-                : double.NaN;
-            var control = new Image
-            {
-                Source = source,
-                Width = fitMode == "natural" || width <= 0 ? double.NaN : width,
-                Height = fitMode == "cover" ? fitHeight : keepAspect || height <= 0 ? double.NaN : height,
-                MaxWidth = 720,
-                MaxHeight = 720,
-                Stretch = stretch,
-                HorizontalAlignment = alignment switch
-                {
-                    "center" => HorizontalAlignment.Center,
-                    "right" => HorizontalAlignment.Right,
-                    _ => HorizontalAlignment.Left,
-                },
-                RenderTransform = Math.Abs(rotation) < 0.001 ? null : new RotateTransform(rotation),
-                RenderTransformOrigin = RelativePoint.Center,
-                Margin = new Thickness(0, 4, 0, 4),
-            };
-            AutomationProperties.SetName(control, "Image: " +
-                (!string.IsNullOrEmpty(altText) ? altText : displayName));
-            var content = new StackPanel { Spacing = 4 };
-            content.Children.Add(control);
-            if (!string.IsNullOrWhiteSpace(caption))
-                content.Children.Add(new TextBlock
-                {
-                    Text = caption,
-                    TextWrapping = TextWrapping.Wrap,
-                    FontSize = 12,
-                    Foreground = BoardsTheme.SecondaryTextBrush,
-                    HorizontalAlignment = control.HorizontalAlignment,
-                });
-            frame.Child = content;
-        }
-        catch
-        {
-            frame.Child = new TextBlock
-            {
-                Text = "Image bytes are not decodable: " + displayName,
-                FontSize = 13,
-                Foreground = BoardsTheme.ErrorBrush,
-                Margin = new Thickness(0, 4, 0, 4),
-            };
-        }
     }
 
     // ----- Graph -----
@@ -2298,21 +1999,6 @@ public static class BlockRenderer
         parent.Children.Add(button);
     }
 
-    private static int DerivedMax(RichBoardBlock block, bool row)
-    {
-        var best = 0;
-        foreach (var key in block.TableCells.Keys)
-        {
-            var cut = key.IndexOf(',');
-            if (cut < 0)
-                continue;
-            var part = row ? key[..cut] : key[(cut + 1)..];
-            if (int.TryParse(part, out var value))
-                best = Math.Max(best, value);
-        }
-        return best;
-    }
-
     private static TextAlignment ParseAlignment(string alignment) => alignment?.ToLowerInvariant() switch
     {
         "center" => TextAlignment.Center,
@@ -2343,11 +2029,6 @@ public static class BlockRenderer
             return brush;
         return new SolidColorBrush(Color.Parse(fallback));
     }
-
-    private static IBrush TableBorderBrush(RichBoardBlock block) =>
-        TryBrush(block.TableStyle.BorderColor, out var brush) && brush is not null
-            ? brush
-            : BoardsTheme.AccentBrush;
 
     /// <summary>Checklist view ids are "parentId:itemId"; plain ids map to themselves with '_' separators.</summary>
     private static string NameSuffix(string viewId) => viewId.Replace(':', '_');

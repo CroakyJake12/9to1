@@ -8,6 +8,10 @@ namespace Haven.Desktop.Views.Pages.Present;
 
 internal sealed partial class PresentHavenScene
 {
+    private const int InspectorWidth = 306;
+    private HavenButton _editStructured = null!, _editCell = null!;
+    internal event Action<Guid, Func<NotesTableData, bool>>? TableEditRequested;
+    private PresentElementKind? _structuredKind;
     private HavenButton _askSlide = null!;
     private HavenButton _fileMenu = null!;
     private HavenButton _insert = null!;
@@ -80,6 +84,13 @@ internal sealed partial class PresentHavenScene
 
         ContextPill.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         ContextPill.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        _editStructured = ActionButton("Present.Selected.Edit", "", ButtonVariant.Ghost, () =>
+        {
+            if (_structuredKind == PresentElementKind.Table) ShowTableMenu(_editStructured, false);
+            else SetInspectorVisible(true);
+        });
+        _editCell = ActionButton("Present.Selected.Cell", "", ButtonVariant.Ghost, () => ShowTableMenu(_editCell, true));
+        ConfigureCommand(_editCell, "", "Cell options", "Cell");
         _typeSize = ActionButton("Present.Text.Size", "", ButtonVariant.Ghost, () => ShowSizeMenu(_typeSize));
         _textAlignment = ActionButton("Present.Text.Alignment", "", ButtonVariant.Ghost, () => ShowAlignmentMenu(_textAlignment));
         _underline = ActionButton("Present.Text.Underline", "", ButtonVariant.Ghost, () => UnderlineRequested?.Invoke(this, EventArgs.Empty));
@@ -94,7 +105,7 @@ internal sealed partial class PresentHavenScene
         ConfigureCommand(_shapeFillButton, "", "Shape fill", "Fill");
         ConfigureCommand(_shapeOutlineButton, "", "Shape outline", "Outline");
         ConfigureCommand(_shapeEditPointsButton, "", "Edit vector points", "Edit points");
-        foreach (var command in new[] { _typeSize, _contextBoldButton, _contextItalicButton, _underline, _textAlignment,
+        foreach (var command in new[] { _editStructured, _editCell, _typeSize, _contextBoldButton, _contextItalicButton, _underline, _textAlignment,
             _shapeFillButton, _shapeOutlineButton, _shapeEditPointsButton, _contextArrangeButton, _contextCopyButton, _contextDeleteButton })
             ContextPill.Add(command);
 
@@ -148,9 +159,7 @@ internal sealed partial class PresentHavenScene
         ObjectToolbar.SetValue(HavenProperties.MaxWidth, HavenLength.Px(Math.Max(0, middle - 48)));
         ConfigureCommand(_fileMenu, "present", "File menu", compact ? "" : "File");
         ConfigureCommand(PresentButton, "play", "Present from this slide", compact ? "" : "Present", ButtonVariant.Primary);
-        ConfigureCommand(_insert, "plus", "Insert", _commandSpace < 320 ? "" : "Insert", ButtonVariant.Ghost);
-        _insert.SetValue(HavenProperties.Background, "AccentMuted");
-        _insert.SetValue(HavenProperties.Foreground, "TextPrimary");
+        ConfigureCommand(_insert, "plus", "Insert", _commandSpace < 320 ? "" : "Insert", ButtonVariant.Tertiary);
         ConfigureCommand(_slideMenu, "layout", "Slide menu", compact ? "" : "Slide");
         ConfigureCommand(AdvancedButton, "transition", "Slide actions", width < 1320 ? "" : "Actions");
         SetContextVisibility(UndoButton, !small);
@@ -159,8 +168,6 @@ internal sealed partial class PresentHavenScene
         SetContextVisibility(_presentOptions, !small);
         SetContextVisibility(SlideRailToggleButton, !small);
         SetContextVisibility(_slideMenu, !narrow && _commandSpace >= 290);
-        AddSlideButton.SetValue(HavenProperties.Foreground, "TextPrimary");
-        AddSlideButton.SetValue(HavenProperties.Background, "AccentMuted");
         FitSlideAssistant();
         UpdateEditingCommands();
     }
@@ -169,7 +176,7 @@ internal sealed partial class PresentHavenScene
     {
         if (_askSlide is null) return;
         var stage = _barWidth - (!_narrowLayout && _slideRailVisible ? 216 : 0)
-            - (!_narrowLayout && _inspectorVisible ? 270 : 0);
+            - (!_narrowLayout && _inspectorVisible ? InspectorWidth : 0);
         var compact = stage < 860;
         var label = compact ? "" : "Slide assistant";
         if (_askSlide.Content != label)
@@ -215,6 +222,8 @@ internal sealed partial class PresentHavenScene
     private void UpdateOmnibarSelection(PresentElement? single, int count)
     {
         _selectionCount = count;
+        _structuredKind = single is { Locked: false, Kind: PresentElementKind.Table or PresentElementKind.Chart }
+            ? single.Kind : null;
         _shapeSelection = single is { Kind: PresentElementKind.Shape, Locked: false };
         _textSelection = single is { Kind: PresentElementKind.Text, Locked: false };
         if (_textSelection)
@@ -245,6 +254,16 @@ internal sealed partial class PresentHavenScene
             return true;
         }
 
+        var labelledEdit = _structuredKind is not null && Take(126);
+        var structured = labelledEdit || _structuredKind is not null && Take(37);
+        if (structured)
+        {
+            var table = _structuredKind == PresentElementKind.Table;
+            var title = table ? "Table" : "Edit chart";
+            ConfigureCommand(_editStructured, table ? "table" : "chart", title, labelledEdit ? title : "");
+        }
+        SetContextVisibility(_editStructured, structured);
+        SetContextVisibility(_editCell, structured && _structuredKind == PresentElementKind.Table && Take(60));
         var formatting = _textSelection && Take(110);
         var shapes = _shapeSelection && Take(212);
         var arrange = !empty && Take(37);
@@ -260,7 +279,7 @@ internal sealed partial class PresentHavenScene
         SetContextVisibility(_contextArrangeButton, arrange);
         SetContextVisibility(_contextCopyButton, arrange && Take(37));
         SetContextVisibility(_contextDeleteButton, arrange && Take(37));
-        SetContextVisibility(ContextPill, formatting || shapes || arrange);
+        SetContextVisibility(ContextPill, structured || formatting || shapes || arrange);
         SetContextVisibility(_newSlide, empty && Take(37));
         SetContextVisibility(_newText, empty && Take(37));
         SetContextVisibility(_newImage, empty && Take(37));
@@ -269,6 +288,43 @@ internal sealed partial class PresentHavenScene
     }
 
     private bool _shapeSelection;
+
+    private void ShowTableMenu(HavenButton anchor, bool cellMenu)
+    {
+        SlideCanvas.CommitTextEdit();
+        if (SlideCanvas.SelectedCell() is not { } target) return;
+        var (element, row, column) = target;
+        var grid = DocumentTable.FromPresentation(element.ReadTable());
+        var current = grid.Rows[row].Cells[column];
+        void Apply(Func<NotesTableData, bool> change)
+        {
+            if (SlideCanvas.SelectedCell() is { } live && live.Element.Id == element.Id &&
+                live.Row == row && live.Column == column)
+                TableEditRequested?.Invoke(element.Id, change);
+        }
+        void Axis(DocumentTableAxis direction, int index, bool remove) =>
+            Apply(value => DocumentTable.EditAxis(value, direction, index, remove));
+        if (cellMenu)
+        {
+            var actions = CellCommands(
+                fill => Apply(value => { value.Rows[row].Cells[column].Background = fill; return true; }),
+                DocumentTable.CanMergeRight(grid, row, column) ? () => Apply(value => DocumentTable.MergeRight(value, row, column)) : null,
+                current.RowSpan > 1 || current.ColumnSpan > 1 ? () => Apply(value => DocumentTable.Split(value, row, column)) : null);
+            ShowWorkspacePopup(anchor, $"Cell · Row {row + 1}, column {column + 1}", actions);
+            return;
+        }
+        var menu = TableCommands(() => CopyRequested?.Invoke(this, EventArgs.Empty),
+            () => PasteRequested?.Invoke(this, EventArgs.Empty),
+            grid.Rows.Count < 100 ? () => Axis(DocumentTableAxis.Row, row + current.RowSpan, false) : null,
+            grid.Rows.Count > 1 ? () => Axis(DocumentTableAxis.Row, row, true) : null,
+            grid.Rows[0].Cells.Count < 100 ? () => Axis(DocumentTableAxis.Column, column + current.ColumnSpan, false) : null,
+            grid.Rows[0].Cells.Count > 1 ? () => Axis(DocumentTableAxis.Column, column, true) : null).ToList();
+        menu.Insert(0, new PopupMenuItem("Cell options", () => ShowTableMenu(anchor, true)));
+        menu.Add(new PopupMenuItem(grid.HeaderRow ? "Remove header style" : "Use header row",
+            () => Apply(value => { value.HeaderRow = !value.HeaderRow; return true; })));
+        menu.Add(new PopupMenuItem("Edit table data…", () => SetInspectorVisible(true)));
+        ShowWorkspacePopup(anchor, "Table", menu);
+    }
 
     private void ShowPresentationOptions(HavenButton anchor) => ShowWorkspacePopup(anchor, "Present options",
     [

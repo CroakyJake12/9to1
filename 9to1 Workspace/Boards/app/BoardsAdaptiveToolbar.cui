@@ -150,6 +150,7 @@
         <Container ID="AdaptiveTableSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding TableMode}">
           <Container Type="Menu" ID="AdaptiveTableSection_Menu">
             <Button Type="Menu Item" Content="Table" Height="32" Padding="7 0" AccessibleName="Table structure" ID="AdaptiveTableSection_Menu_Table_structure">
+              <Button Content="Copy table" Action="ContextCopyTable" Type="Menu Item" AccessibleName="Copy table" Active="{Binding ContextCanCopyTable}" ID="AdaptiveTableSection_Menu_Table_structure_ContextCopyTable" />
               <Button Content="+ Row" Action="ContextAddRow" Type="Menu Item" AccessibleName="+ Row" Interactive="{Binding ContextCanAddTableRow}" ID="AdaptiveTableSection_Menu_Table_structure_ContextAddRow" />
               <Button Content="− Row" Action="ContextDeleteRow" Type="Menu Item" AccessibleName="− Row" Interactive="{Binding ContextCanDeleteTableRow}" ID="AdaptiveTableSection_Menu_Table_structure_ContextDeleteRow" />
               <Button Content="+ Column" Action="ContextAddColumn" Type="Menu Item" AccessibleName="+ Column" Interactive="{Binding ContextCanAddTableColumn}" ID="AdaptiveTableSection_Menu_Table_structure_ContextAddColumn" />
@@ -163,13 +164,13 @@
               <Button Content="Split" Action="ContextSplitCell" Type="Menu Item" AccessibleName="Split" Interactive="{Binding ContextCanSplitCell}" ID="AdaptiveTableSection_Menu_2_Selected_cell_ContextSplitCell" />
             </Button>
           </Container>
-          <Text Text="{Binding ContextColumnWidthLabel}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextColumnWidthLabel" />
-          <Text Text="{Binding ContextRowHeightLabel}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextRowHeightLabel" />
+          <Text Text="{Binding ContextColumnWidthLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextColumnWidthLabel" />
+          <Text Text="{Binding ContextRowHeightLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextRowHeightLabel" />
         </Container>
         <Container ID="AdaptiveImageSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding ImageMode}">
           <Container Type="Menu" ID="AdaptiveImageSection_Menu">
             <Button Type="Menu Item" Content="Image" Height="32" Padding="7 0" AccessibleName="Image tools" ID="AdaptiveImageSection_Menu_Image_tools">
-              <Button Content="Replace image…" Action="ContextReplaceImage" Type="Menu Item" AccessibleName="Replace image…" ID="AdaptiveImageSection_Menu_Image_tools_ContextReplaceImage" />
+              <Button Content="Replace image…" Action="ContextReplaceImage" Active="{Binding CanChoosePicture}" Type="Menu Item" AccessibleName="Replace image…" ID="AdaptiveImageSection_Menu_Image_tools_ContextReplaceImage" />
               <Button Content="Natural size" Action="ContextImageNatural" Type="Menu Item" AccessibleName="Natural size" ID="AdaptiveImageSection_Menu_Image_tools_ContextImageNatural" />
               <Button Content="Rotate left" Action="ContextImageRotateLeft" Type="Menu Item" AccessibleName="Rotate left" ID="AdaptiveImageSection_Menu_Image_tools_ContextImageRotateLeft" />
               <Button Content="Rotate right" Action="ContextImageRotateRight" Type="Menu Item" AccessibleName="Rotate right" ID="AdaptiveImageSection_Menu_Image_tools_ContextImageRotateRight" />
@@ -184,6 +185,7 @@
               <Button Content="Highlighter" Action="InkHighlighter" Type="Menu Item" AccessibleName="Highlighter drawing tool" IconSource="icon:highlighter" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkHighlighter" />
               <Button Content="Eraser" Action="InkEraser" Type="Menu Item" AccessibleName="Eraser drawing tool" IconSource="icon:eraser" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkEraser" />
               <Button Content="Select" Action="InkSelect" Type="Menu Item" AccessibleName="Select drawing tool" IconSource="icon:select" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkSelect" />
+              <Button ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkSelect_Copy" Content="{Binding InkCopyLabel}" Action="CopyPageInk" Type="Menu Item" AccessibleName="{Binding InkCopyLabel}" IconSource="icon:copy" Active="{Binding CanCopyPageInk}" />
             </Button>
           </Container>
           <Container Type="Menu" ID="AdaptiveDrawingSection_Menu_2">
@@ -220,16 +222,28 @@
             </Button>
           </Container>
         </Container>
+        <Container Type="Menu" Active="{Binding DrawingBlockMode}" ID="AdaptiveDrawingBlock">
+          <Button Type="Menu Item" Content="Drawing" Height="32" Padding="8 0" AccessibleName="Drawing size and colour">
+            <Button ID="InlineDrawingSmaller" Content="Smaller" Action="DrawingSmaller" Active="{Binding CanShrinkDrawing}" Type="Menu Item" AccessibleName="Make drawing smaller" />
+            <Button ID="InlineDrawingLarger" Content="Larger" Action="DrawingLarger" Active="{Binding CanEnlargeDrawing}" Type="Menu Item" AccessibleName="Make drawing larger" />
+            <Button ID="InlineDrawingBlue" Content="Blue" Action="DrawingBlue" IconSource="swatch:#FF1A73E8" Type="Menu Item" AccessibleName="Colour drawing blue" />
+            <Button ID="InlineDrawingGreen" Content="Green" Action="DrawingGreen" IconSource="swatch:#FF1E8E3E" Type="Menu Item" AccessibleName="Colour drawing green" />
+            <Button ID="InlineDrawingPurple" Content="Purple" Action="DrawingPurple" IconSource="swatch:#FF9334E6" Type="Menu Item" AccessibleName="Colour drawing purple" />
+            <Button ID="InlineDrawingRed" Content="Red" Action="DrawingRed" IconSource="swatch:#FFD32F2F" Type="Menu Item" AccessibleName="Colour drawing red" />
+            <Button ID="InlineDrawingBlack" Content="Black" Action="DrawingBlack" IconSource="swatch:#FF151619" Type="Menu Item" AccessibleName="Colour drawing black" />
+          </Button>
+        </Container>
+        <Button ID="InlineCopyDrawing" Content="Copy drawing" Height="32" Padding="8 0" Action="CopyDrawing" Active="{Binding CanCopyDrawing}" AccessibleName="Copy drawing" />
         <Container ID="AdaptiveObjectSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding OtherMode}">
           <Text Text="{Binding ObjectLabel}" VerticalAlignment="Center" Margin="8 0" ID="AdaptiveObjectSection_Binding_ObjectLabel" />
         </Container>
         <Container Type="Menu" ID="AdaptivePill_Menu">
           <Button Type="Menu Item" Content="" Height="32" Padding="0" AccessibleName="Properties" ID="AdaptiveProperties" IconSource="icon:properties" IconOnly="True" IconSize="18" Width="32" Tooltip="Properties" IsEnabled="{Binding CanUseProperties}" Selected="{Binding PropertiesSelected}">
             <Button Content="More properties" Action="Properties" Type="Menu Item" AccessibleName="More properties" Interactive="{Binding CanUseProperties}" ID="AdaptiveProperties_Properties" />
-            <Button Content="Subscript" Action="ToggleSub" Type="Menu Item" AccessibleName="Subscript" ID="AdaptiveProperties_ToggleSub" IsEnabled="{Binding CanUseTypography}" />
-            <Button Content="Superscript" Action="ToggleSup" Type="Menu Item" AccessibleName="Superscript" ID="AdaptiveProperties_ToggleSup" IsEnabled="{Binding CanUseTypography}" />
-            <Button Content="Clear formatting" Action="ClearFormat" Type="Menu Item" AccessibleName="Clear formatting" ID="AdaptiveProperties_ClearFormat" IsEnabled="{Binding CanUseTypography}" />
-            <Button Content="Manage styles…" Action="ManageStyles" Type="Menu Item" AccessibleName="Manage styles…" ID="AdaptiveProperties_ManageStyles" />
+            <Button Content="Subscript" Action="ToggleSub" Type="Menu Item" AccessibleName="Subscript" ID="AdaptiveProperties_ToggleSub" Active="{Binding CanUseTypography}" />
+            <Button Content="Superscript" Action="ToggleSup" Type="Menu Item" AccessibleName="Superscript" ID="AdaptiveProperties_ToggleSup" Active="{Binding CanUseTypography}" />
+            <Button Content="Clear formatting" Action="ClearFormat" Type="Menu Item" AccessibleName="Clear formatting" ID="AdaptiveProperties_ClearFormat" Active="{Binding CanUseTypography}" />
+            <Button Content="Manage styles…" Action="ManageStyles" Active="{Binding CanManageStyles}" Type="Menu Item" AccessibleName="Manage styles…" ID="AdaptiveProperties_ManageStyles" />
           </Button>
         </Container>
         <!-- Keep Format reachable at every width, including when adjacent groups collapse. -->
@@ -282,7 +296,7 @@
               <Button Content="Subscript" Action="ToggleSub" Type="Menu Item" AccessibleName="Subscript" ID="OverflowAdaptiveOverflow_Text_ToggleSub" IsEnabled="{Binding CanUseTypography}" />
               <Button Content="Superscript" Action="ToggleSup" Type="Menu Item" AccessibleName="Superscript" ID="OverflowAdaptiveOverflow_Text_ToggleSup" IsEnabled="{Binding CanUseTypography}" />
               <Button Content="Clear formatting" Action="ClearFormat" Type="Menu Item" AccessibleName="Clear formatting" ID="OverflowAdaptiveOverflow_Text_ClearFormat" IsEnabled="{Binding CanUseTypography}" />
-              <Button Content="Manage styles…" Action="ManageStyles" Type="Menu Item" AccessibleName="Manage styles…" ID="OverflowAdaptiveOverflow_Text_ManageStyles" />
+              <Button Content="Manage styles…" Action="ManageStyles" Active="{Binding CanManageStyles}" Type="Menu Item" AccessibleName="Manage styles…" ID="OverflowAdaptiveOverflow_Text_ManageStyles" />
               <Button Content="{Binding SpaceBeforeLabel}" Type="Menu Item" AccessibleName="Paragraph spacing before" ID="OverflowAdaptiveSpaceBefore" IsEnabled="{Binding CanUseParagraphSpacing}" Tooltip="{Binding ParagraphSpacingHint}">
                 <Button Content="0 px" Action="SpaceBefore0" Type="Menu Item" AccessibleName="0 pixels before paragraph" ID="OverflowAdaptiveSpaceBefore0" Selected="{Binding SpaceBefore0Selected}" IsEnabled="{Binding CanUseParagraphSpacing}" />
                 <Button Content="4 px" Action="SpaceBefore4" Type="Menu Item" AccessibleName="4 pixels before paragraph" ID="OverflowAdaptiveSpaceBefore4" Selected="{Binding SpaceBefore4Selected}" IsEnabled="{Binding CanUseParagraphSpacing}" />
@@ -329,6 +343,7 @@
             <Button Type="Menu Item" Content="Table" Active="{Binding TableMode}" ID="OverflowAdaptiveOverflow_Table">
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Table_Menu">
                 <Button Type="Menu Item" Content="Table" Height="32" Padding="7 0" AccessibleName="Table structure" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure">
+                  <Button Content="Copy table" Action="ContextCopyTable" Type="Menu Item" AccessibleName="Copy table" Active="{Binding ContextCanCopyTable}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextCopyTable" />
                   <Button Content="+ Row" Action="ContextAddRow" Type="Menu Item" AccessibleName="+ Row" Interactive="{Binding ContextCanAddTableRow}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextAddRow" />
                   <Button Content="− Row" Action="ContextDeleteRow" Type="Menu Item" AccessibleName="− Row" Interactive="{Binding ContextCanDeleteTableRow}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextDeleteRow" />
                   <Button Content="+ Column" Action="ContextAddColumn" Type="Menu Item" AccessibleName="+ Column" Interactive="{Binding ContextCanAddTableColumn}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextAddColumn" />
@@ -342,13 +357,23 @@
                   <Button Content="Split" Action="ContextSplitCell" Type="Menu Item" AccessibleName="Split" Interactive="{Binding ContextCanSplitCell}" ID="OverflowAdaptiveOverflow_Table_Menu_2_Selected_cell_ContextSplitCell" />
                 </Button>
               </Container>
-              <Text Text="{Binding ContextColumnWidthLabel}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextColumnWidthLabel" />
-              <Text Text="{Binding ContextRowHeightLabel}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextRowHeightLabel" />
+              <Text Text="{Binding ContextColumnWidthLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextColumnWidthLabel" />
+              <Text Text="{Binding ContextRowHeightLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextRowHeightLabel" />
             </Button>
+            <Button Type="Menu Item" Content="Drawing" Active="{Binding DrawingBlockMode}" ID="OverflowDrawingBlock">
+              <Button ID="OverflowDrawingSmaller" Content="Smaller" Action="DrawingSmaller" Active="{Binding CanShrinkDrawing}" Type="Menu Item" AccessibleName="Make drawing smaller" />
+              <Button ID="OverflowDrawingLarger" Content="Larger" Action="DrawingLarger" Active="{Binding CanEnlargeDrawing}" Type="Menu Item" AccessibleName="Make drawing larger" />
+              <Button ID="OverflowDrawingBlue" Content="Blue" Action="DrawingBlue" IconSource="swatch:#FF1A73E8" Type="Menu Item" AccessibleName="Colour drawing blue" />
+              <Button ID="OverflowDrawingGreen" Content="Green" Action="DrawingGreen" IconSource="swatch:#FF1E8E3E" Type="Menu Item" AccessibleName="Colour drawing green" />
+              <Button ID="OverflowDrawingPurple" Content="Purple" Action="DrawingPurple" IconSource="swatch:#FF9334E6" Type="Menu Item" AccessibleName="Colour drawing purple" />
+              <Button ID="OverflowDrawingRed" Content="Red" Action="DrawingRed" IconSource="swatch:#FFD32F2F" Type="Menu Item" AccessibleName="Colour drawing red" />
+              <Button ID="OverflowDrawingBlack" Content="Black" Action="DrawingBlack" IconSource="swatch:#FF151619" Type="Menu Item" AccessibleName="Colour drawing black" />
+            </Button>
+            <Button ID="OverflowCopyDrawing" Type="Menu Item" Content="Copy drawing" Action="CopyDrawing" Active="{Binding CanCopyDrawing}" AccessibleName="Copy drawing" />
             <Button Type="Menu Item" Content="Image" Active="{Binding ImageMode}" ID="OverflowAdaptiveOverflow_Image">
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Image_Menu">
                 <Button Type="Menu Item" Content="Image" Height="32" Padding="7 0" AccessibleName="Image tools" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools">
-                  <Button Content="Replace image…" Action="ContextReplaceImage" Type="Menu Item" AccessibleName="Replace image…" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextReplaceImage" />
+                  <Button Content="Replace image…" Action="ContextReplaceImage" Active="{Binding CanChoosePicture}" Type="Menu Item" AccessibleName="Replace image…" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextReplaceImage" />
                   <Button Content="Natural size" Action="ContextImageNatural" Type="Menu Item" AccessibleName="Natural size" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextImageNatural" />
                   <Button Content="Rotate left" Action="ContextImageRotateLeft" Type="Menu Item" AccessibleName="Rotate left" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextImageRotateLeft" />
                   <Button Content="Rotate right" Action="ContextImageRotateRight" Type="Menu Item" AccessibleName="Rotate right" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextImageRotateRight" />
@@ -363,6 +388,7 @@
                   <Button Content="Highlighter" Action="InkHighlighter" Type="Menu Item" AccessibleName="Highlighter drawing tool" IconSource="icon:highlighter" IconSize="18" ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkHighlighter" />
                   <Button Content="Eraser" Action="InkEraser" Type="Menu Item" AccessibleName="Eraser drawing tool" IconSource="icon:eraser" IconSize="18" ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkEraser" />
                   <Button Content="Select" Action="InkSelect" Type="Menu Item" AccessibleName="Select drawing tool" IconSource="icon:select" IconSize="18" ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkSelect" />
+                  <Button ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkSelect_Copy" Content="{Binding InkCopyLabel}" Action="CopyPageInk" Type="Menu Item" AccessibleName="{Binding InkCopyLabel}" IconSource="icon:copy" Active="{Binding CanCopyPageInk}" />
                 </Button>
               </Container>
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Drawing_Menu_2">

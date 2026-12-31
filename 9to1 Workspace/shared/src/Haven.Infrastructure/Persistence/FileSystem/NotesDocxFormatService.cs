@@ -7,7 +7,7 @@ using Haven.Core;
 namespace Haven.Infrastructure;
 
 /// <summary>Reads and writes the supported WordprocessingML subset used by Haven Write.</summary>
-internal static class NotesDocxFormatService
+internal static partial class NotesDocxFormatService
 {
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -27,6 +27,8 @@ internal static class NotesDocxFormatService
         var body = xml.Root?.Element(W + "body") ?? throw new InvalidDataException("The DOCX package does not contain a Word document body.");
 
         var document = NotesDocument.Create(Path.GetFileNameWithoutExtension(path));
+        Haven.Application.WriteDocumentViewMapping.Apply(document, Haven.Application.WriteDocumentView.Pages);
+        NormalizeInlinePageBreaks(body, cancellationToken);
         var section = document.Sections[0];
         var page = section.Pages[0];
         page.Blocks.Clear();
@@ -35,6 +37,7 @@ internal static class NotesDocxFormatService
         // including when other items in that sequence happen to be plain.
         var richLists = body.Elements(W + "p")
             .Where(p => p.Element(W + "hyperlink") != null || p.Element(W + "pPr")?.Element(W + "pStyle") != null ||
+                On(p.Element(W + "pPr")?.Element(W + "pageBreakBefore")) ||
                 p.Elements(W + "r").Elements(W + "rPr").Any(props => props.Element(W + "b") != null ||
                     props.Element(W + "i") != null || props.Element(W + "u") != null))
             .Select(p => Val(p.Element(W + "pPr")?.Element(W + "numPr")?.Element(W + "numId")))
@@ -80,6 +83,9 @@ internal static class NotesDocxFormatService
                     section.Title = title;
                     continue;
                 }
+                if (paragraphStyle == "WriteTableGap" && boundary is null && ParagraphText(element).Length == 0 &&
+                    page.Blocks.LastOrDefault()?.Kind == NotesBlockKind.Table && element.NextNode is XElement next &&
+                    next.Name == W + "tbl") continue;
                 if (paragraphStyle == "WriteSectionBreak" && boundary is not null && ParagraphText(element).Length == 0) continue;
                 var numPr = element.Element(W + "pPr")?.Element(W + "numPr");
                 var numId = Val(numPr?.Element(W + "numId"));
@@ -122,11 +128,12 @@ internal static class NotesDocxFormatService
                 var checklist = ParseChecklist(plain);
                 if (checklist is not null)
                 {
-                    if (activeChecklist is null)
+                    if (activeChecklist is null || On(paragraphProperties?.Element(W + "pageBreakBefore")))
                     {
                         activeChecklist = new NotesBlock
                         {
                             Kind = NotesBlockKind.List,
+                            Paragraph = ReadParagraphFormat(paragraphProperties),
                             Order = page.Blocks.Count,
                             List = new NotesListData { Kind = NotesListKind.Checklist }
                         };
@@ -169,7 +176,7 @@ internal static class NotesDocxFormatService
                     body.Add(WritePlainParagraph(section.Title, "WriteSectionTitle", new NotesParagraphFormat(), context));
                 foreach (var page in section.Pages)
                     foreach (var block in page.Blocks.OrderBy(value => value.Order))
-                        WriteBlock(body, block, context);
+                        WriteBlock(body, block, context, section.PageSetup ?? document.PageSetup);
 
                 var properties = WriteSectionProperties(section.PageSetup ?? document.PageSetup, context, section, index + 1);
                 if (index == document.Sections.Count - 1)
@@ -284,34 +291,6 @@ internal static class NotesDocxFormatService
         };
     }
 
-    private static NotesBlock ReadTable(XElement tableElement, int order)
-    {
-        var table = new NotesTableData
-        {
-            Style = Val(tableElement.Element(W + "tblPr")?.Element(W + "tblStyle")) ?? "grid"
-        };
-        foreach (var rowElement in tableElement.Elements(W + "tr"))
-        {
-            var row = new NotesTableRow { IsHeader = On(rowElement.Element(W + "trPr")?.Element(W + "tblHeader")) };
-            foreach (var cellElement in rowElement.Elements(W + "tc"))
-            {
-                var text = string.Join(Environment.NewLine, cellElement.Elements(W + "p").Select(ParagraphText));
-                var cellProperties = cellElement.Element(W + "tcPr");
-                row.Cells.Add(new NotesTableCell
-                {
-                    Text = text,
-                    ColumnSpan = ParseInt(Attr(cellProperties?.Element(W + "gridSpan"), "val"), 1, 1, 50),
-                    Background = NormaliseWordColour(Attr(cellProperties?.Element(W + "shd"), "fill"), "#00000000"),
-                    VerticalAlignment = ParseVerticalAlignment(Val(cellProperties?.Element(W + "vAlign")))
-                });
-            }
-            if (row.Cells.Count > 0) table.Rows.Add(row);
-        }
-        if (table.Rows.Count == 0) table = NotesTableData.Create(1, 1);
-        table.HeaderRow = table.Rows.FirstOrDefault()?.IsHeader == true;
-        return new NotesBlock { Kind = NotesBlockKind.Table, Table = table, Order = order };
-    }
-
     private static void ReadSectionProperties(XElement? section, NotesPageSetup setup)
     {
         if (section is null) return;
@@ -412,12 +391,20 @@ internal static class NotesDocxFormatService
         }
     }
 
-    private static void WriteBlock(XElement body, NotesBlock block, WriteContext context)
+    private static void WriteBlock(XElement body, NotesBlock block, WriteContext context, NotesPageSetup setup)
     {
         switch (block.Kind)
         {
             case NotesBlockKind.List when block.List is not null: WriteList(body, block.List, context); break;
-            case NotesBlockKind.Table when block.Table is not null: body.Add(WriteTable(block.Table, context)); break;
+            case NotesBlockKind.Table when block.Table is not null:
+                // Adjacent Word tables with matching widths otherwise become one
+                // logical table on import into Writer. Keep each edit target distinct.
+                if (body.LastNode is XElement last && last.Name == W + "tbl")
+                    body.Add(new XElement(W + "p", new XElement(W + "pPr",
+                        new XElement(W + "pStyle", A("val", "WriteTableGap")),
+                        new XElement(W + "spacing", A("before", 0), A("after", 0), A("line", 90), A("lineRule", "exact")))));
+                body.Add(WriteTable(block.Table, setup));
+                break;
             case NotesBlockKind.Divider: body.Add(WritePlainParagraph("────────────────────────", null, new NotesParagraphFormat(), context)); break;
             case NotesBlockKind.Equation when block.Equation is not null: body.Add(WritePlainParagraph(block.Equation.Source, null, block.Paragraph, context)); break;
             case NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video when block.Media is not null: body.Add(WritePlainParagraph($"{block.Kind}: {block.Media.AltText} {block.Media.Caption}".Trim(), null, block.Paragraph, context)); break;
@@ -494,13 +481,6 @@ internal static class NotesDocxFormatService
         var numId = context.RegisterList(list.Kind, list.StartNumber); foreach (var item in list.Items) { var paragraph = new XElement(W + "p", WriteParagraphProperties(new NotesParagraphFormat(), null, numId, Math.Clamp(item.Level, 0, 8))); paragraph.Add(WriteRunOrHyperlink(new NotesTextRun { Text = item.Text }, context)); body.Add(paragraph); }
     }
 
-    private static XElement WriteTable(NotesTableData table, WriteContext context)
-    {
-        var element = new XElement(W + "tbl", new XElement(W + "tblPr", new XElement(W + "tblStyle", A("val", string.IsNullOrWhiteSpace(table.Style) || table.Style.Equals("grid", StringComparison.OrdinalIgnoreCase) ? "TableGrid" : table.Style)), new XElement(W + "tblW", A("w", 0), A("type", "auto"))));
-        for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++) { var row = table.Rows[rowIndex]; var rowElement = new XElement(W + "tr"); if (row.IsHeader || (table.HeaderRow && rowIndex == 0)) rowElement.Add(new XElement(W + "trPr", new XElement(W + "tblHeader"))); foreach (var cell in row.Cells) { var properties = new XElement(W + "tcPr"); if (cell.ColumnSpan > 1) properties.Add(new XElement(W + "gridSpan", A("val", cell.ColumnSpan))); var fill = Rgb(cell.Background); if (fill is not null && !fill.Equals("000000", StringComparison.OrdinalIgnoreCase)) properties.Add(new XElement(W + "shd", A("val", "clear"), A("fill", fill))); properties.Add(new XElement(W + "vAlign", A("val", cell.VerticalAlignment.ToLowerInvariant() switch { "center" => "center", "bottom" => "bottom", _ => "top" }))); var cellElement = new XElement(W + "tc", properties); foreach (var line in (cell.Text ?? string.Empty).ReplaceLineEndings("\n").Split('\n')) cellElement.Add(WritePlainParagraph(line, null, new NotesParagraphFormat(), context)); rowElement.Add(cellElement); } element.Add(rowElement); }
-        return element;
-    }
-
     private static XElement WriteSectionProperties(NotesPageSetup setup, WriteContext context, NotesSection section, int index)
     {
         var properties = new XElement(W + "sectPr");
@@ -554,6 +534,7 @@ internal static class NotesDocxFormatService
             Style("Heading5", "heading 5", "Normal", 16, true), Style("Heading6", "heading 6", "Normal", 14, true),
             Style("WriteSectionTitle", "Section title", "Heading1", 22, true),
             Style("WriteSectionBreak", "Section break", "Normal"),
+            Style("WriteTableGap", "WriteTableGap", "Normal", 4),
             Style("Quote", "Quote", "Normal", italic: true), Style("Code", "Code", "Normal", 13, font: "Cascadia Mono")));
     }
 

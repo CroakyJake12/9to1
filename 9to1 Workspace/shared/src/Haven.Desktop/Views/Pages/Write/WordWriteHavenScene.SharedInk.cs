@@ -57,6 +57,9 @@ internal sealed partial class WordWriteHavenScene
         RebuildRibbon();
     }
 
+    internal bool IsEditingInk(Guid id) => CanDraw && PageDrawingId is null &&
+        _editor?.SelectedBlockId == id && _dismissedBlock != id;
+
     internal void SelectSharedInk(Guid blockId)
     {
         if (_editor is null) return;

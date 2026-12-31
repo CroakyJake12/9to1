@@ -316,6 +316,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "futures",
+ "image",
  "nalgebra 0.34.2",
  "rnote-compose",
  "rnote-engine",

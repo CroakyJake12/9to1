@@ -270,20 +270,11 @@ internal sealed partial class PresentHavenScene
         foreach (var element in slide.Elements.OrderBy(item => item.Order))
         {
             var capturedId = element.Id;
-            var label = element.Kind switch
-            {
-                PresentElementKind.Text => string.IsNullOrWhiteSpace(element.Text) ? "Text box" : TrimLabel(element.Text),
-                PresentElementKind.Image => "Image · " + TrimLabel(element.AlternativeText),
-                PresentElementKind.Media => "Media · " + TrimLabel(element.AlternativeText),
-                PresentElementKind.Shape => "Shape · " + (string.IsNullOrWhiteSpace(element.ShapeType) ? "rect" : element.ShapeType),
-                PresentElementKind.Group => "Group",
-                PresentElementKind.GenUi => "Interactive 9to1 UI",
-                _ => element.Kind.ToString()
-            };
+            var label = ObjectLabel(element);
             var row = new Container { Name = $"Present.Object.Row.{element.Id:N}", Layout = HavenLayout.Wrap };
             row.SetValue(HavenProperties.Gap, HavenLength.Px(4));
             var button = NewButton($"Present.Object.{element.Id:N}", label);
-            button.Accessibility.AccessibleName = $"{element.Kind} object: {label}";
+            button.Accessibility.AccessibleName = $"Select {label}";
             button.SetState(HavenElementState.Selected, selected.Contains(element.Id));
             button.Invoked += (_, _) => ObjectSelectionToggled?.Invoke(capturedId);
             row.Add(button);
@@ -316,12 +307,12 @@ internal sealed partial class PresentHavenScene
         RefreshVariantsPanel(document);
         _notesSlideNumber = slideIndex + 1;
         UpdateNotesHeading();
-        UpdateSelectionStatus(selectedElements.Length, selectedElements.Length == 1 ? selectedElements[0].Kind.ToString() : null);
+        UpdateSelectionStatus(selectedElements.Length, selectedElements.Length == 1 ? ObjectKindLabel(selectedElements[0]) : null);
         SetDesignPlaybackDocument(document, slide, selectedElements);
         var selectedDescription = selectedElements.Length == 0
             ? "No object selected"
             : selectedElements.Length == 1
-                ? $"1 selected · {selectedElements[0].Kind} · x {selectedElements[0].X:0.###}, y {selectedElements[0].Y:0.###}, {selectedElements[0].Width:0.###} × {selectedElements[0].Height:0.###} · {selectedElements[0].RotationDegrees:0.#}°"
+                ? $"1 selected · {ObjectKindLabel(selectedElements[0])} · x {selectedElements[0].X:0.###}, y {selectedElements[0].Y:0.###}, {selectedElements[0].Width:0.###} × {selectedElements[0].Height:0.###} · {selectedElements[0].RotationDegrees:0.#}°"
                 : $"{selectedElements.Length} objects selected";
         InspectorText.Content =
             $"{document.SlideSize.WidthInches:0.##} × {document.SlideSize.HeightInches:0.##} in · {document.Theme.Name} · {selectedDescription} · transition {slide.Transition.Kind} · {slide.Animations.Count} animation cue(s)";
@@ -364,7 +355,7 @@ internal sealed partial class PresentHavenScene
             if (selectedElements.Count == 1)
             {
                 var element = selectedElements[0];
-                PreciseTitleText.Content = $"{element.Kind} · {TrimLabel(element.Text.Length > 0 ? element.Text : element.AlternativeText)}";
+                PreciseTitleText.Content = ObjectLabel(element);
                 PreciseXInput.Text = (element.X * widthIn).ToString("0.###");
                 PreciseYInput.Text = (element.Y * heightIn).ToString("0.###");
                 PreciseWidthInput.Text = (element.Width * widthIn).ToString("0.###");
@@ -432,6 +423,31 @@ internal sealed partial class PresentHavenScene
     }
 
     private static string DisplayTitle(string? value) => string.IsNullOrWhiteSpace(value) ? "Untitled slide" : value.Trim();
+
+    private static string ObjectKindLabel(PresentElement element) => element.Kind switch
+    {
+        PresentElementKind.Text => "Text box",
+        PresentElementKind.Image => "Image",
+        PresentElementKind.Shape when element.VectorShape is not null => "Custom shape",
+        PresentElementKind.Shape => "Shape",
+        PresentElementKind.GenUi => "Interactive content",
+        PresentElementKind.Media => "Media",
+        PresentElementKind.Group => "Group",
+        PresentElementKind.Table => "Table",
+        PresentElementKind.Chart => "Chart",
+        PresentElementKind.SharedObject when element.Properties.ContainsKey("9to1.ink.crop")
+            || element.AlternativeText == "Drawing stroke" => "Drawing",
+        PresentElementKind.Connector => "Connector",
+        _ => "Object"
+    };
+
+    private static string ObjectLabel(PresentElement element)
+    {
+        var kind = ObjectKindLabel(element);
+        var description = string.IsNullOrWhiteSpace(element.Text) ? element.AlternativeText : element.Text;
+        return string.IsNullOrWhiteSpace(description) || string.Equals(kind, description, StringComparison.OrdinalIgnoreCase)
+            ? kind : $"{kind} · {TrimLabel(description)}";
+    }
 
     private static string TrimLabel(string? value)
     {

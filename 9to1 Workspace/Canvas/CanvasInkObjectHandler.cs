@@ -66,14 +66,7 @@ public sealed class CanvasInkObjectHandler : IHomeProductivityObjectHandler, IHo
         engine.DrawStroke(stroke.Samples.Select(sample => new RnotePointerSample(sample.X, sample.Y, sample.Pressure, sample.TiltX, sample.TiltY)).ToArray(), style);
         // Match save/reopen donor numeric precision rather than displaying a transient higher-precision path.
         using var durable = RnoteCanvasEngine.Open(engine.Save());
-        var vector = durable.Render();
-        if (!double.IsFinite(vector.Width) || !double.IsFinite(vector.Height) || vector.Width <= 0 || vector.Height <= 0)
-            throw new InvalidDataException("The ink renderer returned invalid native bounds.");
-        // Keep the native crop aspect. A square intermediate raster would add a second letterbox
-        // when the same object is placed at precise slide geometry.
-        var scale = Math.Min(2, 512 / Math.Max(vector.Width, vector.Height));
-        var pixels = CanvasSvgRasterizer.Render(vector.Svg, Math.Max(1, (int)Math.Ceiling(vector.Width * scale)),
-            Math.Max(1, (int)Math.Ceiling(vector.Height * scale)));
+        var pixels = durable.Paint(1024, inkOnly: true).Raster;
         var id = "ink-" + source.ObjectId.ToString("N");
         var unsupported = RetainedUnsupportedProperties(source, stroke);
         return new($"<Cui><Object Type=\"spe.raster\" id=\"{id}\" /></Cui>", unsupported)
@@ -118,7 +111,7 @@ public sealed class CanvasInkObjectHandler : IHomeProductivityObjectHandler, IHo
     {
         var brush = stroke.ResolvedBrushProperties;
         if (brush.EngineId != "rnote" || !brush.EngineParameters.TryGetValue("brushStyle", out var style) || style.ValueKind != JsonValueKind.String ||
-            brush.EngineParameters.Keys.Any(key => key != "brushStyle"))
+            brush.EngineParameters.Keys.Any(key => key is not ("brushStyle" or "textureSeed")))
             throw new NotSupportedException("Shared ink retains these brush properties but this native renderer cannot reproduce them.");
         var kind = style.GetString() switch
         {
@@ -128,6 +121,12 @@ public sealed class CanvasInkObjectHandler : IHomeProductivityObjectHandler, IHo
             _ => throw new NotSupportedException("The requested donor brush is unavailable in this renderer.")
         };
         var resolved = new CanvasRnoteInkStyle(kind, brush.Color, brush.BaseWidth, brush.Opacity);
+        if (brush.EngineParameters.TryGetValue("textureSeed", out var grain))
+        {
+            if (grain.ValueKind != JsonValueKind.Number || !grain.TryGetUInt32(out var seed) || kind == CanvasRnoteInkKind.Marker)
+                throw new InvalidDataException("The drawing contains invalid pencil settings.");
+            resolved = resolved with { TextureSeed = seed };
+        }
         if (stroke.ToolDefinitionId != resolved.ToolId || resolved.IsShape && stroke.Samples.Count != 2)
             throw new InvalidDataException("The saved geometry does not match the drawing tool.");
         return resolved;

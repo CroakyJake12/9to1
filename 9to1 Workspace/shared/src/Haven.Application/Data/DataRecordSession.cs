@@ -27,6 +27,7 @@ public sealed class DataRecordSession : IAsyncDisposable
     }
     public DataArtifactReference Reference => _current is { } current ? new(_store, current.Id, current.Version, current.RevisionId)
         : throw new InvalidOperationException("Open a Data artifact first.");
+    public bool IsPinned { get; private set; }
     public bool CanUndo => _undo.Count != 0;
     public bool CanRedo => _redo.Count != 0;
 
@@ -34,7 +35,21 @@ public sealed class DataRecordSession : IAsyncDisposable
         IAuthenticatedResourceActorSource actors, CancellationToken ownerLifetime = default)
     { _repository = repository; _authority = authority; _actors = actors; _ownerLifetime = ownerLifetime; }
 
-    public async Task OpenAsync(DataArtifactReference reference, CancellationToken token = default)
+    public Task OpenAsync(DataArtifactReference reference, CancellationToken token = default) =>
+        OpenCoreAsync(reference, null, null, token);
+
+    public Task OpenPinnedAsync(DataPinnedRevision pin, CancellationToken token = default) =>
+        OpenCoreAsync(pin.Source, pin, null, token);
+
+    public Task RefreshAsync(DataArtifactReference before, DataArtifactReference latest, CancellationToken token)
+    {
+        if (before.StoreID != latest.StoreID || before.WorkbookID != latest.WorkbookID)
+            throw new InvalidOperationException("Choose the original Data workbook.");
+        return OpenCoreAsync(latest, null, before, token);
+    }
+
+    private async Task OpenCoreAsync(DataArtifactReference reference, DataPinnedRevision? pin,
+        DataArtifactReference? expected, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _ownerLifetime);
         token = linked.Token;
@@ -42,17 +57,26 @@ public sealed class DataRecordSession : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (expected is not null && Reference != expected) throw new InvalidOperationException("DataRevisionConflict");
             var actor = await _actors.GetCurrentAsync(token).ConfigureAwait(false) ?? throw new UnauthorizedAccessException("Data profile unavailable.");
             var admission = await _authority.CaptureAsync(reference.StoreID, reference.WorkbookID, reference.Version,
                 reference.RevisionID, "data.workbooks.read", actor, token).ConfigureAwait(false)
                 ?? throw new UnauthorizedAccessException("This Data artifact is not authorized for the current profile.");
             var context = new DataWorkbookCommitContext(reference.StoreID, reference.WorkbookID, reference.Version, reference.RevisionID, DataWorkbookCommitPhase.Admission);
             if (!await admission.CheckAsync(context, token).ConfigureAwait(false)) throw new UnauthorizedAccessException("Data read admission changed.");
-            var loaded = await _repository.LoadAsync(reference.WorkbookID, token).ConfigureAwait(false) ?? throw new FileNotFoundException("Data artifact no longer exists.");
-            if (loaded.Version != reference.Version || loaded.RevisionId != reference.RevisionID) throw new InvalidOperationException("DataRevisionConflict");
+            if (IsPinned) throw new InvalidOperationException("Open a new session to change the pinned revision.");
+            var loaded = pin is null
+                ? await _repository.LoadAsync(reference.WorkbookID, token).ConfigureAwait(false)
+                    ?? throw new FileNotFoundException("Data artifact no longer exists.")
+                : _repository is IDataPinnedWorkbookReader versions
+                    ? await versions.LoadPinnedAsync(pin, admission, token).ConfigureAwait(false)
+                    : throw new NotSupportedException("This Data source cannot open retained revisions.");
+            if (loaded.Id != reference.WorkbookID || loaded.Version != reference.Version || loaded.RevisionId != reference.RevisionID)
+                throw new InvalidOperationException("DataRevisionConflict");
             if (!await admission.CheckAsync(context with { Phase = DataWorkbookCommitPhase.Publication }, token).ConfigureAwait(false) ||
                 await _actors.GetCurrentAsync(token).ConfigureAwait(false) != actor) throw new UnauthorizedAccessException("Data read authority retired.");
-            _current = Clone(loaded); _actor = actor; _store = reference.StoreID; _undo.Clear(); _redo.Clear(); NotifyChanged();
+            if (expected == reference) return; // No change. Keep the Data history and selection intact.
+            _current = Clone(loaded); IsPinned = pin is not null; _actor = actor; _store = reference.StoreID; _undo.Clear(); _redo.Clear(); NotifyChanged();
         }
         finally { _gate.Release(); }
     }
@@ -82,13 +106,19 @@ public sealed class DataRecordSession : IAsyncDisposable
         DataRecordViews.Project(Snapshot, viewID, offset, limit);
 
     public Task UpdateRecordAsync(Guid tableID, Guid recordID, IReadOnlyDictionary<Guid, DataScalarRecordValue> values,
-        CancellationToken token = default)
+        CancellationToken token = default) => UpdateRecordAsync(Reference, tableID, recordID, values, token);
+
+    public Task UpdateRecordAsync(DataArtifactReference expected, Guid tableID, Guid recordID,
+        IReadOnlyDictionary<Guid, DataScalarRecordValue> values, CancellationToken token)
     {
         var captured = values.ToDictionary(pair => pair.Key, pair => DataRecordEdits.Capture(pair.Value));
-        return MutateAsync("data.records.update", copy => DataRecordEdits.UpdateRecord(copy, tableID, recordID, captured), token);
+        return MutateAsync("data.records.update", copy => DataRecordEdits.UpdateRecord(copy, tableID, recordID, captured), token, expected);
     }
     public Task CreateRecordAsync(Guid tableID, IReadOnlyDictionary<Guid, DataScalarRecordValue> values,
-        CancellationToken token = default)
+        CancellationToken token = default) => CreateRecordAsync(Reference, tableID, values, token);
+
+    public Task CreateRecordAsync(DataArtifactReference expected, Guid tableID,
+        IReadOnlyDictionary<Guid, DataScalarRecordValue> values, CancellationToken token)
     {
         var captured = values.ToDictionary(pair => pair.Key, pair => DataRecordEdits.Capture(pair.Value)); var record = Guid.NewGuid();
         return MutateAsync("data.records.create", copy =>
@@ -96,7 +126,7 @@ public sealed class DataRecordSession : IAsyncDisposable
             var result = DataRecordCreation.Prepare(copy, tableID, record, copy.Version, copy.RevisionId, captured);
             if (result.Workbook is null) throw new InvalidDataException("Record creation refused: " + string.Join(",", result.Issues.Select(i => i.Code)));
             copy.Sheets = result.Workbook.Sheets; copy.Tables = result.Workbook.Tables;
-        }, token);
+        }, token, expected);
     }
     public Task SetViewsAsync(IReadOnlyList<DataRecordViewDefinition> views, CancellationToken token = default)
     {
@@ -126,7 +156,8 @@ public sealed class DataRecordSession : IAsyncDisposable
         return UpdateRecordAsync(view.TableID, recordID, values, token);
     }
 
-    private async Task MutateAsync(string action, Action<DataWorkbook> mutate, CancellationToken token)
+    private async Task MutateAsync(string action, Action<DataWorkbook> mutate, CancellationToken token,
+        DataArtifactReference? expected = null)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _ownerLifetime);
         token = linked.Token;
@@ -134,6 +165,8 @@ public sealed class DataRecordSession : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (IsPinned) throw new UnauthorizedAccessException("Pinned revisions are read-only.");
+            if (expected is not null && Reference != expected) throw new InvalidOperationException("DataRevisionConflict");
             var before = Snapshot; var copy = Clone(before); mutate(copy);
             _ = new DataFormulaEngine().Recalculate(copy); copy.Normalize();
             await CommitAsync(copy, action, token).ConfigureAwait(false);
@@ -144,6 +177,7 @@ public sealed class DataRecordSession : IAsyncDisposable
     }
     private async Task CommitAsync(DataWorkbook copy, string action, CancellationToken token)
     {
+        if (IsPinned) throw new UnauthorizedAccessException("Pinned revisions are read-only.");
         var actor = _actor ?? throw new InvalidOperationException("Open Data first.");
         if (await _actors.GetCurrentAsync(token).ConfigureAwait(false) != actor) throw new UnauthorizedAccessException("The Data profile changed.");
         var current = _current ?? throw new InvalidOperationException("Open Data first.");

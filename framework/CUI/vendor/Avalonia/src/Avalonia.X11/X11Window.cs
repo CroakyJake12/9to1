@@ -324,8 +324,7 @@ namespace Avalonia.X11
             var decorations = MotifDecorations.Menu | MotifDecorations.Title | MotifDecorations.Border |
                               MotifDecorations.Maximize | MotifDecorations.Minimize | MotifDecorations.ResizeH;
 
-            if (_popup 
-                || _windowDecorations == WindowDecorations.None) 
+            if (_popup || _windowDecorations == WindowDecorations.None)
                 decorations = 0;
 
             var isDisabled = !IsEnabled;
@@ -729,15 +728,17 @@ namespace Avalonia.X11
 
         private Thickness? GetFrameExtents()
         {
-            if (_windowDecorations != WindowDecorations.Full)
+            if (_windowDecorations == WindowDecorations.None || _popup)
                 return new Thickness(0);
 
             XGetWindowProperty(_x11.Display, _handle, _x11.Atoms._NET_FRAME_EXTENTS, IntPtr.Zero,
                 new IntPtr(4), false, (IntPtr)Atom.AnyPropertyType, out var _,
                 out var _, out var nitems, out var _, out var prop);
 
-            if (nitems.ToInt64() != 4)
+            if (prop == IntPtr.Zero || nitems.ToInt64() != 4)
             {
+                if (prop != IntPtr.Zero)
+                    XFree(prop);
                 // Window hasn't been mapped by the WM yet, so can't get the extents.
                 return null;
             }
@@ -985,12 +986,7 @@ namespace Avalonia.X11
                         
                         if (moveResizeSide.HasValue)
                         {
-                            var pos = GetCursorPos(_x11);
-                            XUngrabPointer(_x11.Display, IntPtr.Zero);
-                            SendNetWMMessage(_x11.Atoms._NET_WM_MOVERESIZE,
-                                (IntPtr)pos.x, (IntPtr)pos.y,
-                                (IntPtr)moveResizeSide.Value,
-                                (IntPtr)1, (IntPtr)1);
+                            RequestWindowDrag(moveResizeSide.Value);
                             return;
                         }
                     }
@@ -1223,8 +1219,13 @@ namespace Avalonia.X11
         
         public void SetWindowDecorations(WindowDecorations enabled)
         {
+            var hadGrips = NeedsClientResizeGrips;
             _requestedWindowDecorations = enabled;
             UpdateEffectiveSystemDecorations();
+            // A hosted caption may replace the native title after Show().
+            // Let the existing TopLevelHost install or retire its resize layer.
+            if (hadGrips != NeedsClientResizeGrips)
+                ExtendClientAreaToDecorationsChanged?.Invoke(IsClientAreaExtendedToDecorations);
         }
 
         private void UpdateEffectiveSystemDecorations()
@@ -1232,9 +1233,7 @@ namespace Avalonia.X11
             // When extending client area or forcing drawn decorations, always hide WM decorations (we draw our own)
             var effective = UseManagedDecorations
                 ? WindowDecorations.None
-                : (_requestedWindowDecorations == WindowDecorations.Full
-                    ? WindowDecorations.Full
-                    : WindowDecorations.None);
+                : _requestedWindowDecorations;
 
             if (_windowDecorations == effective)
                 return;
@@ -1445,14 +1444,25 @@ namespace Avalonia.X11
 
         }
 
+        private void RequestWindowDrag(NetWmMoveResize side, bool requireMouseButton = true)
+        {
+            // A press can be queued behind layout or a clipboard round trip.
+            // A native drag started after release never sees that release and
+            // leaves the window following the pointer. Read the root coordinates
+            // and current button state in the same X request before ungrabbing.
+            if (!XQueryPointer(_x11.Display, _handle, out _, out _, out var x, out var y,
+                    out _, out _, out var state) ||
+                (requireMouseButton && (state & (int)XModifierMask.Button1Mask) == 0))
+                return;
+
+            XUngrabPointer(_x11.Display, IntPtr.Zero);
+            SendNetWMMessage(_x11.Atoms._NET_WM_MOVERESIZE, (IntPtr)x, (IntPtr)y,
+                (IntPtr)side, (IntPtr)1, (IntPtr)1);
+        }
+
         private void BeginMoveResize(NetWmMoveResize side, PointerPressedEventArgs e)
         {
-            var pos = GetCursorPos(_x11);
-            XUngrabPointer(_x11.Display, new IntPtr(0));
-            SendNetWMMessage (_x11.Atoms._NET_WM_MOVERESIZE, (IntPtr) pos.x, (IntPtr) pos.y,
-                (IntPtr) side,
-                (IntPtr) 1, (IntPtr)1); // left button
-                
+            RequestWindowDrag(side, e.Pointer.Type == PointerType.Mouse);
             e.Pointer.Capture(null);
         }
 
@@ -1601,7 +1611,12 @@ namespace Avalonia.X11
         }
 
         private bool _extendingClientAreaToDecorations;
-        private bool UseManagedDecorations => _extendingClientAreaToDecorations || _platform.Options.ForceDrawnDecorationsInternal;
+        // Some window managers draw a full title even for a Motif border-only
+        // request. Use the framework's existing edge grips for custom captions.
+        private bool NeedsClientResizeGrips => !_popup && !_overrideRedirect &&
+            _requestedWindowDecorations == WindowDecorations.BorderOnly;
+        private bool UseManagedDecorations => NeedsClientResizeGrips ||
+            _extendingClientAreaToDecorations || _platform.Options.ForceDrawnDecorationsInternal;
 
         public void SetExtendClientAreaToDecorationsHint(bool extendIntoClientAreaHint)
         {
@@ -1701,6 +1716,7 @@ namespace Avalonia.X11
         public bool NeedsManagedDecorations => UseManagedDecorations;
 
         public PlatformRequestedDrawnDecoration RequestedDrawnDecorations =>
+            NeedsClientResizeGrips ? PlatformRequestedDrawnDecoration.ResizeGrips :
             UseManagedDecorations
                 ? PlatformRequestedDrawnDecoration.Border
                   | PlatformRequestedDrawnDecoration.ResizeGrips

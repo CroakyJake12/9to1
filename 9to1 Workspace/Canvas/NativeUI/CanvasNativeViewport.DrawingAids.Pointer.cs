@@ -17,11 +17,12 @@ public partial class CanvasNativeViewport
         var fit = Math.Min(Bounds.Width / bitmap.PixelSize.Width, Bounds.Height / bitmap.PixelSize.Height);
         var w = fit * bitmap.PixelSize.Width;
         var h = fit * bitmap.PixelSize.Height;
-        var sx = w / frame.Width * _zoom;
-        var sy = h / frame.Height * _zoom;
-        var left = (Bounds.Width - w) * .5 * _zoom + _pan.X;
-        var top = (Bounds.Height - h) * .5 * _zoom + _pan.Y;
-        clip = new Rect(left, top, w * _zoom, h * _zoom);
+        var camera = Camera();
+        var sx = w / frame.Width * camera.M11;
+        var sy = h / frame.Height * camera.M22;
+        var left = (Bounds.Width - w) * .5 * camera.M11 + camera.M31;
+        var top = (Bounds.Height - h) * .5 * camera.M22 + camera.M32;
+        clip = new Rect(left, top, w * camera.M11, h * camera.M22);
         matrix = new Matrix(sx, 0, 0, sy, left - frame.X * sx, top - frame.Y * sy);
         return matrix.HasInverse;
     }

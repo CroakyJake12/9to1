@@ -132,8 +132,13 @@ public sealed class NotesBlock
 /// <summary>
 /// A rich text run within a block.
 /// </summary>
-public sealed class NotesTextRun
+public sealed class NotesTextRun : IDocumentTextRun
 {
+    public const string AutomaticInk = "#FFEEEEEE";
+    public const string NoFill = "#00000000";
+
+    public NotesTextRun Copy() => (NotesTextRun)MemberwiseClone();
+
     /// <summary>
     /// Gets or sets the run id.
     /// </summary>
@@ -175,11 +180,11 @@ public sealed class NotesTextRun
     /// <summary>
     /// Gets or sets the foreground colour.
     /// </summary>
-    public string Foreground { get; set; } = "#FFEEEEEE";
+    public string Foreground { get; set; } = AutomaticInk;
     /// <summary>
     /// Gets or sets the background colour.
     /// </summary>
-    public string Background { get; set; } = "#00000000";
+    public string Background { get; set; } = NoFill;
     /// <summary>
     /// Gets or sets the link URL.
     /// </summary>
@@ -195,6 +200,8 @@ public sealed class NotesTextRun
 /// </summary>
 public sealed class NotesParagraphFormat
 {
+    public NotesParagraphFormat Copy() => (NotesParagraphFormat)MemberwiseClone();
+
     /// <summary>
     /// Gets or sets the text alignment.
     /// </summary>
@@ -301,6 +308,12 @@ public sealed class NotesListItem : IStructuredNotesListItem<Guid>
 /// </summary>
 public sealed class NotesTableData
 {
+    /// <summary>Earlier Write files omit the cells underneath a merge. New transferred
+    /// grids retain every slot so splitting can recover the original cell contents.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasCoveredSlots { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentTableFormat? Format { get; set; }
     /// <summary>
     /// Gets or sets the table rows.
     /// </summary>
@@ -359,6 +372,8 @@ public sealed class NotesTableRow : IStructuredNotesTableRow<NotesTableCell>
 /// </summary>
 public sealed class NotesTableCell : IStructuredNotesTableCell<Guid>
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentCellFormat? Format { get; set; }
     /// <summary>
     /// Gets or sets the cell id.
     /// </summary>

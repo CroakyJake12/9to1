@@ -303,7 +303,7 @@ internal static class BlockGripCui
             for (var blockIndex = 0; blockIndex < blocks.Count; blockIndex++)
                 if (blocks[blockIndex].Id == blockId) { index = blockIndex; break; }
             var eligible = index >= 0 &&
-                blocks[index].Kind is "paragraph" or "heading" or "table" or "image" or "divider" or "graph" or
+                blocks[index].Kind is "paragraph" or "heading" or "table" or "image" or "drawing" or "divider" or "graph" or
                     "checklist" or "bulleted" or "numbered" or "database" or "tabber";
             var target = eligible && viewModel.SelectedPageId == _pageId &&
                 ReferenceEquals(_session, viewModel.Session) && viewModel.Session is ContractSessionAdapter adapter
@@ -312,6 +312,11 @@ internal static class BlockGripCui
             var canManage = viewModel.IsEditMode && target is not null;
             _target = target;
             _values["CanManage"] = canManage;
+            _values["CanCopyBlock"] = canManage && viewModel.CanCopyBlock(blockId);
+            _values["CanCutBlock"] = canManage && blocks.Count > 1 && viewModel.CanCopyBlock(blockId);
+            _values["CopyLabel"] = eligible && blocks[index].Kind == "table" ? "Copy table" : "Copy block";
+            _values["CanPasteBlock"] = canManage && viewModel.CanPasteBlocks;
+            _values["CanImportText"] = canManage && viewModel.CanPasteBlocks && BoardsEngine.Supported;
             var canTurnInto = canManage && IsBlankTextTarget();
             _values["CanTurnInto"] = canTurnInto;
             _values["CanMoveUp"] = canManage && target!.ViewIndex > 0;
@@ -397,6 +402,22 @@ internal static class BlockGripCui
             }
             if (!_isExpanded || _viewModel.SelectedPageId != _pageId ||
                 !ReferenceEquals(_session, _viewModel.Session) || !_viewModel.IsEditMode) return;
+            if (command is "CopyBlock" or "CutBlock" or "PasteBelow" or "PasteTable" or "PasteMarkdown")
+            {
+                var issued = _target;
+                Close();
+                if (issued is not null && _session is ContractSessionAdapter adapter &&
+                    ReferenceEquals(issued, adapter.CaptureBlockAction(_pageId, _blockId)))
+                    await _viewModel.TransferBlockAsync(_blockId, copy: command is "CopyBlock" or "CutBlock",
+                        cut: command == "CutBlock", format: command switch
+                    {
+                        "PasteTable" => BoardsEngine.PasteFormat.Table,
+                        "PasteMarkdown" => BoardsEngine.PasteFormat.Markdown,
+                        _ => BoardsEngine.PasteFormat.Original
+                    });
+                else _viewModel.ShowEditIssue("The block changed. Open its menu again.");
+                return;
+            }
             // Submenu toggles open one group at a time, matching the mockup's single open panel.
             if (command == "ToggleMoveMenu" || command == "ToggleDesignMenu")
             {

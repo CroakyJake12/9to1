@@ -6,6 +6,7 @@ namespace CakeOS.Apps.Boards.App;
 // It owns no second document, loader, persistence service, or selection identity.
 public sealed partial class BoardsViewModel
 {
+    private static readonly string[] ImageAlignmentLabels = ["Default", "Left", "Centre", "Right"];
     private static readonly string[] ContextHorizontalOptions = ["inherit", "left", "center", "right"];
     private static readonly string[] ContextVerticalOptions = ["inherit", "top", "middle", "bottom"];
     private static readonly string[] ContextBorderOptions = ["inherit", "none", "solid", "dashed", "dotted"];
@@ -23,7 +24,9 @@ public sealed partial class BoardsViewModel
         var block = FindBlock(SelectedBlockId);
         var cellKey = TryGetContextCell(block, out var row, out var column) ? $"{row},{column}" : null;
         var cellStyle = cellKey is not null && block!.CellStyles.TryGetValue(cellKey, out var style) ? style : null;
+        Set("CanChoosePicture", CanChoosePicture && CanEdit && IsEditMode);
         Set("ContextHorizontalOptions", ContextHorizontalOptions);
+        Set("ImageAlignmentLabels", ImageAlignmentLabels);
         Set("ContextVerticalOptions", ContextVerticalOptions);
         Set("ContextBorderOptions", ContextBorderOptions);
         Set("ContextDividerOptions", ContextDividerOptions);
@@ -32,6 +35,7 @@ public sealed partial class BoardsViewModel
         Set("ContextCellVerticalIndex", IndexOf(ContextVerticalOptions, cellStyle?.AlignV));
         Set("ContextCellSurfaceIndex", Math.Max(0, Array.FindIndex(ContextSurfaces, surface => surface.Hex == cellStyle?.Background)));
         Set("ContextHasCell", cellKey is not null);
+        Set("ContextCanCopyTable", block is { Kind: "table" } && CanCopyBlock(block.Id));
         var cellSpan = cellKey is not null && block!.CellSpans.TryGetValue(cellKey, out var projectedSpan)
             ? projectedSpan : null;
         Set("ContextCanMoveRowUp", cellKey is not null && !block!.HasMergedCells && row > 0);
@@ -121,7 +125,7 @@ public sealed partial class BoardsViewModel
         var blocks = CurrentPage().Blocks;
         var index = blocks.FindIndex(block => block.Id == SelectedBlockId);
         var eligible = index >= 0 && !SelectedBlockId.Contains(':') &&
-            blocks[index].Kind is "paragraph" or "heading" or "table" or "image" or "divider" or "graph" or
+            blocks[index].Kind is "paragraph" or "heading" or "table" or "image" or "drawing" or "divider" or "graph" or
                 "checklist" or "bulleted" or "numbered" or "database" or "tabber";
         var available = _isEditMode && eligible && _session is ContractSessionAdapter && !_blockActionBusy && BlockActionEditingAllowed();
         Set("CanManageSelectedBlock", available);
@@ -161,7 +165,7 @@ public sealed partial class BoardsViewModel
             var result = await adapter.ApplyBlockActionAsync(request.Target, request.Action,
                 () => !_textRangeDetached && SelectedPageId == request.Target.PageId && SelectedBlockId == request.Target.BlockId &&
                     Interlocked.Read(ref _textRangeEpoch) == epoch, cancellationToken);
-            if (!result.Applied) { Set("StatusText", "Block action refused: " + result.Code); return true; }
+            if (!result.Applied) { ShowEditIssue(result.Message ?? "Choose an editable block and try again."); return true; }
             _selectedBlockId = result.SelectedBlockId ?? string.Empty;
             InvalidateTextRange();
             if (FindBlock(_selectedBlockId)?.Kind is "paragraph" or "heading" or "checklist" or "bulleted" or "numbered")
@@ -169,6 +173,7 @@ public sealed partial class BoardsViewModel
             RefreshAfterEdit();
             return true;
         }
+        catch (BoardEngineException error) { ShowEditIssue(error.Message); return true; }
         finally { _blockActionBusy = false; RefreshCuiBlockActions(); }
     }
 
@@ -221,7 +226,7 @@ public sealed partial class BoardsViewModel
                     Interlocked.Read(ref _textRangeEpoch) == epoch, cancellationToken);
             if (!result.Applied)
             {
-                if (result.Code is not "NoChange") Set("StatusText", "Block move refused: " + result.Code);
+                if (result.Code is not "NoChange") ShowEditIssue(result.Message ?? "Choose another position for this block.");
                 return false;
             }
             _selectedBlockId = result.SelectedBlockId ?? request.Target.BlockId;
@@ -229,6 +234,7 @@ public sealed partial class BoardsViewModel
             RefreshAfterEdit();
             return true;
         }
+        catch (BoardEngineException error) { ShowEditIssue(error.Message); return false; }
         finally { _blockActionBusy = false; RefreshCuiBlockActions(); }
     }
 
@@ -324,7 +330,11 @@ public sealed partial class BoardsViewModel
                     image.LinkUri = link.Length <= 2048 ? link : link[..2048]; CommitViewEdit(); RefreshCuiContext(); return true;
                 case "ContextImageKeepAspectRatio" when value is bool keepAspect:
                     image.KeepAspectRatio = keepAspect;
-                    if (keepAspect) image.Height = 0;
+                    if (keepAspect)
+                    {
+                        image.Height = 0;
+                        if (image.FitMode == "fill") image.FitMode = "contain";
+                    }
                     CommitViewEdit(); RefreshCuiContext(); return true;
             }
         }
@@ -400,6 +410,8 @@ public sealed partial class BoardsViewModel
         if (block is null) return true;
         switch (command)
         {
+            case "ContextCopyTable" when block.Kind == "table" && CanCopyBlock(block.Id):
+                await TransferBlockAsync(block.Id, copy: true); return true;
             case "ContextAddRow" when block.Kind == "table": TableAddRow(block.Id); break;
             case "ContextDeleteRow" when block.Kind == "table": TableDelRow(block.Id); break;
             case "ContextMoveRowUp" when TryGetContextCell(block, out var moveUpRow, out var moveUpColumn):
@@ -445,7 +457,9 @@ public sealed partial class BoardsViewModel
             case "ContextImageNarrower" when block.Kind == "image" && block.Image is not null: ResizeImage(-40); break;
             case "ContextImageWider" when block.Kind == "image" && block.Image is not null: ResizeImage(40); break;
             case "ContextImageNatural" when block.Kind == "image" && block.Image is not null:
-                block.Image.Width = 0; block.Image.Height = 0; block.Image.FitMode = "natural"; CommitViewEdit(); break;
+                ShowEditIssue("");
+                block.Image.Width = 0; block.Image.Height = 0; block.Image.KeepAspectRatio = true;
+                block.Image.FitMode = "natural"; CommitViewEdit(); break;
             case "ContextImageShorter" when block.Kind == "image" && block.Image is not null: ResizeImageHeight(-40); break;
             case "ContextImageTaller" when block.Kind == "image" && block.Image is not null: ResizeImageHeight(40); break;
             case "ContextImageRotateLeft" when block.Kind == "image" && block.Image is not null: RotateImage(-90); break;
@@ -477,16 +491,29 @@ public sealed partial class BoardsViewModel
         RefreshCuiContext(); return true;
         void ResizeImage(double delta)
         {
-            var current = block.Image!.Width > 0 ? block.Image.Width : 320;
-            block.Image.Width = Math.Clamp(current + delta, 40, 1600);
-            if (block.Image.FitMode == "natural") block.Image.FitMode = "contain";
+            var image = block.Image!;
+            if (image.DisplaySize is not { } size) { ShowEditIssue("Wait for the image to load."); return; }
+            var next = Math.Clamp(size.Width + delta, Math.Min(40, size.Width), 720);
+            if (Math.Abs(next - size.Width) < .001 ||
+                image.KeepAspectRatio && delta > 0 && size.Height >= 720)
+            { ShowEditIssue("The image has reached its display limit."); return; }
+            ShowEditIssue("");
+            image.Width = next;
+            if (image.FitMode == "natural") image.FitMode = "contain";
             CommitViewEdit();
         }
         void ResizeImageHeight(double delta)
         {
             var image = block.Image!;
+            if (image.DisplaySize is not { } size) { ShowEditIssue("Wait for the image to load."); return; }
+            var next = Math.Clamp(size.Height + delta, Math.Min(40, size.Height), 720);
+            if (Math.Abs(next - size.Height) < .001)
+            { ShowEditIssue("The image has reached its display limit."); return; }
+            ShowEditIssue("");
+            image.Width = size.Width;
             image.KeepAspectRatio = false;
-            image.Height = Math.Clamp((image.Height > 0 ? image.Height : 240) + delta, 40, 1600);
+            image.FitMode = "fill";
+            image.Height = next;
             CommitViewEdit();
         }
         void RotateImage(double delta)
