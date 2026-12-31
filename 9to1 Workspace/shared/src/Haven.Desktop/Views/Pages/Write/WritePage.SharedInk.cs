@@ -265,6 +265,7 @@ public sealed partial class WritePage
                         _route.SelectSharedInk(id);
                         if (press.Pointer.Type == PointerType.Mouse) input.SelectOnThisPress();
                     }), RoutingStrategies.Tunnel);
+                    input.PointerWheelChanged += Scene.ForwardArtworkWheel;
                     input.Changed += (_, _) => OwnOriginalSceneCallback(() =>
                     {
                         // The native source exists before this publication. Qualify its exact
@@ -570,6 +571,7 @@ public sealed partial class WritePage
 
     private void RetireInkEntry(WriteInkEntry entry)
     {
+        entry.Input.PointerWheelChanged -= Scene.ForwardArtworkWheel;
         _sharedInkControls.Unregister(entry.Host, entry.Input);
         entry.Host.Parent?.Remove(entry.Host);
         // Keep the actual returned source and original error. Close retires pointer ingress first,

@@ -692,6 +692,22 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         base.OnPointerWheelChanged(e);
         TrackCommandTip(null);
         if (IsNativeControlSource(e.Source)) return;
+        ScrollAtPointer(e);
+    }
+
+    /// <summary>Opt in only for hosted artwork with no scroll model of its own.
+    /// Native fields, popups, captures and other hosts keep their wheel input.</summary>
+    internal void ForwardArtworkWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Handled || e.Pointer.Captured is not null || sender is not Control host ||
+            !host.IsEffectivelyVisible || !IsNativeControlSource(host) ||
+            !ReferenceEquals(host, e.Source) && !(e.Source is Visual child && host.IsVisualAncestorOf(child))) return;
+        TrackCommandTip(null);
+        ScrollAtPointer(e);
+    }
+
+    private void ScrollAtPointer(PointerWheelEventArgs e)
+    {
         var p = e.GetPosition(this);
         if (_input?.Scroll(new HavenPoint(p.X, p.Y), -e.Delta.X * 48d, -e.Delta.Y * 48d) == true)
         {
@@ -907,6 +923,8 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         Key.Right => HavenKey.Right,
         Key.Up => HavenKey.Up,
         Key.Down => HavenKey.Down,
+        Key.PageUp => HavenKey.PageUp,
+        Key.PageDown => HavenKey.PageDown,
         Key.Home => HavenKey.Home,
         Key.End => HavenKey.End,
         Key.Back => HavenKey.Backspace,

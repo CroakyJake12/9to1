@@ -296,6 +296,16 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private bool KeyDownCore(HavenKey key, HavenInputModifiers modifiers)
     {
         if (_editor is null) return false;
+        if (key is HavenKey.PageUp or HavenKey.PageDown && modifiers == default &&
+            _objectDragMode == WriteObjectDragMode.None && !_pointerSelecting)
+        {
+            // Keep the caret and selection while reading the next screenful.
+            for (var parent = Parent; parent is not null; parent = parent.Parent)
+                if (parent is Haven.UI.Components.Container viewport &&
+                    viewport.GetValue(HavenProperties.Overflow) == HavenOverflow.Scroll && viewport.MaxScrollY > 0)
+                    return viewport.ScrollBy(0, viewport.ViewportSize.Height * (key == HavenKey.PageUp ? -.9 : .9));
+            return false;
+        }
         if (key == HavenKey.Escape && _objectDragMode != WriteObjectDragMode.None)
         {
             EndObjectGesture();
@@ -423,7 +433,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         return true;
     });
 
-    public bool KeyUp(HavenKey key) => key is HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down or HavenKey.Home or HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Enter or HavenKey.Tab or HavenKey.A or HavenKey.Z or HavenKey.Y;
+    public bool KeyUp(HavenKey key) => key is HavenKey.PageUp or HavenKey.PageDown or HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down or HavenKey.Home or HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Enter or HavenKey.Tab or HavenKey.A or HavenKey.Z or HavenKey.Y;
 
     private static HavenInputModifiers ToInputModifiers(HavenKeyInput input) => new(
         Shift: input.Shift,
