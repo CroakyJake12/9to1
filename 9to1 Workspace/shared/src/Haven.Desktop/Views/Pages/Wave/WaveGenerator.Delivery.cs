@@ -103,10 +103,13 @@ internal sealed partial class WaveGenerator
         using var folder = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Music);
         using var fallback = Directory.Exists(folder?.TryGetLocalPath()) ? null :
             await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        var track = project.Tracks[0];
+        var mixTitle = track.Clips.Any(clip => clip.Generated?.Kind == "speech")
+            ? "Wave mix" : SelectedLocalOutput.SuggestedStem(track.Name);
         using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Export Wave mix", SuggestedStartLocation = fallback ?? folder, DefaultExtension = extension,
-            SuggestedFileName = $"Wave-{project.ProjectId.ToString("N")[..8]}-v{project.Revision}.{extension}",
+            SuggestedFileName = $"{mixTitle} v{project.Revision}.{extension}",
             FileTypeChoices = [new FilePickerFileType(extension.ToUpperInvariant() + " audio") { Patterns = ["*." + extension] }]
         });
         if (file is null) return;

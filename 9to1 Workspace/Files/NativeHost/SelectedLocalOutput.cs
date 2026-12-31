@@ -12,6 +12,26 @@ public sealed class SelectedLocalOutput : IDisposable
 
     public string Pending { get; }
 
+    /// <summary>A short leaf suggestion only. The user still picks the destination.</summary>
+    public static string SuggestedStem(string title)
+    {
+        var stem = new System.Text.StringBuilder();
+        foreach (var c in title.Trim())
+        {
+            if (stem.Length == 60) break;
+            if (char.IsControl(c) || c is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*')
+                stem.Append('_');
+            else stem.Append(c);
+        }
+        if (stem.Length > 0 && char.IsHighSurrogate(stem[^1])) stem.Length--;
+        var name = stem.ToString().Trim(' ', '.');
+        if (name.Length == 0) return "Untitled";
+        var first = name.Split('.')[0].ToUpperInvariant();
+        return first is "CON" or "PRN" or "AUX" or "NUL" ||
+            first.Length == 4 && (first[..3] is "COM" or "LPT") && char.IsAsciiDigit(first[3])
+            ? "_" + name : name;
+    }
+
     public SelectedLocalOutput(string path, string? extension = null, bool replaceConfirmed = false)
     {
         if (!Path.IsPathFullyQualified(path) || string.IsNullOrWhiteSpace(Path.GetFileName(path)))

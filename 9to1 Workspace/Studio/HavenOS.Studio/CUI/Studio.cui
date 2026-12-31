@@ -56,7 +56,7 @@
           <Button Content="Recovery" action="Recovery" Selected="{Binding AtRecovery}" HorizontalContentAlignment="Left" Padding="14 8" />
         </Container>
       </Container>
-      <Container Type="Grid" Column="1" RowSizes="Auto Auto 1fr" Padding="16">
+      <Container Type="Grid" Column="1" RowSizes="Auto Auto Auto 1fr" Padding="16">
         <Container Type="Wrap" CellGap="10" Margin="0 0 0 12">
           <Button action="Sidebar" Content="AI Studio ›" AccessibleName="Expand AI Studio navigation" IsVisible="{Binding ShowMenu}" />
           <Text Text="{Binding Page}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
@@ -78,7 +78,17 @@
             <Text id="studio-notice" Text="{Binding Notice}" TextWrapping="Wrap" Role="status" />
           </Container>
         </Container>
-        <Container Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="18" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+        <Container Row="2" Type="Vertical Stack" CellGap="10" Padding="14" CornerRadius="14" Margin="0 0 0 12"
+                   IsVisible="{Binding ReviewingPackage}" Background="{Resource CuiPanelBrush}">
+          <Container Type="Vertical Stack" MaxHeight="170" VerticalScrolling="True" HorizontalScrolling="False">
+            <Text Text="{Binding PackageReview}" TextWrapping="Wrap" />
+          </Container>
+          <Container Type="Wrap" CellGap="8">
+            <Button Content="{Binding ApproveLabel}" action="ConfirmPackage" AccentRole="Primary" />
+            <Button id="studio-package-cancel" Content="Cancel" action="CancelReview" />
+          </Container>
+        </Container>
+        <Container Row="3" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="18" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="18">
           <Text Text="{Binding Title}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" id="studio-text-025" />
           <Text Text="{Binding Subtitle}" TextWrapping="Wrap" Margin="0 8 0 20" id="studio-text-026" />
           <If Condition="{Binding ShowSearch}">
@@ -123,7 +133,7 @@
                 <Button content="New Harness" action="CreateHarness" horizontal-alignment="Left" margin="0,0,0,12" id="studio-button-createharness-044" />
               </If>
               <If Condition="{Binding RowsEmpty}">
-                <Text text="No projects match. Create one from a versioned template." text-wrapping="Wrap" id="studio-text-045" />
+                <Text text="{Binding EmptyProjects}" text-wrapping="Wrap" id="studio-text-045" />
               </If>
               <Repeat Source="{Binding Rows}" As="row" Key="{Binding row.Id}">
                 <Container Type="Grid" ColumnSizes="1fr Auto" padding="14" margin="0,0,0,8" background="{Resource CuiShellBrush}" id="studio-container-046">
@@ -236,15 +246,6 @@
                 <Button Content="Review export" action="ReviewExport" IsVisible="{Binding SavedProject}" />
                 <Button Content="Move to recovery" action="RecoverProject" IsVisible="{Binding SavedProject}" />
               </Container>
-              <If Condition="{Binding ReviewingPackage}">
-                <Container Type="Vertical Stack" CellGap="10">
-                  <Text Text="{Binding PackageReview}" TextWrapping="Wrap" />
-                  <Container Type="Wrap" CellGap="8">
-                    <Button Content="{Binding ApproveLabel}" action="ConfirmPackage" />
-                    <Button id="studio-package-cancel" Content="Cancel" action="CancelReview" />
-                  </Container>
-                </Container>
-              </If>
               <If Condition="{Binding SavedHarness}">
                 <Container Type="Wrap" CellGap="8">
                   <Button Content="New evaluation" action="Evaluation" />

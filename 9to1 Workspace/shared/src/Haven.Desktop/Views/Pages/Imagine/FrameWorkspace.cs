@@ -429,7 +429,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         {
             SuggestedStartLocation = fallback ?? pictures,
             Title = layered ? "Export a raster layer copy" : "Export Frame image",
-            SuggestedFileName = $"Frame-{project.Id.ToString("N")[..8]}.{extension}",
+            SuggestedFileName = $"{SelectedLocalOutput.SuggestedStem(project.Name)} copy.{extension}",
             DefaultExtension = extension,
             FileTypeChoices = [new FilePickerFileType(layered ? "OpenRaster" : "PNG image") { Patterns = ["*." + extension] }]
         });

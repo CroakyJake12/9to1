@@ -96,8 +96,16 @@ public sealed partial class StudioSurface : UserControl, IStudioFileDialogs, IAs
 
     public async Task<bool> ExportAsync(string suggestedName, byte[] bytes, CancellationToken cancellationToken)
     {
-        using var file = await Storage.SaveFilePickerAsync(new FilePickerSaveOptions
-        { Title = "Export AI Studio project", SuggestedFileName = suggestedName, DefaultExtension = "json",
+        var picker = Storage;
+        using var documents = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Documents);
+        using var home = Directory.Exists(documents?.TryGetLocalPath()) ? null :
+            await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        var stem = HavenOS.Files.NativeHost.SelectedLocalOutput.SuggestedStem(
+            suggestedName.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? suggestedName[..^5] : suggestedName);
+        using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+          Title = "Export AI Studio project", SuggestedFileName = stem + ".json", DefaultExtension = "json",
+          SuggestedStartLocation = home ?? documents,
           ShowOverwritePrompt = true,
           FileTypeChoices = [new("AI Studio project") { Patterns = ["*.json"] }] });
         if (file is null) return false;

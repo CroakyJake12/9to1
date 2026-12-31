@@ -461,11 +461,13 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
             using var movies = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Videos);
             using var fallback = Directory.Exists(movies?.TryGetLocalPath()) ? null :
                 await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            var videoTitle = project.Generated is { Kind: "title" } named
+                ? SelectedLocalOutput.SuggestedStem(SequenceName(named)) : "Motion sequence";
             using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 SuggestedStartLocation = fallback ?? movies,
                 Title = "Render Motion sequence", DefaultExtension = extension,
-                SuggestedFileName = $"Motion-{project.ProjectId.ToString("N")[..8]}-v{project.Revision + 1}.{extension}",
+                SuggestedFileName = $"{videoTitle} v{project.Revision + 1}.{extension}",
                 FileTypeChoices = [new FilePickerFileType(extension.ToUpperInvariant() + " video") { Patterns = ["*." + extension] }]
             });
             if (file is null) { Status("Render cancelled. No video was saved."); return; }

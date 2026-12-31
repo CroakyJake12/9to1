@@ -83,13 +83,19 @@ public sealed partial class StudioCuiBindings
 
     private string PolicyDetails()
     {
+        static string Describe(JsonNode? value) => value switch
+        {
+            null => "Unspecified",
+            JsonArray { Count: 0 } or JsonObject { Count: 0 } => "None",
+            _ => value.ToString()
+        };
         if (ReadDraft() is not { } draft) return "Open Logic to repair the definition.";
         if (_project?.ProjectType == StudioProjectType.Tool)
-            return $"Version · {draft["version"]}\nDependencies · {draft["dependencies"]}\nRequested permissions · {draft["declaredPermissions"]}";
+            return $"Version · {draft["version"]}\nDependencies · {Describe(draft["dependencies"])}\nRequested permissions · {Describe(draft["declaredPermissions"])}";
         return $"Model policy · {draft["modelPolicy"]}\nRun profile · {draft["runProfileId"]?.ToString() ?? "Default"}\n"
             + $"Max steps · {draft["maxSteps"]}   Max collaborators · {draft["maxSubagents"]}\n"
-            + $"Knowledge · {draft["contextReferences"]}\nSkills · {draft["skillIds"]}\nPlugins · {draft["pluginIds"]}\n"
-            + $"Tools · {draft["toolIds"]}\nMCP connections · {draft["mcpCapabilityIds"]}\n"
+            + $"Knowledge · {Describe(draft["contextReferences"])}\nSkills · {Describe(draft["skillIds"])}\nPlugins · {Describe(draft["pluginIds"])}\n"
+            + $"Tools · {Describe(draft["toolIds"])}\nMCP connections · {Describe(draft["mcpCapabilityIds"])}\n"
             + $"External effects require approval in this draft · {draft["requireApprovalForExternalEffects"]}\n"
             + "Your shared permissions still apply.";
     }

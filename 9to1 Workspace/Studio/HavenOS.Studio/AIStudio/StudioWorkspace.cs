@@ -98,6 +98,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             "Subtitle" => EditorSummary(),
             "Search" => _search, "Name" => _name, "Definition" => _definition, "Description" => _description,
             "Instructions" => _instructions, "Input" => _input, "Rows" => _rows, "RowsEmpty" => _rows.Count == 0,
+            "EmptyProjects" => string.IsNullOrWhiteSpace(_search) ? "No saved projects yet." : "No projects match this search.",
             "Busy" => _busy, "CanEdit" => !_busy && !_closed && _review == "",
             "CanDismiss" => !_confirmDiscard && _run is null,
             "NoticeTitle" => _noticeTitle, "Notice" => _notice, "HasNotice" => _notice.Length != 0,
@@ -233,8 +234,8 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                     break;
                 case "SaveSuite": await CreateSuiteAsync(cancellationToken); break;
                 case "CancelReview": _notice = _review = _caseName = _caseInput = _expected = ""; break;
-                case "ReviewInstall": _review = "Install"; break;
-                case "ReviewExport": _review = "Export"; break;
+                case "ReviewInstall": _notice = ""; _review = "Install"; break;
+                case "ReviewExport": _notice = ""; _review = "Export"; break;
                 case "ConfirmPackage": await ConfirmPackageAsync(cancellationToken); break;
                 case "ClearSearch": _search = ""; await LoadPageAsync(cancellationToken); break;
                 case "InspectRun" when parameter is StudioCuiRow { Identity: StudioRun run } && _observed.Contains(run):
