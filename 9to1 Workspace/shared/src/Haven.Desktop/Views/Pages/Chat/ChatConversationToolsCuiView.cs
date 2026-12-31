@@ -24,7 +24,7 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
     private readonly ChatConversationHeaderBindings _bindings;
     private readonly ChatComposerCuiView _composer;
     private readonly CuiSceneHost _host;
-    private readonly Panel _panelSlot = new();
+    private readonly CuiMaterialPanel _panelSlot = new();
     private readonly Dictionary<string, Button> _bubbles = [];
     private readonly List<IDisposable> _graphResourceSubscriptions = [];
     private readonly object _gate = new();
@@ -53,19 +53,13 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
         foreach (var key in new[] { "pinned", "options", "advanced" })
         {
             var ownKey = key;
-            registry.BindAuthoredControl("chat-tools-" + key, _ =>
-            {
-                var button = new Button();
-                _bubbles.Add(ownKey, button);
-                return button;
-            });
+            registry.ObserveAuthoredControl<Button>("chat-tools-" + key, button => _bubbles.Add(ownKey, button));
         }
-        registry.BindAuthoredControl("chat-tools-close", _ => _closeButton = new Button());
-        registry.BindAuthoredControl("chat-action-graph-image", _ =>
+        registry.ObserveAuthoredControl<Button>("chat-tools-close", button => _closeButton = button);
+        registry.ObserveAuthoredControl<Image>("chat-action-graph-image", image =>
         {
-            _graphImage = new Image();
-            _graphImage.SizeChanged += OnGraphSizeChanged;
-            return _graphImage;
+            _graphImage = image;
+            image.SizeChanged += OnGraphSizeChanged;
         });
         _host = new CuiSceneHost(registry);
         Content = _host;
