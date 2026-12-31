@@ -81,7 +81,7 @@ public sealed partial class BrowseNativeWorkspace
             "WindowCanMinimize" => available && _windowControls!.CanMinimize,
             "WindowCanMaximize" => available && _windowControls!.CanMaximize,
             "WindowCanClose" => available,
-            "WindowMaximizeLabel" => _windowControls?.IsMaximized == true ? "Restore window" : "Maximize window",
+            "WindowMaximizeLabel" => _windowControls?.IsMaximized == true ? "Restore Window" : "Maximise Window",
             "WindowMaximizeIcon" => ChromeIcon(_windowControls?.IsMaximized == true ? "restore" : "maximize"),
             "WindowMenuOpen" => available && _windowMenuOpen,
             "TabSearchOpen" => _tabSearchOpen,

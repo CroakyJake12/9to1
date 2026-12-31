@@ -747,6 +747,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" => interactive,
             "9to1.Browse.DevTools" => _mayInspect?.Invoke(tab) ?? interactive,
             "9to1.Browse.Stop" => interactive && tab.IsLoading,
+            "9to1.Browse.CloseBesideSelected" => HasClosableBeside(tab.Id, 0),
             "9to1.Browse.Bookmark" => tab.CanSaveLocation,
             "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" => tab.Address.IsWeb,
             "9to1.Browse.FirefoxSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
@@ -838,6 +839,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == OpenSavedBoardLocationCommand &&
             (parameter is not SavedBoardLocationAction savedLocation || !CanOpenSavedBoardLocationAction(savedLocation)))
             return ValueTask.CompletedTask;
+        if (_windowMenuOpen) DismissTransientMenus();
         if (command == "9to1.Browse.ToolbarItem") return RunToolbarItem(parameter, token);
         if (command == "9to1.Browse.ToggleToolbarOverflow")
         {
@@ -1336,6 +1338,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ResetHistoryQuery": _reviewHistoryTab = null; _historyQuery = string.Empty; break;
                 case "9to1.Browse.ResetBookmarkQuery": _bookmarkQuery = string.Empty; break;
                 case "9to1.Browse.ResetSiteEngine": await Operation(() => _chrome.ResetSiteEngineAsync(token)); break;
+                case "9to1.Browse.CloseBesideSelected":
+                    await Operation(() => _chrome.CloseOtherTabsAsync(tabId, 0, token));
+                    break;
                 case "9to1.Browse.Bookmark": await Operation(() => _chrome.ToggleBookmarkAsync(token)); break;
                 case "9to1.Browse.ClearHistory": _reviewHistoryTab = tabId; break;
                 case "9to1.Browse.CancelClearHistory": _reviewHistoryTab = null; break;

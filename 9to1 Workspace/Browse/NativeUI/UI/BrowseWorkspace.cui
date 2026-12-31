@@ -28,6 +28,7 @@
     <Action name="RejectPendingDownload" command="9to1.Browse.RejectPendingDownload" parameter="{Binding pending.Target}" />
     <Action name="ShowDownloadInFiles" command="9to1.Browse.ShowDownloadInFiles" parameter="{Binding download.Target}" />
     <Action name="RegisterDownloadDestination" command="9to1.Browse.RegisterDownloadDestination" parameter="{Binding folder.Target}" />
+    <Action name="TabContextCopy" command="9to1.Browse.TabContextCopy" parameter="{Binding tab.Target}" />
     <Action name="TabContextRename" command="9to1.Browse.TabContextRename" parameter="{Binding tab.Target}" />
     <Action name="TabContextDuplicate" command="9to1.Browse.TabContextDuplicate" parameter="{Binding tab.Target}" />
     <Action name="TabContextReload" command="9to1.Browse.TabContextReload" parameter="{Binding tab.Target}" />
@@ -59,8 +60,8 @@
             <Repeat Source="{Binding TabStripGroups}" As="stripGroup" Key="{Binding stripGroup.Key}" Panel="Horizontal Stack">
               <Container id="BrowseTabPresentationGroup" Type="Horizontal Stack" CellGap="0" Margin="{Binding Browse.TabMargin}" Padding="{Binding stripGroup.Padding}" CornerRadius="11" Background="{Binding stripGroup.Background}" AccessibleDescription="{Binding stripGroup.Description}">
               <Repeat Source="{Binding stripGroup.Tabs}" As="tab" Key="{Binding tab.Key}" Panel="Horizontal Stack">
-              <Container id="BrowseTabRow" HoverTint="Default" Type="Grid" CompoundFocus="True" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="{Binding Browse.TabMaximumWidth}" CornerRadius="9" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
-                <Button id="BrowseTabButton" HoverTint="None" HorizontalContentAlignment="Stretch" action="SelectTab" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="34" Padding="11 0 6 0" FontSize="13" FontRole="{Binding tab.TitleRole}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="9">
+              <Container id="BrowseTabRow" HoverTint="Default" Type="Grid" CompoundFocus="True" ColumnSizes="1fr Auto" MinWidth="{Binding Browse.TabMinimumWidth}" MaxWidth="{Binding Browse.TabMaximumWidth}" CornerRadius="{Binding tab.Corners}" Background="{Binding tab.Background}" Class="cui-hover-surface" BringIntoView="{Binding tab.Selected}">
+                <Button id="BrowseTabButton" HoverTint="None" HorizontalContentAlignment="Stretch" action="SelectTab" AccessibleName="{Binding tab.Label}" AccessibleDescription="{Binding tab.Description}" Tooltip="{Binding tab.Description}" Interactive="{Binding Can.SelectTab}" Height="{Binding Browse.TabControlHeight}" MinHeight="34" Padding="11 0 6 0" FontSize="13" FontRole="{Binding tab.TitleRole}" Chromeless="True" Background="Transparent" Color="{Binding tab.Foreground}" BorderWidth="0" CornerRadius="{Binding tab.Corners}">
                   <Container Type="Grid" ColumnSizes="Auto 1fr" IsHitTestVisible="False" VerticalAlignment="Center">
                     <If Condition="{Binding tab.HasIcon}">
                       <Image id="BrowseTabIconSlot" Source="{Binding tab.IconSource}" Width="17" Height="17" Margin="0 0 8 0" VerticalAlignment="Center" />
@@ -69,28 +70,32 @@
                   </Container>
                 </Button>
                   <Container Type="Context Menu" AccessibleName="Tab actions">
-                    <Button Type="Menu Item" Content="New tab" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" />
-                    <Button Type="Menu Item" Content="{Binding tab.ContextPinLabel}" action="TabContextPin" Interactive="{Binding tab.CanContextPin}" />
-                    <Button Type="Menu Item" Content="Reload" action="TabContextReload" Interactive="{Binding tab.CanContextReload}" />
-                    <Button Type="Menu Item" Content="Rename tab…" action="TabContextRename" Interactive="{Binding tab.CanContextRename}" />
-                    <Button Type="Menu Item" Content="Duplicate tab" action="TabContextDuplicate" Interactive="{Binding tab.CanContextDuplicate}" />
-                    <Button Type="Menu Item" Content="Move tab left" action="TabContextMoveLeft" IsVisible="{Binding tab.CanContextMoveLeft}" Interactive="{Binding tab.CanContextMoveLeft}" />
-                    <Button Type="Menu Item" Content="Move tab right" action="TabContextMoveRight" IsVisible="{Binding tab.CanContextMoveRight}" Interactive="{Binding tab.CanContextMoveRight}" />
-                    <Button Type="Menu Item" Content="Open in split view" action="TabContextSplit" IsVisible="{Binding tab.CanContextSplit}" Interactive="{Binding tab.CanContextSplit}" />
-                    <Button Type="Menu Item" Content="Separate split tabs" action="TabContextUnsplit" IsVisible="{Binding tab.CanContextUnsplit}" Interactive="{Binding tab.CanContextUnsplit}" />
-                    <Button Type="Menu Item" Content="Create group…" action="TabContextCreateGroup" IsVisible="{Binding tab.CanContextCreateGroup}" Interactive="{Binding tab.CanContextCreateGroup}" />
-                    <Button Type="Menu Item" Content="Move to group…" action="TabContextMoveGroup" IsVisible="{Binding tab.CanContextMoveGroup}" Interactive="{Binding tab.CanContextMoveGroup}" />
-                    <Button Type="Menu Item" Content="Remove from group" action="TabContextUngroup" IsVisible="{Binding tab.CanContextUngroup}" Interactive="{Binding tab.CanContextUngroup}" />
-                    <Button Type="Menu Item" Content="Rename group…" action="TabContextRenameGroup" IsVisible="{Binding tab.CanContextRenameGroup}" Interactive="{Binding tab.CanContextRenameGroup}" />
-                    <Button Type="Menu Item" Content="{Binding tab.ContextGroupLabel}" action="TabContextToggleGroup" IsVisible="{Binding tab.CanContextToggleGroup}" Interactive="{Binding tab.CanContextToggleGroup}" />
-                    <Button Type="Menu Item" Content="Dissolve group" action="TabContextDissolveGroup" IsVisible="{Binding tab.CanContextDissolveGroup}" Interactive="{Binding tab.CanContextDissolveGroup}" />
-                    <Button Type="Menu Item" Content="Reopen closed tab" action="9to1.Browse.ReopenClosedTab" Interactive="{Binding Can.ReopenClosedTab}" />
-                    <Button Type="Menu Item" Content="Close other tabs" action="TabContextCloseOthers" IsVisible="{Binding tab.CanContextCloseOthers}" Interactive="{Binding tab.CanContextCloseOthers}" />
-                    <Button Type="Menu Item" Content="Close tabs to the left" action="TabContextCloseLeft" IsVisible="{Binding tab.CanContextCloseLeft}" Interactive="{Binding tab.CanContextCloseLeft}" />
-                    <Button Type="Menu Item" Content="Close tabs to the right" action="TabContextCloseRight" IsVisible="{Binding tab.CanContextCloseRight}" Interactive="{Binding tab.CanContextCloseRight}" />
-                    <Button Type="Menu Item" Content="Close tab" action="CloseTabRow" Interactive="{Binding tab.ContextCanClose}" />
+                    <Button Type="Menu Item" Content="New Tab" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-add.svg" IconSize="16" IsVisible="{Binding Can.NewTab}" action="9to1.Browse.NewTab" Interactive="{Binding Can.NewTab}" />
+                    <Button Type="Menu Item" Content="{Binding tab.ContextPinLabel}" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-star.svg" IconSize="16" IsVisible="{Binding tab.CanContextPin}" action="TabContextPin" Interactive="{Binding tab.CanContextPin}" />
+                    <Button Type="Menu Item" Content="Reload" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" IconSize="16" IsVisible="{Binding tab.CanContextReload}" action="TabContextReload" Interactive="{Binding tab.CanContextReload}" />
+                    <Button Type="Menu Item" Content="Rename Tab…" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-edit.svg" IconSize="16" IsVisible="{Binding tab.CanContextRename}" action="TabContextRename" Interactive="{Binding tab.CanContextRename}" />
+                    <Button Type="Menu Item" Content="Duplicate Tab" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-page.svg" IconSize="16" IsVisible="{Binding tab.CanContextDuplicate}" action="TabContextDuplicate" Interactive="{Binding tab.CanContextDuplicate}" />
+                    <Button Type="Menu Item" Content="Copy Link" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-copy.svg" IconSize="16" IsVisible="{Binding tab.CanContextCopy}" action="TabContextCopy" Interactive="{Binding tab.CanContextCopy}" />
+                    <Button Type="Menu Item" Content="Move Tab" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" IconSize="16" IsVisible="{Binding tab.ContextMove}">
+                      <Button Type="Menu Item" Content="Move Left" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" IconSize="16" IsVisible="{Binding tab.CanContextMoveLeft}" action="TabContextMoveLeft" Interactive="{Binding tab.CanContextMoveLeft}" />
+                      <Button Type="Menu Item" Content="Move Right" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" IconSize="16" IsVisible="{Binding tab.CanContextMoveRight}" action="TabContextMoveRight" Interactive="{Binding tab.CanContextMoveRight}" />
+                    </Button>
+                    <Button Type="Menu Item" Content="Open in Split View" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-side.svg" IconSize="16" IsVisible="{Binding tab.CanContextSplit}" action="TabContextSplit" Interactive="{Binding tab.CanContextSplit}" />
+                    <Button Type="Menu Item" Content="Separate Split Tabs" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-restore.svg" IconSize="16" IsVisible="{Binding tab.CanContextUnsplit}" action="TabContextUnsplit" Interactive="{Binding tab.CanContextUnsplit}" />
+                    <Button Type="Menu Item" Content="Create Group…" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-layers.svg" IconSize="16" IsVisible="{Binding tab.CanContextCreateGroup}" action="TabContextCreateGroup" Interactive="{Binding tab.CanContextCreateGroup}" />
+                    <Button Type="Menu Item" Content="Move to Group…" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-flow.svg" IconSize="16" IsVisible="{Binding tab.CanContextMoveGroup}" action="TabContextMoveGroup" Interactive="{Binding tab.CanContextMoveGroup}" />
+                    <Button Type="Menu Item" Content="Remove from Group" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-page.svg" IconSize="16" IsVisible="{Binding tab.CanContextUngroup}" action="TabContextUngroup" Interactive="{Binding tab.CanContextUngroup}" />
+                    <Button Type="Menu Item" Content="Rename Group…" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-edit.svg" IconSize="16" IsVisible="{Binding tab.CanContextRenameGroup}" action="TabContextRenameGroup" Interactive="{Binding tab.CanContextRenameGroup}" />
+                    <Button Type="Menu Item" Content="{Binding tab.ContextGroupLabel}" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-layers.svg" IconSize="16" IsVisible="{Binding tab.CanContextToggleGroup}" action="TabContextToggleGroup" Interactive="{Binding tab.CanContextToggleGroup}" />
+                    <Button Type="Menu Item" Content="Dissolve Group" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" IconSize="16" IsVisible="{Binding tab.CanContextDissolveGroup}" action="TabContextDissolveGroup" Interactive="{Binding tab.CanContextDissolveGroup}" />
+                    <Button Type="Menu Item" Content="Close Other Tabs" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-layers.svg" IconSize="16" IsVisible="{Binding tab.CanContextCloseOthers}">
+                      <Button Type="Menu Item" Content="All Other Tabs" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" IconSize="16" IsVisible="{Binding tab.CanContextCloseOthers}" action="TabContextCloseOthers" Interactive="{Binding tab.CanContextCloseOthers}" />
+                      <Button Type="Menu Item" Content="Tabs to the Left" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" IconSize="16" IsVisible="{Binding tab.CanContextCloseLeft}" action="TabContextCloseLeft" Interactive="{Binding tab.CanContextCloseLeft}" />
+                      <Button Type="Menu Item" Content="Tabs to the Right" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" IconSize="16" IsVisible="{Binding tab.CanContextCloseRight}" action="TabContextCloseRight" Interactive="{Binding tab.CanContextCloseRight}" />
+                    </Button>
+                    <Button Type="Menu Item" Content="Close Tab" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" IconSize="16" IsVisible="{Binding tab.ContextCanClose}" action="CloseTabRow" Interactive="{Binding tab.ContextCanClose}" />
                   </Container>
-                <Button id="BrowseCloseTabRowButton" HoverTint="None" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="24" MinHeight="24" Width="24" MinWidth="24" Margin="0 0 5 0" VerticalAlignment="Center" Padding="0" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="6"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
+                <Button id="BrowseCloseTabRowButton" HoverTint="Default" action="CloseTabRow" Column="1" IsVisible="{Binding tab.CanClose}" Interactive="{Binding Can.CloseTabRow}" AccessibleName="{Binding tab.CloseLabel}" Tooltip="Close tab" Height="24" MinHeight="24" Width="24" MinWidth="24" Margin="0 0 5 0" VerticalAlignment="Center" Padding="0" Background="Transparent" Color="{Binding tab.CloseForeground}" BorderWidth="0" CornerRadius="6"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
                 <Container Type="Overlay" ColumnSpan="2" IsHitTestVisible="False">
                   <Container id="BrowseTabDropSwapBeforeIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapBefore}" HorizontalAlignment="Left" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
                   <Container id="BrowseTabDropSwapAfterIndicator" Type="Overlay" IsVisible="{Binding tab.DropSwapAfter}" HorizontalAlignment="Right" Width="4" Background="{Binding tab.DropEdgeBrush}" CornerRadius="2" />
@@ -556,9 +561,48 @@
       </Container>
     </Container>
     <Container id="BrowseWindowMenu" Type="Vertical Stack" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12 48 12 0" Width="220" Padding="8" CellGap="4" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="10" IsVisible="{Binding WindowMenuOpen}" AccessibleName="Window actions">
-      <Button id="BrowseWindowMenuMinimize" Interactive="{Binding WindowCanMinimize}" HorizontalContentAlignment="Left">Minimize window</Button>
-      <Button id="BrowseWindowMenuMaximize" Interactive="{Binding WindowCanMaximize}" Text="{Binding WindowMaximizeLabel}" HorizontalContentAlignment="Left" />
-      <Button id="BrowseWindowMenuClose" Interactive="{Binding WindowCanClose}" HorizontalContentAlignment="Left">Close window</Button>
+      <Button action="9to1.Browse.OpenAllSettings" IsVisible="{Binding Can.OpenAllSettings}" Interactive="{Binding Can.OpenAllSettings}" AccessibleName="Settings" HorizontalContentAlignment="Left" Background="Transparent" BorderWidth="0" Padding="10 7" CornerRadius="9">
+        <Container Type="Horizontal Stack" CellGap="10" IsHitTestVisible="False">
+          <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-settings.svg" Width="16" Height="16" VerticalAlignment="Center" />
+          <Text Text="Settings" FontSize="13" VerticalAlignment="Center" />
+        </Container>
+      </Button>
+      <Button action="9to1.Browse.ReopenClosedTab" IsVisible="{Binding Can.ReopenClosedTab}" Interactive="{Binding Can.ReopenClosedTab}" AccessibleName="Restore Tabs" HorizontalContentAlignment="Left" Background="Transparent" BorderWidth="0" Padding="10 7" CornerRadius="9">
+        <Container Type="Horizontal Stack" CellGap="10" IsHitTestVisible="False">
+          <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-reopen.svg" Width="16" Height="16" VerticalAlignment="Center" />
+          <Text Text="Restore Tabs" FontSize="13" VerticalAlignment="Center" />
+        </Container>
+      </Button>
+      <Button action="9to1.Browse.CloseBesideSelected" IsVisible="{Binding Can.CloseBesideSelected}" Interactive="{Binding Can.CloseBesideSelected}" AccessibleName="Close Other Tabs" HorizontalContentAlignment="Left" Background="Transparent" BorderWidth="0" Padding="10 7" CornerRadius="9">
+        <Container Type="Horizontal Stack" CellGap="10" IsHitTestVisible="False">
+          <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-layers.svg" Width="16" Height="16" VerticalAlignment="Center" />
+          <Text Text="Close Other Tabs" FontSize="13" VerticalAlignment="Center" />
+        </Container>
+      </Button>
+      <Button action="9to1.Browse.ToggleTabSearch" IsVisible="{Binding Can.ToggleTabSearch}" Interactive="{Binding Can.ToggleTabSearch}" AccessibleName="Search Tabs" HorizontalContentAlignment="Left" Background="Transparent" BorderWidth="0" Padding="10 7" CornerRadius="9">
+        <Container Type="Horizontal Stack" CellGap="10" IsHitTestVisible="False">
+          <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/search-mode.svg" Width="16" Height="16" VerticalAlignment="Center" />
+          <Text Text="Search Tabs" FontSize="13" VerticalAlignment="Center" />
+        </Container>
+      </Button>
+      <Button id="BrowseWindowMenuMinimize" IsVisible="{Binding WindowCanMinimize}" Interactive="{Binding WindowCanMinimize}" AccessibleName="Minimise Window" HorizontalContentAlignment="Left" Background="Transparent" BorderWidth="0" Padding="10 7" CornerRadius="9">
+        <Container Type="Horizontal Stack" CellGap="10" IsHitTestVisible="False">
+          <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-minimize.svg" Width="16" Height="16" VerticalAlignment="Center" />
+          <Text Text="Minimise Window" FontSize="13" VerticalAlignment="Center" />
+        </Container>
+      </Button>
+      <Button id="BrowseWindowMenuMaximize" IsVisible="{Binding WindowCanMaximize}" Interactive="{Binding WindowCanMaximize}" AccessibleName="{Binding WindowMaximizeLabel}" HorizontalContentAlignment="Left" Background="Transparent" BorderWidth="0" Padding="10 7" CornerRadius="9">
+        <Container Type="Horizontal Stack" CellGap="10" IsHitTestVisible="False">
+          <Image Source="{Binding WindowMaximizeIcon}" Width="16" Height="16" VerticalAlignment="Center" />
+          <Text Text="{Binding WindowMaximizeLabel}" FontSize="13" VerticalAlignment="Center" />
+        </Container>
+      </Button>
+      <Button id="BrowseWindowMenuClose" IsVisible="{Binding WindowCanClose}" Interactive="{Binding WindowCanClose}" AccessibleName="Close Window" HorizontalContentAlignment="Left" Background="Transparent" BorderWidth="0" Padding="10 7" CornerRadius="9">
+        <Container Type="Horizontal Stack" CellGap="10" IsHitTestVisible="False">
+          <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" VerticalAlignment="Center" />
+          <Text Text="Close Window" FontSize="13" VerticalAlignment="Center" />
+        </Container>
+      </Button>
     </Container>
     <Container id="BrowseToolbarOverflow" Type="Vertical Stack" IsVisible="{Binding Toolbar.MenuOpen}" AccessibleName="Toolbar overflow" Width="230" MaxHeight="{Binding Toolbar.MenuHeight}" VerticalScrolling="True" HorizontalScrolling="False" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 96 10 0" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="9" CornerRadius="16" CellGap="2">
       <Repeat id="BrowseOverflowItems" Source="{Binding Toolbar.Overflow}" As="overflow" Key="{Binding overflow.Key}" Panel="Vertical Stack">

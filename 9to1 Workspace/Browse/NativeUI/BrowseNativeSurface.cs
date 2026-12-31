@@ -348,6 +348,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     }
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
     {
+        _workspace.TabClipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         _workspace.PropertyChanged += OnChanged; RefreshOriginalViews();
         // The same CUI scene owns standalone Browse and embedded Haven. Scope the
         // keyboard adapter here, rather than only to the standalone window.
@@ -399,6 +400,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         ShowSavedBoardLocationAction(null);
         foreach (var original in _originalViews.Keys.OfType<IBrowseNativeSelectedEnginePresentation>())
             original.SetBrowsePagePresentation(false, false);
+        _workspace.TabClipboard = null;
         _workspace.SetHostChromeWidth(0);
         foreach (var source in _originalAppViews.Keys.OfType<IBrowseNativePageCommandSource>()) source.PageCommandSlot.SetHosted(false);
         if (_workspace.CaptureTabTransitionFocus == CaptureTabTransitionFocus)
