@@ -710,6 +710,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     }
 
     private ChatSpaceConversation? _shownConversation;
+    private (long Generation, Guid Chat, Guid? Branch)? _pendingTail;
     private IReadOnlyList<ChatSpaceModelChoice>? _shownModels;
     private (bool Diagnostic, bool Copy, bool Edit, bool Branch, bool Retry, bool Delete, bool Forget) _shownActions;
 
@@ -812,10 +813,33 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ActiveStage = hasActiveProgress ? message.Progress.ActiveStage : null
             };
         }
+        // The composer can change height while a mention or file picker
+        // closes. Capture tail intent before the row and viewport both grow.
+        var previous = _shownConversation;
+        var follow = displayed is not null && (previous is null || previous.Id != displayed.Id ||
+            previous.CurrentBranchId != displayed.CurrentBranchId || _transcriptView.IsFollowingLatest ||
+            snapshot.Composer.IsSending && messages.Count > previous.Messages.Count &&
+            messages.Skip(previous.Messages.Count).Any(row => row.Role == MessageRole.User));
         _transcriptView.SetMessages(projected);
         _shownConversation = displayed;
         _shownModels = snapshot.Models;
         _shownActions = actions;
+        if (follow && displayed is not null) FollowTeamTail(displayed);
+    }
+
+    private void FollowTeamTail(ChatSpaceConversation displayed)
+    {
+        var target = (Generation: _generation, Chat: displayed.Id, Branch: displayed.CurrentBranchId);
+        if (_pendingTail == target) return;
+        _pendingTail = target;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_pendingTail != target) return;
+            _pendingTail = null;
+            if (!IsCurrent(target.Generation) || _shownConversation is not { } current ||
+                current.Id != target.Chat || current.CurrentBranchId != target.Branch) return;
+            _transcriptView.ScrollToEnd();
+        }, DispatcherPriority.Loaded);
     }
 
     private ValueTask DispatchTranscriptActionAsync(ChatTranscriptActionRequest request)
