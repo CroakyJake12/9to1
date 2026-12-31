@@ -1,5 +1,12 @@
 # Provenance: CakeOS Canvas Rnote PoC
 
+## Maintained rendering changes · 31 December 2026
+
+The [maintained source](fork/README.md) covers brush and shape composition,
+repeatable texture and bitmap PDF page borders. The engine, managed wrapper
+and public header also support transparent selections via cake_canvas_render_ink.
+The full document entry point and ABI 3 structures are unchanged.
+
 ## Linux x64 desktop · 26 December 2026
 
 Prepare the native library from the repository root before making a desktop
@@ -9,7 +16,7 @@ and the native development libraries for Rnote, including libxml2, Cairo,
 Pango, librsvg and GLib. The finished app carries the bridge. End users
 do not run Cargo or install Rnote.
 
-    flock --close -w 300 "$HOME/.local/state/9to1-sdk.lock" python3 -B eng/development/guarded_lowmem_build.py --floor-mib 1100 --timeout 3600 --log /tmp/9to1-canvas-linux-build.log -- python3 -B eng/development/build_canvas_linux_x64.py
+    flock --close -w 300 "$HOME/.local/state/9to1-sdk.lock" python3 -B eng/development/guarded_lowmem_build.py --floor-mib 12288 --timeout 3600 --log /tmp/9to1-canvas-linux-build.log -- python3 -B eng/development/build_canvas_linux_x64.py
 
 The [desktop producer](../../../eng/development/build_canvas_linux_x64.py)
 reuses the reviewed Rust source patcher and ABI contract. It builds into

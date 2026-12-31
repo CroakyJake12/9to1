@@ -71,5 +71,88 @@
         }
       ]
     }
-  ]
+  ],
+  "maintained_sources": {
+    "rnote-compose": [
+      {
+        "path": "src/style/mod.rs",
+        "before": {
+          "bytes": 12850,
+          "sha256": "a98b0b8f123e90a045235cbd8936a7518cdc4a981c48b4a79fa4606b95547980"
+        },
+        "after": {
+          "bytes": 14199,
+          "sha256": "6a621bd854cc0e47fe9351ecdd3d0f329a52e26230310bd964cae72e0bc0ba6b"
+        }
+      },
+      {
+        "path": "src/style/textured/mod.rs",
+        "before": {
+          "bytes": 5987,
+          "sha256": "088ddc9142334916d44ef6e5838105dedf7fab71d679cfd121689d1f609ac9ad"
+        },
+        "after": {
+          "bytes": 7644,
+          "sha256": "151b4bcfd87e749340f5b03adf86f8ad6df605836c1071f2f5f911318e28a7dd"
+        }
+      }
+    ],
+    "rnote-engine": [
+      {
+        "path": "src/strokes/shapestroke.rs",
+        "before": {
+          "bytes": 3727,
+          "sha256": "d6717c8e76dffcc74dd9359fcfec930d618bfd508ec35ccbdfbf22a3779c2137"
+        },
+        "after": {
+          "bytes": 3659,
+          "sha256": "976cb2bd3014ff3a8af88f979eb89c330f02f56f99fd1a168d6e9f778608c821"
+        }
+      },
+      {
+        "path": "src/strokes/bitmapimage.rs",
+        "before": {
+          "bytes": 7894,
+          "sha256": "ad160245bb3694b88a1d29cadd99069368beef34051136be4c70f0fb317c24b2"
+        },
+        "after": {
+          "bytes": 10685,
+          "sha256": "f4f92825d31a2d548b53f8922553da296f8ba119eb913759b4f39fd23be87310"
+        }
+      },
+      {
+        "path": "src/strokes/brushstroke.rs",
+        "before": {
+          "bytes": 13052,
+          "sha256": "c5f185311c231e28704552e577114876ecb41d269b04868fbe31feee9e52183b"
+        },
+        "after": {
+          "bytes": 8055,
+          "sha256": "8146f5b9c774016166a3cc7a7565bb75cfd7dbf689f9836fdaaf177541d5a764"
+        }
+      },
+      {
+        "path": "src/pens/pensconfig/brushconfig.rs",
+        "before": {
+          "bytes": 3872,
+          "sha256": "b7afbf9e1e4fcac4a6c53419a5633c7e11fcb072e2aca1e981f3b75167deb05c"
+        },
+        "after": {
+          "bytes": 4149,
+          "sha256": "07f0a2ead0fb4a2503d76691d34e0f82c8aa5b8ec41185f9fd53454622b7bca5"
+        }
+      },
+      {
+        "path": "src/pens/pensconfig/shaperconfig.rs",
+        "before": {
+          "bytes": 3893,
+          "sha256": "c22e73bcbf362cad76dfc96a5f273bef5133ed79bcd88d3fb654e8ab2bcb1133"
+        },
+        "after": {
+          "bytes": 4663,
+          "sha256": "311856db692303d093066c657c5028ffb1c0b4e40e71d695866cf1b2d50b3a71"
+        }
+      }
+    ]
+  }
 }

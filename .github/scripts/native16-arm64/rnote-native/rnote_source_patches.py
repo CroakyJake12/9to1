@@ -49,12 +49,14 @@ def apply_vendor_patches(root, vendor):
     require(manifest.get("schema") == "9to1.rnote-reviewed-source-patches/v1" and
             manifest.get("upstream_revision") == REVISION and manifest.get("package") == "rnote-engine" and
             manifest.get("package_version") == "0.14.2", "Wrong derivative source manifest")
-    results = _apply_package(vendor, folder, "rnote-engine", manifest.get("patches"))
-    results["compose"] = _apply_package(vendor, folder, "rnote-compose", manifest.get("compose_patches"))
+    sources = manifest.get("maintained_sources", {})
+    require(set(sources) == {"rnote-engine", "rnote-compose"}, "Incomplete Canvas fork")
+    results = _apply_package(vendor, folder, "rnote-engine", manifest.get("patches"), sources["rnote-engine"])
+    results["compose"] = _apply_package(vendor, folder, "rnote-compose", manifest.get("compose_patches"), sources["rnote-compose"])
     return results
 
 
-def _apply_package(vendor, folder, package_name, steps):
+def _apply_package(vendor, folder, package_name, steps, sources):
     require(package_name in ("rnote-engine", "rnote-compose"), "Unknown Rnote crate")
     candidates = []
     for item in vendor.iterdir():
@@ -82,6 +84,18 @@ def _apply_package(vendor, folder, package_name, steps):
         require(before == after == names and len(re.findall(r'^--- ', text, re.M)) == len(names)
                 and len(re.findall(r'^\+\+\+ ', text, re.M)) == len(names), "Patch target set differs from reviewed manifest")
         targets.update(names)
+    require(isinstance(sources, list) and sources, "Missing maintained Canvas sources")
+    fork = folder.parent / "fork" / "crates" / package_name
+    require(fork.resolve() == fork.absolute(), "Maintained source path contains a symlink")
+    for row in sources:
+        name = str(relative(row["path"]))
+        path = fork / name
+        require(name.startswith("src/") and name.endswith(".rs") and name not in targets,
+                "Unexpected or duplicate maintained file: " + name)
+        require(path.resolve() == path.absolute() and identity(path) == row["after"], "Maintained source mismatch: " + name)
+        targets.add(name)
+    require({p.relative_to(fork).as_posix() for p in fork.rglob("*") if p.is_file()} ==
+            {row["path"] for row in sources}, "Undeclared maintained source file")
     for name in targets:
         path = engine / name
         require(not any((engine.joinpath(*Path(name).parts[:i])).is_symlink() for i in range(1, len(Path(name).parts) + 1)), "Vendor patch path contains a symlink")
@@ -104,6 +118,11 @@ def _apply_package(vendor, folder, package_name, steps):
             for row in step["files"]:
                 require(identity(scratch / row["path"]) == row["after"], "Derivative patch postimage mismatch: " + row["path"])
             receipts.append({"file": step["file"], "patch": identity(folder / step["file"]), "files": step["files"]})
+        for row in sources:
+            name = row["path"]
+            require(identity(scratch / name) == row["before"], "Maintained file base mismatch: " + name)
+            (scratch / name).write_bytes((fork / name).read_bytes())
+            require(identity(scratch / name) == row["after"], "Maintained source changed: " + name)
         # Commit only after ALL patch steps/preimages/postimages passed in isolation.
         # A crash during publication leaves invalid vendor checksums; Cargo refuses.
         for name in sorted(targets):
@@ -118,5 +137,5 @@ def _apply_package(vendor, folder, package_name, steps):
     checksum_path.write_text(json.dumps(checksum, sort_keys=True) + "\n")
     return {"schema": "9to1.rnote-vendored-derivative/v1", "status": "PATCHED_LOCKED_DONOR_SOURCE_NOT_RUNTIME_ACCEPTED",
             "upstream_revision": REVISION, "vendor_package": engine.name, "patch_manifest": identity(folder / "source-patches.json"),
-            "patches": receipts, "cargo_checksum_before": original_checksum, "cargo_checksum_after": identity(checksum_path),
+            "patches": receipts, "maintained_sources": sources, "cargo_checksum_before": original_checksum, "cargo_checksum_after": identity(checksum_path),
             "native_build_and_execution": "NOT RUN by patch application"}
