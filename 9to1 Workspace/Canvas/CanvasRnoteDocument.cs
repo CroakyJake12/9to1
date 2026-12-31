@@ -18,7 +18,24 @@ public sealed record CanvasImportCompatibilityReport(string SourceFormat, IReadO
 public sealed class CanvasRnoteDocument : IDisposable
 {
     private const string StateKey = "9to1.Canvas.RnoteState";
+    // Schema 1 readers use this historical value for compatibility only.
+    // The renderer actually used to create each payload is recorded separately.
     public const string DonorRevision = "1a728d6a85db3528f9c79dc0990700e91b22696f";
+    private sealed record RendererSource(string UpstreamRevision, string SourceManifestSha256);
+
+    private static readonly Lazy<RendererSource> Producer = new(() =>
+    {
+        using var source = typeof(CanvasRnoteDocument).Assembly.GetManifestResourceStream("9to1.Canvas.RendererSource")
+            ?? throw new InvalidDataException("The drawing engine source record is missing.");
+        using var bytes = new MemoryStream();
+        source.CopyTo(bytes);
+        var manifest = bytes.ToArray();
+        using var record = JsonDocument.Parse(manifest);
+        return new(record.RootElement.GetProperty("upstream_revision").GetString() ??
+            throw new InvalidDataException("The drawing engine revision is missing."),
+            Convert.ToHexString(SHA256.HashData(manifest)));
+    });
+
     private readonly object _gate = new();
     private RnoteCanvasEngine _engine;
     private readonly CanvasArtifactSession _session;
@@ -33,7 +50,10 @@ public sealed class CanvasRnoteDocument : IDisposable
         try
         {
             ValidateNativeStrokeBindings(artifact, engine);
-            artifact.DocumentSettings = SettingsWithEngineState(artifact.DocumentSettings, engine, report);
+            // Opening an older document must not rewrite its bytes, checksum
+            // or producer. A subsequent engine edit will create a new snapshot.
+            if (!artifact.DocumentSettings.Properties.ContainsKey(StateKey))
+                artifact.DocumentSettings = SettingsWithEngineState(artifact.DocumentSettings, engine, report);
             _session = new CanvasArtifactSession(artifact);
         }
         catch { engine.Dispose(); throw; }
@@ -610,7 +630,7 @@ public sealed class CanvasRnoteDocument : IDisposable
         var retained = nativeStrokeKeys ?? (settings.Properties.TryGetValue(StateKey, out var prior)
             ? prior.Deserialize<RnotePersistedState>()?.NativeStrokeKeys : null);
         var payload = new RnotePersistedState(1, DonorRevision, Convert.ToBase64String(bytes), Convert.ToHexString(SHA256.HashData(bytes)), report,
-            retained is null ? null : new Dictionary<Guid, ulong>(retained));
+            retained is null ? null : new Dictionary<Guid, ulong>(retained), Producer.Value);
         var properties = new Dictionary<string, JsonElement>(settings.Properties, StringComparer.Ordinal) { [StateKey] = JsonSerializer.SerializeToElement(payload) };
         return settings with { Properties = properties };
     }
@@ -665,5 +685,6 @@ public sealed class CanvasRnoteDocument : IDisposable
     }
 
     private sealed record RnotePersistedState(int SchemaVersion, string DonorRevision, string PayloadBase64, string Sha256,
-        CanvasImportCompatibilityReport CompatibilityReport, IReadOnlyDictionary<Guid, ulong>? NativeStrokeKeys = null);
+        CanvasImportCompatibilityReport CompatibilityReport, IReadOnlyDictionary<Guid, ulong>? NativeStrokeKeys = null,
+        RendererSource? Renderer = null);
 }
