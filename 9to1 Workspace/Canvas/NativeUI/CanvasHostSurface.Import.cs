@@ -149,6 +149,11 @@ public sealed partial class CanvasHostSurface
             if (decoded.Refusal is { } invalid) { await RefuseImportAsync(preparation, invalid.Message); return; }
             var document = decoded.Document ?? throw new InvalidOperationException("The drawing importer returned no native document.");
             var viewport = Original(() => preparation.Viewport = new CanvasNativeViewport(document, new ImportPreviewReadiness(this, preparation)));
+            if (format == "9to1c")
+            {
+                viewport.Blocks.Theme = _themePreference;
+                viewport.Blocks.Display(CanvasNativeCuiSurface.DisplayedBlocks(document.Snapshot.Pages[0]));
+            }
             if (!await _originalWork.ObserveOriginalAsync(Original(() => preparation.PreviewRefresh = viewport.RefreshAsync(token))))
                 throw new InvalidOperationException("The imported drawing could not produce a current native preview.");
             await DemandImportReviewAsync(preparation, token);

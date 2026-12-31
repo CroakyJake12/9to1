@@ -577,6 +577,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             return CanvasRnoteDocument.Open(CanvasArtifactCodec.Serialize(current.Artifact));
         }, originalReadiness, ink, eraser, _themePreference)
         {
+            WorkEngine = Get<HomeProductivityEngineService>().Engine,
             StageInkForSave = ink is not null && _embeddedTarget is null && !_embeddedChooser,
             RequestAsk = _embeddedTarget is null && !_embeddedChooser
                 ? () => EditorViewActive() && !_busy && _pendingRequest is null && RequestAsk?.Invoke() == true
@@ -646,19 +647,19 @@ public sealed partial class CanvasHostSurface : ContentControl
         if (editor.PendingStrokes == 0) { SetStatus("This canvas is saved in Files."); return; }
         // Freeze the displayed operations before the first yield. They must
         // still match this exact file, actor and revision at publication time.
-        var batch = editor.CaptureInkSave();
+        var batch = editor.CaptureDrawingSave();
         editor.SetReviewPending(true);
         await RequireOriginalOwnerAsync(original, opened.StoreId, token);
         if (!EditorViewActive() || !ReferenceEquals(editor, _view) || !WriteAvailable())
             throw new UnauthorizedAccessException("The active Canvas document changed.");
         var label = batch.Description;
         SetStatus(await RequestAsync(CanvasStrokeWriteIntent.ActionId, batch.Scopes, batch.Arguments,
-            $"Add {label} to “{opened.Artifact.DisplayName}”.", async (cap, cancel) =>
+            $"{label} “{opened.Artifact.DisplayName}”.", async (cap, cancel) =>
             {
                 if (!ReferenceEquals(_view, editor) || editor.PendingStrokes != batch.Count || _openedFile != file || _opened != opened)
                     throw new InvalidOperationException("The reviewed Canvas document changed.");
                 await RequireOriginalOwnerAsync(original, opened.StoreId, cancel);
-                var committed = await Original(() => owner.ExecuteBatchAsync(batch, cap, cancel));
+                var committed = await Original(() => owner.ExecuteDrawingAsync(batch, cap, cancel));
                 await RequireOriginalOwnerAsync(original, opened.StoreId, cancel);
                 var current = await Original(() => files.OpenAsync(file, opened.StoreId, cancel));
                 if (current.Artifact.ArtifactId != committed.Artifact.ArtifactId ||
@@ -732,7 +733,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             }
             _pendingAudit = null;
             SetStatus(pending.Outcome.State == HomePermissionRequestState.Succeeded
-                ? "The approved Canvas operation was committed and recorded in Home."
+                ? "Saved in Files."
                 : pending.Outcome.Message);
         }
         catch (Exception error)
@@ -783,7 +784,7 @@ public sealed partial class CanvasHostSurface : ContentControl
         }
         // Reads a terminal Home decision; never converts a denial into permission or claims a commit.
         SetStatus(_view is CanvasNativeCuiSurface { PendingStrokes: > 0 }
-            ? "Save not approved. Your strokes are still here."
+            ? "Your changes are still here. Save again when ready."
             : "The request ended. " + decision.Message);
         return true;
     }
@@ -904,7 +905,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             else if (_pendingRequest is not null || _pendingOwnership is not null || _pendingAudit is not null || _pendingBeginAudit is not null || _requestUncertain) throw new InvalidOperationException("Finish the captured Home request first.");
             else if (action == "canvas.host.save") await RequestInkSaveAsync(ct);
             else if (_view is CanvasNativeCuiSurface { PendingStrokes: > 0 } or CanvasNativeCuiSurface { IsDrawing: true })
-                SetStatus("Save your strokes or undo them before leaving the drawing.");
+                SetStatus("Save your changes or undo them before leaving the drawing.");
             else if (action == "canvas.host.cancelImport") await CancelImportAsync();
             else if (action == "canvas.host.createImportedCopy") await CreateImportedCopyAsync(ct);
             else if (_importPreparation is not null) throw new InvalidOperationException("Create the reviewed native copy or cancel its import first.");
@@ -961,7 +962,7 @@ public sealed partial class CanvasHostSurface : ContentControl
                 var intent = CanvasCreateIntent.Capture(blank.Snapshot, new(folderId, folder.Value!.CurrentRevisionId) { ExpectedStoreId = originalStoreId });
                 var create = _create!; var files = _files!;
                 SetStatus(await RequestAsync(CanvasCreateIntent.ActionId, intent.Scopes, intent.Arguments,
-                    "Create this new editable Canvas in the configured Files folder", async (cap, cancel) =>
+                    $"Create “{name}” in your Canvases folder.", async (cap, cancel) =>
                     {
                         await RequireOriginalOwnerAsync(workspace, originalStoreId, cancel);
                         var committed = await Original(() => create.ExecuteAsync(intent, cap, cancel));
@@ -969,6 +970,7 @@ public sealed partial class CanvasHostSurface : ContentControl
                         var opened = await Original(() => files.OpenAsync(committed.FileId, originalStoreId, cancel));
                         if (opened.Artifact.ArtifactId != committed.Artifact.ArtifactId || opened.Artifact.RevisionId != committed.Artifact.RevisionId)
                             throw new InvalidOperationException("The new Canvas changed after its commit. Reopen its current revision.");
+                        _model.Set("NewName", "Untitled canvas");
                         return new(opened, committed.FileId);
                     }, null, ct));
             }
@@ -1021,7 +1023,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             var priorSurface = owner._view;
             if (action == "canvas.host.start" && priorSurface is CanvasNativeCuiSurface draft &&
                 (draft.PendingStrokes != 0 || draft.IsDrawing))
-                return new(false, false, "UnsavedChanges", "Save or undo your strokes before leaving the drawing.", null);
+                return new(false, false, "UnsavedChanges", "Save or undo your changes before leaving the drawing.", null);
             await owner.DispatchAsync(action, parameter, cancellationToken);
             var pending = owner._pendingRequest is not null || owner._pendingOwnership is not null ||
                 owner._pendingAudit is not null || owner._pendingBeginAudit is not null || owner._requestUncertain;
