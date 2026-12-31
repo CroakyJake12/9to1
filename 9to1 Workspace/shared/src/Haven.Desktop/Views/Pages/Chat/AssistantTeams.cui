@@ -1,52 +1,52 @@
 <Cui id="chat.assistant-teams" version="1">
   <Theme Name="user_preference">
     <Page AccessibleName="Assistant teams" Background="{Resource CuiTransparentBrush}">
-      <Container id="team-root" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
+      <Container id="team-root" IsEnabled="{Binding ready}" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
         <Text Text="Assistant teams" FontSize="16" FontWeight="750" />
         <Text Text="Edit a saved roster or create a reusable team. Choose members from your enabled assistants." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-        <Input id="team-teams" Type="Select" AccessibleName="Saved assistant teams" HorizontalAlignment="Stretch" MinHeight="34" />
+        <Input id="team-teams" IsVisible="{Binding teams.visible}" ItemsSource="{Binding teams.labels}" SelectedIndex="{Binding teams.index, mode=TwoWay, type=int}" Type="Select" AccessibleName="Saved assistant teams" HorizontalAlignment="Stretch" MinHeight="34" />
         <Container Type="Wrap" CellGap="8">
-          <Button id="team-refresh" Content="Refresh teams" AccessibleName="Refresh saved assistant teams" MinHeight="32" Padding="12 6" />
-          <Button id="team-new" Content="New team" AccessibleName="Start a new assistant team" MinHeight="32" Padding="12 6" />
-          <Button id="team-delete" Content="Delete team" AccessibleName="Delete the selected assistant team" MinHeight="32" Padding="12 6" />
+          <Button id="team-refresh" Action="team.refresh" Content="Refresh teams" AccessibleName="Refresh saved assistant teams" MinHeight="32" Padding="12 6" />
+          <Button id="team-new" Action="team.new" Content="New team" AccessibleName="Start a new assistant team" MinHeight="32" Padding="12 6" />
+          <Button id="team-delete" Action="team.delete" IsVisible="{Binding hasTeam}" Content="{Binding deleteLabel}" AccessibleName="Delete the selected assistant team" MinHeight="32" Padding="12 6" />
         </Container>
         <Text Text="Team name" FontSize="12" TextWrapping="Wrap" />
-        <Input id="team-name" Type="Text" PlaceholderText="Name this team" AccessibleName="Assistant team name" HorizontalAlignment="Stretch" />
-        <Text Text="Available assistants" FontSize="12" TextWrapping="Wrap" />
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-          <Input id="team-available" Type="Select" AccessibleName="Available assistants" HorizontalAlignment="Stretch" MinHeight="36" />
-          <Button Column="1" id="team-add" Content="Add" AccessibleName="Add selected assistant" MinHeight="36" Padding="14 6" />
+        <Input id="team-name" Value="{Binding name, mode=TwoWay}" Type="Text" PlaceholderText="Name this team" AccessibleName="Assistant team name" HorizontalAlignment="Stretch" />
+        <Text Text="Available assistants" IsVisible="{Binding available.visible}" FontSize="12" TextWrapping="Wrap" />
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding available.visible}">
+          <Input id="team-available" ItemsSource="{Binding available.labels}" SelectedIndex="{Binding available.index, mode=TwoWay, type=int}" Type="Select" AccessibleName="Available assistants" HorizontalAlignment="Stretch" MinHeight="36" />
+          <Button Column="1" id="team-add" Action="team.add" Content="Add" AccessibleName="Add selected assistant" MinHeight="36" Padding="14 6" />
         </Container>
-        <Text Text="Team members" FontSize="12" TextWrapping="Wrap" />
-        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
-          <Input id="team-participants" Type="Select" AccessibleName="Current team members" HorizontalAlignment="Stretch" MinHeight="36" />
-          <Button Column="1" id="team-remove" Content="Remove" AccessibleName="Remove selected member" MinHeight="36" Padding="14 6" />
+        <Text Text="Team members" IsVisible="{Binding participants.visible}" FontSize="12" TextWrapping="Wrap" />
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding participants.visible}">
+          <Input id="team-participants" ItemsSource="{Binding participants.labels}" SelectedIndex="{Binding participants.index, mode=TwoWay, type=int}" Type="Select" AccessibleName="Current team members" HorizontalAlignment="Stretch" MinHeight="36" />
+          <Button Column="1" id="team-remove" Action="team.remove" Content="Remove" AccessibleName="Remove selected member" MinHeight="36" Padding="14 6" />
         </Container>
-        <Text id="team-catalogue" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Team membership summary" />
+        <Text id="team-catalogue" Text="{Binding catalogue}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Team membership summary" />
         <Container Type="Wrap" CellGap="8">
           <Container Type="Vertical Stack" Width="170" CellGap="4">
             <Text Text="Coordination" FontSize="12" TextWrapping="Wrap" />
-            <Input id="team-mode" Type="Select" AccessibleName="Assistant team coordination mode" HorizontalAlignment="Stretch" />
+            <Input id="team-mode" ItemsSource="{Binding mode.labels}" SelectedIndex="{Binding mode.index, mode=TwoWay, type=int}" Type="Select" AccessibleName="Assistant team coordination mode" HorizontalAlignment="Stretch" />
           </Container>
           <Container Type="Vertical Stack" Width="170" CellGap="4">
             <Text Text="Member messages" FontSize="12" TextWrapping="Wrap" />
-            <Input id="team-visibility" Type="Select" AccessibleName="Assistant to assistant chat visibility" HorizontalAlignment="Stretch" />
+            <Input id="team-visibility" ItemsSource="{Binding visibility.labels}" SelectedIndex="{Binding visibility.index, mode=TwoWay, type=int}" Type="Select" AccessibleName="Assistant to assistant chat visibility" HorizontalAlignment="Stretch" />
           </Container>
           <Container Type="Vertical Stack" Width="120" CellGap="4">
             <Text Text="Maximum rounds" FontSize="12" TextWrapping="Wrap" />
-            <Input id="team-rounds" Type="Text" PlaceholderText="8" AccessibleName="Assistant team maximum rounds" HorizontalAlignment="Stretch" />
+            <Input id="team-rounds" Value="{Binding rounds, mode=TwoWay}" Type="Text" PlaceholderText="8" AccessibleName="Assistant team maximum rounds" HorizontalAlignment="Stretch" />
           </Container>
         </Container>
-        <Container id="team-lead-group" Type="Vertical Stack" CellGap="4">
+        <Container id="team-lead-group" IsVisible="{Binding showLeader}" Type="Vertical Stack" CellGap="4">
           <Text Text="Swarm lead" FontSize="12" TextWrapping="Wrap" />
-          <Input id="team-leader" Type="Select" AccessibleName="Swarm lead" HorizontalAlignment="Stretch" MinHeight="36" />
+          <Input id="team-leader" ItemsSource="{Binding leader.labels}" SelectedIndex="{Binding leader.index, mode=TwoWay, type=int}" Type="Select" AccessibleName="Swarm lead" HorizontalAlignment="Stretch" MinHeight="36" />
         </Container>
         <Text Text="Use this roster in" FontSize="12" TextWrapping="Wrap" />
-        <Input id="team-conversation" Type="Select" AccessibleName="Roster conversation" HorizontalAlignment="Stretch" MinHeight="36" />
+        <Input id="team-conversation" ItemsSource="{Binding conversation.labels}" SelectedIndex="{Binding conversation.index, mode=TwoWay, type=int}" Type="Select" AccessibleName="Roster conversation" HorizontalAlignment="Stretch" MinHeight="36" />
         <Container Type="Wrap" CellGap="8">
-          <Button id="team-save" Content="Save roster" AccentRole="Primary" AccessibleName="Save assistant team" MinHeight="32" Padding="12 6" />
+          <Button id="team-save" IsVisible="{Binding participants.visible}" Action="team.save" Content="Save roster" AccentRole="Primary" AccessibleName="Save assistant team" MinHeight="32" Padding="12 6" />
         </Container>
-        <Text id="team-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Assistant team status" />
+        <Text id="team-status" Text="{Binding status}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Assistant team status" />
       </Container>
     </Page>
   </Theme>
