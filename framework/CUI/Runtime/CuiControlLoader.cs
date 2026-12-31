@@ -717,6 +717,10 @@ public sealed partial class CuiControlLoader : IDisposable
     public void BindAuthoredControl(string authoredId, Func<CuiComponent, Control> factory) =>
         _controlRegistry.BindAuthoredControl(authoredId, factory);
 
+    /// <inheritdoc cref="CuiControlRegistry.ObserveAuthoredControl{T}"/>
+    public void ObserveAuthoredControl<T>(string authoredId, Action<T> observe) where T : Control =>
+        _controlRegistry.ObserveAuthoredControl(authoredId, observe);
+
     /// <summary>
     /// Loads a CuiDocument and returns the root Avalonia control tree.
     /// </summary>
@@ -1641,6 +1645,7 @@ public sealed partial class CuiControlLoader : IDisposable
             ApplyAuthoredText(control, component);
             ApplyActionTag(control, component);
             ApplyClasses(control, component);
+            _controlRegistry.ObserveCreated(component, control);
 
             _currentLayer = layer;
             try

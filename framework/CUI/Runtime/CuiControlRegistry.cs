@@ -20,6 +20,7 @@ public sealed class CuiControlRegistry
     private readonly Dictionary<string, Func<CuiComponent, Control>> _objectFactories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlySet<string>> _objectProperties = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<CuiComponent, Control>> _authoredFactories = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Action<Control>> _authoredObservers = new(StringComparer.Ordinal);
     private ICuiBackdropRenderer? _backdropRenderer;
     private Func<string, Control, Avalonia.Media.IImage?>? _imageSourceResolver;
     private static readonly FrozenDictionary<string, CuiRuntimeElementDescriptor> BuiltInElements = CreateElementDescriptors();
@@ -374,6 +375,28 @@ public sealed class CuiControlRegistry
         ArgumentNullException.ThrowIfNull(factory);
         if (!_authoredFactories.TryAdd(authoredId, factory))
             throw new ArgumentException($"A CUI control binding for authored id '{authoredId}' is already registered.", nameof(authoredId));
+    }
+
+    /// <summary>Observe each newly materialised instance of an authored ID, including
+    /// repeated rows. Construction, properties and binding remain with the loader.
+    /// Observers should not keep references to retired row instances.</summary>
+    public void ObserveAuthoredControl<T>(string authoredId, Action<T> observe) where T : Control
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(authoredId);
+        ArgumentNullException.ThrowIfNull(observe);
+        if (!_authoredObservers.TryAdd(authoredId, control =>
+            {
+                if (control is not T typed)
+                    throw new InvalidOperationException($"The authored control '{authoredId}' must be a {typeof(T).Name}.");
+                observe(typed);
+            }))
+            throw new ArgumentException($"An observer for authored id '{authoredId}' is already registered.", nameof(authoredId));
+    }
+
+    internal void ObserveCreated(CuiComponent component, Control control)
+    {
+        if (component.AuthoredId is { Length: > 0 } id && _authoredObservers.TryGetValue(id, out var callback))
+            callback(control);
     }
 
     /// <summary>True when a host has registered a specialised control type or object renderer for this name.</summary>
