@@ -53,11 +53,12 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     private static readonly string[] Pages = ["Home", "Projects", "Harnesses", "Tools", "Agents", "Playground",
         "Evaluations", "Test Suites", "Replay", "Schemas", "Model Routers", "Generative UI", "Run Profiles", "Templates", "Engine self-check"];
 
-    public StudioCuiBindings(AIStudioApi api, IStudioFileDialogs files, Action<Action> publish)
+    public StudioCuiBindings(AIStudioApi api, IStudioFileDialogs files, Action<Action> publish, StudioAgentDestinations? destinations = null)
     {
         _api = api;
         _files = files;
         _publish = publish;
+        _destinations = destinations;
     }
 
     private bool _engineEnabled = false;
@@ -70,15 +71,20 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     private void Notice(string title, string message) { _noticeTitle = title; _notice = message; Notify(); }
     public void ReportHostNotice(string title, string message) => Notice(title, message);
     private bool Success<T>(StudioResult<T> result)
-    { if (result.IsSuccess) return true; Notice(result.Error!.Code, result.Error.Message); return false; }
+    { if (result.IsSuccess) return true; Notice("Action unavailable", result.Error!.Code switch
+        {
+            "PersistenceUnavailable" => "Couldn’t access storage. Check that the draft is current and try again.",
+            "RuntimeUnavailable" => AIStudioApi.RuntimeUnavailableMessage,
+            "RevisionConflict" => "This definition changed. Keep your edits and review the latest revision.",
+            _ => result.Error.Message
+        }); return false; }
 
     public bool TryGetValue(string path, out object? value)
     {
         value = path switch
         {
             "Page" => _page, "Title" => _project?.Name ?? _resource?.Name ?? (_page == "Home" ? "Build with Dulche" : _page),
-            "Subtitle" => _project is { } project ? $"{project.ProjectType} · version {project.Version} · {project.TemplateId} v{project.TemplateVersion}"
-                : _resource is { } resource ? $"{resource.Kind} · version {resource.Version} · {resource.OwnerScope}" : "AI Studio · shared Dulche authoring and diagnostics",
+            "Subtitle" => EditorSummary(),
             "Search" => _search, "Name" => _name, "Definition" => _definition, "Description" => _description,
             "Instructions" => _instructions, "Input" => _input, "Rows" => _rows, "RowsEmpty" => _rows.Count == 0,
             "Busy" => _busy, "CanEdit" => !_busy && !_closed,
@@ -87,13 +93,13 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             "ShowResourceEditor" => _resource is not null, "ShowResourceCreate" => _resource is null && ResourcePages.ContainsKey(_page),
             "ShowProjectList" => _project is null && _page is "Home" or "Projects" or "Harnesses" or "Tools",
             "ShowHarnessCreation" => _project is null && (_page is "Projects" or "Harnesses"),
-            "ShowTemplates" => _page == "Templates", "ShowToolTypes" => _page == "Tools" && _project is null,
+            "ShowTemplates" => _page == "Templates" && _preview is null, "ShowToolTypes" => _page == "Tools" && _project is null,
             "ShowAgents" => _page == "Agents", "ShowPlayground" => _page == "Playground", "ShowReplay" => _page == "Replay",
-            "ShowEngine" => _engineEnabled && _page == "Engine self-check", "ShowSearch" => _project is null && _resource is null && _page is "Projects" or "Templates" or "Harnesses" or "Tools",
+            "ShowEngine" => _engineEnabled && _page == "Engine self-check", "ShowSearch" => _preview is null && _project is null && _resource is null && _page is "Projects" or "Templates" or "Harnesses" or "Tools",
             "IsHarness" => _project?.ProjectType == StudioProjectType.Harness, "IsTool" => _project?.ProjectType == StudioProjectType.Tool,
-            "IsEvaluation" => _resource?.Kind == StudioResourceKind.EvaluationSuite, "IsTestSuite" => _resource?.Kind == StudioResourceKind.TestSuite,
+            "IsEvaluation" => _api.HasRuntime && !Dirty && _resource?.Kind == StudioResourceKind.EvaluationSuite, "IsTestSuite" => _api.HasRuntime && !Dirty && _resource?.Kind == StudioResourceKind.TestSuite,
             "EngineEnabled" => _engineEnabled,
-            _ => null
+            _ => EditorValue(path)
         };
         if (value is null && _engineEnabled) ReadEngine(path, ref value);
         return value is not null;
@@ -102,70 +108,127 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     public bool TrySetValue(string path, object? value)
     {
         if (_closed || _busy || value is not string text || text.Length > (path == "Definition" ? 1024 * 1024 : 16384)) return false;
+        if (TryGetValue(path, out var previous) && previous is string old && old == text) return true;
         switch (path)
         {
+            case "DraftInstructions": if (!EditField(InstructionKey, text)) return false; break;
+            case "ToolDescription": if (!EditField("description", text)) return false; break;
             case "Search": _search = text; break; case "Name": _name = text; break;
             case "Definition": _definition = text; break; case "Description": _description = text; break;
             case "Instructions": _instructions = text; break; case "Input": _input = text; break;
             default: return false;
         }
+        _reviewAgent = false;
+        if (path != "Search" && path != "Input") _notice = "";
+        Notify();
         return true;
     }
 
-    public bool? IsActionAvailable(string command) => !_closed && (!_busy || command is "DismissNotice" or "EnginePause");
+    public bool? IsActionAvailable(string command) => !_closed && (_run is null
+        ? !_busy || command is "DismissNotice" or "EnginePause" : command == "StopRun");
     public Task InitializeAsync(CancellationToken token = default) => LoadPageAsync(token);
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (IsActionAvailable(command) != true) return;
         if (command == "DismissNotice") { _notice = ""; Notify(); return; }
+        if (command == "StopRun") { _run?.Cancel(); return; }
+        if (Dirty && command is ("Navigate" or "OpenRow" or "Import" or "RecoverProject" or "RecoverResource" or "DuplicateProject"))
+        {
+            _confirmDiscard = true;
+            Notice("Unsaved changes", "Save the draft or discard changes before leaving.");
+            return;
+        }
+        if (command is "RunPlayground" or "RunEvaluation" or "RunTestSuite" or "PreviewProject")
+        {
+            StartRun(command, cancellationToken);
+            return;
+        }
         _busy = true; Notify();
         try
         {
             switch (command)
             {
+                case "Resources": _resourcesOpen = !_resourcesOpen; break;
+                case "InspectRun" when parameter is StudioCuiRow { Identity: StudioRun run } && _observed.Contains(run):
+                    Notice("Historical run · Read only", RunText(run));
+                    break;
+                case "Discard":
+                    _confirmDiscard = false;
+                    _notice = "";
+                    if (_project is { Version: > 0 }) OpenProject(_project);
+                    else if (_resource is not null) OpenResource(_resource);
+                    else
+                    {
+                        _project = null;
+                        _page = "Projects";
+                        _definition = _name = _description = _instructions = "";
+                        MarkSaved();
+                        await LoadPageAsync(cancellationToken);
+                    }
+                    break;
+                case "CancelDiscard": _confirmDiscard = false; _notice = ""; break;
+                case "Configuration": case "Logic": case "Versions": _view = command; break;
+                case "InspectRevision" when parameter is StudioCuiRow { Identity: ProjectRevision rev }:
+                    _revision = Revisions().FirstOrDefault(r => r == rev);
+                    break;
+                case "Restore" when !Dirty && _revision is not null:
+                    _definition = Format(_revision.SnapshotJson);
+                    _view = "Configuration";
+                    break;
+                case "UseTemplate": UseTemplate(); break;
+                case "CancelPreview": _preview = null; await LoadPageAsync(cancellationToken); break;
+                case "OpenAssistants" when _destinations?.Assistants is { } assistants: await assistants(cancellationToken); break;
+                case "OpenSpecialists" when _destinations?.Specialists is { } specialists: await specialists(cancellationToken); break;
+                case "ReviewAgent":
+                    if (string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_instructions))
+                        Notice("Complete the draft", "Add a name and instructions before reviewing.");
+                    else _reviewAgent = true;
+                    break;
                 case "Navigate":
                     if (parameter is not string page || !Pages.Contains(page, StringComparer.Ordinal)) throw new InvalidOperationException("Unknown Studio destination.");
+                    if (page == "Engine self-check" && !_engineEnabled) return;
+                    _preview = null;
+                    _reviewAgent = false;
+                    _notice = _search = _definition = "";
+                    _resourcesOpen = false;
                     _page = page; _project = null; _resource = null; _rows = []; _name = "";
                     _description = ""; _instructions = ""; _input = "";
                     if (ResourcePages.TryGetValue(page, out var kind)) _definition = NewResourceDefinition(kind);
+                    MarkSaved();
                     await LoadPageAsync(cancellationToken); break;
                 case "Refresh": await LoadPageAsync(cancellationToken); break;
                 case "OpenRow": await OpenRowAsync(parameter, cancellationToken); break;
-                case "CreateHarness": await CreateTemplateAsync("harness.assistant.v1", cancellationToken); break;
-                case "CreateSkill": await CreateTemplateAsync("tool.skill.v1", cancellationToken); break;
-                case "CreatePlugin": await CreateTemplateAsync("tool.plugin.v1", cancellationToken); break;
-                case "CreateMcp": await CreateTemplateAsync("tool.mcp-client.v1", cancellationToken); break;
+                case "CreateHarness": PreviewTemplate("harness.assistant.v1"); break;
+                case "CreateSkill": PreviewTemplate("tool.skill.v1"); break;
+                case "CreatePlugin": PreviewTemplate("tool.plugin.v1"); break;
+                case "CreateMcp": PreviewTemplate("tool.mcp-client.v1"); break;
                 case "Import":
                     var bytes = await _files.ImportAsync(cancellationToken);
                     if (bytes is not null) { var imported = await _api.ImportProjectAsync(bytes, cancellationToken: cancellationToken); if (Success(imported)) OpenProject(imported.Value!); }
                     break;
                 case "SaveProject": await SaveProjectAsync(cancellationToken); break;
-                case "ValidateProject":
-                    if (await SaveProjectAsync(cancellationToken))
-                    { var validation = await _api.ValidateProjectAsync(_project!.ProjectId, cancellationToken: cancellationToken);
-                      if (Success(validation)) Notice(validation.Value!.IsValid ? "Structural validation passed" : "Validation findings",
-                          validation.Value.ValidationScope + "\n" + string.Join("\n", validation.Value.Issues.Select(issue => $"{issue.Severity} · {issue.Code} · {issue.Path}: {issue.Message}"))); }
-                    break;
-                case "PreviewProject": if (_project is { } preview) { var run = await _api.TestProjectAsync(preview.ProjectId, cancellationToken: cancellationToken); if (Success(run)) Notice("Harness run", run.Value!.Output); } break;
-                case "InstallTool": if (_project is { } tool) { var installed = await _api.InstallToolAsync(tool.ProjectId, tool.Version, cancellationToken); if (Success(installed)) Notice("Tool install", installed.Value!.Status); } break;
+                case "ValidateProject": ValidateDefinition(); break;
+                case "InstallTool" when !Dirty && _api.HasRuntime: if (_project is { } tool) { var installed = await _api.InstallToolAsync(tool.ProjectId, tool.Version, cancellationToken); if (Success(installed)) Notice("Tool install", installed.Value!.Status); } break;
                 case "ProjectHistory": if (_project is { } historyProject) { var history = await _api.ProjectHistoryAsync(historyProject.ProjectId, cancellationToken); if (Success(history)) ShowHistory(history.Value!); } break;
                 case "DuplicateProject": if (_project is { } duplicate) { var copied = await _api.DuplicateProjectAsync(duplicate.ProjectId, duplicate.Name + " copy", cancellationToken); if (Success(copied)) OpenProject(copied.Value!); } break;
                 case "ExportProject": if (_project is { } export) { var result = await _api.ExportProjectAsync(export.ProjectId, cancellationToken: cancellationToken); if (Success(result) && await _files.ExportAsync(export.Name + ".json", result.Value!, cancellationToken)) Notice("Project exported", "The lossless project bundle was exported."); } break;
                 case "RecoverProject": if (_project is { } deleted) { var result = await _api.DeleteProjectAsync(deleted.ProjectId, deleted.Version, cancellationToken); if (Success(result)) { _project = null; _page = "Projects"; await LoadPageAsync(cancellationToken); } } break;
-                case "CreateAgent":
+                case "CreateAgent" when _reviewAgent && _api.HasAgentBuilder:
                     var agent = await _api.CreateAgentAsync(new(Guid.Empty, _name, _description, _instructions, "{}", 0, true), cancellationToken);
-                    if (Success(agent)) Notice("Agent created", $"Agent {agent.Value!.AgentId} revision {agent.Value.DefinitionRevision}."); break;
-                case "RunPlayground":
-                    var played = await _api.RunPlaygroundAsync(new(null, null, [], [], new Dictionary<string, string>(), null, _instructions), _input, cancellationToken);
-                    if (Success(played)) Notice("Playground result", played.Value!.Output); break;
+                    if (Success(agent))
+                    {
+                        _reviewAgent = false;
+                        _name = _description = _instructions = "";
+                        MarkSaved();
+                        Notice("Agent draft created", $"Revision {agent.Value!.DefinitionRevision}");
+                    }
+                    break;
                 case "CreateResource":
-                    if (ResourcePages.TryGetValue(_page, out var resourceKind)) { var created = await _api.CreateResourceAsync(resourceKind, _name, _definition, cancellationToken: cancellationToken); if (Success(created)) { _name = ""; _definition = NewResourceDefinition(resourceKind); await LoadPageAsync(cancellationToken); } } break;
+                    if (ResourcePages.TryGetValue(_page, out var resourceKind)) { var created = await _api.CreateResourceAsync(resourceKind, _name, _definition, cancellationToken: cancellationToken); if (Success(created)) { _name = ""; _definition = NewResourceDefinition(resourceKind); MarkSaved(); await LoadPageAsync(cancellationToken); } } break;
                 case "SaveResource": if (_resource is { } saved) { var result = await _api.SaveResourceAsync(saved.ResourceId, saved.Version, _name, _definition, cancellationToken); if (Success(result)) OpenResource(result.Value!); } break;
                 case "ResourceHistory": if (_resource is { } historyResource) { var history = await _api.ResourceHistoryAsync(historyResource.ResourceId, cancellationToken); if (Success(history)) ShowHistory(history.Value!); } break;
-                case "RecoverResource": if (_resource is { } recovered) { var result = await _api.DeleteResourceAsync(recovered.ResourceId, recovered.Version, cancellationToken); if (Success(result)) { _resource = null; await LoadPageAsync(cancellationToken); } } break;
-                case "RunEvaluation": if (_resource is { } evaluation) { var result = await _api.RunEvaluationAsync(evaluation.ResourceId, cancellationToken: cancellationToken); if (Success(result)) Notice("Evaluation results", string.Join("\n", result.Value!.Results.Select(row => $"{row.Status} · {row.CaseId} · {string.Join("; ", row.DeterministicFacts)}"))); } break;
-                case "RunTestSuite": if (_resource is { } suite) { var result = await _api.RunTestSuiteAsync(suite.ResourceId, cancellationToken: cancellationToken); if (Success(result)) Notice("Test results", string.Join("\n", result.Value!.Results.Select(row => $"{row.Status} · {row.CaseId} · {row.StructuredErrorCode}"))); } break;
+                case "RecoverResource": if (_resource is { } recovered) { var result = await _api.DeleteResourceAsync(recovered.ResourceId, recovered.Version, cancellationToken); if (Success(result)) { _resource = null; _name = ""; _definition = NewResourceDefinition(recovered.Kind); MarkSaved(); await LoadPageAsync(cancellationToken); } } break;
                 case "EngineRun" or "EngineRecover" or "EnginePause" or "EngineRefresh" or "EngineMore" or "SelectAttempt" when _engineEnabled:
                     Task? operation = null;
                     RequestEngine(command, parameter, cancellationToken, ref operation);
@@ -176,7 +239,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         }
         catch (OperationCanceledException) { Notice("Cancelled", "The operation was cancelled; retained work remains available."); }
         catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
-        { Notice("Operation unavailable", error.Message); }
+        { Notice("Action unavailable", "Check the definition and your access, then try again."); }
         finally { _busy = false; Notify(); }
     }
 
@@ -198,10 +261,18 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         }
         else if (_project is null && _page is "Home" or "Projects" or "Harnesses" or "Tools")
         {
-            var result = await _api.ListProjectsAsync(200, search: _page == "Home" ? null : _search,
-                type: _page == "Harnesses" ? StudioProjectType.Harness : _page == "Tools" ? StudioProjectType.Tool : null, cancellationToken: token);
-            if (Success(result)) _rows = result.Value!.Items.Select(project => new StudioCuiRow(project.ProjectId.ToString("D"), "project", project.Name,
-                $"{project.ProjectType} · v{project.Version} · {project.ModifiedAt:g}", project.ProjectId)).ToArray();
+            var rows = new List<StudioCuiRow>();
+            string? cursor = null;
+            do
+            {
+                var result = await _api.ListProjectsAsync(200, cursor, search: _page == "Home" ? null : _search,
+                    type: _page == "Harnesses" ? StudioProjectType.Harness : _page == "Tools" ? StudioProjectType.Tool : null, cancellationToken: token);
+                if (!Success(result)) return;
+                rows.AddRange(result.Value!.Items.Select(project => new StudioCuiRow(project.ProjectId.ToString("D"), "project", project.Name,
+                    $"{project.ProjectType} · {project.OwnerScope} · Revision {project.Version} · Last saved {project.ModifiedAt.LocalDateTime:g}", project.ProjectId)));
+                cursor = result.Value.NextCursor;
+            } while (cursor is not null);
+            _rows = rows;
         }
         Notify();
     }
@@ -209,51 +280,41 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     private async Task OpenRowAsync(object? parameter, CancellationToken token)
     {
         if (parameter is not StudioCuiRow row || !_rows.Contains(row)) throw new InvalidOperationException("Select a current Studio row.");
-        if (row.Kind == "template") await CreateTemplateAsync((string)row.Identity, token);
+        if (row.Kind == "template") PreviewTemplate((string)row.Identity);
         else if (row.Kind == "project") { var result = await _api.OpenProjectAsync((Guid)row.Identity, token); if (Success(result)) OpenProject(result.Value!); }
         else if (row.Kind == "resource") { var result = await _api.OpenResourceAsync((Guid)row.Identity, cancellationToken: token); if (Success(result)) OpenResource(result.Value!); }
     }
 
-    private async Task CreateTemplateAsync(string id, CancellationToken token)
-    {
-        var template = StudioTemplateCatalog.Find(id) ?? throw new InvalidOperationException("Template is unavailable.");
-        var result = template.ToolType is { } type ? await _api.CreateToolAsync(type, id, "New " + template.Name, cancellationToken: token)
-            : await _api.CreateProjectAsync(template.ProjectType, id, "New " + template.Name, cancellationToken: token);
-        if (Success(result)) OpenProject(result.Value!);
-    }
-
     private void OpenProject(StudioProject project)
-    { _project = project; _resource = null; _page = project.ProjectType == StudioProjectType.Harness ? "Harnesses" : "Tools"; _name = project.Name; _definition = Format(project.DefinitionJson); Notify(); }
+    {
+        _definition = Format(project.DefinitionJson);
+        if (_project?.ProjectId != project.ProjectId) _input = "";
+        _project = project;
+        _resource = null;
+        _revision = null;
+        _preview = null;
+        _view = "Configuration";
+        _notice = "";
+        _page = project.ProjectType == StudioProjectType.Harness ? "Harnesses" : "Tools";
+        _name = project.Name;
+        MarkSaved();
+        Notify();
+    }
     private void OpenResource(StudioResource resource)
-    { _resource = resource; _project = null; _name = resource.Name; _definition = Format(resource.DefinitionJson); Notify(); }
+    { _resource = resource; _project = null; _name = resource.Name; _definition = Format(resource.DefinitionJson); MarkSaved(); Notify(); }
     private static string Format(string json) { using var document = JsonDocument.Parse(json); return JsonSerializer.Serialize(document.RootElement, StudioJson.Options); }
     private void ShowHistory(IReadOnlyList<ProjectRevision> revisions) => Notice("History", revisions.Count == 0 ? "No saved revisions yet."
         : string.Join("\n", revisions.Select(row => $"v{row.Version} · {row.SavedAt:g} · {row.Note}")));
-
-    private async Task<bool> SaveProjectAsync(CancellationToken token)
-    {
-        if (_project is null) return false;
-        var result = await _api.SaveProjectAsync(_project.ProjectId, _project.Version, _definition, note: "Edited in AI Studio", cancellationToken: token);
-        if (!Success(result)) return false;
-        _project = result.Value!;
-        if (_name != _project.Name)
-        {
-            var renamed = await _api.RenameProjectAsync(_project.ProjectId, _project.Version, _name, token);
-            if (!Success(renamed)) return false;
-            _project = renamed.Value!;
-        }
-        OpenProject(_project); return true;
-    }
 
     private static string NewResourceDefinition(StudioResourceKind kind)
     {
         var id = Guid.NewGuid();
         object definition = kind switch
         {
-            StudioResourceKind.EvaluationSuite => new EvaluationSuite(id, "New evaluation", "replace-with-project-or-agent-id", "Harness", 1,
+            StudioResourceKind.EvaluationSuite => new EvaluationSuite(id, "New evaluation", "", "Harness", 1,
                 [new EvaluationCase(Guid.NewGuid(), "Case 1", "input", "{}", null, null, [], [], null, null, null, "Created in AI Studio", 1)],
                 [new EvaluationGrader(Guid.NewGuid(), EvaluationGraderType.ExactOutput, "{}", true)], null, null, DateTimeOffset.UtcNow, 1),
-            StudioResourceKind.TestSuite => new TestSuite(id, "New tests", "replace-with-project-or-agent-id", "Harness", 1,
+            StudioResourceKind.TestSuite => new TestSuite(id, "New tests", "", "Harness", 1,
                 [new StudioTestCase(Guid.NewGuid(), "Case 1", "input", "{}", [new TestAssertion("output-contains", "outputContains", "output", "expected")], 1, "Created in AI Studio")], null, 1),
             StudioResourceKind.Schema => new { schemaId = id.ToString(), type = "object", properties = new { } },
             StudioResourceKind.ModelRouter => new { routes = Array.Empty<object>() },
@@ -267,6 +328,8 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     {
         if (_closed) return;
         _closed = true;
+        _run?.Cancel();
+        if (_running is not null) await _running;
         Task? operation = null;
         CloseEngine(ref operation);
         if (operation is not null) await operation;
