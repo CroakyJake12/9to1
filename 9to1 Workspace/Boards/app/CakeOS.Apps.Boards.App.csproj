@@ -55,4 +55,5 @@
     <Content Include="..\..\..\framework\CUI\vendor\Avalonia\src\Avalonia.Fonts.Inter\Assets\OFL.txt" Link="licenses\Inter-OFL.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <Import Project="../engine/Boards.targets" />
 </Project>

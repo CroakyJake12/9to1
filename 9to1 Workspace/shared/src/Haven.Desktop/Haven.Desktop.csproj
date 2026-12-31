@@ -315,4 +315,5 @@
     </GetFileHash>
     <Error Condition="'$(_CanvasBuiltHash)' == '' Or '$(_CanvasBuiltHash)' != '$(_CanvasPublishedHash)'" Text="The published Canvas bridge differs from the admitted source build." />
   </Target>
+  <Import Project="../../../Boards/engine/Boards.targets" />
 </Project>

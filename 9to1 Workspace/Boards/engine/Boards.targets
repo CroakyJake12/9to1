@@ -1,0 +1,23 @@
+<Project>
+  <!-- Only the two executable projects import this file. Ordinary managed builds
+       remain possible. Linux x64 publication requires the verified native worker. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' or
+      ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$(Platform)' != 'arm64'
+       and '$(Platform)' != 'ARM64' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64')">
+    <BoardsLinuxPackage>$(MSBuildThisFileDirectory)../obj/boards-linux-x64/package</BoardsLinuxPackage>
+    <BoardsLinuxSourceTool>$(MSBuildThisFileDirectory)../../../eng/development/build_boards_linux_x64.py</BoardsLinuxSourceTool>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BoardsLinuxPackage)' != '' and Exists('$(BoardsLinuxPackage)/nine-boards')">
+    <_BoardsFile Include="nine-boards;AppFlowy-LICENSE;THIRD-PARTY.md;Cargo.lock;source-build.json" />
+    <Content Include="@(_BoardsFile->'$(BoardsLinuxPackage)/%(Identity)')"
+             Link="Tools/Boards/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+  <Target Name="AdmitBoardsLinuxX64" BeforeTargets="PrepareForPublish" Condition="'$(BoardsLinuxPackage)' != ''">
+    <Error Condition="!Exists('$(BoardsLinuxPackage)/nine-boards')" Text="Build the Boards engine before publishing. See Boards/Source/DONOR-PROVENANCE.md." />
+    <Exec Command="python3 -B &quot;$(BoardsLinuxSourceTool)&quot; --verify" />
+  </Target>
+  <Target Name="MatchPublishedBoardsLinuxX64" AfterTargets="Publish" Condition="'$(BoardsLinuxPackage)' != ''">
+    <Exec Command="python3 -B &quot;$(BoardsLinuxSourceTool)&quot; --verify --published &quot;$(PublishDir)Tools/Boards&quot;" />
+  </Target>
+</Project>
