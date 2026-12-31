@@ -137,8 +137,8 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             if (context.TurnLifetime.IsCancellationRequested)
                 throw new UnauthorizedAccessException("The user ended Blitz for this turn.");
             var store = Settings ?? throw new InvalidOperationException("Blitz is unavailable for this profile.");
-            var policy = (await store.ReadAsync(token)).Value;
-            if (store != Settings || policy != store.Current?.Value || policy.Mode == "Off")
+            var policy = await ReadPolicyAsync(store, token);
+            if (policy.Mode == "Off")
             {
                 Retire();
                 throw new UnauthorizedAccessException("Blitz is off or the active profile changed.");
@@ -206,7 +206,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                     if (policy.Annotations == "Block") throw new UnauthorizedAccessException("Annotations are blocked.");
                     if (policy.Annotations == "Ask" && !await AskAsync(session, token))
                         throw new UnauthorizedAccessException("Annotation declined.");
-                    if (store != Settings || (await store.ReadAsync(token)).Value != policy)
+                    if (store != Settings || await ReadPolicyAsync(store, token) != policy)
                         throw new UnauthorizedAccessException("Blitz permissions changed.");
                     if (session.Reference is { } original) await original.RevalidateAsync(token);
                     DemandFrame(session, target, token);
@@ -260,13 +260,25 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                 annotations = policy.Mode == "On" ? policy.Annotations : "Block", sequence = ++_sequence
             }), start);
         }
-        catch (UnauthorizedAccessException)
+        finally { _busy = false; Changed?.Invoke(); }
+    }
+
+    private async Task<BlitzPreferences> ReadPolicyAsync(HavenLayoutPreferences<BlitzPreferences> store, CancellationToken token)
+    {
+        try
         {
-            if (_current is { } active && active.Turn == context.TurnLifetime && !active.Paused)
-                Retire();
+            var current = await store.ReadAsync(token);
+            if (store != Settings || current.Value != store.Current?.Value)
+                throw new UnauthorizedAccessException("The active profile or Blitz permissions changed.");
+            return current.Value;
+        }
+        catch
+        {
+            // Failing to verify the profile withdraws the session. Declining an
+            // individual annotation does not revoke unrelated surface operations.
+            Retire();
             throw;
         }
-        finally { _busy = false; Changed?.Invoke(); }
     }
 
     private async Task StartAsync(PlatformToolInvocation context, BlitzPreferences policy, string goal, CancellationToken token)
