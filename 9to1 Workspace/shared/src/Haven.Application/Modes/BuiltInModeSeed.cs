@@ -205,8 +205,8 @@ public sealed class BuiltInModeSeed
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
         new ModeDefinition(
             Guid.Parse("a0000000-0000-0000-0000-000000000026"),
-            "forms", "Forms", "Submit structured feedback and review responses stored on this device", "form",
-            HavenMode.Chat, "[\"Forms\"]", "[]", "[]", "[]", "Use the local 9to1 Forms surface to submit structured feedback. Validate required answers and keep responses on this device.",
+            "forms", "Forms", "Build forms, quizzes and tests and review responses on this device", "form",
+            HavenMode.Chat, "[\"Forms\"]", "[]", "[]", "[]", "Help authors design forms, quizzes and tests for their chosen purpose. Keep previews separate from saved responses. Review access before publishing and show only released results.",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"productivity\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },

@@ -32,6 +32,7 @@ public sealed partial class App
             var notesEvidence = new NotesLocalStoreEvidenceProvider(notes);
             var spacesSettings = PrepareOriginalSpacesSettingsComposition(collection, paths);
             var spacesEvidence = new SpacesLocalStoreEvidenceProvider(spacesSettings);
+            var formsEvidence = new FormLocalStoreEvidenceProvider(spacesSettings, spacesSettings);
             PrepareOriginalAssistantMiniComputerConfiguration(paths, collection);
             var principal = new OperatingSystemPrincipalSource();
             var ordinary = RetainOriginalAssistantConversationProcess();
@@ -91,14 +92,15 @@ public sealed partial class App
                         : null);
                     personalDen = RetainOriginalAssistantPersonalDen(paths, identity.Profiles);
                     // Metadata evidence does not initialise, import or bind a Notes store.
-                    return new([files, personalDen, miniEvidence, notesEvidence, spacesEvidence, .. sqliteEvidence], new Dictionary<Type, object>
+                    return new([files, personalDen, miniEvidence, notesEvidence, spacesEvidence, formsEvidence, .. sqliteEvidence], new Dictionary<Type, object>
                     {
                         [typeof(NativeFilesWorkspaceService)] = files,
                         [typeof(OriginalAssistantPersonalDenHost)] = personalDen,
                         [typeof(NotesRepository)] = notes,
                         [typeof(NotesLocalStoreEvidenceProvider)] = notesEvidence,
                         [typeof(IVersionedSettingsStore)] = spacesSettings,
-                        [typeof(SpacesLocalStoreEvidenceProvider)] = spacesEvidence
+                        [typeof(SpacesLocalStoreEvidenceProvider)] = spacesEvidence,
+                        [typeof(FormLocalStoreEvidenceProvider)] = formsEvidence
                     });
                 },
                 configureOriginalProductivity: owners =>
@@ -144,6 +146,10 @@ public sealed partial class App
             collection.AddSingleton(notesEvidence);
             RegisterOriginalBoardsStoreSetup(collection, _actualWindowsHome, notes, notesEvidence);
             collection.AddSingleton(spacesEvidence);
+            collection.AddSingleton(formsEvidence);
+            collection.AddSingleton(new FormPublicationService(spacesSettings, spacesSettings,
+                new FormLocalStoreAuthority(spacesSettings, spacesSettings, _actualWindowsHome.Profiles, _actualWindowsHome.Ownership),
+                new HavenOS.Forms.FormNativePublicationValidator(), actors: _actualWindowsHome.Profiles));
             RegisterOriginalSpacesStoreSetup(collection, _actualWindowsHome, spacesSettings, spacesEvidence);
             collection.AddSingleton(files!); collection.AddSingleton(authority!); collection.AddSingleton(resolver!);
             collection.AddSingleton((FlowHomeRunActionProvider)(_actualWindowsHome.Services.GetService(typeof(FlowHomeRunActionProvider))

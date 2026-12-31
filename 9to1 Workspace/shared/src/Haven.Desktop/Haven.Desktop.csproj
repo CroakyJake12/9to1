@@ -56,6 +56,7 @@
     <ProjectReference Include="../../../Files/NativeUI/HavenOS.Files.NativeUI.csproj" />
     <ProjectReference Include="../../../Canvas/NativeUI/HavenOS.Canvas.NativeUI.csproj" />
     <ProjectReference Include="../../../Flow/NativeUI/HavenOS.Flow.NativeUI.csproj" />
+    <ProjectReference Include="../../../Forms/CUI/HavenOS.Forms.csproj" />
     <!-- Decks/Cards domain, CUI workspace and Home bridge: registration contract with lane 07
          (seed modes flow/cards, NativeAppContentRegistrations.Build flow/cards slots). -->
     <ProjectReference Include="../../../Cards/HavenOS.Cards.csproj" />

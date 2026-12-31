@@ -14,6 +14,15 @@ public sealed class FormLocalStoreEvidenceProvider(IVersionedSettingsStore setti
     public async ValueTask<HomeLocalStoreEvidence?> ReadAsync(string storeId, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(storeId, out var id) || id == Guid.Empty) return null;
+        if (settings is VersionedAtomicSettingsStore original && ReferenceEquals(original, identities))
+        {
+            // Inspect the primary without creating a store, recovering a backup
+            // or disclosing unrelated preferences. An existing root always
+            // requires explicit review, even if another app just created it.
+            var metadata = await original.InspectExistingStoreMetadataAsync(cancellationToken).ConfigureAwait(false);
+            if (metadata is null || metadata.StoreIdentity.SchemaVersion != 1 || metadata.StoreIdentity.StoreId != id) return null;
+            return new(ResourceKind, id.ToString("D"), metadata.Revision, false, metadata.IsEmpty, true);
+        }
         var identity = await identities.GetStoreIdentityAsync(cancellationToken).ConfigureAwait(false);
         if (identity.SchemaVersion != 1 || identity.StoreId != id) return null;
         // The successful durable read is the actual accessibility proof for this store. A store that
