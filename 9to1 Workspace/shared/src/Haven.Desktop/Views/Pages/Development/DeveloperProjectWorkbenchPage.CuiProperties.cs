@@ -100,7 +100,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 .Select((item, index) => (item, index)).Where(pair => pair.item.CanEdit).Select(pair => new CuiPropertyItem(
                     PropertyKey(inspection, pair.index), char.ToUpperInvariant(pair.item.Name[0]) + pair.item.Name[1..], "Editable literal attribute", !_pending)).ToArray(),
             "CuiPropertyStatus" => CurrentSourceTab()?.Id == _cuiPropertyTabId && CurrentCuiAnalysis() is { } analysis && analysis.Id == _cuiPropertyAnalysisId
-                ? _cuiPropertyStatus : "Check the current CUI draft and select a uniquely named component in its outline. Existing literal attributes in XML-shaped CUI are editable; shorthand and bindings stay code-defined.",
+                ? _cuiPropertyStatus : "Check the current 9UI draft and select a uniquely named component in its outline. Edit literal attributes in 9UI markup. Shorthand and bindings stay code-defined.",
             "CuiInspectableProperties" => inspection is null ? Array.Empty<CuiPropertyItem>() : inspection.Properties.Take(100).Select((item, index) => new CuiPropertyItem(
                 PropertyKey(inspection, index), item.Name + " — " + item.LanguageType, item.UnavailableReason ?? "Editable literal attribute", !_pending && item.CanEdit)).ToArray(),
             "CuiSelectedProperty" => property is null ? "Choose an editable property." : $"{inspection!.AuthoredId} / {property.Name} ({property.LanguageType})",

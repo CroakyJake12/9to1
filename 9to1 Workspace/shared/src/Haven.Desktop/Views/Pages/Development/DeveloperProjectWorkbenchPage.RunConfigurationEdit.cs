@@ -6,6 +6,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 
 public sealed partial class DeveloperProjectWorkbenchPage
 {
+    private bool _showRunEditor;
     private string _runEditId = "run", _runEditCommand = "", _runEditTimeout = "120";
     private string? _runEditBeforeSha256;
     private string? _runEditExistingId;
@@ -29,16 +30,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         value = path switch
         {
+            "ShowRunEditor" => _showRunEditor && CanConfigureRunTarget(),
             "RunEditId" => _runEditId, "RunEditCommand" => _runEditCommand, "RunEditTimeout" => _runEditTimeout,
             "CanConfigureRunTarget" => !_pending && CanConfigureRunTarget(),
             "CanEditRunTarget" => IsActionAvailable("dev.edit-run-target"),
             "CanReviewRunTarget" => IsActionAvailable("dev.review-run-target"), "CanSaveRunTarget" => IsActionAvailable("dev.save-run-target"),
             "RunEditReview" => _runEditReview?.Summary ?? PrepareRunTargetEdit().Error?.Message ?? "Review the exact declaration before saving it. Saving never starts a command.",
-            "RunEditStatus" => !CanConfigureRunTarget() ? "Target authoring requires the genuine manual registered-project reader, canonical store and original protected-key owner."
-                : "Create a target or select an existing target and choose Edit selected. Save preserves live buffers and atomically migrates compatible manual recovery. Another affected profile/Task/root/repository recovery refuses the entire update; it is never discarded.",
+            "RunEditStatus" => !CanConfigureRunTarget() ? "Open a local project to edit targets."
+                : "Review the command before saving. Running it requires separate approval.",
             _ => null
         };
-        return path is "RunEditId" or "RunEditCommand" or "RunEditTimeout" or "CanConfigureRunTarget" or "CanEditRunTarget" or "CanReviewRunTarget" or "CanSaveRunTarget" or "RunEditReview" or "RunEditStatus";
+        return path is "ShowRunEditor" or "RunEditId" or "RunEditCommand" or "RunEditTimeout" or "CanConfigureRunTarget" or "CanEditRunTarget" or "CanReviewRunTarget" or "CanSaveRunTarget" or "RunEditReview" or "RunEditStatus";
     }
     private bool SetRunEditValue(string path, object? value)
     {
@@ -78,6 +80,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 }
                 else
                 {
+                    _showRunEditor = true;
                     var selected = command == "dev.edit-run-target" ? _selectedRunTarget : null;
                     _runEditExistingId = selected?.Configuration.Id; _runEditBeforeSha256 = selected?.DefinitionSha256;
                     _runEditId = selected?.Configuration.Id ?? "run"; _runEditCommand = selected?.Configuration.Command ?? "";
@@ -129,12 +132,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         lock (_gate)
                         {
                             if (_project.Reference != before.Reference) throw new InvalidOperationException("The declaration was saved but this page changed. Inspect the retained metadata result.");
-                            AdoptSavedRunTarget(saved); committed = true;
+                            AdoptSavedRunTarget(saved); _showRunEditor = false; committed = true;
                             continueRecovery = saved.MigratedRecovery || _sourceTabs.Any(IsTabDirty) || _manualRecoveryAcknowledged is not null;
                         }
                         await PublishAsync(original, () => _status = observed.OriginalErrors.Count == 0
-                            ? "Saved the reviewed console target and compatible recovery atomically. Live drafts are retained; Run requires its own Home approval."
-                            : "The declaration was committed, but original lifecycle cleanup needs inspection. Live drafts and the committed result are retained; no retry occurs.").ConfigureAwait(false);
+                            ? "Run target saved. Your drafts are intact."
+                            : "Target saved, but cleanup failed. Check the target before running it.").ConfigureAwait(false);
                     }
                     else
                         await PublishAsync(original, () => _status = observed.OriginalStoreResult?.Error?.Message ??

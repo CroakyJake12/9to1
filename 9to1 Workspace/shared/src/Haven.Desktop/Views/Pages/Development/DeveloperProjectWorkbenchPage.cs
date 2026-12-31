@@ -488,10 +488,10 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "CanGoToSourceLocation" => IsActionAvailable("dev.go-to-source-location"),
                 "CanUndoSourceEdit" => IsActionAvailable("dev.undo-source-edit"),
                 "CanRedoSourceEdit" => IsActionAvailable("dev.redo-source-edit"),
-                "SavedBuildStages" => SavedStageChoices(_project).Select(choice => new SavedStageItem(choice.SelectionKey,
+                "SavedBuildStages" => SavedStageChoices(_project).Where(choice => choice.UnavailableReason is null).Select(choice => new SavedStageItem(choice.SelectionKey,
                     choice.Label, choice.Summary + (choice.UnavailableReason is { } reason ? "\n" + reason : ""),
                     "Inspect saved stage " + choice.Label, !_pending)).ToArray(),
-                "SavedBuildStagesStatus" => DeveloperSavedStageSelection.Observe(_project).Error?.Message ?? (SavedStageChoices(_project).Count == 0 ? "No saved build stages for this project root and environment."
+                "SavedBuildStagesStatus" => DeveloperSavedStageSelection.Observe(_project).Error?.Message ?? (!SavedStageChoices(_project).Any(choice => choice.UnavailableReason is null) ? "No supported stages in this project."
                     : "Choose a saved stage to inspect its command and dependencies."),
                 "SelectedBuildStageSummary" => _selectedSavedStage is not { } selectedStage ? "Choose a saved stage before running it."
                     : selectedStage.Summary + "\n" + (!IsSelectedSavedStageCurrent(_project) ? selectedStage.UnavailableReason ?? "This definition changed. Select the current stage again."

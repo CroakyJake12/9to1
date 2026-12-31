@@ -88,12 +88,12 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     private SpaceDevelopmentReferencePage? _page;
     private bool _active, _metadataAvailable;
     private long _generation, _readSequence;
-    private string _status = "Refresh to observe saved projects.";
+    private string _status = "Refresh to load your projects.";
     private string _manualFolderPath = "";
     private string _manualStatus = "";
     private string _retainedAttemptState = "";
     private bool _manualBusy, _manualMetadataAvailable;
-    private string _manualCatalogStatus = "Refresh to observe saved manual project roots.";
+    private string _manualCatalogStatus = "Refresh to load local projects.";
     private string _projectQuery = "";
     private int _projectPage;
     private const int ProjectPageSize = 100;
@@ -414,10 +414,10 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     : "Select a provider template and review its exact files before creating a project."
                 : "The project-template provider catalogue is unavailable. Refresh before creating from a template.";
             _status = manualRows.Length > 0
-                ? "Choose an existing task, or choose a saved project root and repository to open manually. Each open checks the current saved reference again."
-                : page.Rows.Count > 0 ? "Choose an existing task to open its saved project. Each open checks the current saved reference again."
-                : manualAvailable ? "No saved project references were found. Open an existing project folder as a manual project below."
-                : "Saved manual projects are unavailable. See the coverage message and refresh before creating or opening a manual project.";
+                ? "Select a project or task to open it."
+                : page.Rows.Count > 0 ? "Choose a task to open its project."
+                : manualAvailable ? "Open a folder or create your first project."
+                : "Local projects could not be loaded. Refresh to try again.";
         }, sequence).ConfigureAwait(false);
         BuildRouteTiming.Log.Mark(trace, "catalog-dispatch-and-publish", phase);
     }
@@ -432,7 +432,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             value = path switch
             {
                 "Projects" => MergeProjectItems(),
-                "Coverage" => (_page?.Coverage ?? "Connect Home and refresh to view your saved projects.") + "\n" + _manualCatalogStatus,
+                "Coverage" => $"{_manualRows.Count} local projects · {_page?.Rows.Count ?? 0} linked tasks",
                 "ProjectQuery" => _projectQuery, "ProjectFilterStatus" => ProjectFilterStatus(),
                 "CanPreviousProjectPage" => IsActionAvailable("dev.references.previous-projects"),
                 "CanNextProjectPage" => IsActionAvailable("dev.references.next-projects"),

@@ -24,11 +24,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var current = CurrentBuildProblems();
         value = path switch
         {
-            "BuildProblemsStatus" => current is null ? "Run a command or saved stage to see reported problems. Supported format: .NET/MSBuild."
+            "BuildProblemsStatus" => current is null ? "Run a command or saved stage to see compiler messages."
                 : current.Process is null ? "No process result was returned. Check the command output."
                 : $"{current.Report.Diagnostics.Count} reported problems" + (current.Report.Truncated ? " (list limited)" : "") +
                     (current.Report.RejectedLineCount == 0 ? ". " : $"; {current.Report.RejectedLineCount} malformed or overlong rows omitted. ") +
-                    "Locations refer to saved files; current content may differ. Other output formats stay in command output.",
+                    "Locations refer to saved files. Check Output for other messages.",
             "BuildProblems" => current is null ? Array.Empty<BuildProblemItem>() : current.Report.Diagnostics.Select((diagnostic, index) =>
             {
                 var label = $"{diagnostic.RelativePath}:{(long)diagnostic.Range.Start.Line + 1}:{(long)diagnostic.Range.Start.Character + 1} — {diagnostic.Severity} {diagnostic.Code}: {diagnostic.Message}";
@@ -81,7 +81,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (!StringComparer.Ordinal.Equals(text, actualSavedText))
         {
             _editorTextSelection = previousSelection;
-            _status = "Opened the retained draft. It differs from saved source, so the reported location was not selected.";
+            _status = "This draft differs from the saved file. Your selection is unchanged.";
             return;
         }
         var diagnostic = selected.Observation.Report.Diagnostics[selected.Index];

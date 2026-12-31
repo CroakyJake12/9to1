@@ -461,7 +461,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewCanDragCanvasItem" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
                 CurrentCuiPropertyInspection()?.CanDragCanvasChild == true,
             "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
-            "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
+            "CuiDraftPreviewHint" => !hasSource ? "Open a supported 9UI file from Code."
                 : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."
                 : retainedForSource ? "Showing the last valid preview. Refresh to show the current draft."
                 : attemptForSource && _cuiPreviewAttempt is { Diagnostics.Count: > 0 } ? "This draft could not be rendered. See Problems."
@@ -553,7 +553,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         lock (_gate)
         {
             if (IsActionAvailable("dev.preview-cui-draft") != true || CurrentSourceTab() is not { } tab || _cuiPreviewSlot is null)
-                throw new InvalidOperationException("Open a CUI file before previewing it.");
+                throw new InvalidOperationException("Open a 9UI file before previewing it.");
             CaptureCuiLiveReloadDraftLocked();
             intent = _cuiLiveReload!.BuildNow();
             if (intent.Decision != DeveloperLiveReloadDecision.BuildNow) return ValueTask.CompletedTask;

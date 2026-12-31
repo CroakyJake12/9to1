@@ -33,7 +33,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private void OnCuiTextChildTargetChanged(DeveloperCuiPropertyInspection? inspection) =>
         _cuiTextChildStatus = inspection is not null && CanConfigureCuiTextChild()
-            ? AddingCanvas ? "The Canvas starts empty, with an editable outline. Width and height are in CUI units."
+            ? AddingCanvas ? "The Canvas starts empty, with an editable outline. Width and height are in 9UI units."
                 : (AddingStack ? "Add a Vertical Stack with an editable Text child inside " : "Add Text inside ") + inspection.AuthoredId + "."
             : "Select a Page, basic layout Container or literal Canvas. Other component types stay in source.";
 
@@ -116,7 +116,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         if (CurrentSourceTab()?.Id != tabId || CurrentDraftRevision() != revision ||
                             !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || CurrentEditorText() != text ||
                             ReadId() != childId || ReadValue() != value || canvas && _cuiNewCanvasHeight != height)
-                        { _cuiTextChildStatus = "The draft or new text changed. Check CUI and try again."; return; }
+                        { _cuiTextChildStatus = "The draft or new text changed. Check 9UI and try again."; return; }
                         if (result.Error is { } error) { _cuiTextChildStatus = error; return; }
                         if (result.Text == text) { _cuiTextChildStatus = "The draft is unchanged."; return; }
                         InvokeOriginalSource(() => { UpdateCurrentDraftText(result.Text); return true; }); changed = true;

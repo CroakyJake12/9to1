@@ -31,18 +31,18 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var observed = DeveloperRunConfigurationSelection.Observe(_project);
         value = path switch
         {
-            "RunTargets" => observed.Value?.Select(choice => new RunTargetItem(choice.SelectionKey,
-                choice.Configuration.Id + " — " + choice.Configuration.TargetKind,
-                choice.UnavailableReason is { } reason ? "Unavailable: " + reason : "Select to inspect the exact root, environment and command.", !_pending)).ToArray() ?? [],
+            "RunTargets" => observed.Value?.Where(choice => choice.UnavailableReason is null)
+                .Select(choice => new RunTargetItem(choice.SelectionKey,
+                    choice.Configuration.Id + " — " + choice.Configuration.TargetKind,
+                    "Select to review the command and working folder.", !_pending)).ToArray() ?? [],
             "RunTargetsStatus" => !observed.Succeeded ? observed.Error!.Message
-                : observed.Value!.Count == 0 ? "This project declares no saved Run configurations. Configure a Workspace console target with an explicit Command to use this owner."
-                : "Select a declared target to inspect its exact project, root, environment and command. Unsupported providers, arguments, prelaunch tasks and preview requests remain unavailable.",
-            "SelectedRunTargetSummary" => _selectedRunTarget is not { } selected ? "Select a saved Run target."
-                : selected.Summary + "\n" + (_manual ? _manualProcessOwner is null ? "Manual execution owners are not configured. No process can start from this page."
-                        : selected.UnavailableReason ?? (!IsSelectedRunTargetCurrent(_project) ? "This target changed. Select its current declaration again."
-                            : "Run requests a separate high-risk Home approval for this exact saved console command. It can modify files and invoke programs with your local account.")
-                    : selected.UnavailableReason ?? (!IsSelectedRunTargetCurrent(_project) ? "This target changed. Select its current declaration again."
-                        : "Run uses this exact declaration through the current Task, Files and Home process admission owners.")),
+                : observed.Value!.Any(choice => choice.UnavailableReason is null)
+                    ? "Choose a target to review before running."
+                    : "No supported run targets in this project.",
+            "SelectedRunTargetSummary" => _selectedRunTarget is not { } selected ? ""
+                : !IsSelectedRunTargetCurrent(_project) ? "This target changed. Select it again."
+                : selected.Summary + "\n" + (_manual && _manualProcessOwner is null ? "Open a session with execution access to run this target."
+                    : "Running this command can modify files and invoke programs with your account. Home checks permission before execution."),
             "CanRunSelectedTarget" => IsActionAvailable("dev.run-selected-target"),
             "CanStopManualRun" => IsActionAvailable("dev.stop-manual-run"),
             _ => null
@@ -66,7 +66,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 var observed = DeveloperRunConfigurationSelection.Observe(_project);
                 _selectedRunTarget = observed.Value?.SingleOrDefault(choice => choice.SelectionKey == key)
                     ?? throw new InvalidOperationException("This target declaration is no longer current. Inspect the current project configuration.");
-                _status = "Run target selected for inspection. Selection grants no execution or preview permission.";
+                _status = "Review the selected command before running it.";
             }
             NotifyOriginal(original);
         });
@@ -110,16 +110,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             await PublishAsync(original, () =>
                             {
                                 _project = project; _buildProblems = manualProblems;
-                                _processStatus = observedManual.ProcessSucceeded ? "Original manual console process exited 0 and its owners closed."
-                                    : observedManual.Process is { } process ? $"Manual console process exited {process.ExitCode}; timed out: {process.TimedOut}. Inspect its outcome and lifecycle."
-                                    : "No original process result proves this manual Run succeeded. Inspect the retained operation.";
+                                _processStatus = observedManual.ProcessSucceeded ? "Command completed successfully."
+                                    : observedManual.Process is { } process ? $"Exit code {process.ExitCode} · {(process.TimedOut ? "Timed out" : "Check command output")}"
+                                    : "No exit status was returned.";
                                 _processOutput = observedManual.Process is { } output ? output.StandardOutput +
                                     (string.IsNullOrEmpty(output.StandardError) ? "" : "\n[standard error]\n" + output.StandardError) : "";
                                 if (observedManual.OriginalErrors.Count > 0)
                                     _processOutput += (_processOutput.Length == 0 ? "[retained errors]\n" : "\n[retained errors]\n") +
                                         string.Join("\n", observedManual.OriginalErrors.Select(error => error.Message));
-                                _status = observedManual.ProcessSucceeded ? "The exact saved console target completed through Home/Files manual admission."
-                                    : "Manual Run did not prove successful completion. Output and original causes are retained; no automatic retry occurs.";
+                                _status = observedManual.ProcessSucceeded ? "Run completed."
+                                    : "Run did not finish successfully. Check the command output.";
                             }).ConfigureAwait(false);
                             foreach (var error in observedManual.OriginalErrors) original.Retain(error);
                         }
@@ -136,10 +136,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     await PublishAsync(original, () =>
                     {
                         _project = project; SetProcessObservation(observed, buildProblems);
-                        _status = observed.RequiresOutcomeInspection ? "The original Run outcome needs inspection and will not be replayed automatically."
+                        _status = observed.RequiresOutcomeInspection ? "Check the run result before trying again."
                             : observed.ProcessSucceeded is true ? "The selected console target completed successfully in the existing task."
                             : observed.ProcessSucceeded is false ? "The selected console target failed or timed out. Inspect its actual output."
-                            : "No process result proves this Run succeeded. Inspect the original target action.";
+                            : "No exit status was returned. Check the command output.";
                     }).ConfigureAwait(false);
                 }
                 catch (Exception error)
