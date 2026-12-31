@@ -204,22 +204,29 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             !await readiness.WaitAsync(token).ConfigureAwait(false)) return [];
         EnsureVerifiedPreviewOptionsApplied();
         if (!_options.Enabled) return [];
-        LocalModelEndpointObservation observation;
-        try { observation = await ObserveOriginalEndpointAsync(token).ConfigureAwait(false); }
+        try
+        {
+            return await StartOriginal(ct => ObserveEndpointBodyAsync(ct, ProjectCatalogue), token).ConfigureAwait(false);
+        }
         catch (Exception cause) when (!token.IsCancellationRequested && cause is IOException or SocketException)
         { throw new HttpRequestException("The actual local model catalogue is unavailable.", cause); }
-        if (!observation.ObservedCapabilities.Contains(ToolCapability.Text)) return [];
-        lock (_sync)
-        {
-            if (!IsOriginalEndpointObservation(observation)) throw new InvalidOperationException("The local model changed during discovery.");
-            var label = observation.ModelId == LlamaCppPreviewBootstrap.DefaultSeedModelId &&
-                string.Equals(observation.ConfiguredModelSha256, LlamaCppPreviewBootstrap.DefaultSeedModelSha256,
-                    StringComparison.OrdinalIgnoreCase) ? "Qwen3 0.6B Q6_K" : observation.ModelId;
-            return [new(Id, true, new(observation.ModelId, observation.ModelBytes, "llama.cpp", "", "",
-                observation.ObservedCapabilities, observation.ObservedAt) { Evidence = _evidence, ReportedContextWindow = _context },
-                _context, label)];
-        }
     }
+
+    // The endpoint, capability evidence and context must describe the very
+    // same observation. Consume them inside publication, before another
+    // participant can advance the current observation.
+    private IReadOnlyList<ProviderModelDescriptor> ProjectCatalogue(LocalModelEndpointObservation observation)
+    {
+        if (!observation.ObservedCapabilities.Contains(ToolCapability.Text)) return [];
+        if (!IsOriginalEndpointObservation(observation)) throw new InvalidOperationException("The local model changed during discovery.");
+        var label = observation.ModelId == LlamaCppPreviewBootstrap.DefaultSeedModelId &&
+            string.Equals(observation.ConfiguredModelSha256, LlamaCppPreviewBootstrap.DefaultSeedModelSha256,
+                StringComparison.OrdinalIgnoreCase) ? "Qwen3 0.6B Q6_K" : observation.ModelId;
+        return [new(Id, true, new(observation.ModelId, observation.ModelBytes, "llama.cpp", "", "",
+            observation.ObservedCapabilities, observation.ObservedAt) { Evidence = _evidence, ReportedContextWindow = _context },
+            _context, label)];
+    }
+
     public Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken token) => StartOriginal(async ct =>
     {
         await RequireGenerationAsync(request.Model, ToolCapability.Text, ct).ConfigureAwait(false);
@@ -395,7 +402,11 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         return false;
     }
 
-    private async Task<LocalModelEndpointObservation> ObserveEndpointBodyAsync(CancellationToken token)
+    private Task<LocalModelEndpointObservation> ObserveEndpointBodyAsync(CancellationToken token) =>
+        ObserveEndpointBodyAsync(token, static observation => observation);
+
+    private async Task<T> ObserveEndpointBodyAsync<T>(CancellationToken token,
+        Func<LocalModelEndpointObservation, T> project)
     {
         await RequireConfiguredEndpointAsync(token).ConfigureAwait(false);
         // IsLocal and Endpoint values in configuration are observations only; neither controls transport.
@@ -450,7 +461,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             _current = observation;
             _context = descriptor.ReportedContextWindow;
             _evidence = descriptor.Evidence;
-            return observation;
+            return project(observation);
         }
     }
     private async Task RequireGenerationAsync(string model, ToolCapability capability, CancellationToken token)
