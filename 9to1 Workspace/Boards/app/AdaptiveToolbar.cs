@@ -165,7 +165,11 @@ internal static class AdaptiveToolbar
                 "ContextTextMode" => capability.Text && capability.Editable,
                 "TableMode" => !target.IsDrawMode && block?.Kind == "table",
                 "ImageMode" => !target.IsDrawMode && block?.Kind == "image",
-                "OtherMode" => !target.IsDrawMode && !text && block?.Kind is not ("table" or "image"),
+                "OtherMode" => !target.IsDrawMode && !text && block?.Kind is not ("table" or "image" or "drawing"),
+                "DrawingBlockMode" => target.CanEditDrawing,
+                "CanCopyDrawing" => !target.IsDrawMode && block?.Kind == "drawing" && target.CanCopyBlock(block.Id),
+                "CanShrinkDrawing" => target.CanEditDrawing && block?.Width > 24,
+                "CanEnlargeDrawing" => target.CanEditDrawing && block?.Width < 720,
                 "DrawingMode" => target.IsDrawMode,
                 "CanEditToolbar" => target.CanEdit && target.IsEditMode,
                 "CanUseTypography" => capability.Typography,
@@ -339,6 +343,11 @@ internal static class AdaptiveToolbar
                 case "InkZoomIn": await target.SetInkZoomAsync(target.InkZoom * 1.25); break;
                 case "InkZoomOut": await target.SetInkZoomAsync(target.InkZoom / 1.25); break;
                 case "InkResetView": await target.ResetInkViewAsync(); break;
+                case "CopyDrawing" when block?.Kind == "drawing" && target.CanCopyBlock(block.Id):
+                    await target.TransferBlockAsync(block.Id, copy: true); break;
+                case "DrawingSmaller": case "DrawingLarger": case "DrawingBlue": case "DrawingGreen":
+                case "DrawingPurple": case "DrawingRed": case "DrawingBlack":
+                    await target.EditDrawingAsync(command, cancellationToken); break;
                 case "CopyPageInk": await target.CopyPageInkAsync(); break;
                 case "InkPen": target.SetInkTool("Pen"); break;
                 case "InkHighlighter": target.SetInkTool("Highlighter"); break;
