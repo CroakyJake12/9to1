@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Xml;
 using Haven.Infrastructure;
+using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Work;
 
@@ -87,6 +88,25 @@ internal static class OfficeExchange
             }
             finally { if (owned) File.Delete(temporary); }
         }
+    }
+
+    internal static string WriteDetails(NotesDocument snapshot, string format)
+    {
+        var pages = snapshot.Sections.SelectMany(section => section.Pages).ToArray();
+        var extra = pages.SelectMany(page => page.Blocks).Where(block => block.Kind is
+                NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video or NotesBlockKind.Canvas or
+                NotesBlockKind.Shape or NotesBlockKind.Flashcard or NotesBlockKind.HtmlWidget)
+            .Select(block => block.Kind.ToString()).Distinct().ToList();
+        if (pages.Any(p => p.CanvasObjects.Count > 0)) extra.Add("page drawings");
+        var lines = new List<string>
+        {
+            format == "pdf" ? "PDF preserves page layout. Interactive objects won’t be editable." :
+                "Text and tables remain editable. Pagination and fonts can vary in other editors."
+        };
+        if (extra.Count > 0) lines.Add("Omitted or converted to text · " + string.Join(", ", extra));
+        if (snapshot.Comments.Count > 0 || snapshot.Suggestions.Count > 0)
+            lines.Add("Review comments and tracked edits stay in Write.");
+        return string.Join("\n\n", lines);
     }
 
     // Count only structure, without resolving relationships, links or attached files.

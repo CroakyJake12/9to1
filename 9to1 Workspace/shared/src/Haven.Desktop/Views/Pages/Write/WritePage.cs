@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Events;
+using Haven.Desktop.Views.Pages.Work;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Services;
 using Haven.UI.Components;
@@ -1345,7 +1346,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             Title = "Open Write document",
             SuggestedStartLocation = documents,
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("9to1 Write document") { Patterns = ["*" + WriteNativeDocumentPackageMetadata.Extension] }]
+            FileTypeFilter = [new FilePickerFileType("Write documents") { Patterns = OfficeExchange.Available
+                ? ["*" + WriteNativeDocumentPackageMetadata.Extension, "*.docx", "*.odt"]
+                : ["*" + WriteNativeDocumentPackageMetadata.Extension] }]
         }));
         var file = files.FirstOrDefault();
         if (file is null || !CanPublishOriginal) return;
@@ -1359,12 +1362,16 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         var temporaryPath = Path.Combine(Path.GetTempPath(), $"haven-write-open-{Guid.NewGuid():N}{extension}");
         try
         {
-            var source = await ObserveOriginalAsync(() => file.OpenReadAsync());
-            await using var sourceDisposal = OwnOriginalStreamDisposal(source);
-            var target = File.Create(temporaryPath);
-            await using var targetDisposal = OwnOriginalStreamDisposal(target);
-            await ObserveOriginalAsync(() => source.CopyToAsync(target));
-            await OpenFromPathAsync(temporaryPath);
+            {
+                var source = await ObserveOriginalAsync(() => file.OpenReadAsync());
+                await using var sourceDisposal = OwnOriginalStreamDisposal(source);
+                var target = File.Create(temporaryPath);
+                await using var targetDisposal = OwnOriginalStreamDisposal(target);
+                await ObserveOriginalAsync(() => source.CopyToAsync(target));
+            }
+            if (OfficeExchange.Supported && OfficeExchange.FormatOf(temporaryPath) is "docx" or "odt")
+                await ImportFromPathCoreAsync(temporaryPath, CancellationToken.None, file.Name);
+            else await OpenFromPathAsync(temporaryPath);
         }
         catch (Exception ex)
         {
@@ -1385,6 +1392,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private async Task<bool> OpenFromPathCoreAsync(string sourcePath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        if (OfficeExchange.Supported && OfficeExchange.FormatOf(sourcePath) is "docx" or "odt")
+            return await ImportFromPathCoreAsync(sourcePath, cancellationToken);
         if (!Path.GetExtension(sourcePath).Equals(WriteNativeDocumentPackageMetadata.Extension, StringComparison.OrdinalIgnoreCase))
         {
             Publish(() => _route.SetStatus("Open supports Write .9to1w documents. Use Import for other file formats."));
@@ -1492,7 +1501,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         CancellationToken cancellationToken = default) =>
         RunOriginalAsync(() => ImportFromPathCoreAsync(sourcePath, cancellationToken));
 
-    private async Task<bool> ImportFromPathCoreAsync(string sourcePath, CancellationToken cancellationToken)
+    private async Task<bool> ImportFromPathCoreAsync(string sourcePath, CancellationToken cancellationToken,
+        string? displayName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         // Keep the original editor identity across the save preflight as well as
@@ -1520,7 +1530,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             && !_dirty && Document?.Recovery.HasUnsavedRecovery != true;
         var nativeCopy = Path.GetExtension(sourcePath).Equals(
             WriteNativeDocumentPackageMetadata.Extension, StringComparison.OrdinalIgnoreCase);
-        var importDescription = (nativeCopy ? "Created native copy from " : "Imported ") + Path.GetFileName(sourcePath);
+        var fileName = Path.GetFileName(displayName ?? sourcePath);
+        var importDescription = (nativeCopy ? "Created native copy from " : "Imported ") + fileName;
         var importedSaved = false;
 
         try
@@ -1561,6 +1572,22 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                     Author = Environment.UserName,
                     CreatedAt = imported.CreatedAt
                 });
+            }
+            else if (OfficeExchange.Supported && OfficeExchange.FormatOf(sourcePath) is "docx" or "odt")
+            {
+                var request = new OfficeReviewRequest("Write", fileName, OfficeExchange.FormatOf(sourcePath), true,
+                    "New document in the Write library",
+                    "Text, headings, lists and tables are editable. Page breaks, fonts and headers can change. " +
+                    "Pictures, comments, drawings and revision history may be omitted. Keep the original for those details.",
+                    ct => OfficeExchange.ReadAsync(sourcePath, ct));
+                var choice = await ObserveOriginalAsync(() => OfficeReview.ShowAsync(this, request, cancellationToken));
+                if (choice is null) { Publish(() => _route.SetStatus("Import cancelled.")); return false; }
+                if (!CanPublishOriginal || !CanReplaceEditor()) return false;
+                imported = await ObserveOriginalAsync(() => OfficeExchange.ImportAsync(choice,
+                    request.ExchangeFormat, _formats.ImportAsync, cancellationToken));
+                imported.Title = choice.Name;
+                if (imported.Revisions.LastOrDefault() is { Kind: NotesRevisionKind.Imported } entry)
+                    entry.Summary = importDescription;
             }
             else
             {
@@ -1618,7 +1645,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         CancellationToken cancellationToken = default) =>
         RunOriginalAsync(() => ExportToPathCoreAsync(destinationPath, cancellationToken));
 
-    private async Task<bool> ExportToPathCoreAsync(string destinationPath, CancellationToken cancellationToken)
+    private async Task<bool> ExportToPathCoreAsync(string destinationPath, CancellationToken cancellationToken,
+        string? displayName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
         var document = Document;
@@ -1664,13 +1692,27 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                     return false;
                 }
             }
+            else if (OfficeExchange.Supported && OfficeExchange.FormatOf(destinationPath) is "docx" or "odt" or "pdf")
+            {
+                var target = OfficeExchange.Destination.Capture(destinationPath);
+                var format = OfficeExchange.FormatOf(destinationPath);
+                var request = new OfficeReviewRequest("Write", Path.GetFileName(displayName ?? destinationPath), format, false,
+                    $"Whole document · {format.ToUpperInvariant()}", OfficeExchange.WriteDetails(snapshot, format),
+                    ct => OfficeExchange.PrepareAsync("docx", (path, token) => _formats.ExportAsync(snapshot, path, token), ct));
+                var choice = await ObserveOriginalAsync(() => OfficeReview.ShowAsync(this, request, cancellationToken));
+                if (choice is null) { Publish(() => _route.SetStatus("Export cancelled.")); return false; }
+                if (!CanPublishOriginal || !ReferenceEquals(Document, document) || generation != _editGeneration ||
+                    document.Version != snapshot.Version)
+                { Publish(() => _route.SetStatus("The document changed. Review the new version before exporting.")); return false; }
+                await ObserveOriginalAsync(() => target.CommitAsync(choice.Content, cancellationToken));
+            }
             else
             {
                 await ObserveOriginalAsync(() => _formats.ExportAsync(snapshot, destinationPath, cancellationToken));
             }
             var changed = !ReferenceEquals(Document, document) || Document?.Id != documentId
                 || generation != _editGeneration || document.Version != snapshot.Version;
-            Publish(() => _route.SetStatus(BuildExportStatus(destinationPath)
+            Publish(() => _route.SetStatus(BuildExportStatus(displayName ?? destinationPath)
                 + $" · {snapshot.Title} v{snapshot.Version}"
                 + (changed ? " · The current document has changed since this export started." : string.Empty)));
             Publish(() => _bus.Fire("Write.Document.Exported"));
@@ -1728,7 +1770,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                 await ObserveOriginalAsync(() => source.CopyToAsync(destination));
             }
 
-            await ImportFromPathAsync(temporaryPath);
+            await ImportFromPathCoreAsync(temporaryPath, CancellationToken.None, file.Name);
         }
         finally
         {
@@ -1780,7 +1822,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             $"haven-write-export-{Guid.NewGuid():N}{selectedExtension}");
         try
         {
-            if (!await ExportToPathAsync(temporaryPath))
+            if (!await ExportToPathCoreAsync(temporaryPath, CancellationToken.None, file.Name))
                 return;
 
             var source = File.OpenRead(temporaryPath);
@@ -1807,7 +1849,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                      || path.EndsWith(".haven-notes.json", StringComparison.OrdinalIgnoreCase);
         return native
             ? "Exported " + name
-            : "Exported " + name + " · This format may not preserve every Haven-only object or formatting detail.";
+            : "Exported " + name + " · Your original remains editable.";
     }
 
     private static IReadOnlyList<FilePickerFileType> BuildFileTypes(
