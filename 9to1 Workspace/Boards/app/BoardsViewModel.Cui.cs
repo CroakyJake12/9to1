@@ -164,7 +164,7 @@ public sealed partial class BoardsViewModel
             var result = await adapter.ApplyBlockActionAsync(request.Target, request.Action,
                 () => !_textRangeDetached && SelectedPageId == request.Target.PageId && SelectedBlockId == request.Target.BlockId &&
                     Interlocked.Read(ref _textRangeEpoch) == epoch, cancellationToken);
-            if (!result.Applied) { Set("StatusText", "Block action refused: " + result.Code); return true; }
+            if (!result.Applied) { ShowEditIssue(result.Message ?? "Choose an editable block and try again."); return true; }
             _selectedBlockId = result.SelectedBlockId ?? string.Empty;
             InvalidateTextRange();
             if (FindBlock(_selectedBlockId)?.Kind is "paragraph" or "heading" or "checklist" or "bulleted" or "numbered")
@@ -172,6 +172,7 @@ public sealed partial class BoardsViewModel
             RefreshAfterEdit();
             return true;
         }
+        catch (BoardEngineException error) { ShowEditIssue(error.Message); return true; }
         finally { _blockActionBusy = false; RefreshCuiBlockActions(); }
     }
 
@@ -224,7 +225,7 @@ public sealed partial class BoardsViewModel
                     Interlocked.Read(ref _textRangeEpoch) == epoch, cancellationToken);
             if (!result.Applied)
             {
-                if (result.Code is not "NoChange") Set("StatusText", "Block move refused: " + result.Code);
+                if (result.Code is not "NoChange") ShowEditIssue(result.Message ?? "Choose another position for this block.");
                 return false;
             }
             _selectedBlockId = result.SelectedBlockId ?? request.Target.BlockId;
@@ -232,6 +233,7 @@ public sealed partial class BoardsViewModel
             RefreshAfterEdit();
             return true;
         }
+        catch (BoardEngineException error) { ShowEditIssue(error.Message); return false; }
         finally { _blockActionBusy = false; RefreshCuiBlockActions(); }
     }
 

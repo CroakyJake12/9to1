@@ -478,22 +478,27 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
                     (action != BoardBlockAction.MoveDown || index < page.Blocks.Count - 1);
             }
             if (!Applicable(_real.Rich)) return new(false, "StaleOrBoundary", null);
+            var source = _real.Rich.Sections.SelectMany(section => section.Pages).Single(p => p.Id == target.PageId);
+            var index = source.Blocks.FindIndex(b => b.Id == target.BlockId);
             string? selected = target.BlockId;
+            var destination = index;
+            if (action is BoardBlockAction.MoveUp or BoardBlockAction.MoveDown)
+                destination = await BoardsEngine.MoveIndexAsync(source, target.BlockId,
+                    index + (action == BoardBlockAction.MoveUp ? -1 : 1), cancellationToken).ConfigureAwait(false);
+            else if (action == BoardBlockAction.Delete)
+                selected = await BoardsEngine.DeleteAsync(source, target.BlockId, cancellationToken).ConfigureAwait(false);
+
             var applied = await _real.MutateIfAsync(Applicable, rich =>
             {
-                var page = rich.Sections.SelectMany(section => section.Pages).Single(value => value.Id == target.PageId);
-                var index = page.Blocks.FindIndex(block => block.Id == target.BlockId);
                 switch (action)
                 {
                     case BoardBlockAction.MoveUp:
-                        HavenRichNotesOps.MoveBlock(rich, page.Id, target.BlockId, index - 1); break;
                     case BoardBlockAction.MoveDown:
-                        HavenRichNotesOps.MoveBlock(rich, page.Id, target.BlockId, index + 1); break;
+                        HavenRichNotesOps.MoveBlock(rich, target.PageId, target.BlockId, destination); break;
                     case BoardBlockAction.Duplicate:
-                        selected = HavenRichNotesOps.DuplicateBlock(rich, page.Id, target.BlockId).Id; break;
+                        selected = HavenRichNotesOps.DuplicateBlock(rich, target.PageId, target.BlockId).Id; break;
                     case BoardBlockAction.Delete:
-                        HavenRichNotesOps.RemoveBlock(rich, page.Id, target.BlockId);
-                        selected = page.Blocks.ElementAtOrDefault(Math.Min(index, page.Blocks.Count - 1))?.Id; break;
+                        HavenRichNotesOps.RemoveBlock(rich, target.PageId, target.BlockId); break;
                 }
             }, cancellationToken).ConfigureAwait(false);
             if (!applied) return new(false, "StaleOrReadOnly", null);
@@ -591,9 +596,12 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
                 return page is not null && index >= 0 && destinationIndex < page.Blocks.Count;
             }
             if (!Applicable(_real.Rich)) return new(false, "StaleOrBoundary", null);
+            var source = _real.Rich.Sections.SelectMany(section => section.Pages).Single(p => p.Id == target.PageId);
+            var destination = await BoardsEngine.MoveIndexAsync(source, target.BlockId, destinationIndex, cancellationToken)
+                .ConfigureAwait(false);
             var applied = await _real.MutateIfAsync(Applicable, rich =>
             {
-                HavenRichNotesOps.MoveBlock(rich, target.PageId, target.BlockId, destinationIndex);
+                HavenRichNotesOps.MoveBlock(rich, target.PageId, target.BlockId, destination);
             }, cancellationToken).ConfigureAwait(false);
             if (!applied) return new(false, "StaleOrReadOnly", null);
             RefreshView();
@@ -1755,15 +1763,28 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
         finally { _mergeGate.Release(); }
     }
 
-    public async ValueTask MovePageAsync(string pageId, string targetSectionId, int targetIndex, CancellationToken cancellationToken = default)
+    public ValueTask MovePageAsync(string pageId, string targetSectionId, int targetIndex,
+        CancellationToken cancellationToken = default) =>
+        MovePageIfAsync(pageId, targetSectionId, targetIndex, () => true, cancellationToken);
+
+    internal async ValueTask MovePageIfAsync(string pageId, string targetSectionId, int targetIndex,
+        Func<bool> stillEditable, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         await _mergeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await MergeCoreAsync(cancellationToken).ConfigureAwait(false);
-            await _real.MutateAsync(rich =>
-                HavenRichNotesOps.MovePage(rich, pageId, targetSectionId, targetIndex), cancellationToken).ConfigureAwait(false);
+            var version = DocumentVersion;
+            var stamp = BlockActionStamp();
+            var section = _real.Rich.Sections.Single(item => item.Id == targetSectionId);
+            var destination = await BoardsEngine.PageIndexAsync(section, pageId, targetIndex, cancellationToken)
+                .ConfigureAwait(false);
+            var applied = await _real.MutateIfAsync(rich => !_disposed && CanEdit && rich.Version == version &&
+                    stillEditable() && stamp == BlockActionStamp(),
+                rich => HavenRichNotesOps.MovePage(rich, pageId, targetSectionId, destination), cancellationToken)
+                .ConfigureAwait(false);
+            if (!applied) throw new BoardEngineException("The board changed. Choose the page again.");
             RefreshView();
         }
         finally { _mergeGate.Release(); }

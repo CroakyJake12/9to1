@@ -126,14 +126,21 @@ public sealed partial class BoardsViewModel
                 incoming = objects.Select(WorkTransfer.ReadNotes).ToArray();
             }
             var additions = incoming.Select(BoardWorkContent.Import).ToList();
+            var snapshot = await adapter.GetDetachedContractDocumentAsync(ct);
+            if (!Current() || snapshot.DocumentId != owner.Document || snapshot.RichNotes is not { } original)
+            { ShowEditIssue("The board changed. Choose the insertion point again."); return; }
+            var destination = original.Sections.SelectMany(section => section.Pages).Single(p => p.Id == pageId);
+            var anchor = destination.Blocks.FindIndex(b => b.Id == split[0]);
+            if (anchor < 0) { ShowEditIssue("Choose a block to paste below."); return; }
+            var at = await BoardsEngine.InsertIndexAsync(destination, anchor + 1, additions, ct);
             await owner.Demand();
             if (!Current()) { ShowEditIssue("The board changed. Choose the insertion point again."); return; }
             var applied = await adapter.ApplyPageEditAsync(target, Active, (notes, page) =>
             {
-                var index = page.Blocks.FindIndex(b => b.Id == split[0]);
-                if (index < 0) throw new InvalidOperationException("Block changed.");
-                page.Blocks.InsertRange(index + 1, additions);
-                for (var i = index + 1; i < page.Blocks.Count; i++) page.Blocks[i].Order = i;
+                if (at < 1 || at > page.Blocks.Count || page.Blocks[at - 1].Id != split[0])
+                    throw new InvalidOperationException("Block changed.");
+                page.Blocks.InsertRange(at, additions);
+                for (var i = at; i < page.Blocks.Count; i++) page.Blocks[i].Order = i;
                 HavenRichNotesOps.TouchNotes(notes);
             }, ct);
             if (!applied) { ShowEditIssue("The insertion point changed. Try pasting again."); return; }
@@ -144,6 +151,7 @@ public sealed partial class BoardsViewModel
                 RefreshAfterEdit();
             }
         }
+        catch (BoardEngineException error) { ShowEditIssue(error.Message); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (OperationCanceledException) { ShowEditIssue("Clipboard operation cancelled."); }
         catch (Exception error) when (error is InvalidDataException or ArgumentException or IOException or

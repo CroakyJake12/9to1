@@ -3217,8 +3217,13 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             return;
         if (_session is ContractSessionAdapter adapter)
         {
-            await adapter.MovePageAsync(pageId, sectionId, target);
-            RefreshAfterEdit();
+            try
+            {
+                await adapter.MovePageIfAsync(pageId, sectionId, target,
+                    stillEditable: () => CanEdit && IsEditMode && ReferenceEquals(_session, adapter));
+                RefreshAfterEdit();
+            }
+            catch (BoardEngineException error) { ShowEditIssue(error.Message); return; }
         }
         else
         {
