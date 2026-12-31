@@ -675,7 +675,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             break;
                         case "SourceReplaceText": _sourceReplaceText = text; break;
                         case "CuiPropertyDraftValue": _cuiPropertyDraftValue = text; break;
-                        case "DraftText": UpdateCurrentDraftText(text); break;
+                        case "DraftText": UpdateCurrentDraftText(text, typing: true); break;
                         case "Command": _command = text; break; case "TestCommand": _testCommand = text; break;
                         case "StageTaskId": _stageTaskId = text; CaptureSelectedSavedStage(); break; case "StageId": _stageId = text; CaptureSelectedSavedStage(); break; case "BranchName": _branchName = text; break;
                     }
@@ -1956,11 +1956,15 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     {
         _controls.ObserveAuthoredControl<TextBox>("dev-code-editor", input =>
         {
+            _codeInput = input;
+            CuiPropertyPresentation.Set(input, nameof(TextBox.IsUndoEnabled), false, CuiPropertyLevel.Instance, "Document history");
             _presentationCodeEditor = new GamesCodeEditor(input);
             UpdatePresentationCodeLanguage();
         });
         _controls.ObserveAuthoredControl<TextBox>("dev-code-split", input =>
         {
+            _splitCodeInput = input;
+            CuiPropertyPresentation.Set(input, nameof(TextBox.IsUndoEnabled), false, CuiPropertyLevel.Instance, "Document history");
             _splitPresentation = new GamesCodeEditor(input);
             UpdatePresentationCodeLanguage();
         });

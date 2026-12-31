@@ -20,7 +20,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     // Both keyboard input and replace actions enter the SAME original draft owner and invalidate
     // old review state. No source save, permission decision or executable action happens here.
-    private void UpdateCurrentDraftText(string text, bool recordHistory = true)
+    private void UpdateCurrentDraftText(string text, bool recordHistory = true, bool typing = false)
     {
         var previous = CurrentEditorText();
         var history = recordHistory ? CurrentDraftHistory() : null;
@@ -34,12 +34,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _manualDraftText = text; _manualDraftRevision++; _manualReviewed = false;
             _manualAfterText = ""; _manualAfterSha256 = ""; _manualReviewRevision = -1;
             if (CurrentSourceTab() is { } manualTab) { manualTab.IsPinned = true; manualTab.IsPreview = false; }
-            StoreSelectedTab(); history?.RecordChange(previous, text); return;
+            StoreSelectedTab(); history?.RecordChange(previous, text, typing); return;
         }
         if (_editor is null) throw new InvalidOperationException("Open a real complete source document first.");
         _editor = _review!.UpdateDraft(_editor.EditorId, _editor.DraftRevision, text);
         if (CurrentSourceTab() is { } editedTab) { editedTab.IsPinned = true; editedTab.IsPreview = false; }
-        StoreSelectedTab(); history?.RecordChange(previous, text);
+        StoreSelectedTab(); history?.RecordChange(previous, text, typing);
     }
 
     private ValueTask DispatchSourceFindAsync(string command, CancellationToken token)

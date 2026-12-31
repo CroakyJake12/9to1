@@ -12,6 +12,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// </summary>
 public sealed partial class DeveloperProjectWorkbenchPage
 {
+    private TextBox? _codeInput, _splitCodeInput;
     private bool _saveKeyHeld;
     private void OnWorkbenchKeyUp(object? sender, KeyEventArgs args)
     {
@@ -23,7 +24,26 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         if (args.Source is TextBox source && !args.Handled)
         {
-            var id = Avalonia.Automation.AutomationProperties.GetAutomationId(source);
+            // Both views edit one revision. A second native undo stack would
+            // write its own undos back into the shared document as new edits.
+            var id = ReferenceEquals(source, _codeInput) ? "dev-code-editor" :
+                ReferenceEquals(source, _splitCodeInput) ? "dev-code-split" :
+                Avalonia.Automation.AutomationProperties.GetAutomationId(source);
+            if (ReferenceEquals(source, _codeInput) || ReferenceEquals(source, _splitCodeInput))
+            {
+                var edit = (args.KeyModifiers, args.Key) switch
+                {
+                    (KeyModifiers.Control, Avalonia.Input.Key.Z) => "dev.undo-source-edit",
+                    (KeyModifiers.Control, Avalonia.Input.Key.Y) or (KeyModifiers.Control | KeyModifiers.Shift, Avalonia.Input.Key.Z) => "dev.redo-source-edit",
+                    _ => null
+                };
+                if (edit is not null)
+                {
+                    args.Handled = true;
+                    if (IsActionAvailable(edit) == true) _ = DispatchKeyboardAsync(edit);
+                    return;
+                }
+            }
             var tool = (id, args.KeyModifiers, args.Key) switch
             {
                 ("dev-terminal-command", KeyModifiers.None, Avalonia.Input.Key.Up) => "previous",
