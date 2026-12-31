@@ -287,6 +287,16 @@ public sealed partial class ChatSessionService
                     ? new OllamaMessage("user", OriginalAttachmentUserPrompt(message.Content, team.Files?.Context), team.Files?.Images)
                     : new OllamaMessage("user", message.Content);
             }
+            if (team is not null && request.TaskId is not null && message.TaskId == request.TaskId &&
+                message.MessageId == request.TriggerMessageId && message.Kind == CollaborativeMessageKind.Assignment &&
+                message.AuthorParticipantId == collaboration.LeaderParticipantId &&
+                message.DirectedParticipantIds.Contains(request.ParticipantId, StringComparer.Ordinal))
+            {
+                // This worker is receiving an approved request. An assistant
+                // turn would instead have it continue the coordinator's text.
+                // The assignment never enters system instructions or grants tools.
+                return new OllamaMessage("user", "Task from the coordinator. Respond with your own result.\n" + message.Content);
+            }
             var authorName = message.AuthorParticipantId == CollaborativeConversation.UserAuthorId
                 ? "User"
                 : collaboration.Participants.FirstOrDefault(item => item.ParticipantId == message.AuthorParticipantId)?.DisplayName ?? message.AuthorParticipantId;
