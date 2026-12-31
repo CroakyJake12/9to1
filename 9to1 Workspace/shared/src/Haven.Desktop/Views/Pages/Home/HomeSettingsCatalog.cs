@@ -275,7 +275,29 @@ internal static class HomeSettingsCatalog
     private static readonly Dictionary<string, Destination> ByKey = Destinations.ToDictionary(item => item.Key);
     internal static Destination Get(string key) => ByKey[key];
     internal static bool TryGet(string key, out Destination destination) => ByKey.TryGetValue(key, out destination!);
-    internal static IEnumerable<Destination> Children(string key) => Destinations.Where(item => item.Parent == key);
+    private static readonly Dictionary<string, string[]> SectionOrder = new()
+    {
+        ["global"] = ["appearance", "ai", "haven-general", "navigation", "notifications", "sync", "account"],
+        ["appearance"] = ["theme", "theme-options", "fonts", "layout", "accessibility"],
+        ["ai"] = ["local-models", "ai-providers", "ai-personalisation", "ai-plugins", "ai-skills",
+            "security", "security-permissions", "security-general", "security-sandbox", "apps-shared",
+            "context-compaction", "ai-voice"],
+        ["haven-general"] = ["browser-engines", "extensions", "site-permissions", "haven-bookmarks", "developer-tools"],
+        ["account"] = ["account-profile", "account-security", "account-subscriptions", "security-privacy"],
+        ["local"] = ["haven-performance", "haven-storage-cache", "window-startup", "local-general", "local-apps",
+            "haven-services", "haven-model-memory", "advanced"]
+    };
+
+    internal static IEnumerable<Destination> Children(string key)
+    {
+        var children = Destinations.Where(item => item.Parent == key);
+        if (!SectionOrder.TryGetValue(key, out var order)) return children;
+        return children.OrderBy(item =>
+        {
+            var index = Array.IndexOf(order, item.Key);
+            return index < 0 ? int.MaxValue : index;
+        });
+    }
     internal static Group GroupFor(Destination item) =>
         Groups.Single(group => group.Key == (TryGet(item.Parent, out var parent) ? parent.Parent : item.Parent));
 

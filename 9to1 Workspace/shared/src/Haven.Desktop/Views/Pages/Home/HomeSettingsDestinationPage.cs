@@ -287,6 +287,13 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _nativeApps = modes.Where(mode => NativeAppAvailable?.Invoke(mode) == true)
             .ToDictionary(mode => mode.Key, mode => new HomeAppItem(mode.Key, mode.Name, mode.Description, mode.IconKey,
                 CanonicalId: mode.Id, Source: mode.Source), StringComparer.OrdinalIgnoreCase);
+        // Saved links can predate an app being removed or moved behind Preview.
+        var page = HomeSettingsCatalog.Get(_category);
+        if (page.App != null && !ShowDestination(page))
+        {
+            SelectCategory("global-general", scroll: false, notify: false);
+            return;
+        }
         PublishCategory();
     }
     internal event EventHandler? CategoryChanged;
@@ -1036,7 +1043,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             "apps-shared" or "security-general" => LocalPreferences != null,
             "local-general" => AppPaths != null,
             "account-storage" => PersonalCloudClient.Enabled || _cloudSession != null,
-            "account-subscriptions" => PersonalCloudClient.Enabled && _cloudSession != null,
+            "account-subscriptions" => DebugPreferences?.Current?.Value.Enabled == true,
             "account-mesh" or "sync" => _nativeApps.ContainsKey("mesh"),
             "ai-personalisation" => MemoryOwner != null,
             "extensions" => BrowserOwner?.Invoke()?.CanManageBrowserExtensions == true,

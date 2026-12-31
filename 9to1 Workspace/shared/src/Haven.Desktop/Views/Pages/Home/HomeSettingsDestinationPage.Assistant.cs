@@ -155,8 +155,10 @@ internal sealed partial class HomeSettingsDestinationPage
                     new Dictionary<string, JsonElement>
                     {
                         ["currentPage"] = JsonSerializer.SerializeToElement(page.Description),
-                        ["navigation"] = JsonSerializer.SerializeToElement(HomeSettingsCatalog.Destinations.Select(
-                            entry => HomeSettingsCatalog.GroupFor(entry).Label + " / " + entry.Label)),
+                        ["navigation"] = JsonSerializer.SerializeToElement(HomeSettingsCatalog.Destinations
+                            .Where(entry => entry.App == null && entry.Key is not ("global-general" or "account-subscriptions"))
+                            .Select(entry => HomeSettingsCatalog.GroupFor(entry).Label + " / " +
+                                (HomeSettingsCatalog.TryGet(entry.Parent, out var parent) ? parent.Label + " / " : "") + entry.Label)),
                         ["access"] = JsonSerializer.SerializeToElement("Read-only help. No live values or changes.")
                     }, AppAiDataSensitivity.Public, DateTimeOffset.UtcNow);
             }, DispatcherPriority.Normal, cancellationToken).GetTask();
