@@ -21,7 +21,7 @@ internal sealed record OfficeReviewRequest(string App, string DisplayName, strin
     internal string OutputFormat => Import ? ExchangeFormat : Format;
 }
 
-internal sealed record OfficeDecision(string Name, byte[] Content);
+internal sealed record OfficeDecision(string Name, byte[] Content, byte[]? OpenDocumentPresentation = null);
 
 /// <summary>Review, page navigation and conversion are one awaited operation of the
 /// originating editor. Only the editor can create a copy or publish a destination.</summary>
@@ -211,7 +211,8 @@ internal sealed partial class OfficeReview
                     image.Save(output);
                     return new(name, output.ToArray());
                 }
-                return new(name, await session.ConvertAsync(request.OutputFormat, ct));
+                var converted = await session.ConvertAsync(request.OutputFormat, ct);
+                return new(name, converted, request.Import && request.Format == "odp" ? input : null);
             }
         }
         finally

@@ -879,6 +879,10 @@ public sealed partial class PresentPage
                 if (!Current()) return false;
                 imported = await AwaitOriginalPresentSource(() => OfficeExchange.ImportAsync(choice,
                     request.ExchangeFormat, _importer.ImportAsync, cancellationToken));
+                if (choice.OpenDocumentPresentation is { } source)
+                    await AwaitOriginalPresentSource(() => Task.Run(() =>
+                        Haven.Infrastructure.OpenDocumentPresentation.ApplyStyles(imported, source, cancellationToken),
+                        cancellationToken));
                 imported.Title = choice.Name;
             }
             else imported = await AwaitOriginalPresentSource(() => _importer.ImportAsync(sourcePath, cancellationToken));
