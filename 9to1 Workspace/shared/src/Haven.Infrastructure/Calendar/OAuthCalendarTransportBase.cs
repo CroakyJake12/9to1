@@ -49,6 +49,12 @@ public abstract class OAuthCalendarTransportBase(
     /// Gets or updates kind, the bindable or domain state represented by this property.
     /// </summary>
     public CalendarProviderKind Kind => configuration.Provider;
+    internal bool CanStoreCredentials => tokenStore switch
+    {
+        LinuxCalendarTokenStore linux => linux.Available,
+        WindowsCalendarTokenStore => OperatingSystem.IsWindows(),
+        _ => true
+    };
 
     /// <summary>
     /// Gets or updates authorization endpoint, the bindable or domain state represented by this property.
@@ -75,6 +81,8 @@ public abstract class OAuthCalendarTransportBase(
 
         try
         {
+            if (tokenStore is LinuxCalendarTokenStore linux)
+                await linux.DemandOwnerAsync(cancellationToken).ConfigureAwait(false);
             var verifier = Base64Url(RandomNumberGenerator.GetBytes(48));
             var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
             var state = Base64Url(RandomNumberGenerator.GetBytes(32));
@@ -95,15 +103,23 @@ public abstract class OAuthCalendarTransportBase(
             var account = existing is null
                 ? new CalendarAccount(Guid.NewGuid(), Kind, identity.DisplayName, identity.Identifier, CalendarSyncStatus.Ready, "Connected", null, now, now)
                 : existing with { DisplayName = identity.DisplayName, Status = CalendarSyncStatus.Ready, StatusMessage = "Connected", UpdatedAt = now };
-            await repository.UpsertCalendarAccountAsync(account, cancellationToken).ConfigureAwait(false);
+            // Record a new identity before storing its grant, but never mark it
+            // ready until custody succeeds. A failed connection remains recoverable.
+            if (existing is null)
+                await repository.UpsertCalendarAccountAsync(account with
+                {
+                    Status = CalendarSyncStatus.Disconnected, StatusMessage = "Sign-in incomplete"
+                }, cancellationToken).ConfigureAwait(false);
             await tokenStore.SaveAsync(account.Id, token, cancellationToken).ConfigureAwait(false);
+            await repository.UpsertCalendarAccountAsync(account, cancellationToken).ConfigureAwait(false);
             return new(true, CalendarSyncStatus.Ready, $"Connected {identity.DisplayName} to {Kind} Calendar.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return new(false, CalendarSyncStatus.Error, "Calendar sign-in timed out.");
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or SocketException or IOException)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or SocketException
+            or IOException or UnauthorizedAccessException or AggregateException or CryptographicException)
         {
             return new(false, CalendarSyncStatus.Error, $"{Kind} Calendar sign-in failed.");
         }
@@ -265,7 +281,7 @@ public abstract class OAuthCalendarTransportBase(
         {
             ["client_id"] = configuration.ClientId!, ["grant_type"] = "refresh_token", ["refresh_token"] = token.RefreshToken
         };
-        var refreshed = await RequestTokenAsync(values, token.RefreshToken, cancellationToken).ConfigureAwait(false);
+        var refreshed = await RequestTokenAsync(values, token, cancellationToken).ConfigureAwait(false);
         await tokenStore.SaveAsync(accountId, refreshed, cancellationToken).ConfigureAwait(false);
         return refreshed;
     }
@@ -273,15 +289,19 @@ public abstract class OAuthCalendarTransportBase(
     /// <summary>
     /// Performs request token asynchronously so I/O does not block the caller's thread.
     /// </summary>
-    private async Task<CalendarTokenEnvelope> RequestTokenAsync(Dictionary<string, string> values, string? existingRefreshToken, CancellationToken cancellationToken)
+    private async Task<CalendarTokenEnvelope> RequestTokenAsync(Dictionary<string, string> values, CalendarTokenEnvelope? previous, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, TokenEndpoint) { Content = new FormUrlEncodedContent(values) };
         using var document = await SendJsonAsync(request, cancellationToken).ConfigureAwait(false);
         var root = document.RootElement;
         var accessToken = root.GetProperty("access_token").GetString() ?? throw new JsonException("Token response omitted access_token.");
-        var refreshToken = root.TryGetProperty("refresh_token", out var refresh) ? refresh.GetString() : existingRefreshToken;
+        var refreshToken = root.TryGetProperty("refresh_token", out var refresh) ? refresh.GetString() : previous?.RefreshToken;
         var expiresIn = root.TryGetProperty("expires_in", out var expires) && expires.TryGetInt32(out var seconds) ? seconds : 3600;
-        var scope = root.TryGetProperty("scope", out var scopeElement) ? scopeElement.GetString() ?? string.Join(' ', configuration.Scopes) : string.Join(' ', configuration.Scopes);
+        // A refresh with no scope field keeps the grant that was actually issued,
+        // even if the application now requests more permissions at sign-in.
+        var scope = root.TryGetProperty("scope", out var scopeElement)
+            ? scopeElement.GetString() : previous?.Scope ?? string.Join(' ', configuration.Scopes);
+        if (string.IsNullOrWhiteSpace(scope)) throw new JsonException("The account grant has no scope.");
         return new(accessToken, refreshToken, DateTimeOffset.UtcNow.AddSeconds(Math.Max(60, expiresIn)), scope);
     }
 

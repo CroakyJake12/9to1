@@ -19,7 +19,8 @@ namespace Haven.Infrastructure;
 /// </summary>
 public sealed class CalendarSyncProvider(
     CalendarProviderConfiguration configuration,
-    ICalendarProviderTransport? transport = null) : ICalendarSyncProvider
+    ICalendarProviderTransport? transport = null,
+    IPrivacyPreferenceStore? privacy = null) : ICalendarSyncProvider
 {
     /// <summary>
     /// Gets or updates kind, the bindable or domain state represented by this property.
@@ -28,15 +29,16 @@ public sealed class CalendarSyncProvider(
     /// <summary>
     /// Reports whether configured applies to the current state.
     /// </summary>
-    public bool IsConfigured => configuration.IsConfigured;
-    /// <summary>
-    /// Gets or updates configuration status, the bindable or domain state represented by this property.
-    /// </summary>
-    public string ConfigurationStatus => !IsConfigured
-        ? $"{Kind} Calendar is not configured. Add 9to1's public OAuth client ID to enable sign-in."
-        : transport is null
-            ? $"{Kind} Calendar credentials are configured, but the live synchronization transport is unavailable in this build."
-            : $"{Kind} Calendar is ready to connect.";
+    public bool IsConfigured => configuration.IsConfigured && transport is not null &&
+        transport is not OAuthCalendarTransportBase { CanStoreCredentials: false } &&
+        privacy?.Current.LocalOnlyMode != true;
+
+    public string ConfigurationStatus => privacy?.Current.LocalOnlyMode == true
+        ? "Local-only mode is on."
+        : transport is OAuthCalendarTransportBase { CanStoreCredentials: false }
+            ? "Secure account storage is unavailable on this device."
+            : !IsConfigured ? $"{Kind} sign-in is unavailable on this device."
+            : $"{Kind} is ready to connect.";
 
     /// <summary>
     /// Performs connect asynchronously so I/O does not block the caller's thread.
@@ -119,9 +121,16 @@ public static class PlannerServiceCollectionExtensions
         services.TryAddSingleton<CalendarConnectionToolRuntime>();
         services.TryAddSingleton<ICalendarOAuthClientIdProvider, EnvironmentCalendarOAuthClientIdProvider>();
         services.TryAddSingleton<IOAuthBrowserLauncher, SystemOAuthBrowserLauncher>();
-        services.TryAddSingleton<ICalendarTokenStore, WindowsCalendarTokenStore>();
-        services.AddHttpClient("HavenCalendarSync", client => client.Timeout = TimeSpan.FromSeconds(45));
-        services.AddHttpClient("HavenMail", client => client.Timeout = TimeSpan.FromSeconds(45));
+        if (OperatingSystem.IsLinux())
+            services.TryAddSingleton<ICalendarTokenStore>(provider => new LinuxCalendarTokenStore(
+                provider.GetService<IAuthenticatedResourceActorSource>(), provider.GetService<IProviderSecretStore>(),
+                provider.GetRequiredService<IAppPaths>()));
+        else
+            services.TryAddSingleton<ICalendarTokenStore, WindowsCalendarTokenStore>();
+        foreach (var name in new[] { "HavenCalendarSync", "HavenMail" })
+            services.AddHttpClient(name, client => client.Timeout = TimeSpan.FromSeconds(45))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+                .AddHttpMessageHandler(provider => new AccountRequestHandler(provider.GetRequiredService<IPrivacyPreferenceStore>()));
         services.TryAddSingleton<IMailDraftStore, FileMailDraftStore>();
         services.TryAddSingleton<IConnectedAccountAccessTokenProvider, ConnectedAccountAccessTokenProvider>();
         services.AddSingleton<IMailProvider, GoogleMailProvider>();
@@ -135,11 +144,30 @@ public static class PlannerServiceCollectionExtensions
         services.TryAddSingleton<MicrosoftCalendarProviderTransport>(provider => new MicrosoftCalendarProviderTransport(
             CreateMicrosoftConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()), provider.GetRequiredService<IHttpClientFactory>(), provider.GetRequiredService<IPlannerRepository>(),
             provider.GetRequiredService<ICalendarSyncStore>(), provider.GetRequiredService<ICalendarTokenStore>(), provider.GetRequiredService<IOAuthBrowserLauncher>()));
-        services.AddSingleton<ICalendarSyncProvider>(provider => new CalendarSyncProvider(CreateGoogleConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()), provider.GetRequiredService<GoogleCalendarProviderTransport>()));
-        services.AddSingleton<ICalendarSyncProvider>(provider => new CalendarSyncProvider(CreateMicrosoftConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()), provider.GetRequiredService<MicrosoftCalendarProviderTransport>()));
+        services.AddSingleton<ICalendarSyncProvider>(provider => new CalendarSyncProvider(
+            CreateGoogleConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()),
+            provider.GetRequiredService<GoogleCalendarProviderTransport>(), provider.GetRequiredService<IPrivacyPreferenceStore>()));
+        services.AddSingleton<ICalendarSyncProvider>(provider => new CalendarSyncProvider(
+            CreateMicrosoftConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()),
+            provider.GetRequiredService<MicrosoftCalendarProviderTransport>(), provider.GetRequiredService<IPrivacyPreferenceStore>()));
         services.TryAddSingleton<ICalendarSyncProviderRegistry, CalendarSyncProviderRegistry>();
         services.TryAddSingleton<PlannerCalendarConnections>();
         return services;
+    }
+
+    // Recheck the current preference at the network boundary, including subsequent
+    // pages, refreshes and requests issued after a provider consent window.
+    private sealed class AccountRequestHandler(IPrivacyPreferenceStore privacy) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (privacy.Current.LocalOnlyMode || request.RequestUri is not
+                { Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0, Fragment.Length: 0 } uri ||
+                uri.IdnHost is not ("graph.microsoft.com" or "login.microsoftonline.com" or "www.googleapis.com"
+                    or "gmail.googleapis.com" or "openidconnect.googleapis.com" or "oauth2.googleapis.com"))
+                throw new HttpRequestException("This account request is unavailable.");
+            return base.SendAsync(request, token);
+        }
     }
 
     /// <summary>
