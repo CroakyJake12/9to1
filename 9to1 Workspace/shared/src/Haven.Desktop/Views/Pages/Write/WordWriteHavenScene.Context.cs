@@ -30,6 +30,22 @@ internal sealed partial class WriteDocumentSurface
         if (pointer is { } press)
         {
             var local = new HavenPoint(press.X - Bounds.X, press.Y - Bounds.Y);
+            var target = HitTableCell(local)?.Block ?? _layouts.LastOrDefault(layout =>
+                layout.Block.Kind == NotesBlockKind.Shape && DisplayRectLocal(layout).Contains(local))?.Block;
+            if (target is not null)
+            {
+                if (target.Id != _editor.SelectedBlockId)
+                {
+                    _editor.SelectBlock(target.Id);
+                    _activeTableCellId = null;
+                    _tableCellSelection = null;
+                    _pointerSelecting = false;
+                    SelectionChanged?.Invoke(this, EventArgs.Empty);
+                    Invalidate();
+                }
+                point = press;
+                return true;
+            }
             if (HitTextPosition(local) is not { } hit) return false;
             position = hit;
             point = press;
@@ -38,6 +54,11 @@ internal sealed partial class WriteDocumentSurface
         {
             if (!State.HasFlag(HavenElementState.Focused)) return false;
             var layout = _layouts.FirstOrDefault(l => l.Block.Id == position.BlockId);
+            if (layout?.Block.Kind is NotesBlockKind.Table or NotesBlockKind.Shape)
+            {
+                point = new(Bounds.X + layout.ContentRect.X, Bounds.Y + layout.ContentRect.Y);
+                return true;
+            }
             if (layout?.Paragraph is not { } paragraph) return false;
             var caret = paragraph.CaretRect(position.Offset);
             point = new(Bounds.X + layout.ContentRect.X + caret.X, Bounds.Y + layout.ContentRect.Y + caret.Bottom);
@@ -131,6 +152,9 @@ internal sealed partial class WordWriteHavenScene
             }
             Group("Spelling and grammar", groupStart);
             groupStart = actions.Count;
+            if (target.Editor.SelectedBlock is { Kind: NotesBlockKind.Table or NotesBlockKind.Shape } selected)
+                Add(selected.Kind == NotesBlockKind.Table ? "Copy table" : "Copy shape",
+                    () => DocumentSurface.RequestClipboard(WriteClipboardCommand.CopyBlock), "copy");
             if (DocumentSurface.SelectedText.Length > 0)
             {
                 if (!target.Frozen) Add("Cut", () => DocumentSurface.RequestClipboard(WriteClipboardCommand.Cut), "cut");

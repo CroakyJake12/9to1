@@ -2,10 +2,12 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Haven.Application;
 using Haven.Core;
+using HavenOS.Home.Core;
+using HavenOS.Home.NativeUI;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
-internal enum WriteClipboardCommand { Copy, Cut, Paste, PasteText }
+internal enum WriteClipboardCommand { Copy, CopyBlock, Cut, Paste, PasteText }
 
 internal sealed partial class WriteDocumentSurface
 {
@@ -27,10 +29,18 @@ internal sealed partial class WriteDocumentSurface
 
     internal bool RequestClipboard(WriteClipboardCommand command)
     {
-        if (_frozen && command != WriteClipboardCommand.Copy) return true;
+        if (_frozen && command is not (WriteClipboardCommand.Copy or WriteClipboardCommand.CopyBlock)) return true;
         if (ClipboardRequested is not { } send) return false;
         send(command);
         return true;
+    }
+
+    internal void FinishBlockPaste()
+    {
+        _activeTableCellId = null;
+        _tableCellSelection = null;
+        _tableCellCaret = 0;
+        RefreshAfterEdit();
     }
 
     internal void RefreshAfterEdit()
@@ -42,8 +52,11 @@ internal sealed partial class WriteDocumentSurface
 
 public sealed partial class WritePage
 {
-    private static readonly DataFormat<byte[]> HtmlFormat = DataFormat.CreateBytesPlatformFormat(
-        OperatingSystem.IsWindows() ? "HTML Format" : OperatingSystem.IsMacOS() ? "public.html" : "text/html");
+    private static DataFormat<byte[]> HtmlFormat => WorkClipboard.Html;
+
+    private static HomeProductivityContext TransferContext(WriteDocumentSurface.ClipboardTarget target) =>
+        WorkTransfer.Context("write", target.Editor.Document.Id, target.Editor.Document.Version,
+            "drawing.vector", "drawing.ink");
 
     private bool StillEditing(WriteDocumentSurface.ClipboardTarget target, TopLevel owner) =>
         CanPublishOriginal && IsEffectivelyVisible && ReferenceEquals(TopLevel.GetTopLevel(this), owner)
@@ -58,26 +71,119 @@ public sealed partial class WritePage
             return;
         }
 
-        if (command is WriteClipboardCommand.Copy or WriteClipboardCommand.Cut)
+        if (command is WriteClipboardCommand.Copy or WriteClipboardCommand.CopyBlock or WriteClipboardCommand.Cut)
         {
-            if (surface.Copy() is not { Length: > 0 } text) return;
-            IReadOnlyList<NotesBlock> blocks = target.Cell is null && text.Length <= 500_000 ? target.Editor.CopySelectionBlocks() : [];
-            if (blocks.Any(block => block.ListMarker != null))
-                text = string.Join(Environment.NewLine, blocks.Select(block => block.ListMarker is { } marker
-                    ? marker.Prefix() + block.PlainText
-                    : block.PlainText));
-            var item = DataTransferItem.CreateText(text);
-            if (blocks.Count > 0) item.Set(HtmlFormat, WriteClipboardHtml.Encode(blocks));
-            var copy = new DataTransfer();
-            copy.Add(item);
+            var selected = target.Editor.SelectedBlock;
+            var text = surface.Copy();
+            var whole = command == WriteClipboardCommand.CopyBlock ||
+                string.IsNullOrEmpty(text) && selected?.Kind is NotesBlockKind.Table or NotesBlockKind.Shape or
+                    NotesBlockKind.List or NotesBlockKind.Canvas;
+            if (whole && command == WriteClipboardCommand.Cut && (target.Cell is not null || !target.Formatted))
+            {
+                Publish(() => _route.SetStatus("Select the cell text you want to cut."));
+                return;
+            }
+            if (whole && selected is null || !whole && string.IsNullOrEmpty(text)) return;
+            IReadOnlyList<NotesBlock> blocks = whole ? [selected!] :
+                target.Cell is null && text!.Length <= 500_000 ? target.Editor.CopySelectionBlocks() : [];
+            var html = !whole && blocks.Count > 0 ? WriteClipboardHtml.Encode(blocks) : null;
+            byte[]? transfer = null;
+            try
+            {
+                if (blocks.Count > 0 && _sharedInkEngine is { } engine)
+                {
+                    IReadOnlyList<HomeProductivityObject> objects;
+                    if (whole && selected?.VectorShape is { } shape)
+                    {
+                        objects = [new HomeVectorShapeObjectHandler().Project(shape)];
+                        text = "Vector shape";
+                    }
+                    else if (whole && selected?.Kind == NotesBlockKind.Canvas)
+                    {
+                        if (target.Editor.CaptureSharedInk(selected.Id) is not { Bundles.Count: > 0 } ink)
+                        { Publish(() => _route.SetStatus("Select a drawing with strokes to copy.")); return; }
+                        objects = ink.Bundles.SelectMany(bundle => engine.ParseBundle(bundle.GetRawText()).Objects).ToArray();
+                        text = "Drawing";
+                    }
+                    else
+                    {
+                        objects = blocks.Select(WorkTransfer.Project).ToArray();
+                        text = string.Join(Environment.NewLine, blocks.Select(WorkTransfer.PlainText));
+                    }
+                    transfer = WorkTransfer.Encode(engine, TransferContext(target), objects, text!, html is not null);
+                }
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or NotSupportedException)
+            {
+                if (whole) { Publish(() => _route.SetStatus("This object can’t be copied here.")); return; }
+                // Keep the ordinary HTML and text path for selections with non-portable links.
+            }
+            if (whole && transfer is null) { Publish(() => _route.SetStatus("The clipboard is unavailable.")); return; }
+            if (text is null) return;
+            var copy = WorkClipboard.Create(text, transfer, html);
             await ObserveOriginalAsync(() => clipboard.SetDataAsync(copy));
             if (command == WriteClipboardCommand.Cut && StillEditing(target, owner))
-                Publish(() => { if (surface.DeleteSelection()) surface.RefreshAfterEdit(); });
+                Publish(() =>
+                {
+                    if (whole)
+                    {
+                        if (target.Editor.DeleteSelected()) surface.FinishBlockPaste();
+                        else _route.SetStatus("Copied. The last block on the page was kept.");
+                    }
+                    else if (surface.DeleteSelection()) surface.RefreshAfterEdit();
+                });
+            else if (whole) Publish(() => _route.SetStatus(selected?.Kind == NotesBlockKind.Table ? "Table copied." : "Object copied."));
             return;
         }
 
         using var data = await ObserveOriginalAsync(clipboard.TryGetDataAsync);
         if (data is null || !StillEditing(target, owner)) return;
+        if (command == WriteClipboardCommand.Paste && !target.Frozen && target.Mode == WriteEditingMode.Edit &&
+            _sharedInkEngine is { } shared && data.Contains(WorkClipboard.Format))
+        {
+            try
+            {
+                var raw = await WorkClipboard.ReadAsync(data);
+                if (raw is null || !StillEditing(target, owner)) return;
+                var incoming = WorkTransfer.Decode(shared, raw, TransferContext(target));
+                var blocks = new List<NotesBlock>();
+                foreach (var item in incoming)
+                {
+                    if (item.ObjectType == "drawing.vector")
+                    {
+                        var shape = HomeVectorShapeObjectHandler.ReadCanonical(item.Content, item.ObjectId);
+                        blocks.Add(new NotesBlock { Kind = NotesBlockKind.Shape, VectorShape = shape });
+                    }
+                    else if (item.ObjectType == "drawing.ink")
+                    {
+                        var context = TransferContext(target) with { SelectedObjectIds = [item.ObjectId] };
+                        var bundle = shared.SerializeSelection(context, [item]);
+                        if (blocks.LastOrDefault() is not { SharedProductivityBundles: { } strokes })
+                        {
+                            strokes = [];
+                            blocks.Add(new NotesBlock { Kind = NotesBlockKind.Canvas,
+                                Canvas = new NotesCanvasData { Width = 960, Height = 540, Infinite = false },
+                                SharedProductivityBundles = strokes });
+                        }
+                        strokes.Add(System.Text.Json.JsonSerializer.SerializeToElement(bundle, System.Text.Json.JsonSerializerOptions.Web));
+                    }
+                    else blocks.Add(WorkTransfer.ReadNotes(item));
+                }
+                if (!StillEditing(target, owner)) return;
+                Publish(() =>
+                {
+                    if (target.Cell is not null && blocks.All(b => b.Kind is NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Code or NotesBlockKind.Quote))
+                    {
+                        if (surface.Paste(string.Join(Environment.NewLine, blocks.Select(WorkTransfer.PlainText))))
+                            surface.RefreshAfterEdit();
+                    }
+                    else if (target.Editor.PasteSelection(blocks)) surface.FinishBlockPaste();
+                    else _route.SetStatus("Place the cursor where you want to insert these blocks.");
+                });
+            }
+            catch (InvalidDataException error) { Publish(() => _route.SetStatus(error.Message)); }
+            return;
+        }
         if (command == WriteClipboardCommand.Paste && target.Formatted)
         {
             var formats = data.Formats.OfType<DataFormat<byte[]>>().ToArray();

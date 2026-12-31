@@ -133,6 +133,9 @@ public static class WorkTransfer
     {
         var block = HomeNotesSharedObjects.Read(item);
         CheckNotes(block);
+        if (block.Runs.Count == 0 && block.PlainText.Length > 0 &&
+            block.Kind is NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Code)
+            block.Runs.Add(new NotesTextRun { Text = block.PlainText });
         var format = item.Formatting;
         if (block.Kind == NotesBlockKind.Paragraph && format.TryGetProperty("quote", out var quote) &&
             quote.ValueKind == JsonValueKind.True) block.Kind = NotesBlockKind.Quote;
