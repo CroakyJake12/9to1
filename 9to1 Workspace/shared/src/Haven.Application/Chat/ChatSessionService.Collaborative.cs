@@ -491,7 +491,7 @@ public sealed partial class ChatSessionService
                 {
                     if (team is null)
                         approval = await policies.AcquireAsync(conversation, call, runtime,
-                            participantOperationId, invocationId, DescribeTool(call), turnToken).ConfigureAwait(false);
+                            participantOperationId, invocationId, DescribeTool(call, runtime), turnToken).ConfigureAwait(false);
                     else
                     {
                         var ownerId = team.ReplyId(request.TaskId is null ? participant.ParticipantId :
@@ -507,7 +507,7 @@ public sealed partial class ChatSessionService
                             runtime == ToolRuntimeKind.Browser && toolContext.BrowserPermission == PermissionMode.Ask ||
                             team.Policy is { } space && SpaceRequestPolicyConstraints.RequiresWebApproval(space.Snapshot, runtime, call.Name);
                         approval = await policies.AcquireForDispatchAsync(conversation, call, runtime, participantOperationId,
-                            invocationId, $"{participant.DisplayName} — {DescribeTool(call)}", turnToken,
+                            invocationId, $"{participant.DisplayName} — {DescribeTool(call, runtime)}", turnToken,
                             null, ask, team.ApprovalSource(ownerId, execution!, parentDeadline ?? participantDeadline!, ValidateActorAsync))
                             .ConfigureAwait(false);
                     }

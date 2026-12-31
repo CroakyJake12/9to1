@@ -2026,6 +2026,8 @@ public sealed partial class ChatSessionService(
                 async Task<WorkspaceToolResult> ObserveRuntimeAsync(ToolRuntimeKind selectedRuntime, PermissionMode permission,
                     CancellationToken token, Guid invocationId, Guid? retryOf = null)
                 {
+                    var activityLabel = selectedRuntime == ToolRuntimeKind.NativeClock && call.Name == NativeClock.ToolName
+                        ? NativeClock.DisplayName : call.Name.Replace('_', ' ');
                     var available = selectedRuntime switch
                     {
                         ToolRuntimeKind.NativeClock => !RuntimeSafetyState.IsSafeMode && !canonicalIntent
@@ -2068,7 +2070,7 @@ public sealed partial class ChatSessionService(
                             ToolInvocationObservationStatus.DeniedBeforeDispatch, null, startedAt, DateTimeOffset.UtcNow,
                             retryOf, "PERMISSION_OWNER_REQUIRED"));
                         return new WorkspaceToolResult(
-                            new ToolActivity(Guid.NewGuid(), call.Name.Replace('_', ' '), detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
+                            new ToolActivity(Guid.NewGuid(), activityLabel, detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
                             "Tool not dispatched: " + detail,
                             new ToolFailureDescriptor("PERMISSION_OWNER_REQUIRED", ToolFailureKind.PermissionRequired,
                                 detail, "tool-permission", "Tool permission",
@@ -2104,7 +2106,7 @@ public sealed partial class ChatSessionService(
                         throw new UnauthorizedAccessException("This Space requires an exact, visible device-command approval.");
                     using var approval = available && approvalOwner is not null
                         ? await approvalOwner.AcquireForDispatchAsync(conversation, call, selectedRuntime, execution.OperationId,
-                            invocationId, DescribeTool(call), approvalLifetime ?? token,
+                            invocationId, DescribeTool(call, selectedRuntime), approvalLifetime ?? token,
                             request => permissionSignal?.Invoke(request), requireOnce, liveChat).ConfigureAwait(false) : null;
                     if (approval is { Allowed: false })
                     {
@@ -2115,7 +2117,7 @@ public sealed partial class ChatSessionService(
                             ToolInvocationObservationStatus.DeniedBeforeDispatch, null, startedAt, DateTimeOffset.UtcNow,
                             retryOf, "CONVERSATION_APPROVAL_WITHHELD"));
                         return ChatToolRound.Trace(call, new WorkspaceToolResult(
-                            new ToolActivity(Guid.NewGuid(), call.Name.Replace('_', ' '), detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
+                            new ToolActivity(Guid.NewGuid(), activityLabel, detail, false, TimeSpan.Zero, DateTimeOffset.UtcNow),
                             "Tool not dispatched: " + detail,
                             new ToolFailureDescriptor("CONVERSATION_APPROVAL_WITHHELD", ToolFailureKind.PermissionRequired,
                                 detail, "conversation-approval", "Conversation approval",
@@ -3409,8 +3411,10 @@ public sealed partial class ChatSessionService(
         return "Using Tool";
     }
 
-    private static string DescribeTool(OllamaToolCall call)
+    private static string DescribeTool(OllamaToolCall call, ToolRuntimeKind? runtime = null)
     {
+        if (runtime == ToolRuntimeKind.NativeClock && call.Name == NativeClock.ToolName)
+            return "Read the date, time and time zone. The clock uses UTC when no time zone is available.";
         if (PlatformToolRuntime.CapabilityFor(call.Name) is not null)
         {
             var fields = call.Arguments.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair =>

@@ -324,7 +324,8 @@ public sealed class ConversationApprovalPolicyService(
             var id = Guid.NewGuid();
             permit.RequestId = id;
             var request = new RemediationRequest(id, executionId, actionId, RemediationType.PermissionRequest,
-                "Allow " + call.Name.Replace('_', ' ') + "?",
+                runtime == ToolRuntimeKind.NativeClock && call.Name == NativeClock.ToolName
+                    ? "Allow access to the clock?" : "Allow " + call.Name.Replace('_', ' ') + "?",
                 ApprovalDetail(decision, description) +
                     (decision.CanRemember ? "\nSaved choices apply to this exact tool and arguments. Always Allow applies across this profile." : ""),
                 "conversation-approval:" + conversation.Id.ToString("N"), "Conversation approval", null,

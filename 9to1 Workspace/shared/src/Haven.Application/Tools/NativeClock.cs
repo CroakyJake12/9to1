@@ -18,6 +18,7 @@ public sealed record NativeClockSnapshot(DateTimeOffset LocalDateTime, string We
 public static class NativeClock
 {
     public const string ToolName = "get_current_time";
+    internal const string DisplayName = "Current time";
     private const string SnapshotStart = "\n\n[9to1 trusted current-time snapshot]\nSnapshot at request capture, not a live tool result. UTC fallback does not identify the user's timezone.\n";
     private const string SnapshotEnd = "\n[/9to1 trusted current-time snapshot]";
     private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
@@ -111,12 +112,12 @@ public static class NativeClock
         if (!string.Equals(call.Name, ToolName, StringComparison.Ordinal) || call.Arguments.Count != 0)
         {
             const string refusal = "The native clock requires get_current_time with no arguments.";
-            return new(new ToolActivity(Guid.NewGuid(), "Current time", refusal, false,
+            return new(new ToolActivity(Guid.NewGuid(), DisplayName, refusal, false,
                 Stopwatch.GetElapsedTime(started), DateTimeOffset.UtcNow), "Tool error: " + refusal);
         }
         var snapshot = Capture(trustedZone, clock);
         cancellationToken.ThrowIfCancellationRequested();
-        return new(new ToolActivity(Guid.NewGuid(), "Current time", "Observed the native clock.",
+        return new(new ToolActivity(Guid.NewGuid(), DisplayName, "Observed the native clock.",
             true, Stopwatch.GetElapsedTime(started), snapshot.UtcInstant), Serialize(snapshot));
     }
 }
