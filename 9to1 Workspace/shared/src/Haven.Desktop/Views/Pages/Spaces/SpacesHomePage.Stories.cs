@@ -170,7 +170,8 @@ public sealed partial class SpacesHomePage
             "story.readerHeading" => reader == null ? "" :
                 $"{(_preview ? "Preview" : _historical ? "Previous attempt" : "Reading")} · {reader.Publication.Title} · Version {reader.Publication.Revision}",
             "story.progress" => reader == null ? "" :
-                $"{reader.Path.Length} visited · {reader.Path.Count(id => reader.Publication.Step(id).Kind == StoryStepKind.Checkpoint)} checkpoints",
+                $"Step {DisplayedIndex + 1} of {reader.Path.Length} in this attempt · Checkpoints reached: " +
+                reader.Path.Count(id => reader.Publication.Step(id).Kind == StoryStepKind.Checkpoint),
             "story.readerTitle" => DisplayedStep?.Title ?? "",
             "story.readerBody" => DisplayedStep?.Body ?? "",
             "story.finished" => DisplayedStep?.Kind == StoryStepKind.Outcome,
@@ -272,6 +273,8 @@ public sealed partial class SpacesHomePage
             if (action == "zoom-out") { _storyZoom = Math.Max(0.5, _storyZoom - 0.25); return; }
             if (action == "fit") { _storyZoom = 1; return; }
             if (action == "cancel") { _confirmDelete = _reviewPublication = _confirmRestart = false; return; }
+            if (_storyName.Length != 0 && action is not ("create" or "clear-title" or "show"))
+                throw new InvalidOperationException("Choose Create story or Clear title first.");
             if (StoryDirty && action is not ("create" or "clear-title" or "save" or "discard" or "connect" or "close" or "show" or "disconnect" or "route-up" or "route-down"))
                 throw new InvalidOperationException("Save or discard the current edits first.");
             if (action == "close")
