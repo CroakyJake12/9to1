@@ -1,5 +1,25 @@
 # Boards external donor source
 
+## Linux x64 document worker, 31 December 2026
+
+The [headless engine](../engine/THIRD-PARTY.md) uses the exact Rust Collab revision in the 0.14.11 frontend lock. `AppFlowyBoard` below is the historical widget. The newer Rust dependency supplies document, folder and table operations. The canonical Board session still owns the user file, permission checks and undo history. The Flutter presentation and external network services are excluded from the worker.
+
+Initialise only the required source from the repository root.
+
+```bash
+git submodule update --init -- "9to1 Workspace/Boards/Source/AppFlowy-Collab"
+cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path "9to1 Workspace/Boards/engine/Cargo.toml"
+```
+
+Run the following build under the existing guarded SDK workflow. Use a Linux x64 Rust toolchain supporting edition 2024, with rustfmt in PATH for the upstream protobuf generator. Python 3.11 or newer is required. The build runs offline.
+
+```bash
+python3 -B eng/development/build_boards_linux_x64.py
+python3 -B eng/development/build_boards_linux_x64.py --verify
+```
+
+A source archive may be used instead of the local submodule checkout for staging. Pass `--archive` and the path of the [pinned archive](https://codeload.github.com/AppFlowy-IO/AppFlowy-Collab/tar.gz/4dfccefb9e4fd35240107b93fb4b5966295b452e). The builder checks the archive digest. It still requires the recorded gitlink and the frozen dependency cache. Keep generated protobufs and build products out of the source directories. A change to the revision requires a reviewed update of the gitlink, archive digest, worker lock and licences together.
+
 Selected 2026-09-24 UTC from live upstream default branches; see `eng/donor-sources.json` for branch, runtime and compatibility boundaries. These source trees are unmodified. Nested Git checkouts are detached at the listed SHAs.
 
 | Donor | Upstream URL and commit | Controlled fork URL and commit | Source | Licence retained |
