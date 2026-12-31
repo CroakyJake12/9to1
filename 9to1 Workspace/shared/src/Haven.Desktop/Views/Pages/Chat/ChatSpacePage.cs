@@ -882,7 +882,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     /// <summary>Bridges <see cref="IPlatformShellService"/> clipboard operations to this control's
     /// live Avalonia <see cref="TopLevel.Clipboard"/> instead of the no-op infrastructure stub,
     /// throwing truthfully when no native clipboard exists so callers never announce fake success.</summary>
-    private sealed class AvaloniaTopLevelClipboardService(Control owner, IPlatformShellService? fallback) : IPlatformShellService
+    internal sealed class AvaloniaTopLevelClipboardService(Control owner, IPlatformShellService? fallback) : IPlatformShellService
     {
         public Task OpenExternalAsync(string url, CancellationToken cancellationToken) =>
             fallback is not null
