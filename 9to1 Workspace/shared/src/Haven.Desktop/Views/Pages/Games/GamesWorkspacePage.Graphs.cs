@@ -48,7 +48,11 @@ internal sealed partial class GamesWorkspacePage
         foreach (var key in "graph-status graph-selected graph-preview-state".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "graph-x graph-y graph-number graph-text graph-output-path".Split(' '))
             Mount(key, new TextBox());
-        Mount("graph-generated", new GamesCodeEditor { IsReadOnly = true });
+        _loader.ObserveAuthoredControl<TextBox>("games-graph-generated", input =>
+        {
+            input.IsReadOnly = true;
+            _controls["graph-generated"] = input;
+        });
         foreach (var key in "graph-nodes graph-connections graph-from-node graph-from-port graph-to-node graph-to-port".Split(' '))
             Mount(key, new ComboBox());
         foreach (var key in ("graph-new graph-add-ready graph-add-number graph-add-text graph-add-position graph-add-print " +
@@ -62,7 +66,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void InitializeGraphs()
     {
-        ((GamesCodeEditor)Input("graph-generated")).SetLanguage("generated.cs");
+        new GamesCodeEditor(Input("graph-generated")).SetLanguage("generated.cs");
         _graphCanvas.Requested += async request => await SubmitGraphCanvasRequestAsync(request);
         Select("graph-nodes").SelectionChanged += (_, _) =>
         {

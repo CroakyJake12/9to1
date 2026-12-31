@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,18 +13,18 @@ using CakeOS.Cui.Themes;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
-internal enum GamesCodeLanguage { Plain, GdScript, CSharp, GodotScene }
-internal enum GamesCodeTokenKind { Plain, Keyword, Type, Number, String, Comment, Annotation, Section }
+internal enum GamesCodeLanguage { Plain, CSharp }
+internal enum GamesCodeTokenKind { Plain, Keyword, Type, Number, String, Comment, Directive }
 internal readonly record struct GamesCodeToken(int Start, int Length, GamesCodeTokenKind Kind);
 internal readonly record struct GamesCodeGutterLine(int Number, double Top, double Height);
 
 /// <summary>
-/// Native TextBox editing with a presentation-only, bounded lexical colour layer.
+/// Presentation-only C# colour and line numbers attached to an authored 9UI Input.
 /// CUI's existing formatted presenter owns shaping, selection, caret hit testing and
 /// IME; this component never assigns Text, handles editing keys or owns undo state.
 /// Exceeding a presentation budget removes decoration, never source characters.
 /// </summary>
-internal sealed class GamesCodeEditor : TextBox
+internal sealed class GamesCodeEditor
 {
     private const int MaximumGutterCharacters = 2 * 1024 * 1024;
     private const int MaximumGutterLines = 131072;
@@ -40,24 +41,28 @@ internal sealed class GamesCodeEditor : TextBox
     private bool _themeRefreshQueued;
     private bool _sourceGutterLimited;
 
-    protected override Type StyleKeyOverride => typeof(TextBox);
+    private readonly TextBox _input;
     public GamesCodeLanguage Language { get; private set; }
     public bool HighlightingLimited { get; private set; }
     public bool LineNumbersLimited { get; private set; }
 
-    public GamesCodeEditor()
+    public GamesCodeEditor(TextBox input)
     {
+        _input = input;
         _gutter = new(this);
-        CuiPropertyPresentation.Attach(this);
+        _input.PropertyChanged += InputChanged;
+        _input.TemplateApplied += TemplateChanged;
+        ObserveTemplate(_input.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault(),
+            _input.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault());
         Default("AcceptsReturn", true);
         Default("AcceptsTab", true);
         Default("TextWrapping", TextWrapping.NoWrap);
         Default("VerticalContentAlignment", VerticalAlignment.Top);
         Default("InnerLeftContent", _gutter);
-        ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Auto);
-        ScrollViewer.SetVerticalScrollBarVisibility(this, ScrollBarVisibility.Auto);
-        ResourcesChanged += (_, _) => QueueThemeRefresh();
-        ActualThemeVariantChanged += (_, _) => QueueThemeRefresh();
+        ScrollViewer.SetHorizontalScrollBarVisibility(_input, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(_input, ScrollBarVisibility.Auto);
+        _input.ResourcesChanged += (_, _) => QueueThemeRefresh();
+        _input.ActualThemeVariantChanged += (_, _) => QueueThemeRefresh();
         _initialised = true;
         RefreshTypography();
         RefreshSource();
@@ -65,16 +70,14 @@ internal sealed class GamesCodeEditor : TextBox
 
     // Negative authored order supplies component defaults while allowing the
     // owning CUI Input's explicit properties and resource bindings to win.
-    private void Default(string property, object value) => CuiPropertyPresentation.Set(this, property, value,
+    private void Default(string property, object value) => CuiPropertyPresentation.Set(_input, property, value,
         CuiPropertyLevel.Instance, "Games native code input", -1000);
 
     public void SetLanguage(string? relativePath)
     {
         var language = System.IO.Path.GetExtension(relativePath ?? string.Empty).ToLowerInvariant() switch
         {
-            ".gd" => GamesCodeLanguage.GdScript,
             ".cs" => GamesCodeLanguage.CSharp,
-            ".tscn" or ".tres" or ".godot" => GamesCodeLanguage.GodotScene,
             _ => GamesCodeLanguage.Plain
         };
         if (Language == language) return;
@@ -82,19 +85,22 @@ internal sealed class GamesCodeEditor : TextBox
         RefreshPresentation();
     }
 
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    private void InputChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
-        base.OnPropertyChanged(change);
         if (!_initialised) return;
-        if (change.Property == TextProperty) RefreshSource();
-        else if (change.Property == ForegroundProperty || change.Property == BackgroundProperty) RefreshPresentation();
-        if (change.Property == FontFamilyProperty || change.Property == FontSizeProperty ||
-            change.Property == FontWeightProperty || change.Property == LineHeightProperty)
+        if (change.Property == TextBox.TextProperty) RefreshSource();
+        else if (change.Property == TextBox.ForegroundProperty || change.Property == TextBox.BackgroundProperty) RefreshPresentation();
+        if (change.Property == TextBox.FontFamilyProperty || change.Property == TextBox.FontSizeProperty ||
+            change.Property == TextBox.FontWeightProperty || change.Property == TextBox.LineHeightProperty)
             _gutter.InvalidateMeasure();
         _gutter.InvalidateVisual();
     }
 
-    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    private void TemplateChanged(object? sender, TemplateAppliedEventArgs e) =>
+        ObserveTemplate(e.NameScope.Find<TextPresenter>("PART_TextPresenter"),
+            e.NameScope.Find<ScrollViewer>("PART_ScrollViewer"));
+
+    private void ObserveTemplate(TextPresenter? presenter, ScrollViewer? scroll)
     {
         if (_scroll is not null) _scroll.PropertyChanged -= ScrollChanged;
         if (_presenter is not null)
@@ -102,9 +108,8 @@ internal sealed class GamesCodeEditor : TextBox
             _presenter.PropertyChanged -= PresenterChanged;
             _presenter.LayoutUpdated -= PresenterLayoutUpdated;
         }
-        base.OnApplyTemplate(e);
-        _presenter = e.NameScope.Find<TextPresenter>("PART_TextPresenter");
-        _scroll = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer");
+        _presenter = presenter;
+        _scroll = scroll;
         if (_scroll is not null) _scroll.PropertyChanged += ScrollChanged;
         if (_presenter is not null)
         {
@@ -118,7 +123,7 @@ internal sealed class GamesCodeEditor : TextBox
     private void ScrollChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == ScrollViewer.OffsetProperty || e.Property == ScrollViewer.ViewportProperty ||
-            e.Property == BoundsProperty) _gutter.InvalidateVisual();
+            e.Property == Visual.BoundsProperty) _gutter.InvalidateVisual();
     }
     private void PresenterChanged(object? sender, AvaloniaPropertyChangedEventArgs e) => _gutter.InvalidateVisual();
     private void PresenterLayoutUpdated(object? sender, EventArgs e) => _gutter.InvalidateVisual();
@@ -139,15 +144,15 @@ internal sealed class GamesCodeEditor : TextBox
 
     private void RefreshTypography()
     {
-        Default("FontFamily", this.TryFindResource("CuiFontFamilyCode", out var family) && family is FontFamily font
+        Default("FontFamily", _input.TryFindResource("CuiFontFamilyCode", out var family) && family is FontFamily font
             ? font : new FontFamily("monospace"));
-        Default("FontSize", this.TryFindResource("CuiFontSizeCode", out var size) && size is double value && double.IsFinite(value)
+        Default("FontSize", _input.TryFindResource("CuiFontSizeCode", out var size) && size is double value && double.IsFinite(value)
             ? Math.Max(12, value) : 13d);
     }
 
     private void RefreshSource()
     {
-        var source = Text ?? string.Empty;
+        var source = _input.Text ?? string.Empty;
         _lineCount = 1;
         _sourceGutterLimited = source.Length > MaximumGutterCharacters;
         if (!_sourceGutterLimited)
@@ -163,11 +168,11 @@ internal sealed class GamesCodeEditor : TextBox
 
     private void RefreshPresentation()
     {
-        var source = Text ?? string.Empty;
+        var source = _input.Text ?? string.Empty;
         HighlightingLimited = false;
         if (Language == GamesCodeLanguage.Plain)
         {
-            CuiFormattedTextInput.SetPresentation(this, null);
+            CuiFormattedTextInput.SetPresentation(_input, null);
             return;
         }
         if (!string.Equals(_lexedText, source, StringComparison.Ordinal) || _lexedLanguage != Language)
@@ -179,12 +184,12 @@ internal sealed class GamesCodeEditor : TextBox
         if (_tokens is null)
         {
             HighlightingLimited = true;
-            CuiFormattedTextInput.SetPresentation(this, null);
+            CuiFormattedTextInput.SetPresentation(_input, null);
             return;
         }
-        var ink = ResourceColour("CuiTextBrush") ?? (Foreground as ISolidColorBrush)?.Color;
-        var background = (Background as ISolidColorBrush)?.Color ?? ResourceColour("CuiInputSurfaceBrush") ?? ResourceColour("CuiPanelBrush");
-        var highContrast = this.TryFindResource("CuiHighContrast", out var contrast) && contrast is true;
+        var ink = ResourceColour("CuiTextBrush") ?? (_input.Foreground as ISolidColorBrush)?.Color;
+        var background = (_input.Background as ISolidColorBrush)?.Color ?? ResourceColour("CuiInputSurfaceBrush") ?? ResourceColour("CuiPanelBrush");
+        var highContrast = _input.TryFindResource("CuiHighContrast", out var contrast) && contrast is true;
         Color? Colour(string key)
         {
             var colour = highContrast ? ink : ResourceColour(key) ?? ink;
@@ -203,26 +208,26 @@ internal sealed class GamesCodeEditor : TextBox
                 GamesCodeTokenKind.Comment => comment,
                 GamesCodeTokenKind.String => literal,
                 GamesCodeTokenKind.Number => number,
-                GamesCodeTokenKind.Keyword or GamesCodeTokenKind.Type or GamesCodeTokenKind.Annotation or GamesCodeTokenKind.Section => keyword,
+                GamesCodeTokenKind.Keyword or GamesCodeTokenKind.Type or GamesCodeTokenKind.Directive => keyword,
                 _ => null
             };
             runs[i] = new(source.Substring(token.Start, token.Length),
-                FontWeight: token.Kind is GamesCodeTokenKind.Keyword or GamesCodeTokenKind.Section ? FontWeight.Bold : null,
+                FontWeight: token.Kind is GamesCodeTokenKind.Keyword or GamesCodeTokenKind.Directive ? FontWeight.Bold : null,
                 FontStyle: token.Kind == GamesCodeTokenKind.Comment ? FontStyle.Italic : null,
                 Foreground: colour);
         }
-        CuiFormattedTextInput.SetPresentation(this, new(source, runs));
+        CuiFormattedTextInput.SetPresentation(_input, new(source, runs));
     }
 
-    private Color? ResourceColour(string key) => this.TryFindResource(key, out var value) ? value switch
+    private Color? ResourceColour(string key) => _input.TryFindResource(key, out var value) ? value switch
     {
         ISolidColorBrush brush => brush.Color,
         Color colour => colour,
         _ => null
     } : null;
 
-    private IBrush ResourceBrush(string key) => this.TryFindResource(key, out var value) && value is IBrush brush
-        ? brush : Foreground ?? Brushes.Black;
+    private IBrush ResourceBrush(string key) => _input.TryFindResource(key, out var value) && value is IBrush brush
+        ? brush : _input.Foreground ?? Brushes.Black;
 
     /// <summary>Actual shaped lines in gutter coordinates, including native scrolling.
     /// Wrapped continuations have no duplicate logical number. This is also the test
@@ -279,7 +284,7 @@ internal sealed class GamesCodeEditor : TextBox
             ClipToBounds = true;
         }
         private FormattedText Number(string text) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            new Typeface(_owner.FontFamily), _owner.FontSize, _owner.ResourceBrush("CuiTextSoftBrush"));
+            new Typeface(_owner._input.FontFamily), _owner._input.FontSize, _owner.ResourceBrush("CuiTextSoftBrush"));
         protected override Size MeasureOverride(Size availableSize)
         {
             var digits = Math.Max(2, _owner._lineCount.ToString(CultureInfo.InvariantCulture).Length);
@@ -313,12 +318,6 @@ internal static class GamesCodeSyntax
 {
     internal const int MaximumCharacters = 256 * 1024;
     internal const int MaximumTokens = 8192;
-    private static readonly HashSet<string> GdKeywords = new(StringComparer.Ordinal)
-    {
-        "and", "as", "assert", "await", "break", "breakpoint", "class", "class_name", "const", "continue",
-        "elif", "else", "enum", "extends", "false", "for", "func", "if", "in", "is", "match", "not", "null",
-        "or", "pass", "preload", "return", "self", "signal", "static", "super", "true", "var", "void", "while", "when"
-    };
     private static readonly HashSet<string> CsKeywords = new(StringComparer.Ordinal)
     {
         "abstract", "as", "async", "await", "base", "break", "case", "catch", "checked", "class", "const", "continue",
@@ -326,16 +325,16 @@ internal static class GamesCodeSyntax
         "foreach", "if", "implicit", "in", "interface", "internal", "is", "lock", "namespace", "new", "null", "operator",
         "out", "override", "params", "partial", "private", "protected", "public", "readonly", "record", "ref", "required",
         "return", "sealed", "sizeof", "stackalloc", "static", "struct", "switch", "this", "throw", "true", "try", "typeof",
-        "unchecked", "unsafe", "using", "var", "virtual", "volatile", "when", "where", "while", "with", "yield"
+        "unchecked", "unsafe", "using", "var", "virtual", "volatile", "when", "where", "while", "with", "yield",
+        "add", "alias", "and", "ascending", "by", "descending", "equals", "file", "from", "get", "global",
+        "group", "init", "into", "join", "let", "managed", "nameof", "not", "notnull", "on", "or", "orderby",
+        "remove", "scoped", "select", "set", "unmanaged", "value"
     };
     private static readonly HashSet<string> Types = new(StringComparer.Ordinal)
     {
         "bool", "byte", "char", "decimal", "double", "float", "int", "long", "object", "sbyte", "short", "string", "uint",
-        "ulong", "ushort", "void", "AABB", "Array", "Basis", "Callable", "Color", "Dictionary", "NodePath", "Object",
-        "PackedByteArray", "PackedColorArray", "PackedFloat32Array", "PackedFloat64Array", "PackedInt32Array", "PackedInt64Array",
-        "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedVector4Array", "Plane", "Projection", "Quaternion",
-        "Rect2", "Rect2i", "RID", "Signal", "String", "StringName", "Transform2D", "Transform3D", "Vector2", "Vector2i",
-        "Vector3", "Vector3i", "Vector4", "Vector4i", "ExtResource", "SubResource"
+        "ulong", "ushort", "void", "nint", "nuint", "dynamic", "Array", "Dictionary", "List",
+        "IEnumerable", "Task", "ValueTask", "CancellationToken", "Span", "ReadOnlySpan", "String", "Object"
     };
 
     internal static GamesCodeToken[]? Lex(string text, GamesCodeLanguage language)
@@ -352,38 +351,31 @@ internal static class GamesCodeSyntax
             var kind = GamesCodeTokenKind.Plain;
             var c = text[i];
             var next = i + 1 < text.Length ? text[i + 1] : '\0';
-            if (language == GamesCodeLanguage.GdScript && c == '#' ||
-                language == GamesCodeLanguage.GodotScene && c == ';' ||
-                language == GamesCodeLanguage.CSharp && c == '/' && next == '/')
+            if (c == '/' && next == '/')
             {
                 while (i < text.Length && text[i] is not ('\r' or '\n')) i++;
                 kind = GamesCodeTokenKind.Comment;
             }
-            else if (language == GamesCodeLanguage.CSharp && c == '/' && next == '*')
+            else if (c == '/' && next == '*')
             {
                 i += 2;
                 while (i < text.Length && !(text[i] == '*' && i + 1 < text.Length && text[i + 1] == '/')) i++;
                 i = Math.Min(text.Length, i + 2);
                 kind = GamesCodeTokenKind.Comment;
             }
-            else if (TryString(text, i, language, out var end))
+            else if (TryString(text, i, out var end))
             {
                 i = end;
                 kind = GamesCodeTokenKind.String;
             }
-            else if (language == GamesCodeLanguage.CSharp && c == '@' && IdentifierStart(next))
+            else if (c == '@' && IdentifierStart(next))
                 i = IdentifierEnd(text, i + 1); // Escaped identifiers are not keywords.
-            else if (language == GamesCodeLanguage.GdScript && c == '@' && IdentifierStart(next))
-            {
-                i = IdentifierEnd(text, i + 1);
-                kind = GamesCodeTokenKind.Annotation;
-            }
-            else if (language == GamesCodeLanguage.GodotScene && lineStart && c == '[')
+            else if (lineStart && c == '#')
             {
                 i++;
                 while (i < text.Length && text[i] is ' ' or '\t') i++;
                 i = IdentifierEnd(text, i);
-                kind = GamesCodeTokenKind.Section;
+                kind = GamesCodeTokenKind.Directive;
             }
             else if (char.IsAsciiDigit(c) || c == '.' && char.IsAsciiDigit(next))
             {
@@ -394,7 +386,7 @@ internal static class GamesCodeSyntax
             {
                 i = IdentifierEnd(text, i);
                 var word = text.Substring(start, i - start);
-                if ((language == GamesCodeLanguage.CSharp ? CsKeywords : GdKeywords).Contains(word)) kind = GamesCodeTokenKind.Keyword;
+                if (CsKeywords.Contains(word)) kind = GamesCodeTokenKind.Keyword;
                 else if (Types.Contains(word)) kind = GamesCodeTokenKind.Type;
             }
             else i = Math.Max(end, i + (char.IsHighSurrogate(c) && char.IsLowSurrogate(next) ? 2 : 1));
@@ -448,37 +440,32 @@ internal static class GamesCodeSyntax
         return i;
     }
 
-    private static bool TryString(string text, int start, GamesCodeLanguage language, out int end)
+    private static bool TryString(string text, int start, out int end)
     {
         var i = start;
         var verbatim = false;
-        if (language == GamesCodeLanguage.CSharp)
-        {
-            // Treat interpolated/raw forms as one literal, without evaluating braces.
-            if (text[i] == '@') { verbatim = true; i++; }
-            while (i < text.Length && text[i] == '$') i++;
-            if (i < text.Length && text[i] == '@' && !verbatim) { verbatim = true; i++; }
-        }
-        else if (language == GamesCodeLanguage.GdScript && text[i] == 'r' && i + 1 < text.Length && text[i + 1] is '\'' or '"') i++;
+        // Interpolated and raw strings are a single literal for highlighting.
+        if (text[i] == '@') { verbatim = true; i++; }
+        while (i < text.Length && text[i] == '$') i++;
+        if (i < text.Length && text[i] == '@' && !verbatim) { verbatim = true; i++; }
         // Publish the examined prefix even on failure. A run of '$' without a
         // quote must be consumed once, not rescanned from each following '$'.
         if (i >= text.Length || text[i] is not ('\'' or '"')) { end = i; return false; }
         var quote = text[i++];
         var delimiter = 1;
-        if (!verbatim && language != GamesCodeLanguage.GodotScene && (language != GamesCodeLanguage.CSharp || quote == '"'))
+        if (!verbatim && quote == '"')
         {
             var cursor = i;
-            while (cursor < text.Length && text[cursor] == quote &&
-                (language == GamesCodeLanguage.CSharp || cursor - i < 2)) cursor++;
+            while (cursor < text.Length && text[cursor] == quote) cursor++;
             if (cursor - i >= 2)
             {
-                delimiter = language == GamesCodeLanguage.CSharp ? cursor - i + 1 : 3;
+                delimiter = cursor - i + 1;
                 i += delimiter - 1;
             }
         }
         while (i < text.Length)
         {
-            if (!verbatim && !(language == GamesCodeLanguage.CSharp && delimiter > 1) && text[i] == '\\')
+            if (!verbatim && delimiter == 1 && text[i] == '\\')
             { i = Math.Min(text.Length, i + 2); continue; }
             if (delimiter == 1 && !verbatim && text[i] is '\r' or '\n') break;
             if (text[i] != quote) { i++; continue; }

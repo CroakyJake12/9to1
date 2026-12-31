@@ -1097,13 +1097,11 @@ internal sealed partial class GamesWorkspacePage
         var editable = _studioResourcePath.StartsWith("scripts/", StringComparison.Ordinal) || _studioResourcePath.StartsWith("ui/", StringComparison.Ordinal);
         var stack = new StackPanel { Spacing = 10, Margin = new Thickness(22, 16, 22, 22) };
         stack.Children.Add(StudioText(_studioResourcePath, 13, FontWeight.SemiBold, "CuiTextSoftBrush", false));
-        var editor = new GamesCodeEditor();
-        editor.SetLanguage(_studioResourcePath);
-        editor.Text = _studioResourceText;
+        var editor = StudioInput("Resource source", _studioResourceText, text => _studioResourceText = text, multiline: true);
+        new GamesCodeEditor(editor).SetLanguage(_studioResourcePath);
         editor.IsReadOnly = !editable;
         editor.MinHeight = 360;
         editor.Height = 420;
-        editor.TextChanged += (_, _) => { if (editor.Text is { } text) _studioResourceText = text; };
         stack.Children.Add(editor);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         actions.Children.Add(StudioButton("Back", false, NavigateCreationBack, "arrow-left"));

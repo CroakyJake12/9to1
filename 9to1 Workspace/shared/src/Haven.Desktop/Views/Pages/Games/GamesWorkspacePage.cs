@@ -57,6 +57,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private readonly GamesPictureDocumentRoute? _pictureDocument;
     private readonly CancellationTokenSource _lifetime;
     private readonly CuiControlLoader _loader = new(CreateGamesAtlasRegistry());
+    private readonly GamesCodeEditor _codePresentation;
     private readonly CuiViewModel _bindings = new();
     private readonly Dictionary<string, Control> _controls = [];
     private Preferences _preferences = new();
@@ -137,7 +138,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
         foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-create-notice hud-attach-detail contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
-        Mount("source", new GamesCodeEditor());
+        _loader.ObserveAuthoredControl<TextBox>("games-source", input => _controls["source"] = input);
         foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders file-sort".Split(' ')) Mount(key, new ComboBox());
         Mount("files", CreateFileTileList());
         Mount("contents-list", CreateContentsList());
@@ -190,6 +191,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 string.Join("; ", diagnostics.Select(d => d.Message)));
         }
         _loader.WireBindings(result.Root); Content = result.Root;
+        _codePresentation = new GamesCodeEditor(Input("source"));
         InitializeBrowsing();
         InitializeSettings();
         InitializeAuthoring();
@@ -1328,7 +1330,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _assigning = true;
         try
         {
-            ((GamesCodeEditor)Input("source")).SetLanguage(_source?.RelativePath);
+            _codePresentation.SetLanguage(_source?.RelativePath);
             Input("source").Text = _source?.Text ?? "";
             Input("source").IsReadOnly = _source is null || _busy || _loadingProject || _retiring;
         }
@@ -1342,7 +1344,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Label("file-state", _source is null ? (_assetFile is null ? "No source selected" : "Asset preview · read only") :
             $"UTF-8{(_source.Utf8Bom ? " BOM" : "")} · {(Input("source").Text ?? "").Count(c => c == '\n') + 1} lines · {(HasDirtySource ? "Unsaved draft" : "Saved source")}" +
             (string.IsNullOrEmpty(_draftState) ? "" : " · " + _draftState) +
-            (((GamesCodeEditor)Input("source")).HighlightingLimited ? " · Highlighting limited for this file; all source remains editable" : ""));
+            (_codePresentation.HighlightingLimited ? " · Highlighting limited for this file; all source remains editable" : ""));
         Enabled("save", _initialized && !_busy && !_loadingProject && !_retiring && HasDirtySource);
         Enabled("reload", _initialized && !_busy && !_loadingProject && !_retiring && _source is not null);
         PresentSceneCreation();
