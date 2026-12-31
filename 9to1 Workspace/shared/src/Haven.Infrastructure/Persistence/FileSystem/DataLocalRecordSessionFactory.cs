@@ -26,4 +26,30 @@ public sealed class DataLocalRecordSessionFactory(DataWorkbookRepository reposit
         try { await session.OpenAsync(reference, token).ConfigureAwait(false); return session; }
         catch { await session.DisposeAsync().ConfigureAwait(false); throw; }
     }
+
+    /// <summary>Only an explicit pin request may retain an edition. A preview never calls this method.</summary>
+    public async Task<DataPinnedRevision> PinAsync(string profileID, DataArtifactReference source, CancellationToken token)
+    {
+        var actor = await actors.GetCurrentAsync(token).ConfigureAwait(false);
+        if (actor is null || actor.ProfileId != profileID) throw new UnauthorizedAccessException("The Data profile changed.");
+        var authority = await DataLocalWorkbookAuthority.BindAsync(repository, actors, profileID, token).ConfigureAwait(false);
+        if (await authority.ResolveLocalAsync(source.WorkbookID, token).ConfigureAwait(false) != source)
+            throw new InvalidOperationException("Choose the current Data revision.");
+        var admission = await authority.CaptureAsync(source.StoreID, source.WorkbookID, source.Version, source.RevisionID,
+            "data.views.pin", actor, token).ConfigureAwait(false)
+            ?? throw new UnauthorizedAccessException("Data could not retain this revision.");
+        return await repository.RetainVersionAsync(source, admission, token).ConfigureAwait(false);
+    }
+
+    public async Task<DataRecordSession> OpenPinnedAsync(string profileID, DataPinnedRevision pin, CancellationToken token,
+        CancellationToken ownerLifetime)
+    {
+        var authority = await DataLocalWorkbookAuthority.BindAsync(repository, actors, profileID, token).ConfigureAwait(false);
+        var live = await authority.ResolveLocalAsync(pin.Source.WorkbookID, token).ConfigureAwait(false);
+        if (live.StoreID != pin.Source.StoreID || live.WorkbookID != pin.Source.WorkbookID)
+            throw new UnauthorizedAccessException("The original Data source changed.");
+        var session = new DataRecordSession(repository, authority, actors, ownerLifetime);
+        try { await session.OpenPinnedAsync(pin, token).ConfigureAwait(false); return session; }
+        catch { await session.DisposeAsync().ConfigureAwait(false); throw; }
+    }
 }

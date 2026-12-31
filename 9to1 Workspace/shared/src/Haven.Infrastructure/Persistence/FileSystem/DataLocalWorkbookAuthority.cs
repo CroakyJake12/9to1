@@ -84,7 +84,7 @@ public sealed class DataLocalWorkbookAuthority : IDataWorkbookCommitAuthority
     {
         if (storeID != _owner.StoreID || workbookID == Guid.Empty || expectedVersion < 0 ||
             expectedActor.ProfileId != _owner.ProfileID || actionID is not
-            ("data.workbooks.read" or "data.workbooks.create" or "data.records.update" or "data.records.create" or "data.views.update" or "data.records.undo")) return null;
+            ("data.workbooks.read" or "data.workbooks.create" or "data.records.update" or "data.records.create" or "data.views.update" or "data.views.pin" or "data.records.undo")) return null;
         if (await _actors.GetCurrentAsync(token).ConfigureAwait(false) != expectedActor) return null;
         var path = Path.Combine(_repository.CanonicalRoot, ".owner-profile.json");
         DataWorkbookRepository.DemandOrdinaryFile(path);
