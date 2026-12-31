@@ -338,12 +338,36 @@ public sealed partial class BoardsViewModel
             var anchor = destination.Blocks.FindIndex(b => b.Id == split[0]);
             if (empty ? destination.Blocks.Count != 0 : anchor < 0)
             { ShowEditIssue("Choose a block to paste below."); return; }
+            // A new native page begins with one unformatted paragraph. Pasting
+            // into that field replaces it. The explicit Paste below action
+            // keeps the anchor even if the user intentionally left it blank.
+            bool Starter(HavenRichPage page) =>
+                page.Blocks is [{ Kind: HavenRichBlockKind.Paragraph, Layout: HavenRichBlockLayouts.Flow,
+                    StyleId: "normal", PlainText.Length: 0, Runs.Count: 0, Items.Count: 0,
+                    Attachment: null, Table: null, Database: null, Tabber: null, Image: null,
+                    Drawing: null, Graph: null, Divider: null, IndentLevel: -1, LineSpacing: 0,
+                    Alignment: HavenRichAlignment.Inherit, SpaceBefore: 0, SpaceAfter: 0 } first] && first.Id == id;
+            var replace = field is not null && field.Name == "t_" + id &&
+                string.IsNullOrEmpty(field.Text) && Starter(destination);
+            if (replace)
+            {
+                await BoardsEngine.DeleteAsync(destination, id, ct);
+                if (!Current()) { ShowEditIssue("The page changed. Paste again."); return; }
+                destination.Blocks.RemoveAt(0);
+                additions[0].Id = id;
+                anchor = -1;
+            }
             var at = await BoardsEngine.InsertIndexAsync(destination, anchor + 1, additions, ct);
             await owner.Demand();
             if (!Current()) { ShowEditIssue("The board changed. Choose the insertion point again."); return; }
             var applied = await adapter.ApplyPageEditAsync(target, Active, (notes, page) =>
             {
-                if (empty ? at != 0 || page.Blocks.Count != 0 :
+                if (replace)
+                {
+                    if (!Starter(page)) throw new InvalidOperationException("The paragraph changed.");
+                    page.Blocks.RemoveAt(0);
+                }
+                if (empty || replace ? at != 0 || page.Blocks.Count != 0 :
                     at < 1 || at > page.Blocks.Count || page.Blocks[at - 1].Id != split[0])
                     throw new InvalidOperationException("Block changed.");
                 page.Blocks.InsertRange(at, additions);
