@@ -173,6 +173,31 @@ public sealed class MotionGeneratedProjects(string dataDirectory, string profile
         return (session, frames);
     }
 
+    public async Task VerifyDeliveryAsync(MotionProject captured, int start, byte[][] frames, CancellationToken token)
+    {
+        var path = ProjectPath(captured.ProjectId);
+        var current = _store.Load(path);
+        if (current.ProjectId != captured.ProjectId || current.Revision != captured.Revision ||
+            current.ModifiedAt != captured.ModifiedAt || current.Generated is not { } source ||
+            captured.Generated is not { } original || original.AssetId != source.AssetId || start < 0 || frames.Length == 0 ||
+            start > source.Hashes.Length - frames.Length ||
+            !source.Hashes.SequenceEqual(original.Hashes))
+            throw new InvalidDataException("The sequence changed. Reopen it to review the new range.");
+        for (var i = 0; i < frames.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var item = Path.Combine(Path.GetDirectoryName(path)!, $"{start + i:D4}.png");
+            if (new FileInfo(item) is not { Exists: true, LinkTarget: null, Length: >= 40 and <= 4000000 } file ||
+                file.Length != frames[i].Length)
+                throw new InvalidDataException($"Check the source for frame {start + i + 1}.");
+            await using var stream = File.OpenRead(item);
+            var expected = source.Hashes[start + i];
+            if (Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)) != expected ||
+                Convert.ToHexString(SHA256.HashData(frames[i])) != expected)
+                throw new InvalidDataException($"Frame {start + i + 1} changed. Reopen the sequence.");
+        }
+    }
+
     public void Trim(MotionEditSession session, int first, int last) =>
         session.Apply(project => _store.SetGeneratedRange(project, project.Revision, first, last));
 }
