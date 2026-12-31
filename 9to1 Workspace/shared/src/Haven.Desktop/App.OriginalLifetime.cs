@@ -37,6 +37,7 @@ public sealed partial class App
     private object? _shutdownRecoveryPrevious;
     private Avalonia.Controls.Control? _shutdownRecoveryRoot;
     private CakeOS.Cui.Runtime.CuiControlLoader? _shutdownRecoveryLoader;
+    private Avalonia.Controls.Window? _lateShutdownRecovery;
     private IClassicDesktopStyleApplicationLifetime? _actualDesktop;
     private MainWindow? _actualPrimaryWindow;
     private IReadOnlyList<object> _actualDesktopBorrowers = [];
@@ -1305,6 +1306,22 @@ public sealed partial class App
         {
             if (_actualDesktop is not { } desktop) return;
             var window = desktop.MainWindow ?? desktop.Windows.OfType<MainWindow>().FirstOrDefault();
+            // Home and provider disposal can fail after all original native
+            // windows have closed. Never attach the recovery scene to a dead
+            // window or recreate its retired workspace and services.
+            var lateFailure = _actualShutdownDelivery is not null && _actualWindowClosure is { IsCompleted: true } &&
+                (window is null || !desktop.Windows.Contains(window));
+            if (lateFailure)
+            {
+                window = _lateShutdownRecovery ??= new Avalonia.Controls.Window
+                {
+                    Title = "9to1 · Closing needs attention",
+                    Width = 640, Height = 540, MinWidth = 420, MinHeight = 300,
+                    WindowStartupLocation = Avalonia.Controls.WindowStartupLocation.CenterScreen
+                };
+                window.Closing -= DeferLateRecoveryClose;
+                window.Closing += DeferLateRecoveryClose;
+            }
             if (window is null) return;
             var registry = new CakeOS.Cui.Runtime.CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
             var loader = new CakeOS.Cui.Runtime.CuiControlLoader(registry);
@@ -1408,6 +1425,11 @@ public sealed partial class App
                 Environment.Exit(1);
             };
             window.Content = recoveryRoot;
+            if (lateFailure)
+            {
+                if (!window.IsVisible) window.Show();
+                window.Activate();
+            }
             previousLoader?.Dispose();
         }
         catch (Exception diagnosticFailure)
@@ -1417,6 +1439,14 @@ public sealed partial class App
             catch { }
         }
     }
+    // Closing this diagnostic host cannot certify a failed drain. Only the
+    // existing reviewed recovery action may end the process in this state.
+    private void DeferLateRecoveryClose(object? sender, Avalonia.Controls.WindowClosingEventArgs args)
+    {
+        if (ReferenceEquals(sender, _lateShutdownRecovery) && _actualShutdownFailure is not null)
+            args.Cancel = true;
+    }
+
     /// <summary>Host dispatch for the two shutdown-recovery controls. It only returns the owner to
     /// the still-running app or re-issues the ordinary close request; it carries no close authority,
     /// never retries a faulted original automatically, and never relabels a retained failure.</summary>
