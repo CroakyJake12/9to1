@@ -618,6 +618,7 @@ public sealed partial class App
                 Preview = preview
             };
             apps.ReviewUnsaved = ReviewUnsavedAsync;
+            build.DestinationAvailable = key => IsCurrent && apps.HasNativeBinding(key);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
             var privacy = _services.GetRequiredService<IPrivacyPreferenceStore>();
             var defaultKeyboard = HavenKeyboardLayout.Default(_services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"));

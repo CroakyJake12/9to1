@@ -83,6 +83,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
 {
     private readonly IServiceProvider _services;
     private readonly HomeNativeWindowsComposition _home;
+    internal Func<string, bool>? DestinationAvailable { get; set; }
     private readonly CancellationToken _appLifetime, _hostLifetime;
     private readonly Func<BrowseNavigationIntent, Task, bool>? _queueNavigation;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
@@ -128,6 +129,15 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
         if (request.Privacy != BrowserTabPrivacy.Standard)
             throw new NotSupportedException("Build is not available in a private browser session.");
 
+#if !ANDROID
+        if (request.Address.ResourceSegments is ["sites"])
+        {
+            if (DestinationAvailable?.Invoke("dev") != true)
+                throw new UnauthorizedAccessException("Open Sites from an available Build workspace.");
+            return Views.Pages.Sites.NativeSitesDesktopPage.CreateBuildSession(
+                request, _services, _home, _appLifetime, _hostLifetime, _interfaceTheme);
+        }
+#endif
         var location = BuildBrowseAppContentAddress.Parse(request.Address);
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_hostLifetime);
         try
@@ -157,6 +167,8 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 workspaces, development, coordinator, workbenchFactory,
                 spaces, catalog, lifetime, _queueNavigation, _interfaceTheme, startSettings);
             session.StarterOwner = _home;
+            session.DestinationAvailable = DestinationAvailable;
+            session.ToolOwner = _services.GetService<IDeveloperToolOwner>();
             session.AttachStacksNavigator((reference, projectName, token) =>
                 OpenRegisteredStacksAsync(request, reference, projectName, token));
 

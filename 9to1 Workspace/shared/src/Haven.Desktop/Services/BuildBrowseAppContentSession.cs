@@ -170,6 +170,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     }
 
     internal DesktopCloudModels? CloudModels { get; set; }
+    internal Func<string, bool>? DestinationAvailable { get; set; }
+    internal IDeveloperToolOwner? ToolOwner { get; set; }
     internal DeveloperWorkforceSession.Worktree? LinkedTeam { get; set; }
 
     internal void AttachSharedAiBarFactoryProvider(Func<CancellationToken, Task<IAppAiCoordinatorFactory?>>? provider)
@@ -404,6 +406,26 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             _view.Child = landing;
             landing.BindInterfaceTheme(_interfaceTheme);
             landing.BindStacksNavigator(StacksOpener());
+#if !ANDROID
+            if (_queueNavigation != null && DestinationAvailable is { } available)
+            {
+                if (available("dev")) landing.OpenSites = settlement => OpenDestinationAsync("9to1://dev/sites", settlement);
+                if (available("games")) landing.OpenGames = settlement => OpenDestinationAsync("9to1://games", settlement);
+
+                async Task OpenDestinationAsync(string route, Task settlement)
+                {
+                    Dispatcher.UIThread.VerifyAccess();
+                    DemandAlive();
+                    var address = AppContentAddress.Parse(route);
+                    await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, _token);
+                    DemandAlive();
+                    if (!ReferenceEquals(_landing, landing) || _workbenchMode || !IsPublicationCurrent ||
+                        !available(address.Authority) || !_queueNavigation(
+                            new BrowseNavigationIntent(_request.TabId, address, OpenInNewTab: true), settlement))
+                        throw new InvalidOperationException("This destination is no longer available in the current workspace.");
+                }
+            }
+#endif
             landing.WorktreeTeam = LinkedTeam;
             if (_startPreferences is { } preferences) landing.ConfigureStartPreferences(preferences);
             await landing.ActivateAsync(token);
@@ -500,6 +522,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
         page.BindStacksNavigator(StacksOpener());
+        if (ToolOwner is { } tools) page.BindDeveloperTools(tools);
         page.BindAnnotationProfile(_request.ProfileId);
         await page.BindProjectLayoutAsync(_startPreferences, token);
         await BindSharedAiBarIfAvailableAsync(page, token);
@@ -719,6 +742,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
         page.BindStacksNavigator(StacksOpener());
+        if (ToolOwner is { } tools) page.BindDeveloperTools(tools);
         page.BindAnnotationProfile(_request.ProfileId);
         await page.BindProjectLayoutAsync(_startPreferences, token);
         if (documentPath is null && _gitEnrollment is { } enrollment)
