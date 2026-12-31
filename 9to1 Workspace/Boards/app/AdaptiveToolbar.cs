@@ -172,6 +172,7 @@ internal static class AdaptiveToolbar
                 "CanEnlargeDrawing" => target.CanEditDrawing && block?.Width < 720,
                 "DrawingMode" => target.IsDrawMode,
                 "CanEditToolbar" => target.CanEdit && target.IsEditMode,
+                "CanManageStyles" => target.IsStandalonePresentation && target.CanEdit && target.IsEditMode,
                 "CanUseTypography" => capability.Typography,
                 "CanUseParagraphStyle" => capability.ParagraphStyle,
                 "CanUseParagraphAlignment" => capability.ParagraphLayout,

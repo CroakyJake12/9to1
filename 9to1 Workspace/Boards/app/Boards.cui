@@ -31,24 +31,24 @@
           <Container ID="BoardNameGroup" Type="Grid" Column="1" ColumnSizes="Auto" VerticalAlignment="Center" ClipToBounds="True">
               <Container Type="Menu" ID="BoardSwitcherMenu" HorizontalAlignment="Left">
                 <Button Type="Menu Item" ID="BoardSwitcher" Content="{Binding BoardMenuTitle, fallback=Boards}" Padding="6 2" Height="32" MinHeight="32" MaxWidth="{Binding BoardTitleWidth}" FontSize="13" FontWeight="SemiBold" IconSize="18" IconSource="icon:boards" IsEnabled="{Binding CanOpenBoardMenu}" Interactive="{Binding CanOpenBoardMenu}" AccessibleName="Current Board actions" Tooltip="{Binding BoardTitle}">
-            <Button Type="Menu Item" ID="BoardSwitcherSave" Content="Save" Action="SaveBoard" Shortcut="Ctrl+S" IsEnabled="{Binding CanSaveBoard}" Interactive="{Binding CanSaveBoard}" AccessibleName="Save this board" ToolTip="Save this board (Ctrl+S)" />
-            <Button Type="Menu Item" ID="BoardSwitcherSaveAs" Content="Save As…" Action="SaveAsBoard" Shortcut="Ctrl+Shift+S" IsEnabled="{Binding CanSaveAs}" Interactive="{Binding CanSaveAs}" AccessibleName="Save this board to a file you choose" ToolTip="Save this board to a file you choose (Ctrl+Shift+S)" />
-            <Button Type="Menu Item" ID="BoardSwitcherCreate" Content="New Board…" Action="NewBoard" IsEnabled="{Binding CanCreateBoard}" Interactive="{Binding CanCreateBoard}" AccessibleName="Create a separate Board" />
-              <Button Type="Menu Item" ID="BoardSwitcherOpen" Content="Open Board…" Action="OpenBoard" IsEnabled="{Binding CanSwitchBoard}" Interactive="{Binding CanSwitchBoard}" AccessibleName="Open an existing Board" />
-              <Button Type="Menu Item" ID="BoardSwitcherAll" Content="All Boards…" Action="ShowLanding" IsEnabled="{Binding CanSwitchBoard}" Interactive="{Binding CanSwitchBoard}" AccessibleName="Browse and switch Boards" />
+            <Button Type="Menu Item" ID="BoardSwitcherSave" Active="{Binding CanSaveBoard}" Content="Save" Action="SaveBoard" Shortcut="Ctrl+S" IsEnabled="{Binding CanSaveBoard}" Interactive="{Binding CanSaveBoard}" AccessibleName="Save this board" ToolTip="Save this board (Ctrl+S)" />
+            <Button Type="Menu Item" ID="BoardSwitcherSaveAs" Active="{Binding CanSaveAs}" Content="Save As…" Action="SaveAsBoard" Shortcut="Ctrl+Shift+S" IsEnabled="{Binding CanSaveAs}" Interactive="{Binding CanSaveAs}" AccessibleName="Save this board to a file you choose" ToolTip="Save this board to a file you choose (Ctrl+Shift+S)" />
+            <Button Type="Menu Item" ID="BoardSwitcherCreate" Active="{Binding CanCreateBoard}" Content="New Board…" Action="NewBoard" IsEnabled="{Binding CanCreateBoard}" Interactive="{Binding CanCreateBoard}" AccessibleName="Create a separate Board" />
+              <Button Type="Menu Item" ID="BoardSwitcherOpen" Active="{Binding CanSwitchBoard}" Content="Open Board…" Action="OpenBoard" IsEnabled="{Binding CanSwitchBoard}" Interactive="{Binding CanSwitchBoard}" AccessibleName="Open an existing Board" />
+              <Button Type="Menu Item" ID="BoardSwitcherAll" Active="{Binding CanSwitchBoard}" Content="All Boards…" Action="ShowLanding" IsEnabled="{Binding CanSwitchBoard}" Interactive="{Binding CanSwitchBoard}" AccessibleName="Browse and switch Boards" />
               <Button Type="Menu Item" ID="BoardSwitcherRetryOpen" Active="{Binding CanRetryHomeBoardOpen}" Content="Retry opening created Board" Action="RetryOpenCreatedBoard" IsEnabled="{Binding CanRetryHomeBoardOpen}" Interactive="{Binding CanRetryHomeBoardOpen}" AccessibleName="Retry opening the same created Board" />
               <Button Type="Menu Item" ID="BoardSwitcherRetrySave" Active="{Binding CanRetryBoardCreationSettlement}" Content="Retry finishing Board save" Action="RetryBoardCreationSettlement" IsEnabled="{Binding CanRetryBoardCreationSettlement}" Interactive="{Binding CanRetryBoardCreationSettlement}" AccessibleName="Retry finishing the Board save" />
               <Button Type="Menu Item" ID="BoardSwitcherCheck" Active="{Binding CanCheckSavedBoard}" Content="Check saved Board" Action="CheckSavedBoard" IsEnabled="{Binding CanCheckSavedBoard}" Interactive="{Binding CanCheckSavedBoard}" AccessibleName="Check the exact Board save result" />
               <Button Type="Menu Item" ID="BoardSwitcherRecorded" Active="{Binding CanOpenRecordedBoard}" Content="Open saved Board" Action="OpenRecordedBoard" IsEnabled="{Binding CanOpenRecordedBoard}" Interactive="{Binding CanOpenRecordedBoard}" AccessibleName="Open the exact saved Board" />
 
-                  <Button Type="Menu Item" ID="RenameBoardMenuItem" Content="Rename…" Action="RenameBoard" Interactive="{Binding CanRenameBoard}" AccessibleName="Rename board" />
+                  <Button Type="Menu Item" ID="RenameBoardMenuItem" Active="{Binding CanRenameBoard}" Content="Rename…" Action="RenameBoard" Interactive="{Binding CanRenameBoard}" AccessibleName="Rename board" />
                   <!-- The Board's own identity icon, in the same popover the section and page rows open. It is
                        offered where a Board can be edited, and it is a real action: the icon is a stored field on
                        the Board, drawn on its card. -->
-                  <Button Type="Menu Item" ID="BoardIconMenuItem" Content="Icon and emoji…" Action="OpenBoardIconPicker" IsEnabled="{Binding CanSetBoardIcon}" Interactive="{Binding CanSetBoardIcon}" AccessibleName="Choose the icon for this Board" ToolTip="Choose the icon that represents this Board" />
+                  <Button Type="Menu Item" ID="BoardIconMenuItem" Active="{Binding CanSetBoardIcon}" Content="Icon and emoji…" Action="OpenBoardIconPicker" IsEnabled="{Binding CanSetBoardIcon}" Interactive="{Binding CanSetBoardIcon}" AccessibleName="Choose the icon for this Board" ToolTip="Choose the icon that represents this Board" />
                   <!-- Trashed pages are recoverable content, so they need a place the owner can find rather
                        than being a claim in a status line. The label names the contents, not an action. -->
-                  <Button Type="Menu Item" ID="BoardTrashMenuItem" Content="Trash…" Action="OpenTrashPanel" IsEnabled="{Binding CanOpenTrash}" Interactive="{Binding CanOpenTrash}" AccessibleName="Show trashed pages" ToolTip="Pages moved to the Trash, with Restore" />
+                  <Button Type="Menu Item" ID="BoardTrashMenuItem" Active="{Binding CanOpenTrash}" Content="Trash…" Action="OpenTrashPanel" IsEnabled="{Binding CanOpenTrash}" Interactive="{Binding CanOpenTrash}" AccessibleName="Show trashed pages" ToolTip="Pages moved to the Trash, with Restore" />
                   <Button Type="Menu Item" ID="FileBoardProperties" Content="Board properties…" Action="BoardProperties" />
                   <!-- The AppFlowy stage-one comparison surface stays available to the developer through
                        the opt-in BOARDS_STAGE_ONE_PREVIEW=1 process seam. It is deliberately not offered
@@ -62,11 +62,11 @@
           <Button ID="UndoButton" Column="2" Active="{Binding ShowHistoryButtons}" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Undo" Interactive="{Binding CanUndo}" AccessibleName="Undo" Tooltip="Undo (Ctrl+Z)" ><Image Source="icon:undo" Width="18" Height="18" AccessibleName="Undo" /></Button>
           <Button ID="RedoButton" Column="3" Active="{Binding ShowHistoryButtons}" Chromeless="True" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Action="Redo" Interactive="{Binding CanRedo}" AccessibleName="Redo" Tooltip="Redo (Ctrl+Y)" ><Image Source="icon:redo" Width="18" Height="18" AccessibleName="Redo" /></Button>
         </Container>
-        <Container Type="Grid" Column="1" Active="{Binding ShowCompactToolbar}" ID="FormattingToolbar" MinWidth="0" Height="42" VerticalAlignment="Center">
+        <Container Type="Grid" Column="1" Active="{Binding ShowNativeAuthoring}" ID="FormattingToolbar" MinWidth="0" Height="42" VerticalAlignment="Center">
           <Container Type="Overlay" ID="ToolbarHost" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
         </Container>
         <Container ID="TopBarRight" Type="Horizontal Stack" Column="2" CellGap="3" VerticalAlignment="Center" MinHeight="42" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="6 5" CornerRadius="22">
-          <Button ID="BoardSave" Action="SaveBoard" Interactive="{Binding CanSaveBoard}" AccessibleName="{Binding BoardSaveHint}" Tooltip="{Binding BoardSaveHint}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True">
+          <Button ID="BoardSave" Active="{Binding CanSaveBoard}" Action="SaveBoard" Interactive="{Binding CanSaveBoard}" AccessibleName="{Binding BoardSaveHint}" Tooltip="{Binding BoardSaveHint}" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Chromeless="True">
             <Container ID="BoardSaveStack" Type="Grid" RowSizes="20 6" CellGap="1" VerticalAlignment="Center" HorizontalAlignment="Center">
               <Image ID="BoardSaveIcon" Source="icon:save" Width="18" Height="18" VerticalAlignment="Center" HorizontalAlignment="Center" />
               <Container Type="Grid" Row="1" ID="BoardSavedDot" Active="{Binding BoardSaved}" Background="{Resource CuiSuccessBrush}" Width="6" Height="6" CornerRadius="3" HorizontalAlignment="Center" />
@@ -77,11 +77,11 @@
           </Button>
           <Container ID="AdaptiveFixedActions" Type="Horizontal Stack" CellGap="3" VerticalAlignment="Center" Active="{Binding ShowCompactToolbar}">
             <Container ID="EditViewToggle" Type="Horizontal Stack" Class="cui-segmented" CellGap="2" Active="{Binding BoardShowModeNames}" VerticalAlignment="Center" AccessibleName="Page mode">
-              <Button ID="EditModeButton" Content="Edit" Action="SetEditModeOn" Selected="{Binding IsEditingMode}" Interactive="{Binding CanToggleEditMode}" SelectionRole="Navigation" Height="32" MinHeight="32" Padding="12 0" CornerRadius="16" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Edit this page" />
+              <Button ID="EditModeButton" Active="{Binding CanToggleEditMode}" Content="Edit" Action="SetEditModeOn" Selected="{Binding IsEditingMode}" Interactive="{Binding CanToggleEditMode}" SelectionRole="Navigation" Height="32" MinHeight="32" Padding="12 0" CornerRadius="16" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="Edit this page" />
               <Button ID="ViewModeButton" Content="View" Action="SetEditModeOff" Selected="{Binding IsViewingMode}" Interactive="{Binding CanToggleEditMode}" SelectionRole="Navigation" Height="32" MinHeight="32" Padding="12 0" CornerRadius="16" BorderWidth="0" Background="{Resource CuiTransparentBrush}" AccessibleName="View this page" />
             </Container>
             <Container ID="CompactModeToggle" Type="Horizontal Stack" CellGap="1" Active="{Binding BoardUseModeIcons}" VerticalAlignment="Center" AccessibleName="Page mode">
-              <Button ID="CompactEditMode" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0" Action="SetEditModeOn" Selected="{Binding IsEditingMode}" Interactive="{Binding CanToggleEditMode}" AccessibleName="Edit this page" ToolTip="Edit this page" CornerRadius="16" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+              <Button ID="CompactEditMode" Active="{Binding CanToggleEditMode}" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0" Action="SetEditModeOn" Selected="{Binding IsEditingMode}" Interactive="{Binding CanToggleEditMode}" AccessibleName="Edit this page" ToolTip="Edit this page" CornerRadius="16" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
                     <Image ID="CompactEditModeIcon" Source="icon:pen" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Button>
               <Button ID="CompactViewMode" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="0" Action="SetEditModeOff" Selected="{Binding IsViewingMode}" Interactive="{Binding CanToggleEditMode}" AccessibleName="View this page" ToolTip="View this page" CornerRadius="16" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
@@ -91,16 +91,15 @@
         <Container Type="Menu" ID="AdaptivePageMenu">
           <Button Type="Menu Item" ID="AdaptivePage" IconSource="icon:properties" IconOnly="True" IconSize="18" Width="32" MinWidth="32" MinHeight="32" AccessibleName="Page options"
                   Tooltip="Page options" Height="32" Padding="0" CornerRadius="16">
-            <Button Type="Menu Item" ID="LayoutModeButton" Content="{Binding LayoutModeLabel}" Action="ToggleLayoutMode"
+            <Button Type="Menu Item" ID="LayoutModeButton" Active="{Binding CanChangeLayoutMode}" Content="{Binding LayoutModeLabel}" Action="ToggleLayoutMode"
                     Interactive="{Binding CanChangeLayoutMode}" AccessibleName="{Binding LayoutModeAccessibleName}"
                     ToolTip="Constrains block placement only. Page ink and text editing stay available." />
-            <Button Type="Menu Item" ID="SnapButton" Content="{Binding SnapLabel}" Action="ToggleSnap"
+            <Button Type="Menu Item" ID="SnapButton" Active="{Binding CanChangeSnap}" Content="{Binding SnapLabel}" Action="ToggleSnap"
                     Selected="{Binding IsSnapEnabled}" Interactive="{Binding CanChangeSnap}"
                     AccessibleName="{Binding SnapAccessibleName}"
                     ToolTip="Snap: spatial edits commit on the placement grid. Independent of Edit/View and of the layout lock." />
             <Button Type="Menu Item" ID="MoreBoardProperties" Content="Board properties…" Action="BoardProperties" />
-            <Button Type="Menu Item" ID="CollaborateLocalNotice" Content="Sign in to invite collaborators" Interactive="False" />
-            <Button Type="Menu Item" ID="AdaptivePageStyles" Content="Styles…" Action="ManageStyles" />
+            <Button Type="Menu Item" ID="AdaptivePageStyles" Active="{Binding CanManageStyles}" Content="Styles…" Action="ManageStyles" />
           </Button>
         </Container>
           </Container>
@@ -112,8 +111,8 @@
               <Button Type="Menu Item" ID="MoreUndo" Active="{Binding BoardDirectHistoryHidden}" Content="Undo" Action="Undo" Interactive="{Binding CanUndo}" />
               <Button Type="Menu Item" ID="MoreRedo" Active="{Binding BoardDirectHistoryHidden}" Content="Redo" Action="Redo" Interactive="{Binding CanRedo}" />
               <Button Type="Menu Item" Content="{Binding TabViewMenuLabel}" Action="ToggleTabView" />
-              <Button Type="Menu Item" Content="Toggle light or dark appearance" Action="ToggleTheme" />
-              <Button Type="Menu Item" ID="CanvasLockToggle" Content="{Binding CanvasLockLabel}" Action="ToggleCanvasLock" Interactive="{Binding IsEditMode}" AccessibleName="{Binding CanvasLockAccessibleName}" />
+              <Button Type="Menu Item" Content="Toggle light or dark appearance" Action="ToggleTheme" Active="{Binding IsStandalonePresentation}" />
+              <Button Type="Menu Item" ID="CanvasLockToggle" Active="{Binding CanChangeLayoutMode}" Content="{Binding CanvasLockLabel}" Action="ToggleCanvasLock" Interactive="{Binding IsEditMode}" AccessibleName="{Binding CanvasLockAccessibleName}" />
             </Button>
             </Container>
         </Container>
@@ -131,7 +130,7 @@
             <Button Content="Done" Action="FinishBoardRename" AccessibleName="Finish renaming board" />
           </Container>
           <Input id="NavSearchBox" Row="1" Height="36" MinHeight="36" accessible-name="Search this Board" placeholdertext="Search this Board" margin="0 5 0 2" padding="10 6" cornerradius="18" background="{Resource CuiPanel2Brush}" foreground="{Resource CuiTextBrush}" borderwidth="0" Type="Text" ID="NavSearchBox" />
-          <Button ID="NavNewPageButton" Row="2" Action="AddPage" MinHeight="34" Height="34" Padding="10 0" Background="{Resource CuiTransparentBrush}" Chromeless="True" BorderWidth="0" HorizontalContentAlignment="Left" AccessibleName="New page" ToolTip="Add a page to this section" Interactive="{Binding IsEditingMode}">
+          <Button ID="NavNewPageButton" Active="{Binding IsEditingMode}" Row="2" Action="AddPage" MinHeight="34" Height="34" Padding="10 0" Background="{Resource CuiTransparentBrush}" Chromeless="True" BorderWidth="0" HorizontalContentAlignment="Left" AccessibleName="New page" ToolTip="Add a page to this section" Interactive="{Binding IsEditingMode}">
             <Container ID="BoardNewPageAction" Type="Horizontal Stack" CellGap="9" VerticalAlignment="Center">
               <Image ID="BoardNewPageIcon" Source="icon:square-plus" Width="17" Height="17" />
               <Text ID="BoardNewPageLabel" Text="New page" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="13" />
@@ -140,15 +139,15 @@
           <Container verticalalignment="Stretch" Type="Overlay" Row="3" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="6">
             <Container Type="Vertical Stack" ID="NavHost" />
           </Container>
-          <Container Type="Menu" Row="4" HorizontalAlignment="Center" Margin="0 8 0 4" Padding="0">
+          <Container Type="Menu" Row="4" Active="{Binding IsEditingMode}" HorizontalAlignment="Center" Margin="0 8 0 4" Padding="0">
             <Button Type="Menu Item" Content="Add to board" IconSource="icon:plus" IconSize="17" Width="170" HorizontalAlignment="Center" HorizontalContentAlignment="Center" Interactive="{Binding IsEditingMode}" FontWeight="SemiBold" FontSize="13" AccessibleName="Add page or section" ID="AddNewButton" Padding="16 10" Background="{Resource CuiAccentBrush}" Foreground="{Resource CuiAccentInkBrush}" BorderWidth="0" CornerRadius="18">
               <Button Type="Menu Item" Content="New page in this section" IconSource="icon:file" IconSize="16" Action="AddPage" AccessibleName="Create a page in the current section" />
               <Button Type="Menu Item" Content="New section" IconSource="icon:section" IconSize="16" Action="AddSection" AccessibleName="Create a new section in this Board" />
-              <Button Type="Menu Item" Content="Attach existing Write document…" IconSource="icon:paperclip" IconSize="16" Action="AddWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Attach an existing Write document as a page" />
-              <Button Type="Menu Item" Content="New Write document…" IconSource="icon:edit" IconSize="16" Action="CreateWritePage" Interactive="{Binding CanAddWritePage}" AccessibleName="Create a Write document as a page" />
-              <Button Type="Menu Item" Content="Attach existing Canvas…" IconSource="icon:paperclip" IconSize="16" Action="AddCanvasPage" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Attach an existing Canvas as a page" />
-              <Button Type="Menu Item" Content="New Canvas…" IconSource="icon:image" IconSize="16" Action="CreateCanvasPage" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Create a Canvas as a page" />
-              <Button Type="Menu Item" Content="{Binding LinkCreatedEmbeddedPageLabel}" IconSource="icon:link" IconSize="16" Action="LinkCreatedEmbeddedPage" Interactive="{Binding CanLinkCreatedEmbeddedPage}" AccessibleName="Link the created owner page to its original Board section" />
+              <Button Type="Menu Item" Content="Attach existing Write document…" IconSource="icon:paperclip" IconSize="16" Action="AddWritePage" Active="{Binding CanAddWritePage}" Interactive="{Binding CanAddWritePage}" AccessibleName="Attach an existing Write document as a page" />
+              <Button Type="Menu Item" Content="New Write document…" IconSource="icon:edit" IconSize="16" Action="CreateWritePage" Active="{Binding CanAddWritePage}" Interactive="{Binding CanAddWritePage}" AccessibleName="Create a Write document as a page" />
+              <Button Type="Menu Item" Content="Attach existing Canvas…" IconSource="icon:paperclip" IconSize="16" Action="AddCanvasPage" Active="{Binding CanAddCanvasPage}" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Attach an existing Canvas as a page" />
+              <Button Type="Menu Item" Content="New Canvas…" IconSource="icon:image" IconSize="16" Action="CreateCanvasPage" Active="{Binding CanAddCanvasPage}" Interactive="{Binding CanAddCanvasPage}" AccessibleName="Create a Canvas as a page" />
+              <Button Type="Menu Item" Content="{Binding LinkCreatedEmbeddedPageLabel}" IconSource="icon:link" IconSize="16" Action="LinkCreatedEmbeddedPage" Active="{Binding CanLinkCreatedEmbeddedPage}" Interactive="{Binding CanLinkCreatedEmbeddedPage}" AccessibleName="Link the created owner page to its original Board section" />
             </Button>
           </Container>
         </Container>
@@ -181,7 +180,7 @@
             <Text Column="1" Text="{Binding PageTitle, fallback=Page}" FontSize="13" VerticalAlignment="Center"
                   TextTrimming="CharacterEllipsis" AccessibleName="Open page name" />
           </Container>
-          <Button Column="3" ID="TabNewPageButton" Action="AddPage" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0"
+          <Button Column="3" ID="TabNewPageButton" Active="{Binding IsEditingMode}" Action="AddPage" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0"
                   AccessibleName="New page" ToolTip="Add a page" Interactive="{Binding IsEditingMode}" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Image ID="TabNewPageIcon" Source="icon:plus" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Button>

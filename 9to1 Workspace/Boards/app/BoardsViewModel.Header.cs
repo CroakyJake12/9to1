@@ -27,8 +27,8 @@ public sealed partial class BoardsViewModel
         Set("BoardColumns", !IsLanding && expanded ? (compact ? "208 1fr" : "238 1fr") : "0 1fr");
         Set("NavActionLabel", expanded ? "Hide pages" : "Show pages");
         Set("BoardTitleWidth", narrow ? 127d : compact ? 152d : width < 1200 ? 174d : 202d);
-        Set("ShowHistoryButtons", width >= 820);
-        Set("BoardDirectHistoryHidden", width < 820);
+        Set("ShowHistoryButtons", IsEditMode && width >= 820);
+        Set("BoardDirectHistoryHidden", IsEditMode && width < 820);
         Set("ShowBoardTypography", width >= 1230);
         Set("BoardShowModeNames", width >= 884);
         Set("BoardUseModeIcons", width < 884);
@@ -86,6 +86,7 @@ public sealed partial class BoardsViewModel
         // Republish together whenever the header's mode or document lifetime changes.
         PublishHeaderAvailability("CanRenameBoard", CanRenameBoard);
         PublishHeaderAvailability("CanSetBoardIcon", CanSetBoardIcon);
+        PublishHeaderAvailability("CanManageStyles", IsStandalonePresentation && IsEditMode && CanEdit);
         RefreshTrashAvailability();
     }
 

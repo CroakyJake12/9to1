@@ -296,6 +296,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         IsStandalonePresentation = false;
         Set(nameof(IsStandalonePresentation), false);
         Set(nameof(IsEmbeddedPresentation), true);
+        RefreshBoardMutationAvailability();
     }
 
     public void SetEmbeddedPageStatus(bool unavailable, string message)
@@ -523,13 +524,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     public bool ShowNativeAuthoring => _isEditMode &&
         string.Equals(CurrentPage().PageType, HavenRichPageTypes.Native, StringComparison.Ordinal);
 
-    /// <summary>BOARD-UI-001 (18 November specification): the ONE compact toolbar (Add, Drawing, Format,
-    /// Edit/View, Collaborate, Page) stays presented on native pages in BOTH modes - its Edit/View
-    /// control is the route back from View mode, which is exactly what the 1 November 2026 native review
-    /// demanded be persistently visible. It deliberately differs from <see cref="ShowNativeAuthoring"/>,
-    /// which additionally requires edit mode because it drives the native editing surface itself. The
-    /// toolbar's formatting controls keep disabling themselves through their own CanEditToolbar-derived
-    /// bindings while viewing.</summary>
+    /// <summary>Keep the native page mode switch available when viewing.
+    /// Editing controls are scoped separately to ShowNativeAuthoring.</summary>
     public bool ShowCompactToolbar =>
         string.Equals(CurrentPage().PageType, HavenRichPageTypes.Native, StringComparison.Ordinal);
     public bool IsLanding => Get("IsLanding") as bool? ?? false;
@@ -1333,6 +1329,9 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         Set("IsEditMode", enabled);
         Set("IsEditingMode", enabled);
         Set("IsViewingMode", !enabled);
+        if (!enabled) SetAdaptiveProperties(false);
+        UpdateWindowLayout();
+        RefreshHistoryAvailability();
         Set("CanChangeLayoutMode", CanChangeLayoutMode);
         // The page header's icon slot is displayed in both modes but only opens the picker while editing, so
         // the mode change has to republish it. Without this the slot keeps whatever activation state the last
