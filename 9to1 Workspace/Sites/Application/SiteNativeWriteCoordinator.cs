@@ -40,6 +40,8 @@ public sealed class SiteNativeWriteIntent
         => new(binding, siteID, revision, "rename", JsonSerializer.SerializeToElement(new { name }));
     public static SiteNativeWriteIntent CreatePage(SiteNativeWorkspaceBinding binding, Guid siteID, long revision, string name, string path)
         => new(binding, siteID, revision, "page.create", JsonSerializer.SerializeToElement(new { name, path }));
+    internal static SiteNativeWriteIntent RenameRoute(SiteNativeWorkspaceBinding binding, Guid siteID, long revision, Guid routeID, string path)
+        => new(binding, siteID, revision, "route.rename", JsonSerializer.SerializeToElement(new { routeID, path }));
     public static SiteNativeWriteIntent AddComponent(SiteNativeWorkspaceBinding binding, Guid siteID, long revision, Guid pageID, Guid? parentID, string type, IReadOnlyDictionary<string, JsonElement> properties)
         => new(binding, siteID, revision, "component.add", JsonSerializer.SerializeToElement(new { pageID, parentID, type, properties }));
     public static SiteNativeWriteIntent UpdateProperties(SiteNativeWorkspaceBinding binding, Guid siteID, long revision, Guid componentID, IReadOnlyDictionary<string, JsonElement> properties)
@@ -124,6 +126,8 @@ public sealed class SiteNativeWriteCoordinator(ISiteNativeWorkspaceAuthority wor
                     ? throw new SiteOperationException(new("InvalidInput", "Project name must have 1–120 characters.", "name", false))
                     : project with { Name = Text("name").Trim() }, cancellationToken).ConfigureAwait(false),
             "page.create" => await authoring.CreatePageAsync(intent.SiteID, intent.Revision, Text("name"), Text("path"), cancellationToken).ConfigureAwait(false),
+            "route.rename" => await authoring.RenameRouteAsync(intent.SiteID, intent.Revision,
+                payload.GetProperty("routeID").GetGuid(), Text("path"), cancellationToken).ConfigureAwait(false),
             "component.add" => await authoring.AddComponentAsync(intent.SiteID, intent.Revision, payload.GetProperty("pageID").GetGuid(),
                 payload.GetProperty("parentID").ValueKind == JsonValueKind.Null ? null : payload.GetProperty("parentID").GetGuid(), Text("type"),
                 payload.GetProperty("properties").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone()), cancellationToken).ConfigureAwait(false),

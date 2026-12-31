@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
@@ -15,7 +14,7 @@ namespace HavenOS.Apps.Sites.NativeUI;
 /// <summary>Thin native CUI owner of the actual original Sites page and staged Home review.
 /// Root supplies its same authenticated composition; this surface creates no Home/Files store.</summary>
 public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDisposable, IDisposable,
-    ICuiBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
+    ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly SiteNativeAuthoringSession _session;
     private readonly AuthenticatedResourceActor _actor;
@@ -27,15 +26,11 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     private readonly object _tasksGate = new();
     private readonly HashSet<Task> _tasks = [];
     private readonly List<Exception> _failures = [];
-    private readonly ListBox _projects = new() { MinHeight = 120 };
-    private readonly ListBox _pages = new() { MinHeight = 120 };
-    private readonly ListBox _components = new() { MinHeight = 120 };
-    private readonly TextBox _name = new() { PlaceholderText = "Project or page name", MaxLength = 120, Width = 220 };
-    private readonly TextBox _path = new() { PlaceholderText = "Project folder or page route", MaxLength = 256, Width = 220 };
-    private readonly TextBox _text = new() { PlaceholderText = "Heading or text", MaxLength = 65536, AcceptsReturn = true, MinHeight = 64 };
-    private readonly TextBox _maximumWidth = new() { PlaceholderText = "e.g. 100% or 36rem", MaxLength = 32, Width = 174 };
-    private readonly StackPanel _preview = new();
-    private readonly TextBox _html = new() { IsReadOnly = true, AcceptsReturn = true, MaxHeight = 160 };
+    private string _name = "", _path = "", _text = "", _maximumWidth = "", _html = "", _route = "";
+    private SiteProject? Project { get; set; }
+    private SitePage? SelectedPage { get; set; }
+    private SitesComponentOutlineRow? _selected;
+    private SiteComponent? Component => _selected?.Component;
     private readonly string _reviewSession = Guid.NewGuid().ToString("N");
     private SiteNativeAuthoringPage? _page;
     private SiteNativeAuthoringSession.PreparedEdit? _pending;
@@ -53,36 +48,13 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     {
         _session = session; _actor = originalActor; _readiness = readiness; _hostLifetime = hostLifetime;
         _stop = CancellationTokenSource.CreateLinkedTokenSource(hostLifetime);
-        _projects.ItemTemplate = new FuncDataTemplate<SiteProject>((item, _) => new TextBlock { Text = item?.Name ?? "" });
-        _pages.ItemTemplate = new FuncDataTemplate<SitePage>((item, _) => new TextBlock { Text = item?.Name ?? "" });
-        _components.ItemTemplate = new FuncDataTemplate<SitesComponentOutlineRow>((item, _) => new TextBlock
+        SizeChanged += (_, args) =>
         {
-            Text = item?.Label ?? "", TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Margin = new Avalonia.Thickness(Math.Min(item?.Depth ?? 0, 24) * 16, 4, 4, 4)
-        });
-        _projects.SelectionChanged += (_, _) =>
-        {
-            PublishNativeChange(() =>
-            {
-                if (_restoringSelection) return;
-                _pages.ItemsSource = Project?.Pages; _pages.SelectedItem = null;
-                RebuildOutline(); ClearPreview(); Changed();
-            });
+            var narrow = args.NewSize.Width < 870;
+            if (narrow == _narrow) return;
+            PublishNativeChange(() => { _narrow = narrow; Changed(); });
         };
-        _pages.SelectionChanged += (_, _) =>
-        {
-            PublishNativeChange(() =>
-            {
-                if (_restoringSelection) return;
-                RebuildOutline(); ClearPreview(); Changed();
-            });
-        };
-        _components.SelectionChanged += (_, _) =>
-        { PublishNativeChange(() => { if (_restoringSelection) return; SyncComponentText(); ClearResponsive(); Changed(); }); };
-        _name.TextChanged += (_, _) => { PublishNativeChange(Changed); };
-        _path.TextChanged += (_, _) => { PublishNativeChange(Changed); };
-        _text.TextChanged += (_, _) => { PublishNativeChange(() => { CaptureTextDraft(); Changed(); }); };
-        _maximumWidth.TextChanged += (_, _) => { PublishNativeChange(Changed); };
+        BindOutlineDrag();
     }
 
     public Task InitializeAsync(CancellationToken token = default) => TrackAsync(async () =>
@@ -93,17 +65,11 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
         await RequireReadyAsync(linked.Token);
         var page = await _session.ReadAsync(_actor, linked.Token);
-        var registry = new CuiControlRegistry();
-        registry.BindAuthoredControl("sites-name-input", _ => _name); registry.BindAuthoredControl("sites-path-input", _ => _path);
-        registry.BindAuthoredControl("sites-text-input", _ => _text); registry.BindAuthoredControl("sites-projects", _ => _projects);
-        registry.BindAuthoredControl("sites-pages", _ => _pages); registry.BindAuthoredControl("sites-components", _ => _components);
-        registry.BindAuthoredControl("sites-maximum-width", _ => _maximumWidth);
-        registry.BindAuthoredControl("sites-preview", _ => _preview); registry.BindAuthoredControl("sites-html-preview", _ => _html);
-        _scene = new CuiSceneHost(registry);
+        _scene = new CuiSceneHost();
         var available = await _scene.ShowAsync(new("sites", "Sites", "Authoring", Load(), this, this, _readiness), linked.Token);
         if (available.State != CuiSceneAvailabilityState.Ready) throw new UnauthorizedAccessException(available.Message);
         await _session.RevalidateAsync(page, _actor, linked.Token); await RequireReadyAsync(linked.Token);
-        _page = page; _projects.ItemsSource = page.Projects; RequireAlive(linked.Token); Content = _scene;
+        _page = page; _view++; RequireAlive(linked.Token); Content = _scene;
         _status = $"{page.Projects.Count} projects"; Changed(); RequireAlive(linked.Token);
     });
 
@@ -126,23 +92,25 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     public void DemandExternalOriginalRetirementJoin() =>
         CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
 
-    private SiteProject? Project => _projects.SelectedItem as SiteProject;
-    private SitePage? SelectedPage => _pages.SelectedItem as SitePage;
-    private SiteComponent? Component => (_components.SelectedItem as SitesComponentOutlineRow)?.Component;
     private bool Available => Alive() && !_busy && _scene is not null;
     private bool Editing => Available && _pending is null && _page is not null;
     public bool? IsActionAvailable(string action) => action switch
     {
+        "9to1.Sites.SelectProject" or "9to1.Sites.SelectPage" or "9to1.Sites.SelectComponent" => Editing,
+        "9to1.Sites.MoveUp" => Editing && Position > 0,
+        "9to1.Sites.MoveDown" => Editing && Position >= 0 && Position + 1 < SelectedPage!.RootComponentIds.Count,
+        "9to1.Sites.Move" => Editing && Position >= 0 && _destination >= 0 && _destination != Position,
+        "9to1.Sites.Route" => Editing && DraftRoute is { } route && _route.Trim() != route.Pattern && _route.Trim().Length > 0,
         "9to1.Sites.Refresh" => Available && _pending is null,
-        "9to1.Sites.CreateProject" => Editing && !string.IsNullOrWhiteSpace(_name.Text) && !string.IsNullOrWhiteSpace(_path.Text),
-        "9to1.Sites.CreatePage" => Editing && Project is not null && !string.IsNullOrWhiteSpace(_name.Text) && !string.IsNullOrWhiteSpace(_path.Text),
+        "9to1.Sites.CreateProject" => Editing && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
+        "9to1.Sites.CreatePage" => Editing && Project is not null && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
         "9to1.Sites.AddHeading" or "9to1.Sites.AddText" => Editing && Project is not null && SelectedPage is not null,
-        "9to1.Sites.SaveText" => Editing && Project is not null && (Component?.ComponentType is "heading" or "text"),
+        "9to1.Sites.SaveText" => Editing && TryTextDraftKey(out var key) && _textDrafts.ContainsKey(key) && SavedTextForReview().Length == 0,
         "9to1.Sites.Preview" => Editing && Project is not null && SelectedPage is not null,
         "9to1.Sites.InspectDesktop" => Editing && Project is not null && SelectedPage is not null && Component is not null,
         "9to1.Sites.InspectTablet" => CanInspectBreakpoint("tablet"),
         "9to1.Sites.InspectMobile" => CanInspectBreakpoint("mobile"),
-        "9to1.Sites.SetMaximumWidth" => CanEditResponsiveWidth && !string.IsNullOrWhiteSpace(_maximumWidth.Text),
+        "9to1.Sites.SetMaximumWidth" => CanEditResponsiveWidth && !string.IsNullOrWhiteSpace(_maximumWidth),
         "9to1.Sites.ResetMaximumWidth" => CanEditResponsiveWidth &&
             Component!.Layout.BreakpointOverrides.TryGetValue(_responsiveBreakpoint!, out var rule) &&
             rule.ChangedProperties.ContainsKey("max-width"),
@@ -160,6 +128,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (TryCanvasValue(path, out value)) return true;
         value = path switch
         {
             "Selection" => Project is { } project ? $"{project.Name} · {SelectedPage?.Name ?? "Select a page"} · saved revision {project.Revision}" : "Select a project",
@@ -187,6 +156,13 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     }
     public ValueTask DispatchAsync(string action, object? parameter, CancellationToken token = default)
     {
+        if (action is "9to1.Sites.SelectProject" or "9to1.Sites.SelectPage" or "9to1.Sites.SelectComponent")
+        {
+            token.ThrowIfCancellationRequested();
+            if (Editing && parameter is string key)
+                PublishNativeChange(() => SelectRow(action, key));
+            return ValueTask.CompletedTask;
+        }
         if (parameter is not null) throw new ArgumentException("Sites actions use the original native selection, not caller identity or paths.");
         return new(TrackAsync(() => InvokeAsync(action, token)));
     }
@@ -194,16 +170,23 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     {
         Dispatcher.UIThread.VerifyAccess(); if (IsActionAvailable(action) != true) return;
         var originalPage = _page; var project = Project; var selectedPage = SelectedPage; var component = Component;
-        var name = _name.Text ?? ""; var path = _path.Text ?? ""; var text = _text.Text ?? "";
+        var name = _name; var path = _path; var text = _text;
+        if (action == "9to1.Sites.Route") path = _route;
+        if (action is "9to1.Sites.MoveUp" or "9to1.Sites.MoveDown" or "9to1.Sites.Move")
+            name = (action == "9to1.Sites.Move" ? _destination : Position + (action == "9to1.Sites.MoveUp" ? -1 : 1)).ToString();
         var responsiveBreakpoint = _responsiveBreakpoint;
         var retainResponsive = _responsiveEvidence is not null;
         var selection = CaptureSelection();
         var originalPending = _pending;
-        var maximumWidth = _maximumWidth.Text ?? "";
+        var maximumWidth = _maximumWidth;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
         await _operations.WaitAsync(linked.Token);
         List<Exception> terminal = [];
         try { await ExecuteOwnedAsync(); }
+        catch (ArgumentException error) when (action == "9to1.Sites.SetMaximumWidth" && _pending is null && originalPending is null)
+        {
+            _status = error.Message;
+        }
         catch (Exception error)
         {
             lock (_tasksGate) Add(_failures, error);
@@ -230,7 +213,8 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             if (action == "9to1.Sites.Preview")
             {
                 var rendered = await _session.PreviewAsync(originalPage!, project!, selectedPage!, _actor, linked.Token);
-                Retained(); ClearRenderedPreview(); _html.Text = rendered.Document; ShowContentSummary();
+                Retained();
+                if (!rendered.Diagnostics.Any(item => item.IsError)) _html = rendered.Document;
                 _status = rendered.Diagnostics.Any(item => item.IsError)
                     ? string.Join("; ", rendered.Diagnostics.Select(item => item.Message))
                     : "Saved page preview ready."; return;
@@ -246,6 +230,8 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
                 return;
             }
             var operation = action switch { "9to1.Sites.CreateProject" => "create", "9to1.Sites.CreatePage" => "page",
+                "9to1.Sites.MoveUp" or "9to1.Sites.MoveDown" or "9to1.Sites.Move" => "move",
+                "9to1.Sites.Route" => "route",
                 "9to1.Sites.AddHeading" => "heading", "9to1.Sites.AddText" => "text", "9to1.Sites.SaveText" => "save-text",
                 "9to1.Sites.SetMaximumWidth" => "responsive-width", "9to1.Sites.ResetMaximumWidth" => "responsive-width-reset", _ => null };
             if (operation is not null)
@@ -337,17 +323,11 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             original.SetException(error); throw;
         }
     }
-    private void ClearRenderedPreview() { _preview.Children.Clear(); _html.Text = ""; }
+    private void ClearRenderedPreview() { _html = ""; }
     private void ClearPreview() { ClearRenderedPreview(); ClearResponsive(); }
-    private void ClearResponsive() { _responsiveEvidence = null; _responsiveBreakpoint = null; _maximumWidth.Text = ""; }
+    private void ClearResponsive() { _responsiveEvidence = null; _responsiveBreakpoint = null; _maximumWidth = ""; }
     private void Changed()
     {
-        // The authored CUI inputs bind these same states: the scene's PropertyChanged
-        // refresh must retain the lock already applied to the original native controls.
-        var editing = Editing;
-        _projects.IsEnabled = editing; _pages.IsEnabled = editing; _components.IsEnabled = editing;
-        _name.IsEnabled = editing; _path.IsEnabled = editing; _text.IsEnabled = editing;
-        _maximumWidth.IsEnabled = CanEditResponsiveWidth;
         CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { PropertyChanged?.Invoke(this, new(null)); return true; });
     }
     private bool Alive() { lock (_tasksGate) return !_closing && !_stop.IsCancellationRequested && !_hostLifetime.IsCancellationRequested; }
@@ -404,7 +384,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             void Original() => CloudflareOriginalExecutionGuard.InvokeOriginal(this, () => { action(); return true; });
             if (Dispatcher.UIThread.CheckAccess()) Original(); else await Dispatcher.UIThread.InvokeAsync(Original);
         }
-        try { await OnUi(() => { _page = null; _projects.ItemsSource = null; _pages.ItemsSource = null; _components.ItemsSource = null; ClearPreview(); Content = null; Changed(); }); }
+        try { await OnUi(() => { _page = null; Project = null; SelectedPage = null; _selected = null; _outline = []; ClearPreview(); Content = null; Changed(); }); }
         catch (Exception error) { Add(failures, error); }
         try { await OnUi(() => _scene?.Dispose()); } catch (Exception error) { Add(failures, error); }
         try { _hostRetirement.Dispose(); } catch (Exception error) { Add(failures, error); }

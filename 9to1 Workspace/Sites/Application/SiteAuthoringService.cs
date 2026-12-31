@@ -11,12 +11,38 @@ public sealed class SiteAuthoringService(SiteProjectService projects)
         => projects.UpdateProjectAsync(siteID, revision, project =>
         {
             if (string.IsNullOrWhiteSpace(name)) throw Invalid("Page name is required.");
+            path = path.Trim();
             ValidateRoute(path);
+            if (project.Redirects.Any(r => r.SourcePath == path)) throw Invalid("A redirect already uses this path.");
             if (project.Routes.Any(r => r.Pattern == path)) throw Invalid("Route already exists.");
             var page = new SitePage(Guid.NewGuid(), name, null, [], name, null, 1);
             var route = new SiteRoute(Guid.NewGuid(), page.PageId, path, SiteRouteKind.Static);
             return project with { Pages = project.Pages.Append(page).ToArray(), Routes = project.Routes.Append(route).ToArray() };
         }, ct);
+    internal Task<SiteApiResult<SiteProject>> RenameRouteAsync(Guid siteId, long revision, Guid routeId, string path, CancellationToken token)
+        => projects.UpdateProjectAsync(siteId, revision, project =>
+        {
+            var route = project.Routes.SingleOrDefault(item => item.RouteId == routeId);
+            if (route is not { Kind: SiteRouteKind.Static, IsPublished: false })
+                throw Invalid("Choose a draft static route.");
+            path = path.Trim();
+            if (SiteAddressRules.NormalizeRoutePath(path).Any(segment => segment.StartsWith(':')) || path == route.Pattern)
+                throw Invalid("Choose a different static path.");
+            if (project.Redirects.Any(item => item.SourcePath == path || item.SourcePath == route.Pattern) ||
+                project.Redirects.GroupBy(item => item.SourcePath).Any(group => group.Count() > 1))
+                throw Invalid("Resolve the conflicting redirect before changing this path.");
+            var proposal = SiteRouteRedirectModel.ProposeRename(route, path);
+            var redirects = project.Redirects.Append(new SiteRedirect(Guid.NewGuid(), proposal.SourcePath,
+                proposal.DestinationPath, proposal.StatusCode, null)).ToArray();
+            if (SiteRouteRedirectModel.ValidateCollision(path, project.Routes, redirects, routeId) != SiteRouteValidation.Valid)
+                throw Invalid("The path is in use or the redirect would form a loop.");
+            return project with
+            {
+                Routes = project.Routes.Select(item => item.RouteId == routeId ? route with { Pattern = path } : item).ToArray(),
+                Redirects = redirects
+            };
+        }, token);
+
     public Task<SiteApiResult<SiteProject>> AddComponentAsync(Guid siteID, long revision, Guid pageID, Guid? parentID,
         string type, IReadOnlyDictionary<string, JsonElement> properties, CancellationToken ct = default)
     {

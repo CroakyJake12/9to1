@@ -118,7 +118,7 @@ public sealed class SiteNativeAuthoringSession(ISiteNativeWorkspaceAuthority wor
         await RevalidateCoreAsync(page, actor, token).ConfigureAwait(false);
         if (operation != "create" && (project is null || !page.Projects.Any(item => ReferenceEquals(item, project))))
             throw new UnauthorizedAccessException("Select a project from the SAME privately issued Sites page.");
-        if ((operation is "heading" or "text") && (selectedPage is null || !project!.Pages.Any(item => ReferenceEquals(item, selectedPage))))
+        if ((operation is "heading" or "text" or "move" or "route") && (selectedPage is null || !project!.Pages.Any(item => ReferenceEquals(item, selectedPage))))
             throw new UnauthorizedAccessException("Select an original page in this project.");
         if (operation == "save-text" && (component is null || !project!.Components.Any(item => ReferenceEquals(item, component))
             || component.ComponentType is not ("heading" or "text")))
@@ -127,12 +127,22 @@ public sealed class SiteNativeAuthoringSession(ISiteNativeWorkspaceAuthority wor
         if (responsive && (selectedPage is null || !project!.Pages.Any(item => ReferenceEquals(item, selectedPage)) ||
             component is null || !project!.Components.Any(item => ReferenceEquals(item, component))))
             throw new UnauthorizedAccessException("Retain the original page and component to review responsive sizing.");
+        var position = -1;
+        if (operation == "move" && (component is null || !CanReorder(project!, selectedPage!, component) ||
+            !int.TryParse(name, out position) || position < 0 || position >= selectedPage!.RootComponentIds.Count ||
+            selectedPage.RootComponentIds[position] == component.ComponentId))
+            throw new ArgumentException("Choose another position on this page.");
+        var route = operation == "route" ? DraftRoute(project!, selectedPage!) : null;
+        if (operation == "route" && route is null) throw new ArgumentException("Choose a page with one static draft route.");
         var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["text"] = JsonSerializer.SerializeToElement(text) };
         if (operation == "heading") properties["level"] = JsonSerializer.SerializeToElement(2);
         SiteNativeWriteIntent intent = operation switch
         {
             "create" => SiteNativeWriteIntent.Create(source.Binding, name, "9to1-native", path),
             "page" => SiteNativeWriteIntent.CreatePage(source.Binding, project!.SiteId, project.Revision, name, path),
+            "move" => SiteNativeWriteIntent.MoveComponent(source.Binding, project!.SiteId, project.Revision,
+                component!.ComponentId, selectedPage!.PageId, null, position),
+            "route" => SiteNativeWriteIntent.RenameRoute(source.Binding, project!.SiteId, project.Revision, route!.RouteId, path.Trim()),
             "heading" or "text" => SiteNativeWriteIntent.AddComponent(source.Binding, project!.SiteId,
                 project.Revision, selectedPage!.PageId, null, operation == "heading" ? "heading" : "text", properties),
             "save-text" => SiteNativeWriteIntent.UpdateProperties(source.Binding, project!.SiteId, project.Revision,
@@ -147,6 +157,8 @@ public sealed class SiteNativeAuthoringSession(ISiteNativeWorkspaceAuthority wor
         };
         var description = operation switch { "create" => "Create project: " + name, "page" => "Create page: " + name,
             "save-text" => "Save selected text",
+            "move" => $"Move {component!.ComponentType} to position {position + 1} on {selectedPage!.Name}",
+            "route" => $"Change {route!.Pattern} to {path.Trim()} and keep a permanent redirect in the draft",
             "responsive-width" => "Set " + name + " maximum width to " + text.Trim(),
             "responsive-width-reset" => "Reset " + name + " maximum width to its inherited value",
             _ => "Add " + operation };
@@ -157,6 +169,22 @@ public sealed class SiteNativeAuthoringSession(ISiteNativeWorkspaceAuthority wor
         var coordinator = new SiteNativeWriteCoordinator(new OriginalWorkspace(this, source.Binding, actor, lifetime), broker);
         var prepared = new PreparedEdit(this, page, actor, intent, lifetime, coordinator, approval, description);
         _edits.Add(prepared, new object()); return prepared;
+    }
+
+    public static SiteRoute? DraftRoute(SiteProject project, SitePage page) =>
+        project.Routes.Where(item => item.PageId == page.PageId).Take(2).ToArray() is
+            [{ Kind: SiteRouteKind.Static, IsPublished: false } route] ? route : null;
+
+    // MoveComponent detaches all existing references. Never use it for a shared node.
+    public static bool CanReorder(SiteProject project, SitePage page, SiteComponent component)
+    {
+        var id = component.ComponentId;
+        return project.Pages.Any(item => ReferenceEquals(item, page)) &&
+            project.Components.Any(item => ReferenceEquals(item, component)) &&
+            page.RootComponentIds.Count > 1 && page.RootComponentIds.Contains(id) &&
+            project.Pages.Sum(item => item.RootComponentIds.Count(value => value == id)) == 1 &&
+            project.Components.All(item => !item.ChildIds.Contains(id) && !item.Slots.Values.Any(slot => slot.Contains(id))) &&
+            project.ReusableComponents.All(item => item.RootComponentId != id);
     }
 
     public Task<SiteNativeAuthoringOutcome> ApplyAsync(PreparedEdit sameOriginal, CancellationToken token = default)

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Avalonia.Controls;
 using HavenOS.Apps.Sites.Application;
 using HavenOS.Apps.Sites.Domain;
 using HavenOS.Apps.Sites.Runtime;
@@ -16,8 +15,6 @@ public sealed partial class SitesNativeAuthoringSurface
     private const int MaximumOutlineDepth = 64;
     private IReadOnlyList<SitesComponentOutlineRow> _outline = [];
     private string _outlineStatus = "Select a page to inspect its source components.";
-    private bool _restoringSelection;
-    private bool _syncingComponentText;
     private NativeSelection? _pendingTarget;
     private readonly Dictionary<TextDraftKey, ComponentTextDraft> _textDrafts = [];
     private (TextDraftKey Key, string Description)? _unavailableTextTarget;
@@ -32,10 +29,9 @@ public sealed partial class SitesNativeAuthoringSurface
         ReferenceEquals(left.Page, right.Page) && ReferenceEquals(left.Component, right.Component);
 
     private NativeSelection CaptureSelection() => new(_page, Project, SelectedPage, Component,
-        (_components.SelectedItem as SitesComponentOutlineRow)?.Path,
+        _selected?.Path,
         Project is not { } project ? "New Sites project" :
-            $"{project.Name} · {SelectedPage?.Name ?? "Project"} · {ComponentLabel(Component)} · saved revision {project.Revision}" +
-            (Component is { } component ? $" · component {component.ComponentId:N}" : ""));
+            $"{project.Name} · {SelectedPage?.Name ?? "Project"} · {ComponentLabel(Component)} · saved revision {project.Revision}");
 
     private bool PendingSelectionIsCurrent => _pendingTarget is { } target &&
         ReferenceEquals(target.Observation, _page) && ReferenceEquals(target.Project, Project) &&
@@ -46,9 +42,11 @@ public sealed partial class SitesNativeAuthoringSurface
         _outline = Project is { } project && SelectedPage is { } page ? BuildOutline(project, page) : [];
         var issues = _outline.Where(row => row.Issue is not null).Select(row => row.Issue).Distinct().ToArray();
         _outlineStatus = SelectedPage is null ? "Select a page to inspect its source components." :
-            $"{_outline.Count(row => row.Component is not null)} source component occurrence(s) · saved revision {Project?.Revision}." +
+            $"{_outline.Count(row => row.Component is not null)} components · saved revision {Project?.Revision}." +
             (issues.Length == 0 ? "" : " " + string.Join(" ", issues));
-        _components.ItemsSource = _outline; _components.SelectedItem = null;
+        _selected = null;
+        _view++;
+        _route = DraftRoute?.Pattern ?? "";
         SyncComponentText();
     }
 
@@ -115,17 +113,14 @@ public sealed partial class SitesNativeAuthoringSurface
     private static string PropertyText(SiteComponent component, string property) =>
         component.Properties.TryGetValue(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
-    private string DescribeSelectedComponent() => _components.SelectedItem is SitesComponentOutlineRow row
-        ? row.Component is { } component
-            ? $"{row.Breadcrumb} · component {component.ComponentId:N}" +
-                (component.ComponentType is "heading" or "text" ? "" : " · Native text editing is unavailable for this component type.")
+    private string DescribeSelectedComponent() => _selected is SitesComponentOutlineRow row
+        ? row.Component is not null
+            ? row.Breadcrumb
             : row.Issue ?? "Select a source component."
         : _unavailableTextTarget is { } unavailable ? unavailable.Description + " · source component unavailable" : "Select a component from the page outline.";
 
-    private string DescribeComponentSource() => Component is not { } component ? "" : component.SourceMapping is not { } mapping
-        ? "No source mapping is recorded for this component. Open source is unavailable here."
-        : $"Recorded source: {mapping.RelativePath}" + (mapping.StartLine is { } line ? $" · line {line}" : "") +
-            $" · revision {Project?.Source.SourceRevision}. Source navigation is not connected in this surface.";
+    private string DescribeComponentSource() => Component?.SourceMapping is { } mapping
+        ? mapping.RelativePath + (mapping.StartLine is { } line ? $" · line {line}" : "") : "";
 
     private void SyncComponentText()
     {
@@ -156,9 +151,7 @@ public sealed partial class SitesNativeAuthoringSurface
                 }
             }
         }
-        _syncingComponentText = true;
-        try { _text.Text = value; }
-        finally { _syncingComponentText = false; }
+        _text = value;
     }
 
     private bool TryTextDraftKey(out TextDraftKey key)
@@ -170,14 +163,13 @@ public sealed partial class SitesNativeAuthoringSurface
 
     private void CaptureTextDraft()
     {
-        if (_syncingComponentText) return;
         if (!TryTextDraftKey(out var key) || Component is not { } component)
         {
             if (_unavailableTextTarget is { } unavailable && _textDrafts.TryGetValue(unavailable.Key, out var retained))
-                _textDrafts[unavailable.Key] = retained with { Text = _text.Text ?? "" };
+                _textDrafts[unavailable.Key] = retained with { Text = _text };
             return;
         }
-        var value = _text.Text ?? ""; var saved = Text(component);
+        var value = _text; var saved = Text(component);
         if (string.Equals(value, saved, StringComparison.Ordinal)) { _textDrafts.Remove(key); return; }
         _textDrafts[key] = _textDrafts.TryGetValue(key, out var existing)
             ? existing with { Text = value } : new(value, saved, component.Revision);
@@ -185,8 +177,8 @@ public sealed partial class SitesNativeAuthoringSurface
 
     private string DescribeTextDraft()
     {
-        if (_unavailableTextTarget is { } unavailable)
-            return $"Source component {unavailable.Key.ComponentId:N} is no longer on this page. Your unsaved text draft is retained. Copy it or restore the original component before saving it.";
+        if (_unavailableTextTarget is not null)
+            return "The selected component is no longer on this page. Your unsaved text draft is retained. Copy it or restore the original component before saving it.";
         if (!TryTextDraftKey(out var key) || Component is not { } component || !_textDrafts.TryGetValue(key, out var draft)) return "";
         return string.Equals(draft.SavedBaseline, Text(component), StringComparison.Ordinal)
             ? "Unsaved text draft retained for this component. Save text starts its own review."
@@ -199,25 +191,19 @@ public sealed partial class SitesNativeAuthoringSurface
 
     private void RestoreSelection(SiteNativeAuthoringPage fresh, NativeSelection previous, Guid? siteId)
     {
-        _restoringSelection = true;
-        try
+        _page = fresh;
+        Project = fresh.Projects.SingleOrDefault(project => project.SiteId == siteId);
+        SelectedPage = Project?.Pages.SingleOrDefault(page => page.PageId == previous.Page?.PageId);
+        RebuildOutline();
+        var sameComponent = _outline.Where(row => row.Component?.ComponentId == previous.Component?.ComponentId && row.Component is not null).ToArray();
+        _selected = sameComponent.FirstOrDefault(row => row.Path == previous.OutlinePath) ?? sameComponent.FirstOrDefault();
+        if (Component is null && previous.Project is { } oldProject && previous.Page is { } oldPage && previous.Component is { } oldComponent
+            && Project?.SiteId == oldProject.SiteId && SelectedPage?.PageId == oldPage.PageId)
         {
-            _page = fresh; _projects.ItemsSource = fresh.Projects;
-            _projects.SelectedItem = fresh.Projects.SingleOrDefault(project => project.SiteId == siteId);
-            _pages.ItemsSource = Project?.Pages;
-            _pages.SelectedItem = Project?.Pages.SingleOrDefault(page => page.PageId == previous.Page?.PageId);
-            RebuildOutline();
-            var sameComponent = _outline.Where(row => row.Component?.ComponentId == previous.Component?.ComponentId && row.Component is not null).ToArray();
-            _components.SelectedItem = sameComponent.FirstOrDefault(row => row.Path == previous.OutlinePath) ?? sameComponent.FirstOrDefault();
-            if (Component is null && previous.Project is { } oldProject && previous.Page is { } oldPage && previous.Component is { } oldComponent
-                && Project?.SiteId == oldProject.SiteId && SelectedPage?.PageId == oldPage.PageId)
-            {
-                var draftKey = new TextDraftKey(oldProject.SiteId, oldProject.ProjectId, oldPage.PageId, oldComponent.ComponentId);
-                if (_textDrafts.ContainsKey(draftKey)) _unavailableTextTarget = (draftKey, previous.Description);
-            }
-            SyncComponentText(); ClearPreview();
+            var draftKey = new TextDraftKey(oldProject.SiteId, oldProject.ProjectId, oldPage.PageId, oldComponent.ComponentId);
+            if (_textDrafts.ContainsKey(draftKey)) _unavailableTextTarget = (draftKey, previous.Description);
         }
-        finally { _restoringSelection = false; }
+        SyncComponentText(); ClearPreview();
     }
 
     private void ShowResponsiveObservation(SiteResponsiveLayoutObservation observed)
@@ -227,19 +213,8 @@ public sealed partial class SitesNativeAuthoringSurface
             .Select(property => property.Name + ": " + property.Value + (property.IsExplicitOverride ? " (override)" :
                 property.InheritedFromBreakpoint is { } inherited ? " (inherited from " + inherited + ")" : " (base)"));
         _responsiveBreakpoint = observed.Breakpoint;
-        _maximumWidth.Text = observed.Properties.TryGetValue("max-width", out var width) && width.IsExplicitOverride ? width.Value.ToString() : "";
+        _maximumWidth = observed.Properties.TryGetValue("max-width", out var width) && width.IsExplicitOverride ? width.Value.ToString() : "";
         _responsiveEvidence = $"{SelectedPage?.Name} / {ComponentLabel(Component)} · saved revision {observed.ProjectRevision} · {viewport} • " +
             (observed.Properties.Count == 0 ? "No authored layout properties." : string.Join(" • ", values));
-    }
-
-    private void ShowContentSummary()
-    {
-        foreach (var row in _outline)
-        {
-            var text = row.Component is { ComponentType: "heading" or "text" } component ? Text(component) :
-                row.Issue ?? row.Label + " · see generated HTML and render diagnostics";
-            _preview.Children.Add(new TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-                Margin = new Avalonia.Thickness(Math.Min(row.Depth, 24) * 16, 4, 4, 4) });
-        }
     }
 }
