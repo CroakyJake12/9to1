@@ -29,6 +29,7 @@ public sealed partial class ContractSessionAdapter
         var wholeList = insertion.WholeList;
         var insertTabber = preparedView.Kind == "tabber";
         var insertDatabase = preparedView.Kind == "database";
+        var insertImage = preparedView.Kind == "image";
         var insertCanvas = preparedView.Kind == "freeform";
         var prepared = insertTabber || insertCanvas ? null : MergeDeltas.PrepareInsertion(preparedView);
         if (!insertTabber && !insertCanvas && prepared is null || (insertTabber || insertCanvas) && attachmentSource is not null)
@@ -127,11 +128,13 @@ public sealed partial class ContractSessionAdapter
                 for (var index = 0; index < page.Blocks.Count; index++) page.Blocks[index].Order = index;
                 HavenRichNotesOps.TouchNotes(rich);
                 selected = inserted.Items.Count > 0 ? inserted.Id + ":" + inserted.Items[0].Id : inserted.Id;
-            }, cancellationToken, requireReadableDocument: insertTabber || insertDatabase || insertCanvas || attachmentSource is not null).ConfigureAwait(false);
+            }, cancellationToken, requireReadableDocument: insertTabber || insertDatabase || insertImage || insertCanvas || attachmentSource is not null).ConfigureAwait(false);
             if (!applied) return new(false, "StaleOrReadOnly", null);
             RefreshView();
             return new(true, "Applied", selected);
         }
+        catch (InvalidDataException) when (insertImage)
+        { return new(false, "InvalidImageInsertion", null, "This image won’t fit in this board. Choose a smaller picture."); }
         catch (InvalidDataException error) when (insertTabber || insertDatabase || insertCanvas || attachmentSource is not null)
         { return new(false, insertTabber ? "InvalidTabberInsertion" : insertDatabase ? "InvalidDatabaseInsertion" : insertCanvas ? "InvalidFreeformInsertion" : "InvalidAttachmentInsertion", null, error.Message.Split('\n')[0]); }
         finally { _mergeGate.Release(); }
