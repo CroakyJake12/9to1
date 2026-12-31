@@ -174,6 +174,29 @@ impl BitmapImage {
         format: &Format,
         password: Option<String>,
     ) -> Result<Vec<Self>, anyhow::Error> {
+        Self::decode_pages(to_be_read, pdf_import_prefs, insert_pos, page_range, format, password, false)
+    }
+
+    /// Open a PDF at the document resolution. Inserting into an existing
+    /// canvas can still use the requested width and spacing in from_pdf_bytes.
+    pub fn open_pdf_pages(
+        data: &[u8],
+        prefs: PdfImportPrefs,
+        pages: Option<Range<usize>>,
+        format: &Format,
+    ) -> anyhow::Result<Vec<Self>> {
+        Self::decode_pages(data, prefs, na::Vector2::zeros(), pages, format, None, true)
+    }
+
+    fn decode_pages(
+        to_be_read: &[u8],
+        pdf_import_prefs: PdfImportPrefs,
+        insert_pos: na::Vector2<f64>,
+        page_range: Option<Range<usize>>,
+        format: &Format,
+        password: Option<String>,
+        physical_size: bool,
+    ) -> anyhow::Result<Vec<Self>> {
         // Hayro owns the input through the page tree and the renderer.
         let data = Arc::new(to_be_read.to_vec());
         let pdf = if let Some(password) = password {
@@ -192,8 +215,9 @@ impl BitmapImage {
             format.width() * (pdf_import_prefs.page_width_perc / 100.0)
         };
 
-        // calculate the page zoom based on the width of the first page.
-        let page_zoom = if let Some(first_page) = pages.first() {
+        let page_zoom = if physical_size {
+            format.dpi() / 72.0
+        } else if let Some(first_page) = pages.first() {
             page_width / first_page.render_dimensions().0 as f64
         } else {
             return Ok(vec![]);

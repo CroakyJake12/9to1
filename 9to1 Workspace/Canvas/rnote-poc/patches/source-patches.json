@@ -116,8 +116,8 @@
           "sha256": "ad160245bb3694b88a1d29cadd99069368beef34051136be4c70f0fb317c24b2"
         },
         "after": {
-          "bytes": 10685,
-          "sha256": "f4f92825d31a2d548b53f8922553da296f8ba119eb913759b4f39fd23be87310"
+          "bytes": 11514,
+          "sha256": "5c4f8b1124652517f936d4b752b52224c75d2c283e81822532e21b3de7cb3920"
         }
       },
       {
@@ -151,6 +151,17 @@
         "after": {
           "bytes": 4663,
           "sha256": "311856db692303d093066c657c5028ffb1c0b4e40e71d695866cf1b2d50b3a71"
+        }
+      },
+      {
+        "path": "src/engine/export.rs",
+        "before": {
+          "bytes": 37834,
+          "sha256": "ffdab415f8a9dd118f1865009a473d6ba08a127205ccd3f78b664fea834b74f2"
+        },
+        "after": {
+          "bytes": 38446,
+          "sha256": "07a6cf7ff10e446235af9f863bfa2b14e066cb76543ff94c99e99db13d2a71e1"
         }
       }
     ]

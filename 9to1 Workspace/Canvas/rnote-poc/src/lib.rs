@@ -1158,8 +1158,6 @@ impl HeadlessCanvasEngine {
         let format = &mut canvas.engine.document.config.format;
         format.show_borders = borders;
         format.border_color = Color::from(color);
-        // Keep the default physical dimensions at a 96 dpi display scale.
-        format.set_width(794.0);
         let options = PdfImportPrefs {
             pages_type: PdfImportPagesType::Bitmap,
             adjust_document: true,
@@ -1167,7 +1165,7 @@ impl HeadlessCanvasEngine {
             ..PdfImportPrefs::default()
         };
         let range = (first > 0).then(|| (first - 1) as usize..last as usize);
-        let pages = BitmapImage::from_pdf_bytes(bytes, options, Vector2::zeros(), range, format, None)?;
+        let pages = BitmapImage::open_pdf_pages(bytes, options, range, format)?;
         // Native snapshots carry base64 RGBA. Leave headroom for the document
         // and subsequent ink below the existing expanded payload allowance.
         let bytes: usize = pages.iter().map(|page| page.image.data.len()).sum();

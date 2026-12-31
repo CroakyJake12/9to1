@@ -20,6 +20,9 @@ and the build and staging scripts alongside the notices.
 - Bitmap PDF pages take their border visibility and colour from Format.
   The frame wraps every rendered pixel before fitting the result into the
   original logical page. A single import can render up to 64 megapixels.
+  Opening PDF pages and exporting them converts between PDF points and
+  document units at the drawing resolution. Inserting at an explicit width
+  retains the existing width-based import contract.
 - The bridge supplies transparent, cropped strokes for embedded drawings.
   Full Canvas documents keep their own paper and pattern.
 
