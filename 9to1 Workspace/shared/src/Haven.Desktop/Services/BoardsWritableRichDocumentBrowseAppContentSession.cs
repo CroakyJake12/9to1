@@ -45,6 +45,7 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
     private Guid _localDocumentId;
     private readonly Func<CancellationToken, Task<IReadOnlyList<RecentBoardCard>>>? _recentFiles;
     private Task? _recentRefresh;
+    internal HavenOS.Home.Core.HomeProductivityEngine? Productivity { get; init; }
     internal Func<long>? RegisteredVersion { get; init; }
     internal Action? RegisteredSave { get; init; }
     private (long Local, long Registered) _recentVersion = (-1, -1);
@@ -277,6 +278,12 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
                 _transientPresentation = new OriginalTabTransientPresentation();
                 _transientPresentation.BindOriginal(presentation.Content);
                 _presentation = presentation;
+                if (Productivity is { } engine)
+                    presentation.BindWorkClipboard(engine,
+                        () => IsPublicationCurrent && _prepared is null && ReferenceEquals(_presentation, presentation) &&
+                            ReferenceEquals(_lease, lease) && lease.IsOpen && lease.DocumentId == presentation.DocumentId &&
+                            lease.RevisionId == _navigationRevision && lease.RevisionId.ToString("D") == presentation.SourceRevision,
+                        async () => await lease.DemandCurrentAsync(_lifetime.Token), _lifetime.Token);
                 presentation.BindEmbeddedPicturePicker(
                     () => IsPublicationCurrent && _prepared is null && ReferenceEquals(_presentation, presentation) &&
                         ReferenceEquals(_lease, lease) && lease.IsOpen,
@@ -326,6 +333,10 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
                 _transientPresentation = new OriginalTabTransientPresentation();
                 _transientPresentation.BindOriginal(presentation.Content);
                 _presentation = presentation;
+                if (!splashOnly && Productivity is { } engine)
+                    presentation.BindWorkClipboard(engine,
+                        () => IsPublicationCurrent && _prepared is null && ReferenceEquals(_presentation, presentation),
+                        () => Task.CompletedTask, _lifetime.Token);
                 if (splashOnly && _recentFiles is not null)
                     presentation.Content.AttachedToVisualTree += LandingShown;
                 _published = true;

@@ -312,6 +312,9 @@ internal static class BlockGripCui
             var canManage = viewModel.IsEditMode && target is not null;
             _target = target;
             _values["CanManage"] = canManage;
+            _values["CanCopyBlock"] = canManage && viewModel.CanCopyBlock(blockId);
+            _values["CopyLabel"] = eligible && blocks[index].Kind == "table" ? "Copy table" : "Copy block";
+            _values["CanPasteBlock"] = canManage && viewModel.CanPasteBlocks;
             var canTurnInto = canManage && IsBlankTextTarget();
             _values["CanTurnInto"] = canTurnInto;
             _values["CanMoveUp"] = canManage && target!.ViewIndex > 0;
@@ -397,6 +400,16 @@ internal static class BlockGripCui
             }
             if (!_isExpanded || _viewModel.SelectedPageId != _pageId ||
                 !ReferenceEquals(_session, _viewModel.Session) || !_viewModel.IsEditMode) return;
+            if (command is "CopyBlock" or "PasteBelow")
+            {
+                var issued = _target;
+                Close();
+                if (issued is not null && _session is ContractSessionAdapter adapter &&
+                    ReferenceEquals(issued, adapter.CaptureBlockAction(_pageId, _blockId)))
+                    await _viewModel.TransferBlockAsync(_blockId, copy: command == "CopyBlock");
+                else _viewModel.ShowEditIssue("The block changed. Open its menu again.");
+                return;
+            }
             // Submenu toggles open one group at a time, matching the mockup's single open panel.
             if (command == "ToggleMoveMenu" || command == "ToggleDesignMenu")
             {

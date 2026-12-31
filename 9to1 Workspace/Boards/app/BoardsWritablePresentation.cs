@@ -100,6 +100,18 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         _embeddedArtifacts = new BoardsEmbeddedArtifactSurface(embeddedArtifactHost, viewModel, content);
     }
 
+    public Guid DocumentId => _documentId;
+
+    public void BindWorkClipboard(HavenOS.Home.Core.HomeProductivityEngine engine,
+        Func<bool> current, Func<Task> demandCurrent, CancellationToken lifetime)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ThrowIfDisposed();
+        ViewModel.BindWorkClipboard(Content, _documentId, engine,
+            () => !_disposed && Content.IsEffectivelyVisible && current(), demandCurrent, lifetime);
+        QueueRender();
+    }
+
     public string SourceId { get; }
     public string SourceRevision => _sourceRevision;
     public bool HasUnsavedChanges => _session.HasUnsavedChanges;
@@ -119,6 +131,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     public async Task<IBoardsPresentationClosePreparation?> PrepareToCloseAsync(CancellationToken cancellationToken = default)
     {
         if (_disposed) return CompletedBoardsPresentationClosePreparation.Instance;
+        await ViewModel.SettleClipboardAsync(cancellationToken);
         var databases = await ViewModel.PrepareDatabaseCloseAsync(cancellationToken).ConfigureAwait(false);
         if (databases is null) return null;
         try

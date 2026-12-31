@@ -124,7 +124,7 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
                     localLifetime, embedded, _createAndOpenBoard is null ? null :
                         CreateOriginalHomeBoardCreationHost(_createAndOpenBoard, request, localLifetime.Token),
                     _recentFiles is null ? null : token => _recentFiles(request, token))
-                { RegisteredVersion = () => Interlocked.Read(ref _registeredBoardsVersion) };
+                { RegisteredVersion = () => Interlocked.Read(ref _registeredBoardsVersion), Productivity = _home.Productivity.Engine };
             }
             catch
             {
@@ -155,7 +155,7 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
                             _appLifetime, restoredLifetime.Token, () => !restoredLifetime.IsCancellationRequested);
                     return new BoardsWritableRichDocumentBrowseAppContentSession(request, address,
                         token => _restoreBoardWrite!(request, address, token), restoredLifetime, restoredEmbedded, creation, icons)
-                    { RegisteredSave = RegisteredBoardsChanged };
+                    { RegisteredSave = RegisteredBoardsChanged, Productivity = _home.Productivity.Engine };
                 }
                 catch
                 {
@@ -194,7 +194,7 @@ internal sealed class BoardsBrowseAppContentFactory : IBrowseAppContentFactory
                             _appLifetime, writeLifetime.Token, () => !writeLifetime.IsCancellationRequested);
                     return new BoardsWritableRichDocumentBrowseAppContentSession(
                         request, address, writeLease, writeLifetime, embeddedOwner, boardCreationHost,
-                        iconGenerationHost) { RegisteredSave = RegisteredBoardsChanged };
+                        iconGenerationHost) { RegisteredSave = RegisteredBoardsChanged, Productivity = _home.Productivity.Engine };
                 }
                 catch
                 {

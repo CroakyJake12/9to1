@@ -466,8 +466,14 @@ public sealed class BoardsTextAndKeyboardOwner : IDisposable
     /// </summary>
     private void HandleCanonicalUndoRedo(KeyEventArgs e)
     {
-        if (_disposed || !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
-        if (e.Key is not (Key.Z or Key.Y)) return;
+        if (_disposed || e.Handled) return;
+        if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.C or Key.V &&
+            _viewModel.RouteBlockClipboard(e))
+        {
+            e.Handled = true;
+            return;
+        }
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Key is not (Key.Z or Key.Y)) return;
         if (e.Source is TextBox field &&
             ((field.Name ?? string.Empty) == "NavSearchBox" ||
              AutomationProperties.GetName(field) == "Search insert menu"))

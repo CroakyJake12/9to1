@@ -15,6 +15,10 @@ public sealed partial class ContractSessionAdapter
         return new(_textOwner, DocumentVersion, pageId, BlockActionStamp());
     }
 
+    internal bool IsCurrent(BoardPageTarget target) =>
+        !_disposed && CanEdit && target.Owner == _textOwner && target.Revision == DocumentVersion &&
+        BlockActionStamp() == target.ViewStamp;
+
     /// <summary>Commit an already prepared edit in one history step. Neither a picker nor an OS
     /// clipboard read holds the merge gate. Revalidate on entry and under the real document lock.</summary>
     internal async ValueTask<bool> ApplyPageEditAsync(BoardPageTarget target, Func<bool> originStillEditable,

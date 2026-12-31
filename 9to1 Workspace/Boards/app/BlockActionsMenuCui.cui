@@ -6,6 +6,8 @@
        (Program.cs:694) and the insert menu (ToolbarBuilder.cs:409), because a 232-unit list cannot live
        inside the 32-unit block gutter column. -->
   <Actions>
+    <Action name="CopyBlock" command="CopyBlock" />
+    <Action name="PasteBelow" command="PasteBelow" />
     <Action name="ToggleMoveMenu" command="ToggleMoveMenu" />
     <Action name="ToggleDesignMenu" command="ToggleDesignMenu" />
     <Action name="MoveUp" command="ApplyBlockAction" parameter="{Binding MoveUpRequest}" />
@@ -29,6 +31,10 @@
               IsEnabled="{Binding CanManage}" AccessibleName="Delete block" Height="34" MinHeight="34" />
       <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockDuplicate" Content="Duplicate" IconSource="icon:duplicate" Action="Duplicate"
               IsEnabled="{Binding CanManage}" AccessibleName="Duplicate block" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockCopy" Content="{Binding CopyLabel}" Active="{Binding CanCopyBlock}"
+              IconSource="icon:copy" Action="CopyBlock" AccessibleName="{Binding CopyLabel}" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockPasteBelow" Content="Paste below" Active="{Binding CanPasteBlock}"
+              IconSource="icon:paste" Action="PasteBelow" AccessibleName="Paste below this block" Height="34" MinHeight="34" />
       <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveMenuToggle" Content="Move Block" IconSource="icon:move"
               Action="ToggleMoveMenu" IsEnabled="{Binding CanManage}" AccessibleName="Move block menu"
               Height="34" MinHeight="34" AccessibleDescription="{Binding MoveMenuDescription}" />
