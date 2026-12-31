@@ -63,10 +63,14 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
         new(Def("blitz_start_session", "Start on this Chat or a visible attached Work tab. Begin goal with surface:chat, surface:write, surface:present, surface:canvas, surface:data or surface:boards. Append #2 for the second attachment of that type.",
             new() { ["goal"] = Str("Surface and goal.") }, "goal"), true, RestrictedModelCapability.ComputerUse),
         new(Def("blitz_status", "Observe the current surface and obtain its latest target token.", new()), false, RestrictedModelCapability.ComputerUse),
-        new(Def("blitz_action", "Send one action on the latest target. Coordinates use 0 to 1000 across each axis. Drag requests a permanent Canvas line for Home review. Type only fills an empty Chat draft.",
-            new() { ["action"] = Str("observe, point, annotate_surface, clear, drag, scroll, zoom, reset_view or type"),
+        new(Def("blitz_action", "Send one action on the latest target. Coordinates use 0 to 1000 across each axis. Drag or stroke requests a permanent Canvas mark for Home review. Step and answer are temporary guidance. Type only fills an empty Chat draft.",
+            new() { ["action"] = Str("observe, point, step, answer, annotate_surface, clear, drag, stroke, scroll, zoom, reset_view or type"),
                 ["target"] = Str("Latest target token from Blitz. Required for changes."),
-                ["value"] = Str("Annotation label or draft text."),
+                ["value"] = Str("Annotation label, practice question or draft text."),
+                ["step"] = Int("Number from 1 to 99 for a temporary numbered step."),
+                ["hint"] = Str("Optional hint for the answer card."),
+                ["answer"] = Str("Solution hidden until the user chooses to reveal it."),
+                ["points"] = Str("One Canvas stroke: 2 to 48 X Y pairs separated by spaces."),
                 ["x"] = Int("Horizontal position."), ["y"] = Int("Vertical position."),
                 ["x2"] = Int("Line end X."), ["y2"] = Int("Line end Y."),
                 ["dx"] = Int("Horizontal pan in pixels."), ["dy"] = Int("Vertical pan in pixels."),
@@ -185,11 +189,13 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                     input.PlaceCaretAtEnd();
                     outcome = "Draft inserted for review. No message sent.";
                     break;
-                case Command.Drag line when canvas is not null:
-                    var editor = canvas.FindAncestorOfType<CanvasNativeCuiSurface>();
-                    if (editor is null || canvas.ToDocumentPoint(line.Start) is not Point a || canvas.ToDocumentPoint(line.End) is not Point b)
-                        throw new InvalidOperationException("Choose two points inside the active drawing.");
-                    await editor.RequestBlitzStrokeAsync(canvas, [new(a.X, a.Y, 0.5), new(b.X, b.Y, 0.5)], token);
+                case Command.Draw line when canvas is not null:
+                    var editor = canvas.FindAncestorOfType<CanvasNativeCuiSurface>() ??
+                        throw new InvalidOperationException("Open the saved drawing first.");
+                    var samples = line.Points.Select(position => canvas.ToDocumentPoint(position) is Point point
+                        ? new RnotePointerSample(point.X, point.Y, 0.5)
+                        : throw new InvalidOperationException("Keep the entire stroke inside the active drawing.")).ToArray();
+                    await editor.RequestBlitzStrokeAsync(canvas, samples, token);
                     return Ok(call.Name, "Canvas stroke requested", "Review the requested stroke in Home. No save confirmed.", start);
                 case Command.Zoom zoom when canvas is not null:
                     if (!canvas.ZoomAt(zoom.Factor, zoom.Anchor)) throw new InvalidOperationException("Zoom unavailable.");

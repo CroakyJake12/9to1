@@ -1,4 +1,5 @@
 #if !ANDROID
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -45,8 +46,10 @@ internal sealed partial class BlitzLiveEngine
 
     private async Task ShowAnnotationAsync(Session session, string target, Command.PointAt point, CancellationToken token)
     {
-        var note = new Binding(SensitiveTextRedactor.Redact(point.Label, 320), null);
-        var annotation = await MountAsync(session, target, Feedback, note, point.At, token);
+        var note = new Binding(SensitiveTextRedactor.Redact(point.Label, 600), null,
+            point.Hint == null ? null : SensitiveTextRedactor.Redact(point.Hint, 600),
+            point.Answer == null ? null : SensitiveTextRedactor.Redact(point.Answer, 4000));
+        var annotation = await MountAsync(session, target, point.Answer == null ? Feedback : AnswerCard, note, point.At, token);
         ClearAnnotation();
         _annotation = annotation;
     }
@@ -62,7 +65,8 @@ internal sealed partial class BlitzLiveEngine
             HorizontalAlignment = at is null ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             VerticalAlignment = markup == Ask ? VerticalAlignment.Center : VerticalAlignment.Top,
             MaxWidth = Math.Min(360, Math.Max(1, surface.Bounds.Width - 16)),
-            Margin = markup == Feedback ? new Thickness(8, 64, 8, 8) : new Thickness(8)
+            MaxHeight = Math.Max(1, surface.Bounds.Height - 16),
+            Margin = markup == Feedback || markup == AnswerCard ? new Thickness(8, 64, 8, 8) : new Thickness(8)
         };
         var overlay = new Overlay(layer, host);
         try
@@ -97,19 +101,36 @@ internal sealed partial class BlitzLiveEngine
         }
     }
 
-    private sealed class Binding(string text, Action<string>? onAction) : ICuiBindingContext, ICuiActionDispatcher
+    private sealed class Binding(string text, Action<string>? onAction, string? hint = null, string? answer = null)
+        : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
     {
-        internal bool Interactive => onAction is not null;
+        private bool _hintVisible, _answerVisible;
+        public event PropertyChangedEventHandler? PropertyChanged;
+        internal bool Interactive => onAction is not null || answer != null;
         public bool TryGetValue(string path, out object? value)
         {
-            value = path == "Feedback" ? text : null;
+            value = path switch
+            {
+                "Feedback" => text,
+                "HasHint" => hint != null,
+                "Hint" => _hintVisible ? hint ?? "" : "",
+                "Answer" => _answerVisible ? answer ?? "" : "",
+                "HintVisible" => _hintVisible,
+                "AnswerVisible" => _answerVisible,
+                "HintButton" => _hintVisible ? "Hide hint" : "Show hint",
+                "AnswerButton" => _answerVisible ? "Hide answer" : "Show answer",
+                _ => null
+            };
             return value is not null;
         }
 
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            onAction?.Invoke(command);
+            if (command == "blitz.hint" && hint != null) _hintVisible = !_hintVisible;
+            else if (command == "blitz.answer" && answer != null) _answerVisible = !_answerVisible;
+            else { onAction?.Invoke(command); return ValueTask.CompletedTask; }
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             return ValueTask.CompletedTask;
         }
     }
@@ -139,6 +160,28 @@ internal sealed partial class BlitzLiveEngine
                 <Button Content="Decline" action="Decline" MinHeight="38" Padding="12 6" />
                 <Button Content="Allow once" action="Allow" AccentRole="Primary" MinHeight="38" Padding="12 6" />
               </Container>
+            </Container>
+          </Page>
+        </Cui>
+        """;
+
+    private const string AnswerCard = """
+        <Cui id="blitz.answer" version="1">
+          <Actions>
+            <Action name="Hint" command="blitz.hint" />
+            <Action name="Answer" command="blitz.answer" />
+          </Actions>
+          <Page id="blitz-answer-card" AccessibleName="Blitz practice">
+            <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="16" CornerRadius="14"
+                       CellGap="10" VerticalScrolling="True" HorizontalScrolling="False" MaxHeight="360">
+              <Text Text="Practice" FontWeight="650" />
+              <Text Text="{Binding Feedback}" TextWrapping="Wrap" />
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="{Binding HintButton}" IsVisible="{Binding HasHint}" action="Hint" MinHeight="36" />
+                <Button Content="{Binding AnswerButton}" action="Answer" MinHeight="36" />
+              </Container>
+              <Text Text="{Binding Hint}" IsVisible="{Binding HintVisible}" TextWrapping="Wrap" />
+              <Text Text="{Binding Answer}" IsVisible="{Binding AnswerVisible}" TextWrapping="Wrap" />
             </Container>
           </Page>
         </Cui>

@@ -1,6 +1,7 @@
 #if !ANDROID
 // Derived from src/freefall/commands.py. Copyright (c) 2026 Freefall contributors.
 // MIT licence and pinned source details accompany this file.
+using System.Globalization;
 using Avalonia;
 using Haven.Application;
 using Haven.Core;
@@ -13,9 +14,9 @@ namespace Haven.Desktop.Services.Freefall;
 internal abstract record Command
 {
     internal sealed record Observe : Command;
-    internal sealed record PointAt(Point? At, string Label) : Command;
+    internal sealed record PointAt(Point? At, string Label, string? Hint = null, string? Answer = null) : Command;
     internal sealed record Clear : Command;
-    internal sealed record Drag(Point Start, Point End) : Command;
+    internal sealed record Draw(Point[] Points) : Command;
     internal sealed record Scroll(Vector Delta) : Command;
     internal sealed record Zoom(Point Anchor, double Factor) : Command;
     internal sealed record Reset : Command;
@@ -57,6 +58,15 @@ internal abstract record Command
                 Only("x", "y", key);
                 var positioned = call.Arguments.ContainsKey("x") || call.Arguments.ContainsKey("y");
                 return new PointAt(positioned ? Position("x", "y") : null, Text(key, positioned ? 120 : 320));
+            case "step":
+                Only("x", "y", "step", "value");
+                if (IntArg(call, "step") is not int number || number is < 1 or > 99)
+                    throw new ArgumentException("Use a step number from 1 to 99.");
+                return new PointAt(Position("x", "y"), $"{number}. {Text("value", 120)}");
+            case "answer":
+                Only("value", "hint", "answer");
+                return new PointAt(null, Text("value", 600), call.Arguments.ContainsKey("hint") ? Text("hint", 600) : null,
+                    Text("answer", 4000));
             case "clear":
                 Only();
                 return new Clear();
@@ -65,7 +75,19 @@ internal abstract record Command
                 var start = Position("x", "y");
                 var end = Position("x2", "y2");
                 if (start == end) throw new ArgumentException("Choose two distinct points.");
-                return new Drag(start, end);
+                return new Draw([start, end]);
+            case "stroke":
+                Only("points");
+                var fields = Text("points", 512).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length is < 4 or > 96 || fields.Length % 2 != 0)
+                    throw new ArgumentException("Supply 2 to 48 coordinate pairs.");
+                static int GridValue(string raw) => int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+                    ? value : throw new ArgumentException("Use whole-number coordinates separated by spaces.");
+                var points = new Point[fields.Length / 2];
+                for (var i = 0; i < points.Length; ++i)
+                    points[i] = new(Pixel(GridValue(fields[i * 2]), frame.Width), Pixel(GridValue(fields[i * 2 + 1]), frame.Height));
+                if (points.All(point => point == points[0])) throw new ArgumentException("Choose distinct stroke points.");
+                return new Draw(points);
             case "scroll":
                 Only("dx", "dy");
                 if (IntArg(call, "dx") is not int dx || IntArg(call, "dy") is not int dy ||
