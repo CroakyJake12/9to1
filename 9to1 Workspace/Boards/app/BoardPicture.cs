@@ -25,7 +25,6 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
     };
     private bool IsDrawing => block.Kind == "drawing";
     private HomeProductivityCuiObjectSession? _drawing;
-    private readonly IBrush _outline = owner.SelectedBlockId == block.Id ? BoardsTheme.AccentBrush : Brushes.Transparent;
     private CancellationTokenSource? _lifetime;
     private Bitmap? _bitmap;
     private IImage? _pixels;
@@ -95,6 +94,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         root.Loaded += (_, _) =>
         {
             if (_lifetime is not null) return;
+            owner.SelectionChanged += Changed;
             _lifetime = new CancellationTokenSource();
             _ = LoadAsync(_lifetime.Token);
             if (IsDrawing && block.Id == owner.SelectedBlockId)
@@ -111,6 +111,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         };
         root.DetachedFromVisualTree += (_, _) =>
         {
+            owner.SelectionChanged -= Changed;
             _lifetime?.Cancel();
             _lifetime?.Dispose();
             _lifetime = null;
@@ -251,7 +252,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             "DisplayHeight" => DisplaySize.Height,
             "Rotation" => _picture.RotationDegrees,
             "Ready" => _pixels is not null,
-            "Outline" => _outline,
+            "Outline" => owner.SelectedBlockId == block.Id ? BoardsTheme.AccentBrush : Brushes.Transparent,
             "Loading" => _pixels is null && _error is null,
             "Message" => _error ?? "",
             "Failed" => _error is not null,

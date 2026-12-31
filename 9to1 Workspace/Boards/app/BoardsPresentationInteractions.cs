@@ -57,7 +57,10 @@ public sealed class BoardInkInteractionController : IDisposable
         _overlay.PointerReleased += _released;
         _overlay.PointerCaptureLost += OnCaptureLost;
         _overlay.SizeChanged += _resized;
+        _viewModel.InkViewChanged += RefreshInkView;
     }
+
+    private void RefreshInkView() => Track(RenderAsync());
 
     private void OnViewportResized(object? sender, SizeChangedEventArgs e) => Track(RenderAsync());
 
@@ -299,7 +302,7 @@ public sealed class BoardInkInteractionController : IDisposable
                 _viewModel.ReportInkCommitFailure("This page does not support erasing individual strokes.");
                 return;
             }
-            _viewModel.RefreshAfterEdit();
+            _viewModel.RefreshInkBindings();
             await RenderAsync().ConfigureAwait(true);
         }
         catch (Exception error) { _viewModel.ReportInkCommitFailure(error.Message); }
@@ -311,7 +314,7 @@ public sealed class BoardInkInteractionController : IDisposable
         {
             if (_viewModel.Session is ContractSessionAdapter adapter)
                 await adapter.SelectInkAtPageAsync(pageId, x, y, 14 / _viewModel.InkZoom, extend: extend).ConfigureAwait(true);
-            _viewModel.RefreshAfterEdit();
+            _viewModel.RefreshInkBindings();
             await RenderAsync().ConfigureAwait(true);
         }
         catch (Exception error) { _viewModel.ReportInkCommitFailure(error.Message); }
@@ -362,6 +365,7 @@ public sealed class BoardInkInteractionController : IDisposable
         _overlay.PointerCaptureLost -= OnCaptureLost;
         if (_viewport is not null) _viewport.SizeChanged -= OnViewportResized;
         _overlay.SizeChanged -= _resized;
+        _viewModel.InkViewChanged -= RefreshInkView;
         _capturedPointer?.Capture(null);
         _capturedPointer = null;
         _drawing = false;

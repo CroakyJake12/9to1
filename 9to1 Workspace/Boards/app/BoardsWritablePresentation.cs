@@ -506,7 +506,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         ViewModel.RebuildRequested += QueueRender;
         ViewModel.NavRebuildRequested += QueueRender;
         ViewModel.NavigationLabelChanged += QueueNavigation;
-        ViewModel.SelectionChanged += QueueRender;
+        ViewModel.SelectionChanged += RefreshToolbar;
         ViewModel.ToolbarChanged += RefreshToolbar;
         ViewModel.OpenBoardPropertiesAsync = ShowBoardPropertiesAsync;
         _surfaceLifecycle = new BoardsEmbeddedSurfaceLifecycle(root, ViewModel, QueueRender);
@@ -606,7 +606,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         ViewModel.RebuildRequested -= QueueRender;
         ViewModel.NavRebuildRequested -= QueueRender;
         ViewModel.NavigationLabelChanged -= QueueNavigation;
-        ViewModel.SelectionChanged -= QueueRender;
+        ViewModel.SelectionChanged -= RefreshToolbar;
         ViewModel.ToolbarChanged -= RefreshToolbar;
         ViewModel.OpenBoardPropertiesAsync = null;
         _renderQueue?.Dispose();

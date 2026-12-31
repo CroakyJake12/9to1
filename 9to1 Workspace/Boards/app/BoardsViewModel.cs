@@ -1811,8 +1811,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (_session is ContractSessionAdapter adapter)
         {
             await adapter.CommitInkStrokeAsync(pageId, points, width, color, tool);
-            PushDocumentToBindings();
-            RequestRebuild();
+            // The drawing controller repaints after joining this mutation.
+            RefreshInkBindings();
             return;
         }
         AddInkStroke();
@@ -4144,12 +4144,31 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         _session.MarkDirty();
     }
 
+    internal event Action? InkViewChanged;
+
+    internal void RefreshInkBindings()
+    {
+        if (_disposed || EditorLifetimeEnded) return;
+        PushDocumentToBindings();
+        ToolbarChanged?.Invoke();
+        RefreshSharedToolbar();
+        if (InkViewChanged is null) RequestRebuild();
+    }
+
+    private void UpdateInkView()
+    {
+        if (InkViewChanged is not { } paint) { RequestRebuild(); return; }
+        ToolbarChanged?.Invoke();
+        RefreshSharedToolbar();
+        paint();
+    }
+
     public void SetInkTool(string tool)
     {
         if (!RequireEditMode()) return;
         InkTool = tool;
         Set("StatusText", $"Ink tool: {tool}");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     /// <summary>Turns the current note page into its contextual drawing state.</summary>
@@ -4161,7 +4180,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             // Say why the tool refused instead of leaving the toggle looking selected.
             Set("StatusText", "This board source is open read-only; Draw is unavailable.");
             Set("IsDrawMode", false);
-            RequestRebuild();
+            UpdateInkView();
             return Task.CompletedTask;
         }
         if (!_isEditMode)
@@ -4176,7 +4195,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         InkTool = "Pen";
         Set("InkTool", "Pen");
         Set("StatusText", "Draw mode — choose a pen tool and draw on the page");
-        RequestRebuild();
+        UpdateInkView();
         return Task.CompletedTask;
     }
 
@@ -4187,7 +4206,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         IsDrawMode = false;
         Set("IsDrawMode", false);
         Set("StatusText", "Editing notes");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public void SetInkColor(string hex)
@@ -4195,7 +4214,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (!RequireEditMode()) return;
         InkColor = string.IsNullOrWhiteSpace(hex) ? "#FF111111" : hex.Trim();
         PushDocumentToBindings();
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public void SetInkWidth(double width)
@@ -4203,7 +4222,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         if (!RequireEditMode()) return;
         InkWidth = Math.Clamp(width, 1, 32);
         PushDocumentToBindings();
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task SetInkZoomAsync(double zoom)
@@ -4217,7 +4236,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             _viewInkOverrides.Remove(SelectedPageId);
         }
         Set("StatusText", $"Ink zoom: {InkZoom:0.##}x");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task PanInkViewAsync(double dx, double dy)
@@ -4232,7 +4251,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             _viewInkOverrides.Remove(SelectedPageId);
         }
         Set("StatusText", $"Ink pan: {InkPanX:0}, {InkPanY:0}");
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task ResetInkViewAsync()
@@ -4247,7 +4266,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             await adapter.SetInkViewAsync(SelectedPageId, 0, 0, 1);
             _viewInkOverrides.Remove(SelectedPageId);
         }
-        RequestRebuild();
+        UpdateInkView();
     }
 
     public async Task<IReadOnlyList<CanvasBoxView>> GetCanvasObjectsAsync()

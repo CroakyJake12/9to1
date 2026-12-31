@@ -705,6 +705,21 @@ public static class BlockRenderer
                 gripControl.Opacity = opacity;
             }
         }
+        void UpdateSelection()
+        {
+            var next = string.Equals(vm.SelectedBlockId, selectId, StringComparison.Ordinal);
+            if (next == selected) return;
+            selected = next;
+            border.BorderBrush = selected && container ? BoardsTheme.AccentBrush : Brushes.Transparent;
+            UpdateGutterEmphasis();
+            UpdateBlockOutline();
+        }
+        border.AttachedToVisualTree += (_, _) =>
+        {
+            vm.SelectionChanged += UpdateSelection;
+            UpdateSelection();
+        };
+        border.DetachedFromVisualTree += (_, _) => vm.SelectionChanged -= UpdateSelection;
         UpdateGutterEmphasis();
         UpdateBlockOutline();
         if (gripControl is not null)
