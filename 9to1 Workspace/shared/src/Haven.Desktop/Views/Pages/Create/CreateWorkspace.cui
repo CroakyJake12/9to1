@@ -2,13 +2,9 @@
   <Actions>
     <Action name="create.close" command="create.close" />
     <Action name="create.start-brief" command="create.start-brief" />
-    <Action name="create.generate" command="create.generate" />
-    <Action name="create.alternative" command="create.alternative" />
     <Action name="create.select" command="create.select" parameter="{Binding cand.CandidateId}" />
     <Action name="create.compare" command="create.compare" />
-    <Action name="create.refine" command="create.refine" />
-    <Action name="create.commit" command="create.commit" />
-    <Action name="create.plan-export" command="create.plan-export" />
+    <Action name="create.refresh" command="create.refresh" />
   </Actions>
   <Theme Name="user_preference">
     <Page id="create-workspace-page" OwnsBackdrop="False">
@@ -19,7 +15,7 @@
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
             <Text Text="Creative candidates" FontSize="15" FontWeight="750" />
-            <Text Text="Frame, Wave, Motion &amp; Sculpt briefs" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding Create.Target}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Button Column="1" Action="create.close" AccessibleName="Close creative candidates" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
@@ -28,22 +24,19 @@
 
         <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
-                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Create.Connected}" IsEnabled="{Binding Create.Idle}">
             <Text Text="CREATIVE BRIEF" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Input Type="Select" ItemsSource="{Binding Create.AppOptions}" SelectedIndex="{Binding Create.AppIndex, mode=TwoWay}" AccessibleName="Target app" MinHeight="32" CornerRadius="12" />
-            <Input Type="Select" ItemsSource="{Binding Create.OutputOptions}" SelectedIndex="{Binding Create.OutputIndex, mode=TwoWay}" AccessibleName="Output type" MinHeight="32" CornerRadius="12" />
             <Input Type="Text" Value="{Binding Create.Constraints, mode=TwoWay}" PlaceholderText="Describe the style, mood or constraints…" AccessibleName="Brief constraints" MinHeight="36" CornerRadius="12" />
             <Button Action="create.start-brief" Content="Start brief" AccentRole="Primary" Interactive="{Binding Create.CanStartBrief}"
                     HorizontalAlignment="Left" MinHeight="32" Padding="14 5" CornerRadius="12" FontSize="12" />
           </Container>
 
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
-                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Create.HasBrief}">
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Create.HasBrief}" IsEnabled="{Binding Create.Idle}">
             <Text Text="{Binding Create.CandidatesHeading}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Wrap" CellGap="6">
-              <Button Action="create.generate" Content="Generate candidate" AccentRole="Primary" Interactive="{Binding Create.CanGenerate}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
-              <Button Action="create.alternative" Content="Add alternative" Interactive="{Binding Create.CanGenerate}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
-              <Button Action="create.compare" Content="Compare" Interactive="{Binding Create.CanCompare}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
+              <Button Action="create.refresh" Content="Refresh" MinHeight="30" Padding="11 4" CornerRadius="12"/>
+              <Button Action="create.compare" IsVisible="{Binding Create.CanCompare}" Content="Compare latest two" Interactive="{Binding Create.CanCompare}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
             </Container>
             <Repeat Source="{Binding Create.Candidates}" As="cand" Key="{Binding cand.CandidateId}" Panel="Vertical Stack">
               <Container Type="Vertical Stack" CellGap="4" Padding="10 8" Margin="0 0 0 6" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
@@ -58,16 +51,6 @@
             <Text Text="{Binding Create.ComparisonMessage}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding Create.HasComparison}" />
           </Container>
 
-          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
-                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Create.HasCandidate}">
-            <Text Text="REFINE &amp; SAVE" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Input Type="Text" Value="{Binding Create.RefineInstruction, mode=TwoWay}" PlaceholderText="How should the selected candidate change?" AccessibleName="Refinement instruction" MinHeight="34" CornerRadius="12" />
-            <Container Type="Wrap" CellGap="6">
-              <Button Action="create.refine" Content="Refine" Interactive="{Binding Create.CanRefine}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
-              <Button Action="create.commit" Content="Save to project" AccentRole="Primary" Interactive="{Binding Create.CanCommit}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
-              <Button Action="create.plan-export" Content="Plan export" Interactive="{Binding Create.CanExport}" MinHeight="30" Padding="11 4" CornerRadius="12" FontSize="12" />
-            </Container>
-          </Container>
         </Container>
 
         <Container Row="2" Type="Vertical Stack" Padding="12 10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">

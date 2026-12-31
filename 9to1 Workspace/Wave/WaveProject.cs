@@ -91,6 +91,12 @@ public static class WaveProjectStore
         return updated;
     }
 
+    internal static void CheckManifestSize(WaveProject project, int maxBytes)
+    {
+        if (JsonSerializer.SerializeToUtf8Bytes(project, JsonOptions).Length > maxBytes)
+            throw new InvalidOperationException("This mix exceeds the supported project size. The last saved mix is unchanged.");
+    }
+
     public static void Save(string path, WaveProject project, long? expectedRevision = null)
     {
         ArgumentNullException.ThrowIfNull(project);

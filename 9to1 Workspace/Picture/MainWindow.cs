@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
     private TextBox _cropBoundsBox = null!;
     private Button _applyCropButton = null!, _exportCropButton = null!, _infoButton = null!;
     private PictureMetadataExportMode _metadataExportMode;
-    private readonly Image _previewImage = new() { Stretch = Stretch.Uniform };
+    private Image _previewImage = null!;
     private Control _emptyState = null!;
     private NumericUpDown _widthBox = null!, _heightBox = null!;
     private CheckBox _compareButton = null!;
@@ -57,11 +57,8 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
     {
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
         _appearance = appearance;
-        Title = "Picture"; Width = 1180; Height = 800; MinWidth = 360; MinHeight = 520;
-        var registry = new CuiControlRegistry();
-        registry.RegisterObjectRenderer("picture.viewport", _ => _previewImage);
-        registry.RegisterObjectRenderer("picture.originalViewport", _ => _originalComparisonImage);
-        _scene = new CuiSceneHost(registry);
+        Title = "Frame"; Width = 1180; Height = 800; MinWidth = 360; MinHeight = 520;
+        _scene = new CuiSceneHost();
         Content = _scene;
         UpdateResponsiveLayout();
         RefreshComparisonLayout();
@@ -98,7 +95,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
     private async Task<CuiSceneAvailability> InitializeCoreAsync(CancellationToken token)
     {
         Dispatcher.UIThread.VerifyAccess();
-        var scene = new CuiNativeScene("picture", "Picture", "Imagine", PictureCuiDocuments.Load("PictureWorkspace"),
+        var scene = new CuiNativeScene("picture", "Frame", "Imagine", PictureCuiDocuments.Load("PictureWorkspace"),
             _layout, this, _readiness) { Appearance = _appearance, IsPublicationCurrent = () => !_retiring };
         var availability = await _scene.ShowAsync(scene, token);
         if (availability.State != CuiSceneAvailabilityState.Ready) return availability;
@@ -108,6 +105,8 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         _metadataText = Find<TextBlock>("MetadataText"); _zoomText = Find<TextBlock>("ZoomText");
         _cropBoundsBox = Find<TextBox>("CropBoundsBox"); _applyCropButton = Find<Button>("ApplyCropButton");
         _exportCropButton = Find<Button>("ExportCropButton"); _infoButton = Find<Button>("InfoButton");
+        _previewImage = Find<Image>("PreviewImage");
+        _originalComparisonImage = Find<Image>("OriginalComparisonImage");
         _emptyState = Find<Control>("EmptyState");
         _widthBox = Find<NumericUpDown>("WidthBox"); _heightBox = Find<NumericUpDown>("HeightBox");
         _compareButton = Find<CheckBox>("CompareButton");
@@ -441,12 +440,12 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Open image or Picture document", AllowMultiple = false,
-                FileTypeFilter = [new FilePickerFileType("Images and Picture documents")
+                Title = "Open image or Frame document", AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Images and Frame documents")
                     { Patterns = [.. ImageFilePolicy.PickerPatterns, "*.picture.json"] }]
             });
             if (files.Count == 0) return;
-            if (!files[0].Path.IsFile) { ShowError("Choose a local image or Picture document."); return; }
+            if (!files[0].Path.IsFile) { ShowError("Choose a local image or Frame document."); return; }
             var path = files[0].Path.LocalPath;
             if (path.EndsWith(".picture.json", StringComparison.OrdinalIgnoreCase))
             {
@@ -488,9 +487,9 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
             var rendered = PictureCropService.Render(document);
             var metadata = ImageMetadataSnapshot.Read(path, rendered);
             SetSession(new PictureEditorSession(document), rendered, metadata, ImageNavigationSession.FromSelection(path));
-            _statusText.Text = "Image opened. Edits are kept separately from the original; Save creates an editable Picture document.";
+            _statusText.Text = "Image opened. Edits are kept separately from the original. Save creates an editable Frame document.";
         }
-        catch (Exception exception) when (exception is not PictureComparisonPublicationFailure) { ShowError($"Picture could not decode this file: {exception.Message}"); }
+        catch (Exception exception) when (exception is not PictureComparisonPublicationFailure) { ShowError($"Frame could not decode this file: {exception.Message}"); }
     }
 
     private void SetSession(PictureEditorSession session, Bitmap bitmap, ImageMetadataSnapshot? metadata, ImageNavigationSession? navigation)
@@ -609,13 +608,13 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
             {
                 var target = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
-                    Title = copy ? "Save a Picture copy" : "Save editable Picture document",
+                    Title = copy ? "Save a Frame copy" : "Save editable Frame document",
                     SuggestedFileName = _session.Document.DisplayName + (copy ? "-copy" : "") + ".picture.json",
-                    FileTypeChoices = [new FilePickerFileType("Picture document") { Patterns = ["*.picture.json"] }],
+                    FileTypeChoices = [new FilePickerFileType("Frame document") { Patterns = ["*.picture.json"] }],
                     DefaultExtension = "picture.json"
                 });
                 if (target is null) return false;
-                if (!target.Path.IsFile) { ShowError("Choose a local destination for the Picture document."); return false; }
+                if (!target.Path.IsFile) { ShowError("Choose a local destination for the Frame document."); return false; }
                 path = target.Path.LocalPath;
             }
             _busy = true; RefreshEditor();
@@ -673,7 +672,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         try { await _originalClose; }
         catch (Exception error)
         {
-            if (_initialized) ShowError("Picture could not finish closing: " + error.Message);
+            if (_initialized) ShowError("Frame could not finish closing: " + error.Message);
             System.Diagnostics.Trace.TraceError("Picture close retained its original scene: {0}", error);
         }
         finally { _closing = false; }
@@ -730,7 +729,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         {
             // Reporting a keyboard failure never settles or replaces its raw
             // source. The admitted task stays in the same close ledger.
-            if (_initialized && !_retiring) ShowError("Picture command could not finish: " + error.Message);
+            if (_initialized && !_retiring) ShowError("Frame command could not finish: " + error.Message);
             System.Diagnostics.Trace.TraceError("Picture keyboard retained its original command: {0}", error);
         }
     }
@@ -779,7 +778,7 @@ public sealed partial class MainWindow : Window, ICuiActionDispatcher, ICuiActio
         }
         _fileNameText.Text = document.DisplayName + (_session!.IsDirty ? " · unsaved changes" : "");
         _metadataText.Text = $"{document.CanvasWidth} × {document.CanvasHeight} · revision {document.Revision}";
-        Title = document.DisplayName + (_session.IsDirty ? " *" : "") + " — Picture";
+        Title = document.DisplayName + (_session.IsDirty ? " *" : "") + " — Frame";
         Find<TextBlock>("HistoryText").Text = document.Operations.Count == 0 ? "No raster adjustments" : string.Join("\n", document.Operations.Select((operation, index) => $"{index + 1}. {Describe(operation)}"));
     }
 

@@ -1,7 +1,6 @@
 #if !ANDROID
 using System.Security.Cryptography;
 using Avalonia.Controls;
-using Avalonia.Platform.Storage;
 using Haven.Application;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Wave;
@@ -32,6 +31,9 @@ internal sealed partial class WaveGenerator
         var peaks = await _store.AnalyzeAsync(project, token);
         await DemandAsync(token);
         _shown = project; _session = session; _peaks = peaks;
+        _playhead = 0; _loop = null;
+        Set("loopStart", "0");
+        Set("loopEnd", (Duration / (double)Rate).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture));
         _selected = project.Tracks.Any(t => t.TrackId == selected) ? selected : project.Tracks[^1].TrackId;
         Mixer();
         InvalidateTimeline();
@@ -90,12 +92,14 @@ internal sealed partial class WaveGenerator
         Present();
         var session = await _store.AddAsync(_session, title, info, samples, overlay, _life.Token);
         await ShowAsync(session, session.Project.Tracks[^1].TrackId, _life.Token);
-        Status("Track saved. Use Play to hear the mix.");
+        Status(_canPlay ? "Track saved. Use Play to hear the mix." : "Track saved. Export the mix to listen.");
     }
 
     private async Task EditAsync(string action, object? parameter, CancellationToken token)
     {
         if (_session is not { } session || _shown is null || Selected is null) return;
+        var position = _playhead;
+        var target = CurrentClip ?? throw new InvalidOperationException("Select a clip.");
         if (action == "Undo") session.Undo();
         else if (action == "Redo") session.Redo();
         else if (action is "Mute" or "Solo" && parameter is Guid id)
@@ -104,13 +108,35 @@ internal sealed partial class WaveGenerator
             session.Apply(action, p => WaveProjectEdits.SetTrackMixer(p, p.Revision, id, track.Gain, track.Pan,
                 action == "Mute" ? !track.Mute : track.Mute, action == "Solo" ? !track.Solo : track.Solo));
         }
+        else if (action is "Split" or "TrimStart" or "TrimEnd")
+        {
+            var offset = position - target.TimelineStartFrame;
+            if (offset <= 0 || offset >= target.FrameCount)
+                throw new ArgumentException("Place the playhead inside this clip.");
+            if (action == "Split")
+            {
+                if (_shown.Tracks.Sum(t => t.Clips.Count) >= 96) throw new ArgumentException("This project has 96 clips.");
+                session.Apply("Split clip", p => WaveProjectEdits.Split(p, p.Revision, target.ClipId, position));
+            }
+            else
+            {
+                var start = action == "TrimStart" ? offset : 0;
+                var end = action == "TrimEnd" ? target.FrameCount - offset : 0;
+                if (target.FrameCount - start - end < target.FadeInFrames + target.FadeOutFrames)
+                    throw new ArgumentException("Shorten the fades before trimming.");
+                session.Apply("Trim clip", p => WaveProjectEdits.Trim(p, p.Revision, target.ClipId, start, end));
+            }
+        }
+        else if (action == "RemovePart" && Selected.Clips.Count > 1)
+            session.Apply("Remove clip", p => WaveProjectEdits.Delete(p, p.Revision, target.ClipId, ripple: false));
         else if (action == "Apply")
         {
             var selected = Selected;
-            var clip = selected.Clips.Single();
+            var clip = target;
             var offset = (long)Math.Round(Number("offset", "Start", 0, 1800) * Rate);
             var leading = (long)Math.Round(Number("fadein", "Fade in", 0, 180) * Rate);
             var trailing = (long)Math.Round(Number("fadeout", "Fade out", 0, 180) * Rate);
+            var clipGain = Number("clipGain", "Clip gain", 0, 200) / 100;
             var gain = Number("gain", "Gain", 0, 200) / 100;
             if (leading + trailing > clip.FrameCount)
                 throw new ArgumentException("The fades together must fit inside the clip.");
@@ -119,7 +145,7 @@ internal sealed partial class WaveGenerator
             session.Apply("Change mix", p =>
             {
                 var moved = WaveProjectEdits.Move(p, p.Revision, clip.ClipId, offset);
-                var faded = WaveProjectEdits.SetClipProcessing(moved, moved.Revision, clip.ClipId, clip.Gain, leading, trailing);
+                var faded = WaveProjectEdits.SetClipProcessing(moved, moved.Revision, clip.ClipId, clipGain, leading, trailing);
                 return WaveProjectEdits.SetTrackMixer(faded, faded.Revision, selected.TrackId, gain, selected.Pan, selected.Mute, selected.Solo);
             });
         }
@@ -127,30 +153,8 @@ internal sealed partial class WaveGenerator
         await DemandAsync(token);
         await session.SaveAsync(token);
         await ShowAsync(session, _selected, token);
+        _playhead = Math.Min(position, Duration);
         Status("Mix saved.");
-    }
-
-    private async Task ExportAsync(CancellationToken token)
-    {
-        if (_shown is not { } project) return;
-        var picker = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (picker?.CanSave != true) throw new InvalidOperationException("This device has no save picker.");
-        using var folder = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Music);
-        using var fallback = Directory.Exists(folder?.TryGetLocalPath()) ? null :
-            await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Export Wave mix", SuggestedStartLocation = fallback ?? folder, DefaultExtension = "wav",
-            SuggestedFileName = $"Wave-{project.ProjectId.ToString("N")[..8]}-v{project.Revision}.wav",
-            FileTypeChoices = [new FilePickerFileType("WAV audio") { Patterns = ["*.wav"] }]
-        });
-        if (file is null) return;
-        if (file.TryGetLocalPath() is not { } path || !path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Choose a local WAV file.");
-        if (File.Exists(path)) throw new InvalidOperationException("Choose a new name. The existing file was kept.");
-        await DemandAsync(token);
-        await Task.Run(() => _store.Render(project, path, token), token);
-        Status("Exported " + Path.GetFileName(path));
     }
 }
 #endif

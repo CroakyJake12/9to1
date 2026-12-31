@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
+using Haven.Desktop.Views.Pages.Create;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -13,6 +15,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Desktop.Services;
+using CreateSourceAsset = NineToOne.V10.Contracts.CreateSourceAsset;
 using Haven.Desktop.Views.Pages.Home;
 using Haven.Infrastructure.Media;
 using HavenOS.Apps.Motion;
@@ -23,7 +26,7 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Motion;
 
-internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher, IMotionTimelineSource
+internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceContent, ICreateBriefSource, ICuiActionDispatcher, IMotionTimelineSource
 {
     private static readonly string[] Palettes = ["Aurora", "Ember", "Iris"];
     private static readonly string[] Motions = ["Gentle", "Expressive", "Loop"];
@@ -39,7 +42,10 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
     private readonly GStreamerMediaEngine _video;
     private readonly CuiControlLoader _loader;
     private readonly CuiViewModel _vm = new();
-    private readonly Image _viewer = new();
+    private readonly Image _viewer;
+    private readonly CreateMediaEncoder _encoder;
+    private string[] _formats = [];
+    private bool _fit = true;
     private readonly DispatcherTimer _clock = new();
     private readonly MotionSequence _empty = new(Guid.NewGuid(), 960, 540, 24, 1, []);
     private IReadOnlyList<MotionProject> _recent = [];
@@ -93,6 +99,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         _packages = services.GetRequiredService<DulcheMediaPackages>();
         _model = services.GetRequiredService<DulcheSdxs>();
         _projects = new MotionGeneratedProjects(services.GetRequiredService<IAppPaths>().DataDirectory, actor.ProfileId);
+        _encoder = new(services.GetRequiredService<ILocalMediaToolLocator>());
         _video = services.GetRequiredService<GStreamerMediaEngine>();
         var registry = HomeAppsCuiDocument.CreateControlRegistry();
         registry.RegisterObjectRenderer("motion.timeline", _ => new MotionTimelineControl(this));
@@ -100,7 +107,9 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         _loader.SetSurface("Motion");
         _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
-        _loader.BindAuthoredControl("motion-viewer", _ => _viewer);
+        Set("search", ""); Set("format", 0); Set("formats", _formats);
+        Set("importRates", ImportRates.Select(rate => $"{rate} fps").ToArray());
+        Set("importRate", 2);
         Set("styles", Palettes); Set("style", 0);
         Set("movements", Motions); Set("movement", 0);
         Set("lengths", FrameCounts.Select(x => $"{x / 8.0:0.#} s · {x} frames").ToArray()); Set("length", 0);
@@ -119,12 +128,14 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
             _loader.Dispose();
             throw new InvalidDataException("Could not render Motion.");
         }
+        _viewer = view.Root.GetLogicalDescendants().OfType<Image>().Single(image => image.Name == "motion-viewer");
         _loader.WireBindings(view.Root);
         Content = view.Root;
         _clock.Tick += Tick;
         SizeChanged += (_, _) => Adapt();
         _vm.PropertyChanged += (_, args) =>
         {
+            if (args.PropertyName == "search") ShowProjects();
             if (!_busy && args.PropertyName is "heading" or "prompt" or "subtitle" or "ending" or "seed")
                 Status("");
         };
@@ -155,6 +166,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         if (_disposed) return;
         var title = _panel == "Titles";
         var prompts = _panel == "Prompts";
+        Set("importing", _panel == "Import");
         Set("titles", title); Set("prompts", prompts); Set("recent", _panel == "Recent");
         Set("builder", title || prompts && _ready);
         Set("install", !_ready);
@@ -169,19 +181,37 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         Set("canTrim", Count > 1 && _last >= _first && (_first != 0 || _last != Count - 1));
         Set("canReset", Count > 0 && Count != _original.Length);
         Set("info", $"{Sequence.Width} × {Sequence.Height}  ·  {Rate} fps  ·  {Count} frames  ·  {(double)Count / Rate:0.00} s");
-        Set("projects", _recent.Select(p => new Row
+        Set("fit", _fit);
+        Set("actual", !_fit);
+        Set("viewerLimit", _fit ? 16384d : Sequence.Width / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
+        Set("canDeliver", Count > 0 && _formats.Length > 0);
+        Set("deliver", _panel == "Deliver" && Count > 0);
+        Set("review", $"Frames {_first + 1}–{_last + 1} · {(_last - _first + 1d) / Rate:0.000} s · {Sequence.Width} × {Sequence.Height} · {Rate} fps · No audio");
+        ShowProjects();
+        Position();
+    }
+
+    private void ShowProjects()
+    {
+        var filter = Field("search");
+        var rows = _recent.Where(p => p.Generated is { } source &&
+            (source.Prompt.Contains(filter, StringComparison.CurrentCultureIgnoreCase) ||
+             source.Style.Contains(filter, StringComparison.CurrentCultureIgnoreCase))).Select(p => new Row
         {
             ["id"] = p.ProjectId, ["selected"] = p.ProjectId == _session?.Project.ProjectId,
+            ["repair"] = p.ProjectId == _missing?.ProjectId,
+            ["repairLabel"] = _missing is null ? "" : $"Relink missing frame {_missing.Index + 1}…",
             ["name"] = SequenceName(p.Generated!), ["meta"] = $"{p.Generated!.Style} · {p.ModifiedAt.ToLocalTime():d MMM HH:mm}"
-        }).ToArray());
-        Set("noRecent", _recent.Count == 0);
-        Position();
+        }).ToArray();
+        Set("projects", rows);
+        Set("noRecent", rows.Length == 0);
+        Set("emptyRecent", _recent.Count == 0 ? "No saved projects yet." : "No matching sequences.");
     }
 
     private void Position()
     {
         Set("playLabel", _playing ? "Pause" : "Play");
-        Set("position", Count > 0 ? $"{_index + 1} / {Count}  ·  {_index / (double)Rate:0.00} s" : "");
+        Set("position", Count > 0 ? $"{_index + 1} / {Count}  ·  {_index / Rate / 3600:00}:{_index / Rate / 60 % 60:00}:{_index / Rate % 60:00}:{_index % Rate:00}" : "");
         Changed?.Invoke(this, new(null));
     }
 
@@ -242,6 +272,12 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         _active = true;
         await ObserveAsync(async () =>
         {
+            await DemandAsync(token);
+            await _encoder.DiscoverAsync(token);
+            var media = await _video.GetCapabilitiesAsync(token);
+            _formats = new[] { "mp4", "webm", "mkv" }.Where(x => x == "mp4" ? media.GStreamerAvailable : _encoder.Supports(x)).ToArray();
+            Set("formats", _formats.Select(x => x == "mp4" ? "MP4 · H.264" : x.ToUpperInvariant() + " · VP9").ToArray());
+            Set("format", 0);
             _recent = await Task.Run(() => _projects.Recent(token), token);
             _ready = _packages.Present(DulcheSdxs.Package) && await _packages.VerifyAsync(DulcheSdxs.Package, token);
             if (_recent.FirstOrDefault() is { } latest) await OpenAsync(latest.ProjectId, token);
@@ -253,6 +289,13 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         if (_busy || !_active) return;
         _busy = true;
         try { Status(""); Present(); await action(); }
+        catch (MotionMissingFrameException error)
+        {
+            _missing = error;
+            _panel = "Recent";
+            Set("search", "");
+            Status($"Frame {error.Index + 1} is missing. Choose its original PNG from Recent.");
+        }
         catch (OperationCanceledException) { Status("Cancelled. Your last saved sequence is still available."); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -286,7 +329,17 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
             if (name != "Play") Stop();
             switch (name)
             {
-                case "Titles" or "Prompts": _panel = name; break;
+                case "Fit" or "Actual": _fit = name == "Fit"; break;
+                case "Deliver" when Count > 0 && _formats.Length > 0: _panel = name; break;
+                case "ImportFrames" when _panel == "Import":
+                    _job = cancellation;
+                    Present();
+                    await ImportFramesAsync(token);
+                    break;
+                case "Repair" when parameter is Guid repairId && _missing is { } missing && missing.ProjectId == repairId:
+                    await RepairAsync(missing, token);
+                    break;
+                case "Titles" or "Prompts" or "Import": _panel = name; break;
                 case "Recent":
                     _recent = await Task.Run(() => _projects.Recent(token), token);
                     _panel = name; break;
@@ -343,6 +396,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
 
     private void Bind(MotionEditSession session, byte[][] frames)
     {
+        if (_missing?.ProjectId == session.Project.ProjectId) _missing = null;
         _session = session; _original = frames;
         var source = session.Project.Generated!;
         ClearInputs();
@@ -352,6 +406,11 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
             Set("style", Array.IndexOf(Palettes, source.Style));
             Set("duration", Array.IndexOf(TitleLengths, frames.Length / Rate));
             _panel = "Titles";
+        }
+        else if (source.Kind == "sequence")
+        {
+            _panel = "Import";
+            Set("importRate", Math.Max(0, Array.IndexOf(ImportRates, Rate)));
         }
         else
         {
@@ -389,28 +448,49 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
             var picker = TopLevel.GetTopLevel(this)?.StorageProvider;
             if (picker?.CanSave != true) throw new InvalidOperationException("No save picker is available.");
             var project = _session.Project;
+            var extension = Choice("format", _formats);
+            var start = Offset + _first;
+            var source = _original.AsSpan(start, _last - _first + 1).ToArray();
+            var frameRate = Rate;
+            var renderWidth = Sequence.Width;
+            var renderHeight = Sequence.Height;
             using var movies = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Videos);
             using var fallback = Directory.Exists(movies?.TryGetLocalPath()) ? null :
                 await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 SuggestedStartLocation = fallback ?? movies,
-                Title = "Render Motion sequence", DefaultExtension = "mp4",
-                SuggestedFileName = $"Motion-{project.ProjectId.ToString("N")[..8]}-v{project.Revision + 1}.mp4",
-                FileTypeChoices = [new FilePickerFileType("MP4 video") { Patterns = ["*.mp4"] }]
+                Title = "Render Motion sequence", DefaultExtension = extension,
+                SuggestedFileName = $"Motion-{project.ProjectId.ToString("N")[..8]}-v{project.Revision + 1}.{extension}",
+                FileTypeChoices = [new FilePickerFileType(extension.ToUpperInvariant() + " video") { Patterns = ["*." + extension] }]
             });
             if (file is null) return;
-            if (file.TryGetLocalPath() is not { } path || !path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Choose a local MP4 file.");
-            if (File.Exists(path)) throw new InvalidOperationException("Choose a new filename. The existing video was kept.");
+            var path = file.TryGetLocalPath() ?? throw new ArgumentException("Choose a local destination.");
             await DemandAsync(token);
-            Update("Checking the selected frames");
-            var source = _original.AsSpan(Offset, Count).ToArray();
-            for (var i = 0; i < source.Length; i++)
-                if (Convert.ToHexString(SHA256.HashData(source[i])) != project.Generated!.Hashes[Offset + i])
-                    throw new InvalidDataException("A frame has changed. Reopen the project to verify the source.");
-            await _video.ExportFramesAsync(source, Rate, path, progress, token);
-            Status("Rendered " + Path.GetFileName(path));
+            using var output = new CreateOutput(path, extension);
+            Update("Checking the selected frames…");
+            await Task.Run(() => _projects.VerifyDeliveryAsync(project, start, source, token), token);
+            await DemandAsync(token);
+            Update($"Rendering {source.Length} frames…");
+            if (extension == "mp4")
+            {
+                await _video.ExportFramesAsync(source, frameRate, output.Pending, progress, token);
+                output.AcceptRenderedFile();
+            }
+            else
+            {
+                await using var stream = output.Open();
+                await _encoder.VideoAsync(source, extension, frameRate, stream, token);
+                Update("Checking the encoded sequence…");
+                await stream.FlushAsync(token);
+                await _encoder.VerifyAsync(stream, extension, frameRate, renderWidth, renderHeight, source.Length, token);
+            }
+            Update("Finalising video…");
+            await Task.Run(() => _projects.VerifyDeliveryAsync(project, start, source, token), token);
+            await DemandAsync(token);
+            output.Publish(token);
+            _job = null;
+            Status($"Rendered {source.Length} frames · {renderWidth} × {renderHeight} · {frameRate} fps · {source.Length / (double)frameRate:0.000} s · Silent · {path}");
             return;
         }
 
@@ -445,7 +525,15 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         var session = await Task.Run(() => _projects.PublishAsync(metadata, width, height, fps, frames, token), token);
         await DemandAsync(lifetime);
         Bind(session, frames);
-        Status("Sequence saved. Use Play to preview and Render MP4 to export.");
+        Status("Sequence saved. Use Play to preview it.");
+    }
+
+    CreateWorkspaceTarget? ICreateBriefSource.CaptureBriefTarget()
+    {
+        if (!_active || _busy || _session?.Project is not { Generated: { } source } project) return null;
+        var revision = project.Revision.ToString(CultureInfo.InvariantCulture);
+        return new(project.ProjectId.ToString("N"), revision, "Motion", SequenceName(source),
+            [new CreateSourceAsset(source.AssetId.ToString("N"), "video", revision)]);
     }
 
     bool ILocalWorkspaceContent.CanLeave => !_busy && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;

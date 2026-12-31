@@ -20,6 +20,12 @@
     <Action name="Redo" command="motion.Redo"/>
     <Action name="Randomise" command="motion.Randomise"/>
     <Action name="Open" command="motion.Open" parameter="{Binding work.id}"/>
+    <Action name="Deliver" command="motion.Deliver"/>
+    <Action name="Fit" command="motion.Fit"/>
+    <Action name="Actual" command="motion.Actual"/>
+    <Action name="Import" command="motion.Import"/>
+    <Action name="ImportFrames" command="motion.ImportFrames"/>
+    <Action name="Repair" command="motion.Repair" parameter="{Binding work.id}"/>
   </Actions>
   <Theme Name="user_preference">
     <Page id="motion-generator" Role="main" AccessibleName="Motion" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -32,7 +38,7 @@
           <Container Column="1" Type="Horizontal Stack" CellGap="8" IsEnabled="{Binding idle}">
             <Button Action="Recent" Content="Recent" Selected="{Binding recent}" MinHeight="36" CornerRadius="18" Padding="15 8"/>
             <Button Action="New" Content="+ New" MinHeight="36" CornerRadius="18" Padding="15 8"/>
-            <Button Action="Render" Content="Render MP4" AccentRole="Primary" IsEnabled="{Binding available}" MinHeight="36" CornerRadius="18" Padding="16 8"/>
+            <Button Action="Deliver" Content="Render…" AccentRole="Primary" IsVisible="{Binding canDeliver}" MinHeight="36" CornerRadius="18" Padding="16 8"/>
           </Container>
         </Container>
         <Container Row="1" Type="Grid" Margin="0 15 0 0" ColumnSizes="{Binding columns}" RowSizes="{Binding rows}" CellGap="17">
@@ -41,15 +47,17 @@
               <Container Type="Vertical Stack" CellGap="13" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding empty}">
                 <Image Source="ownerbrand:motion|play" Width="48" Height="48" HorizontalAlignment="Center"/>
                 <Text Text="Create a sequence" FontRole="SectionTitle" FontSize="21" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"/>
-                <Text Text="Animate a title or generate a short scene from a prompt. Each sequence has its own saved timeline." Foreground="{Resource CuiTextSoftBrush}" MaxWidth="370" TextWrapping="Wrap" TextAlignment="Center" FontSize="14" HorizontalAlignment="Center"/>
+                <Text Text="Import PNG frames, animate a title or generate a short scene. Each sequence has its own saved timeline." Foreground="{Resource CuiTextSoftBrush}" MaxWidth="370" TextWrapping="Wrap" TextAlignment="Center" FontSize="14" HorizontalAlignment="Center"/>
               </Container>
-              <Image id="motion-viewer" Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AccessibleName="Sequence viewer" IsVisible="{Binding available}"/>
+              <Image id="motion-viewer" MaxWidth="{Binding viewerLimit}" Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AccessibleName="Sequence viewer" IsVisible="{Binding available}"/>
             </Container>
             <Container Row="1" Type="Wrap" IsVisible="{Binding available}" IsEnabled="{Binding idle}" CellGap="8">
               <Button Action="Start" Content="Start" AccessibleName="Return to start" FontSize="13" CornerRadius="17" Padding="13 7"/>
               <Button Action="Previous" Content="−1" AccessibleName="Previous frame" Tooltip="Previous frame" CornerRadius="17" Padding="12 7"/>
               <Button Action="Play" Content="{Binding playLabel}" AccentRole="Primary" Width="78" FontWeight="650" Padding="12 7" MinHeight="34" CornerRadius="17"/>
               <Button Action="Next" Content="+1" AccessibleName="Next frame" Tooltip="Next frame" CornerRadius="17" Padding="12 7"/>
+              <Button Action="Fit" Content="Fit" Selected="{Binding fit}" CornerRadius="17" Padding="12 7"/>
+              <Button Action="Actual" Content="100%" Selected="{Binding actual}" CornerRadius="17" Padding="12 7"/>
               <Text Text="{Binding position}" Foreground="{Resource CuiTextSoftBrush}" FontSize="13" Margin="6 0" VerticalAlignment="Center"/>
             </Container>
             <Container Row="2" Type="Vertical Stack" IsVisible="{Binding available}" CellGap="7" Background="{Resource CuiPanelBrush}" CornerRadius="18" Padding="14 10 14 13">
@@ -68,8 +76,16 @@
           </Container>
           <Container Type="Vertical Stack" Column="{Binding right}" Row="{Binding lower}" VerticalScrolling="True" HorizontalScrolling="False" Padding="11 5" CellGap="14">
             <Container Type="Wrap" HorizontalAlignment="Left" Background="{Resource CuiPanelBrush}" Padding="3" CornerRadius="20" CellGap="3" IsEnabled="{Binding idle}">
+              <Button Action="Import" Content="Import" Selected="{Binding importing}" Background="Transparent" BorderWidth="0" CornerRadius="17" Padding="13 8" FontWeight="650" FontSize="13"/>
               <Button Action="Titles" Content="Title animation" Selected="{Binding titles}" Background="Transparent" BorderWidth="0" CornerRadius="17" Padding="13 8" FontWeight="650" FontSize="13"/>
               <Button Action="Prompts" Content="Prompt animation" Selected="{Binding prompts}" Background="Transparent" BorderWidth="0" CornerRadius="17" Padding="13 8" FontWeight="650" FontSize="13"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding importing}" IsEnabled="{Binding idle}">
+              <Text Text="New image sequence" FontRole="SectionTitle" FontSize="17"/>
+              <Text Text="Choose 2–144 PNG files of the same size, up to 1280 × 720. Use even dimensions. Motion sorts by filename, so use names such as 001.png, 002.png." TextWrapping="Wrap" FontSize="13"/>
+              <Text Text="Frame rate" FontSize="14" FontWeight="650"/>
+              <Input Type="Select" ItemsSource="{Binding importRates}" SelectedIndex="{Binding importRate, mode=TwoWay}" AccessibleName="New sequence frame rate" MinHeight="38"/>
+              <Button Action="ImportFrames" Content="Choose frames…" AccentRole="Primary" MinHeight="38" Padding="14 8" CornerRadius="19"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding titles}" IsEnabled="{Binding idle}">
               <Text Text="Title" FontRole="SectionTitle" FontSize="16"/>
@@ -101,16 +117,29 @@
               </Container>
               <Button Action="Create" Content="Generate video" MinHeight="42" CornerRadius="21" AccentRole="Primary" Padding="16 9" HorizontalAlignment="Stretch" FontWeight="700"/>
             </Container>
+            <Container Type="Vertical Stack" IsVisible="{Binding deliver}" IsEnabled="{Binding idle}" CellGap="10">
+              <Text Text="Render sequence" FontRole="SectionTitle" FontSize="17"/>
+              <Text Text="{Binding title}" FontWeight="650" TextWrapping="Wrap"/>
+              <Text Text="{Binding review}" TextWrapping="Wrap"/>
+              <Text Text="Set in and Set out change this range without trimming your sequence." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="13"/>
+              <Text Text="Format" FontSize="14" FontWeight="650"/>
+              <Input Type="Select" ItemsSource="{Binding formats}" SelectedIndex="{Binding format, mode=TwoWay}" AccessibleName="Output format" MinHeight="38"/>
+              <Button Action="Render" Content="Choose location and render…" AccentRole="Primary" MinHeight="38" Padding="14 8" CornerRadius="19"/>
+            </Container>
             <Container Type="Vertical Stack" IsVisible="{Binding recent}" CellGap="9" IsEnabled="{Binding idle}">
               <Text Text="Recent sequences" FontSize="17" FontRole="SectionTitle"/>
-              <Text Text="No saved projects yet." Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding noRecent}" FontSize="13"/>
+              <Input Type="Text" Value="{Binding search, mode=TwoWay}" PlaceholderText="Search titles and styles" AccessibleName="Search saved sequences" Padding="12 7" MinHeight="36"/>
+              <Text Text="{Binding emptyRecent}" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding noRecent}" FontSize="13"/>
               <Repeat Source="{Binding projects}" As="work" Key="{Binding work.id}">
+                <Container Type="Vertical Stack" CellGap="6">
                 <Button Action="Open" Selected="{Binding work.selected}" AccessibleName="{Binding work.name}" HorizontalContentAlignment="Stretch" CornerRadius="15" Padding="13 11">
                   <Container Type="Vertical Stack" CellGap="5" IsHitTestVisible="False">
                     <Text Text="{Binding work.name}" FontWeight="650" FontSize="14" TextWrapping="Wrap"/>
                     <Text Text="{Binding work.meta}" FontSize="12"/>
                   </Container>
                 </Button>
+                <Button Action="Repair" IsVisible="{Binding work.repair}" Content="{Binding work.repairLabel}" HorizontalAlignment="Left" Padding="12 7" CornerRadius="16"/>
+                </Container>
               </Repeat>
             </Container>
           </Container>

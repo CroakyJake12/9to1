@@ -20,6 +20,15 @@
     <Action name="Choose" command="wave.Choose" parameter="{Binding track.id}"/>
     <Action name="Mute" command="wave.Mute" parameter="{Binding track.id}"/>
     <Action name="Solo" command="wave.Solo" parameter="{Binding track.id}"/>
+    <Action name="Loop" command="wave.Loop"/>
+    <Action name="Grid" command="wave.Grid"/>
+    <Action name="Import" command="wave.Import"/>
+    <Action name="Deliver" command="wave.Deliver"/>
+    <Action name="Part" command="wave.Part" parameter="{Binding part.id}"/>
+    <Action name="Split" command="wave.Split"/>
+    <Action name="TrimStart" command="wave.TrimStart"/>
+    <Action name="TrimEnd" command="wave.TrimEnd"/>
+    <Action name="RemovePart" command="wave.RemovePart"/>
   </Actions>
   <Theme Name="user_preference">
     <Page Role="main" id="wave-page" AccessibleName="Wave" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -32,7 +41,7 @@
           <Container Column="1" Type="Horizontal Stack" CellGap="8" IsEnabled="{Binding idle}">
             <Button Action="Recent" Content="Recent" Selected="{Binding recent}" MinHeight="36" CornerRadius="18" Padding="15 8"/>
             <Button Action="New" Content="+ New" MinHeight="36" CornerRadius="18" Padding="15 8"/>
-            <Button Action="Export" Content="Export WAV" IsEnabled="{Binding hasProject}" MinHeight="36" CornerRadius="18" Padding="16 8" AccentRole="Primary"/>
+            <Button Action="Deliver" Content="Export…" IsVisible="{Binding hasProject}" MinHeight="36" CornerRadius="18" Padding="16 8" AccentRole="Primary"/>
           </Container>
         </Container>
         <Container Row="1" Type="Grid" RowSizes="{Binding rows}" ColumnSizes="{Binding columns}" CellGap="18">
@@ -40,8 +49,8 @@
             <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
               <Container Type="Wrap" CellGap="7" AccessibleName="Transport" IsEnabled="{Binding transport}">
                 <Button Action="Beginning" Tooltip="Return to start" AccessibleName="Return to start" Content="Start" MinHeight="34" CornerRadius="17" Padding="12 7"/>
-                <Button Action="Play" Content="{Binding playLabel}" Width="74" MinHeight="34" CornerRadius="17" Padding="16 7" AccentRole="Primary"/>
-                <Button Action="Stop" Content="Stop" MinHeight="34" CornerRadius="17" Padding="12 7"/>
+                <Button Action="Play" IsVisible="{Binding canPlay}" Content="{Binding playLabel}" Width="74" MinHeight="34" CornerRadius="17" Padding="16 7" AccentRole="Primary"/>
+                <Button Action="Stop" IsVisible="{Binding canPlay}" Content="Stop" MinHeight="34" CornerRadius="17" Padding="12 7"/>
                 <Text Text="{Binding time}" AccessibleName="Position and duration" FontWeight="650" FontSize="14" Margin="7 0" VerticalAlignment="Center"/>
               </Container>
               <Container Type="Horizontal Stack" Column="1" CellGap="6" IsEnabled="{Binding idle}">
@@ -57,10 +66,19 @@
               <Container Type="Vertical Stack" MinHeight="210" CellGap="12" VerticalAlignment="Center" IsVisible="{Binding empty}">
                 <Image Source="ownerbrand:wave|wave" HorizontalAlignment="Center" Width="40" Height="40" Margin="0 22 0 0"/>
                 <Text Text="Start with a sound" HorizontalAlignment="Center" TextAlignment="Center" FontRole="SectionTitle" FontSize="21"/>
-                <Text Text="Create a voiceover or a sound effect. Each take becomes a separate track you can mix and export." TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="390" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="14"/>
+                <Text Text="Import a WAV file or create a voiceover or sound effect. Each take becomes a separate track you can mix and export." TextWrapping="Wrap" HorizontalAlignment="Center" MaxWidth="390" TextAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="14"/>
               </Container>
               <Object Type="wave.timeline" id="wave-generated-timeline" Height="{Binding timelineHeight, type=double}" IsVisible="{Binding hasProject}" AccessibleName="Waveform timeline. Click a clip to select and seek. Arrow keys move by one sample."/>
-              <Text Text="Select a clip to move the playhead or change its mix." IsVisible="{Binding hasProject}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Container Type="Wrap" CellGap="7" IsVisible="{Binding hasProject}" IsEnabled="{Binding transport}">
+                <Text Text="In (s)" VerticalAlignment="Center" FontSize="13"/>
+                <Input Type="Text" Value="{Binding loopStart, mode=TwoWay}" AccessibleName="Range start in seconds" Width="87" IsEnabled="{Binding loopIdle}" MinHeight="33" Padding="9 6"/>
+                <Text Text="Out (s)" VerticalAlignment="Center" FontSize="13"/>
+                <Input Type="Text" Value="{Binding loopEnd, mode=TwoWay}" AccessibleName="Range end in seconds" Width="87" IsEnabled="{Binding loopIdle}" MinHeight="33" Padding="9 6"/>
+                <Button Action="Loop" Content="Loop range" Selected="{Binding loopActive}" Padding="12 7" CornerRadius="16"/>
+                <Input Type="Text" Value="{Binding tempo, mode=TwoWay}" AccessibleName="Beats per minute" IsEnabled="{Binding tempoIdle}" Width="64" MinHeight="33" Padding="9 6"/>
+                <Button Action="Grid" Content="BPM · 4/4" Selected="{Binding beatActive}" Tooltip="Show beat grid" Padding="12 7" CornerRadius="16"/>
+              </Container>
+              <Text Text="Pause and select a point inside a clip to split or trim it." IsVisible="{Binding hasProject}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
             </Container>
             <Container Type="Vertical Stack" IsVisible="{Binding hasProject}" CellGap="10" IsEnabled="{Binding idle}">
               <Text Text="Mixer" FontRole="SectionTitle" FontSize="17"/>
@@ -77,10 +95,26 @@
                 </Container>
               </Repeat>
               <Text Text="{Binding selected}" TextWrapping="Wrap" FontSize="14" FontWeight="650" Margin="3 9 0 0"/>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding hasParts}">
+                <Repeat Source="{Binding parts}" As="part" Key="{Binding part.id}">
+                  <Button Action="Part" Content="{Binding part.title}" Selected="{Binding part.active}" CornerRadius="14" Padding="12 6" HorizontalContentAlignment="Left"/>
+                </Repeat>
+              </Container>
+              <Text Text="{Binding clipInfo}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Container Type="Wrap" CellGap="7">
+                <Button Action="Split" Content="Split at playhead" IsVisible="{Binding canSplit}" Padding="12 7" CornerRadius="16"/>
+                <Button Action="TrimStart" Content="Trim start to playhead" IsVisible="{Binding canTrimStart}" Padding="12 7" CornerRadius="16"/>
+                <Button Action="TrimEnd" Content="Trim end to playhead" IsVisible="{Binding canTrimEnd}" Padding="12 7" CornerRadius="16"/>
+                <Button Action="RemovePart" Content="Remove clip" IsVisible="{Binding hasParts}" Padding="12 7" CornerRadius="16"/>
+              </Container>
               <Container Type="Wrap" CellGap="10">
                 <Container Type="Vertical Stack" CellGap="6">
-                  <Text Text="Gain (%)" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"/>
-                  <Input Type="Text" Value="{Binding gain, mode=TwoWay}" AccessibleName="Gain (%)" Width="103" MinHeight="36" Padding="12 8"/>
+                  <Text Text="Track gain (%)" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"/>
+                  <Input Type="Text" Value="{Binding gain, mode=TwoWay}" AccessibleName="Track gain (%)" Width="103" MinHeight="36" Padding="12 8"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Clip gain (%)" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"/>
+                  <Input Type="Text" Value="{Binding clipGain, mode=TwoWay}" AccessibleName="Clip gain (%)" Width="103" MinHeight="36" Padding="12 8"/>
                 </Container>
                 <Container Type="Vertical Stack" CellGap="6">
                   <Text Text="Start (s)" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"/>
@@ -102,7 +136,7 @@
           </Container>
           <Container Column="{Binding right}" Row="{Binding lower}" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="15" Background="{Resource CuiPanelBrush}" CornerRadius="21" Padding="17">
             <Container Type="Wrap" CellGap="4" IsEnabled="{Binding idle}" Background="{Resource CuiPanel2Brush}" CornerRadius="19" Padding="3" HorizontalAlignment="Left">
-              <Button Action="Speech" Content="Speech" Selected="{Binding speech}" Background="Transparent" BorderWidth="0" CornerRadius="16" Padding="15 7" MinHeight="33" FontSize="13" FontWeight="650"/>
+              <Button Action="Speech" IsVisible="{Binding linux}" Content="Speech" Selected="{Binding speech}" Background="Transparent" BorderWidth="0" CornerRadius="16" Padding="15 7" MinHeight="33" FontSize="13" FontWeight="650"/>
               <Button Action="Effects" Content="Sound effects" Selected="{Binding effects}" Background="Transparent" BorderWidth="0" CornerRadius="16" Padding="15 7" MinHeight="33" FontSize="13" FontWeight="650"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding speech}" IsEnabled="{Binding idle}">
@@ -125,7 +159,19 @@
             <Container IsVisible="{Binding generating}" Type="Vertical Stack" CellGap="9" IsEnabled="{Binding idle}">
               <Text Text="Place new track" IsVisible="{Binding hasProject}" FontWeight="650" FontSize="14"/>
               <Input Type="Select" ItemsSource="{Binding placements}" SelectedIndex="{Binding placement, mode=TwoWay}" AccessibleName="New track placement" HorizontalAlignment="Stretch" IsVisible="{Binding hasProject}" Padding="14 8" MinHeight="37"/>
+              <Button Action="Import" Content="Import WAV…" Tooltip="Up to three minutes, mixed to 24 kHz mono" CornerRadius="18" MinHeight="37" Padding="13 8"/>
               <Button Action="Render" Content="{Binding renderLabel}" AccentRole="Primary" FontWeight="700" Padding="17 10" MinHeight="42" HorizontalAlignment="Stretch" CornerRadius="21"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding deliver}" IsEnabled="{Binding idle}">
+              <Text Text="Export audio" FontRole="SectionTitle" FontSize="17"/>
+              <Text Text="{Binding heading}" FontSize="14" TextWrapping="Wrap"/>
+              <Text Text="{Binding range}" FontSize="13" TextWrapping="Wrap"/>
+              <Text Text="24 kHz mono source · Includes gain, fades, mute and solo" TextWrapping="Wrap" FontSize="13"/>
+              <Text Text="Format" FontWeight="650" FontSize="14"/>
+              <Input Type="Select" ItemsSource="{Binding formats}" SelectedIndex="{Binding format, mode=TwoWay}" AccessibleName="Output format" MinHeight="37"/>
+              <Text Text="Output sample rate" IsVisible="{Binding convert}" FontWeight="650" FontSize="14"/>
+              <Input Type="Select" ItemsSource="{Binding deliveryRates}" IsVisible="{Binding convert}" SelectedIndex="{Binding deliveryRate, mode=TwoWay}" AccessibleName="Sample rate" MinHeight="37"/>
+              <Button Action="Export" Content="Choose location and export…" Padding="14 9" CornerRadius="19" AccentRole="Primary"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding recent}" IsEnabled="{Binding idle}">
               <Text Text="Recent projects" FontRole="SectionTitle" FontSize="17"/>
