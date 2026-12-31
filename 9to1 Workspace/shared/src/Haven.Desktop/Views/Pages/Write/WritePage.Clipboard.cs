@@ -4,6 +4,7 @@ using Haven.Application;
 using Haven.Core;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
+using HavenOS.Apps.Canvas;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
@@ -156,16 +157,14 @@ public sealed partial class WritePage
                     }
                     else if (item.ObjectType == "drawing.ink")
                     {
-                        var context = TransferContext(target) with { SelectedObjectIds = [item.ObjectId] };
-                        var bundle = shared.SerializeSelection(context, [item]);
-                        if (blocks.LastOrDefault() is not { SharedProductivityBundles: { } strokes })
-                        {
-                            strokes = [];
-                            blocks.Add(new NotesBlock { Kind = NotesBlockKind.Canvas,
-                                Canvas = new NotesCanvasData { Width = 960, Height = 540, Infinite = false },
-                                SharedProductivityBundles = strokes });
-                        }
-                        strokes.Add(System.Text.Json.JsonSerializer.SerializeToElement(bundle, System.Text.Json.JsonSerializerOptions.Web));
+                        var canvas = new NotesBlock { Kind = NotesBlockKind.Canvas,
+                            Canvas = new NotesCanvasData { Width = CanvasSharedInkStrokeFactory.LogicalWidth,
+                                Height = CanvasSharedInkStrokeFactory.LogicalHeight, Infinite = false } };
+                        var ink = incoming.Where(value => value.ObjectType == "drawing.ink").ToArray();
+                        if (item.ObjectId != ink[0].ObjectId) continue;
+                        var placement = CanvasSharedInkStrokeFactory.Place(shared, TransferContext(target), canvas.Id, ink);
+                        canvas.SharedProductivityBundles = ink.Select(stroke => placement[stroke.ObjectId]).ToList();
+                        blocks.Add(canvas);
                     }
                     else blocks.Add(WorkTransfer.ReadNotes(item));
                 }

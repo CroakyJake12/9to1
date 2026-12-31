@@ -22,7 +22,7 @@ public sealed record CanvasSharedInkScene(HomeProductivityObjectRenderResult Ren
 
 /// <summary>Reusable canonical ink preparation and donor rendering. No artifact, Files identity,
 /// persistence or history is created here; the current app owns the resulting Home bundles.</summary>
-public static class CanvasSharedInkStrokeFactory
+public static partial class CanvasSharedInkStrokeFactory
 {
     public const int MaximumObjects = 256;
     public const int MaximumSamples = 100_000;

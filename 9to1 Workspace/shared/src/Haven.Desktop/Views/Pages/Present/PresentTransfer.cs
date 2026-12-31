@@ -1,4 +1,4 @@
-using System.Text.Json;
+using HavenOS.Apps.Canvas;
 using Haven.Application;
 using Haven.Core;
 using HavenOS.Home.Core;
@@ -123,8 +123,12 @@ internal static class PresentTransfer
     };
 
     internal static List<PresentElement> Import(HomeProductivityEngine engine, HomeProductivityContext context,
-        IReadOnlyList<HomeProductivityObject> objects)
+        IReadOnlyList<HomeProductivityObject> objects, Guid slideId, PresentSlideSize slideSize)
     {
+        var ink = objects.Where(value => value.ObjectType == "drawing.ink").ToArray();
+        var height = Math.Max(540, 960 * slideSize.HeightInches / slideSize.WidthInches);
+        var width = height * slideSize.WidthInches / slideSize.HeightInches;
+        var placement = ink.Length == 0 ? null : CanvasSharedInkStrokeFactory.Place(engine, context, slideId, ink, width, height);
         var result = new List<PresentElement>(objects.Count);
         var step = .76 / Math.Max(1, objects.Count);
         foreach (var item in objects)
@@ -145,8 +149,13 @@ internal static class PresentTransfer
             else if (item.ObjectType == "drawing.ink")
             {
                 element.Kind = PresentElementKind.SharedObject;
-                var single = engine.SerializeSelection(context with { SelectedObjectIds = [item.ObjectId] }, [item]);
-                element.SharedProductivityBundle = JsonSerializer.SerializeToElement(single, JsonSerializerOptions.Web);
+                var bundle = placement![item.ObjectId];
+                var scene = CanvasSharedInkStrokeFactory.RenderScene(engine, context, slideId, [bundle]);
+                element.SharedProductivityBundle = bundle;
+                element.X = scene.X / width;
+                element.Y = scene.Y / height;
+                element.Width = scene.Width / width;
+                element.Height = scene.Height / height;
             }
             else
             {

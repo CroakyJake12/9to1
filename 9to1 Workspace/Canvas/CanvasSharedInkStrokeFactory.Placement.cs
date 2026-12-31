@@ -1,0 +1,64 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Haven.Application;
+using HavenOS.Home.Core;
+
+namespace HavenOS.Apps.Canvas;
+
+public static partial class CanvasSharedInkStrokeFactory
+{
+    /// <summary>Rebind detached Home copies to one actual destination layer. Apply
+    /// the same translation and scale to the whole group. Preserve pressure, tilt,
+    /// timing, tool settings, extension fields and already reminted stroke IDs.</summary>
+    public static IReadOnlyDictionary<Guid, JsonElement> Place(HomeProductivityEngine engine,
+        HomeProductivityContext context, Guid layer, IReadOnlyList<HomeProductivityObject> detached,
+        double width = LogicalWidth, double height = LogicalHeight)
+    {
+        DemandOwner(engine, context);
+        DemandDimensions(width, height);
+        if (layer == Guid.Empty || detached.Count is < 1 or > MaximumObjects)
+            throw new InvalidDataException("Choose a drawing and a destination layer.");
+        var minX = double.PositiveInfinity;
+        var maxX = double.NegativeInfinity;
+        var minY = double.PositiveInfinity;
+        var maxY = double.NegativeInfinity;
+        var total = 0;
+        foreach (var item in detached)
+        {
+            var stroke = Handler.ReadStroke(item);
+            total = checked(total + stroke.Samples.Count);
+            if (total > MaximumSamples || stroke.PathGeometry is not null || stroke.Transform != new CanvasTransform())
+                throw new InvalidDataException("This drawing contains unsupported stroke geometry.");
+            foreach (var point in stroke.Samples)
+            {
+                if (Math.Abs(point.X) > 100_000 || Math.Abs(point.Y) > 100_000)
+                    throw new InvalidDataException("The drawing extends beyond the supported area.");
+                minX = Math.Min(minX, point.X); maxX = Math.Max(maxX, point.X);
+                minY = Math.Min(minY, point.Y); maxY = Math.Max(maxY, point.Y);
+            }
+        }
+        if (total == 0) throw new InvalidDataException("This drawing is empty.");
+        var scale = Math.Min(1, .9 * Math.Min(width / Math.Max(1, maxX - minX), height / Math.Max(1, maxY - minY)));
+        var x = (width - (maxX - minX) * scale) / 2;
+        var y = (height - (maxY - minY) * scale) / 2;
+        var output = new Dictionary<Guid, JsonElement>();
+        foreach (var item in detached)
+        {
+            var payload = JsonNode.Parse(item.Content.GetRawText())!.AsObject();
+            payload["LayerId"] = layer;
+            foreach (var entry in payload["Samples"]!.AsArray())
+            {
+                if (entry is not JsonObject point || point["X"] is not JsonValue px || point["Y"] is not JsonValue py ||
+                    !px.TryGetValue<double>(out var sx) || !py.TryGetValue<double>(out var sy))
+                    throw new InvalidDataException("This drawing has missing coordinates.");
+                point["X"] = x + (sx - minX) * scale;
+                point["Y"] = y + (sy - minY) * scale;
+            }
+            var value = item with { Content = JsonSerializer.SerializeToElement(payload) };
+            var bundle = engine.SerializeSelection(context with { SelectedObjectIds = [item.ObjectId] }, [value]);
+            using var copy = JsonDocument.Parse(engine.SerializeBundle(bundle));
+            output.Add(item.ObjectId, CaptureBundle(engine, context, copy.RootElement));
+        }
+        return output;
+    }
+}
