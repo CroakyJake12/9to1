@@ -11,6 +11,7 @@ using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Play;
 using Haven.Desktop.Views.Shell;
 using HavenOS.AIStudio;
+using HavenOS.Home.Core;
 using HavenOS.Apps.Browse;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -57,8 +58,14 @@ public sealed partial class App
                 {
                     var profile = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(actor.ProfileId)));
                     var directory = Path.Combine(_services.GetRequiredService<IAppPaths>().DataDirectory, "AIStudio", profile);
+                    var runtime = _services.GetService<IStudioRuntimeAdapter>();
+                    if (runtime is null && _services.GetService<HomeModelSelectionSource>() is { } selection)
+                        runtime = new StudioLocalTextRuntime(new SelectedLocalText(
+                            _services.GetRequiredService<IProviderModelClient>(), selection,
+                            _services.GetRequiredService<UserPreferencesService>(), actor,
+                            () => actor == _actor && Current(request)));
                     var api = new AIStudioApi(new JsonStudioProjectStore(directory),
-                        _services.GetService<IStudioRuntimeAdapter>() ?? new UnavailableStudioRuntimeAdapter(),
+                        runtime ?? new UnavailableStudioRuntimeAdapter(),
                         _services.GetService<ICanonicalAgentBuilderAdapter>() ?? new UnavailableCanonicalAgentBuilderAdapter(),
                         new JsonStudioResourceStore(directory),
                         _services.GetService<IStudioPermissionSimulationAdapter>() ?? new UnavailableStudioPermissionSimulationAdapter(),

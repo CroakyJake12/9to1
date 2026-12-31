@@ -37,7 +37,7 @@ public sealed partial class StudioCuiBindings
         if (_project is not { Version: > 0 } project || Dirty) return;
         var review = _review;
         _review = "";
-        if (review == "Install" && _api.HasRuntime && project.ProjectType == StudioProjectType.Tool)
+        if (review == "Install" && _api.CanInstall && project.ProjectType == StudioProjectType.Tool)
         {
             var installed = await _api.InstallToolAsync(project.ProjectId, project.Version, token);
             if (Success(installed)) Notice("Installation", installed.Value!.Status);

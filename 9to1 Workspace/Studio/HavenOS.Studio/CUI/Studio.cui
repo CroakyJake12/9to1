@@ -265,7 +265,8 @@
               <Text Text="Dulche is unavailable. You can still edit and validate the draft." IsVisible="{Binding Offline}" TextWrapping="Wrap" />
               <If Condition="{Binding CanTest}">
                 <Container Type="Vertical Stack" CellGap="8">
-                  <Text Text="Test saved revision · Live · Shared permissions apply" FontWeight="Bold" TextWrapping="Wrap" />
+                  <Text Text="Test saved revision" FontWeight="Bold" TextWrapping="Wrap" />
+                  <Text id="studio-test-scope" Text="{Binding RunScope}" TextWrapping="Wrap" />
                   <Input Type="Text" id="studio-test-prompt" Value="{Binding Input, Mode=TwoWay}" multiline="True" MinHeight="96" accessible-name="Test prompt" />
                   <Button Content="Run test" action="PreviewProject" HorizontalAlignment="Left" />
                 </Container>
@@ -316,7 +317,7 @@
           </If>
           <If Condition="{Binding ShowPlayground}">
             <Container Type="Vertical Stack" id="studio-container-081">
-              <Text text="Live test · Shared permissions apply." text-wrapping="Wrap" id="studio-text-082" />
+              <Text text="{Binding RunScope}" text-wrapping="Wrap" id="studio-text-082" />
               <Text text="Test instructions" margin="0,14,0,6" id="studio-text-083" />
               <Input Type="Text" Value="{Binding Instructions, Mode=TwoWay}" multiline="True" min-height="100" accessible-name="Playground instructions" id="studio-input-084" />
               <Text text="Input" margin="0,14,0,6" id="studio-text-085" />

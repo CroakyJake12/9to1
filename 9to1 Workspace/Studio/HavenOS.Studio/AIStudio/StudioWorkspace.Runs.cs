@@ -80,5 +80,6 @@ public sealed partial class StudioCuiBindings
 
     private static string RunText(StudioRun run) =>
         $"{run.EffectiveProvider} · {run.EffectiveModel} · {run.Duration?.ToString() ?? "Duration unavailable"}\n"
-        + $"Run {run.RunId} · {run.RunProfileId ?? "Default profile"}\n{run.Output}\n{run.ActivityJson}";
+        + (run.DefinitionVersion is int version ? $"Saved revision {version}" : "Playground")
+        + $" · {run.RunProfileId ?? "Default profile"}\n\n{run.Output}";
 }

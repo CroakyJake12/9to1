@@ -5,6 +5,8 @@ namespace HavenOS.AIStudio;
 
 public interface IStudioRuntimeAdapter
 {
+    bool SupportsInstallation => false;
+    string RunScope => "Shared permissions apply.";
     Task<StudioResult<StudioRun>> RunHarnessAsync(StudioProject project, string input, string? runProfileId, CancellationToken cancellationToken);
     Task<StudioResult<StudioRun>> RunPlaygroundAsync(PlaygroundConfiguration configuration, string input, CancellationToken cancellationToken);
     Task<StudioResult<InstallReceipt>> InstallToolAsync(StudioProject project, CancellationToken cancellationToken);
@@ -69,6 +71,8 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
             : Task.FromResult<IReadOnlyList<StudioResource>>([]);
 
     public bool HasRuntime => runtime is not UnavailableStudioRuntimeAdapter;
+    public bool CanInstall => HasRuntime && runtime.SupportsInstallation;
+    public string RunScope => runtime.RunScope;
     public bool HasAgentBuilder => agents is not UnavailableCanonicalAgentBuilderAdapter;
     internal const string RuntimeUnavailableMessage = "Dulche is unavailable. You can keep editing your draft.";
 
