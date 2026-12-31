@@ -168,6 +168,8 @@ CakeCanvasStatus cake_canvas_undo(void* handle);
 CakeCanvasStatus cake_canvas_redo(void* handle);
 
 CakeCanvasStatus cake_canvas_render_frame(const void* handle, CakeCanvasRenderFrame* out_frame);
+/* Transparent, cropped drawing. The same frame release owns its buffer. */
+CakeCanvasStatus cake_canvas_render_ink(const void* handle, CakeCanvasRenderFrame* out_frame);
 void cake_canvas_render_frame_release(CakeCanvasRenderFrame* frame);
 
 CakeCanvasStatus cake_canvas_save_rnote(const void* handle, CakeCanvasBuffer* out_buffer);

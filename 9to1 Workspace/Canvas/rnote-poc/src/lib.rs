@@ -575,28 +575,33 @@ impl HeadlessCanvasEngine {
             .context("Rnote SVG export failed")
     }
 
-    /// Produce the stable renderer-neutral frame consumed by HUI.
-    ///
-    /// Rnote's document exporter first selects the page range containing content,
-    /// then `StrokeContent::gen_svg` normalizes that rectangle to a zero-based SVG
-    /// viewBox. The frame therefore carries the original document-space content
-    /// rectangle while the SVG bytes remain normalized. HUI subtracts the frame
-    /// origin when selecting a source rectangle and keeps its viewport in document
-    /// coordinates.
+    /// The Canvas document includes the paper, grid and original page origin.
     pub async fn render_frame(&self) -> Result<CanvasRenderFrame> {
+        self.render_content(false)
+    }
+
+    /// A shared selection must not paint opaque paper over other objects.
+    /// Preserve its document origin while Rnote normalizes the SVG view box.
+    fn render_content(&self, selection: bool) -> Result<CanvasRenderFrame> {
         let prefs = DocExportPrefs {
             export_format: DocExportFormat::Svg,
             ..DocExportPrefs::default()
         };
-        let content = self.engine.extract_document_content();
+        let mut content = self.engine.extract_document_content();
+        if selection {
+            // StrokeContent computes the union of its non-trashed strokes when
+            // no document bounds are supplied. This includes the actual nib.
+            content.bounds = None;
+            content.background = None;
+        }
         let source_bounds = content
             .bounds()
             .context("Rnote document content has no renderable bounds")?;
         let generated = content
             .gen_svg(
-                prefs.with_background,
-                prefs.with_pattern,
-                prefs.optimize_printing,
+                !selection && prefs.with_background,
+                !selection && prefs.with_pattern,
+                !selection && prefs.optimize_printing,
                 0.0,
             )?
             .context("Rnote document SVG generation returned no content")?;

@@ -751,6 +751,22 @@ pub extern "C" fn cake_canvas_render_frame(
     handle: *const c_void,
     out_frame: *mut CakeCanvasRenderFrame,
 ) -> CakeCanvasStatus {
+    render_content(handle, out_frame, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_render_ink(
+    handle: *const c_void,
+    out_frame: *mut CakeCanvasRenderFrame,
+) -> CakeCanvasStatus {
+    render_content(handle, out_frame, true)
+}
+
+fn render_content(
+    handle: *const c_void,
+    out_frame: *mut CakeCanvasRenderFrame,
+    selection: bool,
+) -> CakeCanvasStatus {
     guard_status(|| {
         if out_frame.is_null() {
             return CakeCanvasStatus::InvalidArgument;
@@ -759,7 +775,7 @@ pub extern "C" fn cake_canvas_render_frame(
             *out_frame = CakeCanvasRenderFrame::default();
         }
 
-        let Some(result) = with_engine(handle, |engine| block_on(engine.render_frame())) else {
+        let Some(result) = with_engine(handle, |engine| engine.render_content(selection)) else {
             return CakeCanvasStatus::InvalidHandle;
         };
         let frame = match result {

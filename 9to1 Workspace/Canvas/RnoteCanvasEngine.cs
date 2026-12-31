@@ -346,7 +346,10 @@ public sealed class RnoteCanvasEngine : IDisposable
         }
     }
 
-    public RnoteRenderFrame Render()
+    public RnoteRenderFrame Render() => RenderCore(inkOnly: false);
+    internal RnoteRenderFrame RenderInk() => RenderCore(inkOnly: true);
+
+    private RnoteRenderFrame RenderCore(bool inkOnly)
     {
         lock (_gate)
         {
@@ -354,7 +357,7 @@ public sealed class RnoteCanvasEngine : IDisposable
             var frame = new NativeFrame();
             try
             {
-                Check(Native.Render(_handle, out frame), "render drawing");
+                Check(inkOnly ? Native.RenderInk(_handle, out frame) : Native.Render(_handle, out frame), "render drawing");
                 if (frame.Format != 1 || frame.CoordinateSpace != 1 || !double.IsFinite(frame.X) || !double.IsFinite(frame.Y)
                     || !double.IsFinite(frame.Width) || !double.IsFinite(frame.Height) || frame.Width <= 0 || frame.Height <= 0)
                     throw new InvalidDataException("The Rnote engine returned an unsupported render frame.");
@@ -461,6 +464,7 @@ public sealed class RnoteCanvasEngine : IDisposable
         [DllImport(Library, EntryPoint = "cake_canvas_save_rnote", CallingConvention = CallingConvention.Cdecl)] internal static extern int Save(EngineHandle handle, out NativeBuffer buffer);
         [DllImport(Library, EntryPoint = "cake_canvas_buffer_release", CallingConvention = CallingConvention.Cdecl)] internal static extern void ReleaseBuffer(ref NativeBuffer buffer);
         [DllImport(Library, EntryPoint = "cake_canvas_render_frame", CallingConvention = CallingConvention.Cdecl)] internal static extern int Render(EngineHandle handle, out NativeFrame frame);
+        [DllImport(Library, EntryPoint = "cake_canvas_render_ink", CallingConvention = CallingConvention.Cdecl)] internal static extern int RenderInk(EngineHandle handle, out NativeFrame frame);
         [DllImport(Library, EntryPoint = "cake_canvas_render_frame_release", CallingConvention = CallingConvention.Cdecl)] internal static extern void ReleaseFrame(ref NativeFrame frame);
     }
 }

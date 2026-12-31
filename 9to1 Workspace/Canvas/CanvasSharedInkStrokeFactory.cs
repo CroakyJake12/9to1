@@ -115,7 +115,7 @@ public static partial class CanvasSharedInkStrokeFactory
     public static CanvasSharedInkScene RenderScene(HomeProductivityEngine engine, HomeProductivityContext context,
         Guid layerId, IReadOnlyList<JsonElement> sources) => RenderScene(engine, context, layerId, sources, null);
 
-    // Layer hosts can reuse the exact validated strokes without painting Rnote's opaque page.
+    // Layer hosts can reuse the exact validated samples for live feedback.
     public static CanvasSharedInkScene RenderScene(HomeProductivityEngine engine, HomeProductivityContext context,
         Guid layerId, IReadOnlyList<JsonElement> sources, Action<IReadOnlyList<RnotePointerSample>, CanvasRnoteInkStyle>? prepareOverlay)
     {
@@ -141,7 +141,7 @@ public static partial class CanvasSharedInkStrokeFactory
         // to any user artifact. Both the donor and raster/materializer must work before pen is enabled.
         if (objects.Length == 0) native.DrawStroke([new(1, 1, .5), new(2, 2, .5)]);
         using var durable = RnoteCanvasEngine.Open(native.Save());
-        var vector = durable.Render();
+        var vector = durable.RenderInk();
         if (!double.IsFinite(vector.X) || !double.IsFinite(vector.Y) || !double.IsFinite(vector.Width) ||
             !double.IsFinite(vector.Height) || vector.Width <= 0 || vector.Height <= 0 || vector.Width > 100_000 || vector.Height > 100_000)
             throw new InvalidDataException("The donor returned invalid shared drawing bounds.");
