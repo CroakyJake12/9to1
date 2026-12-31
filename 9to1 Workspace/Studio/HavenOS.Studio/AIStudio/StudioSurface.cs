@@ -17,7 +17,7 @@ public sealed class StudioSurface : UserControl, IStudioFileDialogs, IAsyncDispo
     private IStorageProvider Storage => TopLevel.GetTopLevel(this)?.StorageProvider
         ?? throw new InvalidOperationException("Reopen Studio to choose a file.");
 
-    public StudioSurface(AIStudioApi api, StudioAgentDestinations? agents = null) : this((files, publish) => new StudioCuiBindings(api, files, publish, agents)) { }
+    public StudioSurface(AIStudioApi api, StudioAgentDestinations? agents = null, StudioSpeech? speech = null) : this((files, publish) => new StudioCuiBindings(api, files, publish, agents, speech)) { }
 
     internal StudioSurface(Func<IStudioFileDialogs, Action<Action>, StudioCuiBindings> create)
     {

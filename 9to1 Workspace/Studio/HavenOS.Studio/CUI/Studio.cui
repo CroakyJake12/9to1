@@ -1,5 +1,7 @@
 <Cui id="app.studio" version="1">
   <Actions>
+    <Action name="Speech" command="Navigate" parameter="Speech" />
+    <Action name="ChooseAudio" command="ChooseAudio" parameter="{Binding audio}" />
     <Action name="Home" command="Navigate" parameter="Home" />
     <Action name="Projects" command="Navigate" parameter="Projects" />
     <Action name="Harnesses" command="Navigate" parameter="Harnesses" />
@@ -35,6 +37,7 @@
       </Container>
       <If Condition="{Binding Resources}">
         <Container Type="Wrap" Padding="12" CellGap="10" CornerRadius="12" Background="{Resource CuiPanelBrush}">
+          <Button Content="Text to speech" action="Speech" IsVisible="{Binding SpeechAvailable}" />
           <Button content="Playground" action="Playground" IsVisible="{Binding HasRuntime}" />
           <Button content="Evaluations" action="Evaluations" />
           <Button content="Test Suites" action="TestSuites" />
@@ -56,7 +59,7 @@
               <Button content="Dismiss" action="DismissNotice" horizontal-alignment="Left" id="studio-button-dismissnotice-029" />
             </Container>
           </If>
-          <Button Content="Stop run" action="StopRun" IsVisible="{Binding Running}" HorizontalAlignment="Left" />
+          <Button Content="Stop" action="StopRun" IsVisible="{Binding Running}" HorizontalAlignment="Left" />
           <If Condition="{Binding ConfirmDiscard}">
             <Container Type="Wrap" CellGap="10">
               <Button Content="Keep editing" action="CancelDiscard" />
@@ -216,6 +219,24 @@
                   </If>
                 </Container>
               </If>
+            </Container>
+          </If>
+          <If Condition="{Binding Speech}">
+            <Container Type="Vertical Stack" CellGap="12">
+              <Input Type="Text" id="studio-speech-text" Value="{Binding SpeechText, Mode=TwoWay}" multiline="True" MinHeight="180" accessible-name="Text to speak" Interactive="{Binding CanEdit}" />
+              <Text Text="Voice" FontWeight="Bold" />
+              <Container Type="Wrap" CellGap="8">
+                <Repeat Source="{Binding Voices}" As="audio" Key="{Binding audio.Id}">
+                  <Button id="studio-speech-voice" Content="{Binding audio.Title}" action="ChooseAudio" />
+                </Repeat>
+              </Container>
+              <Text Text="Audio output" FontWeight="Bold" />
+              <Container Type="Wrap" CellGap="8">
+                <Repeat Source="{Binding Outputs}" As="audio" Key="{Binding audio.Id}">
+                  <Button id="studio-speech-device" Content="{Binding audio.Title}" action="ChooseAudio" />
+                </Repeat>
+              </Container>
+              <Button Content="Speak" action="Speak" IsVisible="{Binding CanSpeak}" HorizontalAlignment="Left" />
             </Container>
           </If>
           <If Condition="{Binding ShowPlayground}">

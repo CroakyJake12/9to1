@@ -50,15 +50,16 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         ["Schemas"] = StudioResourceKind.Schema, ["Model Routers"] = StudioResourceKind.ModelRouter,
         ["Generative UI"] = StudioResourceKind.GenerativeUi, ["Run Profiles"] = StudioResourceKind.RunProfile
     };
-    private static readonly string[] Pages = ["Home", "Projects", "Harnesses", "Tools", "Agents", "Playground",
+    private static readonly string[] Pages = ["Speech", "Home", "Projects", "Harnesses", "Tools", "Agents", "Playground",
         "Evaluations", "Test Suites", "Replay", "Schemas", "Model Routers", "Generative UI", "Run Profiles", "Templates", "Engine self-check"];
 
-    public StudioCuiBindings(AIStudioApi api, IStudioFileDialogs files, Action<Action> publish, StudioAgentDestinations? destinations = null)
+    public StudioCuiBindings(AIStudioApi api, IStudioFileDialogs files, Action<Action> publish, StudioAgentDestinations? destinations = null, StudioSpeech? speech = null)
     {
         _api = api;
         _files = files;
         _publish = publish;
         _destinations = destinations;
+        _speech = speech;
     }
 
     private bool _engineEnabled = false;
@@ -99,6 +100,10 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             "IsHarness" => _project?.ProjectType == StudioProjectType.Harness, "IsTool" => _project?.ProjectType == StudioProjectType.Tool,
             "IsEvaluation" => _api.HasRuntime && !Dirty && _resource?.Kind == StudioResourceKind.EvaluationSuite, "IsTestSuite" => _api.HasRuntime && !Dirty && _resource?.Kind == StudioResourceKind.TestSuite,
             "EngineEnabled" => _engineEnabled,
+            "SpeechAvailable" => _speech?.Available() == true,
+            "Speech" => _page == "Speech", "SpeechText" => _text,
+            "CanSpeak" => _speech?.Available() == true && !_busy && !string.IsNullOrWhiteSpace(_text),
+            "Voices" => Options(true), "Outputs" => Options(false),
             _ => EditorValue(path)
         };
         if (value is null && _engineEnabled) ReadEngine(path, ref value);
@@ -113,6 +118,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         {
             case "DraftInstructions": if (!EditField(InstructionKey, text)) return false; break;
             case "ToolDescription": if (!EditField("description", text)) return false; break;
+            case "SpeechText": _text = text; break;
             case "Search": _search = text; break; case "Name": _name = text; break;
             case "Definition": _definition = text; break; case "Description": _description = text; break;
             case "Instructions": _instructions = text; break; case "Input": _input = text; break;
@@ -139,6 +145,14 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             Notice("Unsaved changes", "Save the draft or discard changes before leaving.");
             return;
         }
+        if (command == "Speak" && _page == "Speech" && _speech?.Available() == true && !string.IsNullOrWhiteSpace(_text))
+        {
+            _run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _busy = true;
+            _running = SpeakAsync(_run);
+            Notice("Reading aloud", "Speech is active.");
+            return;
+        }
         if (command is "RunPlayground" or "RunEvaluation" or "RunTestSuite" or "PreviewProject")
         {
             StartRun(command, cancellationToken);
@@ -149,6 +163,10 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         {
             switch (command)
             {
+                case "ChooseAudio" when parameter is StudioCuiRow option && Options(option.Kind == "voice").Contains(option):
+                    if (option.Kind == "voice") _voice = option.Id;
+                    else _device = option.Id;
+                    break;
                 case "Resources": _resourcesOpen = !_resourcesOpen; break;
                 case "InspectRun" when parameter is StudioCuiRow { Identity: StudioRun run } && _observed.Contains(run):
                     Notice("Historical run · Read only", RunText(run));
