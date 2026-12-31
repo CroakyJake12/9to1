@@ -141,6 +141,7 @@ public sealed class CardCuiWorkspace(
     public bool IsEditing => _navigation.Mode == CardInteractionMode.Edit;
     public bool IsBusy => _busy;
     public Guid? SetId => _set?.SetId;
+    public long Revision => _set?.Revision ?? 0;
     private (Guid CardId, CardReviewRating Rating, DateTimeOffset? At)? _lastRated;
     private string _reviewOrderMode = "Set order";
     private IReadOnlyList<CardReviewRecord> _historyRecords = [];

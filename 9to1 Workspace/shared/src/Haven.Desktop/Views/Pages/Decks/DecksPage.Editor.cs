@@ -17,36 +17,39 @@ public sealed partial class DecksPage
     private static readonly Regex Cloze = new(@"\{\{c1::([^{}]+)\}\}", RegexOptions.NonBacktracking);
     private static readonly string[] BlockStyles = ["Paragraph", "Heading", "Code", "Equation (LaTeX)", "Cloze"];
 
-    private static NotesBlock ReadBlock(CardSide side)
-    {
-        if (side.DocumentFormat == CardHomeProductivityBridge.BundleFormat)
-        {
-            var bundle = side.Document.Deserialize<HomeProductivityObjectBundle>();
-            if (bundle is not { FormatVersion: 1, Objects: [{ } item], Styles.Count: 0, AssetReferences.Count: 0 }
-                || bundle.Extensions is { Count: > 0 } || item.Extensions is { Count: > 0 })
-                throw new NotSupportedException("This side needs its original editor.");
-            if (item.ObjectType == "math.equation")
-            {
-                var data = HomeEquationObjectHandler.ReadCanonical(item.Content, item.ObjectId);
-                return new() { Id = item.ObjectId, Kind = NotesBlockKind.Equation, Equation = data, PlainText = data.Source };
-            }
-            if (item.ObjectType is not null && WorkTransfer.TextTypes.Contains(item.ObjectType)) return WorkTransfer.ReadNotes(item);
-        }
-        if (side.DocumentFormat == "9to1.shared-productivity/1" &&
-            side.Document.TryGetProperty("blocks", out var blocks) && blocks.ValueKind == JsonValueKind.Array &&
-            blocks.GetArrayLength() == 1 && blocks[0].ValueKind == JsonValueKind.Object &&
-            blocks[0].TryGetProperty("type", out var type) && type.GetString() == "text" &&
-            blocks[0].TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.String)
-            return NotesBlock.CreateParagraph(value.GetString()!);
-        throw new NotSupportedException("Open this card with its original editor.");
-    }
+    private static bool Unsupported(Exception error) => error is InvalidDataException or JsonException or
+        InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException;
 
     private Control RenderSide(CardSide? side, bool front)
     {
         if (side is null) return Message("No cards in this selection.");
         try
         {
-            var block = ReadBlock(side);
+            var draft = new CardSideComposition(side, _set!.Revision);
+            var panel = new CuiContainerControl("Vertical Stack");
+            panel.SetCellGap(12);
+            foreach (var item in draft.Items) panel.AddChild(RenderBlock(item, front, side.BackgroundColor));
+            return panel;
+        }
+        catch (Exception error) when (Unsupported(error))
+        {
+            return Message("Open this side with its original editor.");
+        }
+    }
+
+    private Control RenderBlock(HomeProductivityObject item, bool front, string? background)
+    {
+        try
+        {
+            if (item.ObjectType == "drawing.vector" && item.SchemaVersion == 1)
+            {
+                var shape = HomeVectorShapeObjectHandler.ReadCanonical(item.Content, item.ObjectId);
+                var view = WorkBlockView.CreateShape(shape);
+                view.Height = Math.Clamp(shape.ViewBox.Height, 24, 480);
+                view.MaxWidth = Math.Clamp(shape.ViewBox.Width, 24, 1200);
+                return view;
+            }
+            var block = CardSideComposition.Read(item);
             if (block.Equation is { } equation)
                 return new CuiMarkdownView { Text = "$$" + equation.Source + "$$", IsHitTestVisible = false };
             if (block.Table is { } table)
@@ -57,14 +60,14 @@ public sealed partial class DecksPage
             text.IsReadOnly = true;
             text.IsHitTestVisible = false;
             text.Focusable = false;
-            if (Color.TryParse(side.BackgroundColor ?? "", out var colour) && colour.A == 255)
+            if (Color.TryParse(background ?? "", out var colour) && colour.A == 255)
                 text.Background = new SolidColorBrush(colour);
             return text;
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or InvalidOperationException or
             ArgumentException or NotSupportedException or KeyNotFoundException)
         {
-            return Message(string.IsNullOrWhiteSpace(side.SearchText) ? "This side needs its original editor." : side.SearchText);
+            return Message("This block is retained. Open it in its original editor to view it.");
         }
     }
 
@@ -91,14 +94,10 @@ public sealed partial class DecksPage
     {
         try
         {
-            var block = ReadBlock(side);
-            return block.Kind is NotesBlockKind.Paragraph or NotesBlockKind.Code or NotesBlockKind.Heading or NotesBlockKind.Equation
-                && block.Runs.Count <= 1 && block.ListMarker is null && block.PlainText.Length <= 32768 &&
-                (block.Equation is not { } equation || equation.VisualStructureJson is "" or "{}" &&
-                    equation.SourceStrokes.Count == 0 && equation.References.Count == 0 && equation.Macros.Count == 0);
+            var draft = new CardSideComposition(side, _set!.Revision);
+            return draft.CanAppend || draft.Items.Any(CardSideComposition.CanEdit);
         }
-        catch (Exception error) when (error is InvalidDataException or JsonException or InvalidOperationException or
-            ArgumentException or NotSupportedException or KeyNotFoundException) { return false; }
+        catch (Exception error) when (Unsupported(error)) { return false; }
     }
 
     public Task<CardSide?> EditAsync(Guid setId, Guid cardId, bool front, CardSide? current, CancellationToken token) =>
@@ -109,10 +108,117 @@ public sealed partial class DecksPage
 
     private async Task<CardSide?> EditCoreAsync(Guid setId, bool front, CardSide? current, string? proposed, CancellationToken token)
     {
-        if (_reader is null || _set?.SetId != setId || !_set.IsEditing ||
-            current is not null && !CanEditSide(current) || proposed?.Length > 32768) return null;
+        if (_reader is null || _set?.SetId != setId || !_set.IsEditing || proposed?.Length > 32768) return null;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
-        var block = current is null ? NotesBlock.CreateParagraph() : ReadBlock(current);
+        var draft = new CardSideComposition(current, _set.Revision);
+        var index = 0;
+        if (current is not null && proposed is not null &&
+            (draft.Items.Count != 1 || !CardSideComposition.CanEdit(draft.Items[0]))) return null;
+        if (current is null || proposed is not null)
+        {
+            if (!await EditBlockAsync(draft, current is null ? null : 0, front, proposed, lifetime.Token)) return null;
+        }
+        while (true)
+        {
+            lifetime.Token.ThrowIfCancellationRequested();
+            var command = await ChooseBlockAsync(draft, index, front, current?.BackgroundColor, lifetime.Token);
+            index = command.Index;
+            switch (command.Action)
+            {
+                case "cancel": return null;
+                case "apply": return draft.Capture();
+                case "add":
+                    if (await EditBlockAsync(draft, null, front, null, lifetime.Token)) index = draft.Items.Count - 1;
+                    break;
+                case "edit": await EditBlockAsync(draft, index, front, null, lifetime.Token); break;
+                case "up": draft.Move(index, -1); index--; break;
+                case "down": draft.Move(index, 1); index++; break;
+                case "remove": draft.Remove(index); index = Math.Min(index, draft.Items.Count - 1); break;
+            }
+        }
+    }
+
+    private async Task<(string Action, int Index)> ChooseBlockAsync(CardSideComposition draft, int index,
+        bool front, string? background, CancellationToken token)
+    {
+        using var loader = Loader();
+        var panel = loader.LoadMarkup("""
+            <Cui>
+              <Container id="side-editor" Type="Vertical Stack" CellGap="10" VerticalScrolling="True">
+                <Text id="side-heading" FontSize="20" />
+                <Input id="blocks" Type="Select" AccessibleName="Block in reading order" />
+                <Container id="commands" Type="Wrap" CellGap="8">
+                  <Button id="add" Content="Add block" />
+                  <Button id="edit" Content="Edit block" />
+                  <Button id="up" Content="Move earlier" />
+                  <Button id="down" Content="Move later" />
+                  <Button id="remove" Content="Remove block" />
+                  <Button id="cancel" Content="Cancel" />
+                  <Button id="apply" Content="Apply side" AccentRole="Primary" />
+                </Container>
+                <Container id="side-preview" Type="Vertical Stack" CellGap="8" />
+              </Container>
+            </Cui>
+            """, "DecksSideEditor.cui").Root as CuiContainerControl ?? throw new InvalidDataException();
+        var children = panel.AuthoredChildren;
+        ((TextBlock)children[0]).Text = front ? "Front" : "Back";
+        var selection = (ComboBox)children[1];
+        selection.ItemsSource = draft.Items.Select((item, i) =>
+        {
+            var text = CardSideComposition.Text(item) ?? "Retained block";
+            return $"{i+1}. {text[..Math.Min(45, text.Length)].ReplaceLineEndings(" ")}";
+        }).ToArray();
+        selection.SelectedIndex = index;
+        var actions = ((CuiContainerControl)children[2]).AuthoredChildren.Cast<Button>()
+            .ToDictionary(button => button.Name!);
+        var preview = (CuiContainerControl)children[3];
+        foreach (var item in draft.Items) preview.AddChild(RenderBlock(item, front, background));
+        var result = new TaskCompletionSource<(string, int)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmRemove = false;
+        void Select()
+        {
+            var selected = selection.SelectedIndex;
+            var valid = selected >= 0 && selected < draft.Items.Count;
+            var canEdit = valid && CardSideComposition.CanEdit(draft.Items[selected]);
+            actions["add"].IsVisible = draft.CanAppend;
+            actions["edit"].IsVisible = canEdit;
+            actions["up"].IsVisible = valid && selected > 0;
+            actions["down"].IsVisible = valid && selected + 1 < draft.Items.Count;
+            actions["remove"].IsVisible = canEdit && draft.Items.Count > 1;
+            actions["remove"].Content = "Remove block";
+            actions["apply"].IsVisible = draft.Changed;
+            confirmRemove = false;
+        }
+        selection.SelectionChanged += (_, _) => Select();
+        Select();
+        foreach (var (action, button) in actions)
+            button.Click += (_, _) =>
+            {
+                if (action == "remove" && !confirmRemove)
+                {
+                    confirmRemove = true;
+                    button.Content = "Confirm removal";
+                    return;
+                }
+                result.TrySetResult((action, selection.SelectedIndex));
+            };
+        _reader!.IsVisible = false;
+        AddChild(panel);
+        try { return await result.Task.WaitAsync(token); }
+        finally
+        {
+            if (!_disposed)
+            {
+                RemoveChild(panel);
+                _reader.IsVisible = true;
+            }
+        }
+    }
+
+    private async Task<bool> EditBlockAsync(CardSideComposition draft, int? index, bool front, string? proposed,
+        CancellationToken token)
+    {
+        var block = index is { } position ? CardSideComposition.Read(draft.Items[position]) : NotesBlock.CreateParagraph();
         var sideName = front ? "Front" : "Back";
         using var panel = new CuiContainerControl("Vertical Stack");
         panel.SetCellGap(12);
@@ -127,6 +233,7 @@ public sealed partial class DecksPage
             NotesBlockKind.Heading => 1, NotesBlockKind.Code => 2, NotesBlockKind.Equation => 3,
             _ => Cloze.IsMatch(block.PlainText) ? 4 : 0
         };
+        style.IsVisible = index is null;
         panel.AddChild(style);
         var text = WorkBlockView.CreateText(block, Loader());
         text.MinHeight = 144;
@@ -140,12 +247,12 @@ public sealed partial class DecksPage
         var actions = controls.LoadMarkup("""
             <Cui><Container Type="Wrap" CellGap="8">
               <Button Content="Cancel" />
-              <Button Content="Apply side" AccentRole="Primary" />
+              <Button Content="Apply block" AccentRole="Primary" />
             </Container></Cui>
             """).Root as CuiContainerControl ?? throw new InvalidDataException();
         panel.AddChild(actions);
-        var chosen = new TaskCompletionSource<CardSide?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        ((Button)actions.AuthoredChildren[0]).Click += (_, _) => chosen.TrySetResult(null);
+        var chosen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ((Button)actions.AuthoredChildren[0]).Click += (_, _) => chosen.TrySetResult(false);
         ((Button)actions.AuthoredChildren[1]).Click += (_, _) =>
         {
             var source = text.Text ?? "";
@@ -174,25 +281,21 @@ public sealed partial class DecksPage
                 run.Text = source;
                 edited.Runs = [run];
             }
-            HomeProductivityObject item;
-            try { item = edited.Equation is null ? WorkTransfer.Project(edited) : HomeEquationObjectHandler.Project(edited); }
-            catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException)
+            try
             {
-                help.Text = "Check the block type and content before applying this side.";
-                return;
+                if (index is { } selected) draft.Update(selected, source);
+                else draft.Append(edited);
+                chosen.TrySetResult(true);
             }
-            var accessibility = current?.DocumentFormat == CardHomeProductivityBridge.BundleFormat
-                ? current.Document.Deserialize<HomeProductivityObjectBundle>()!.Accessibility
-                : JsonSerializer.SerializeToElement(new { });
-            var bundle = new HomeProductivityObjectBundle(1, [item], [], [], accessibility,
-                JsonSerializer.SerializeToElement(new { text = source }));
-            var side = CardHomeProductivityBridge.CaptureBundle(bundle, source, current?.FontFamily, current?.BackgroundColor);
-            chosen.TrySetResult(side with { Extensions = current?.Extensions });
+            catch (Exception error) when (Unsupported(error))
+            {
+                help.Text = "Check the block type and content before applying this block.";
+            }
         };
-        _reader.IsVisible = false;
+        _reader!.IsVisible = false;
         AddChild(panel);
         text.Focus();
-        try { return await chosen.Task.WaitAsync(lifetime.Token); }
+        try { return await chosen.Task.WaitAsync(token); }
         finally
         {
             if (!_disposed)

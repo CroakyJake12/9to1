@@ -27,7 +27,16 @@ public sealed class DecksCuiWorkspace(
     public DecksScheduleSource? Schedule { get; init; }
     public Func<Guid, CancellationToken, Task>? ShowSet { get; init; }
     public Func<CancellationToken, Task<string?>>? LoadPackageDraft { get; init; }
+    public Func<CardSet, CardSet>? ProjectText { get; init; }
     public Func<CardSet, CancellationToken, Task<bool>>? SavePackage { get; init; }
+
+    private async Task<CardSet> ExportTextAsync(CancellationToken token)
+    {
+        var selected = _sets[SelectedSetIndex];
+        var set = CardSetOperations.ImportJson(await catalogue.ExportSetJsonAsync(selected.SetId, token));
+        if (set.SetId != selected.SetId || set.Revision != selected.Revision) throw new InvalidOperationException();
+        return ProjectText is null ? throw new NotSupportedException() : ProjectText(set);
+    }
 
     private async Task OpenAsync(Guid id, CancellationToken token)
     {
@@ -224,8 +233,7 @@ public sealed class DecksCuiWorkspace(
                         }
                         break;
                     case "9to1.Decks.SavePackage":
-                        var export = CardSetOperations.ImportJson(await catalogue.ExportSetJsonAsync(
-                            _sets[SelectedSetIndex].SetId, cancellationToken));
+                        var export = await ExportTextAsync(cancellationToken);
                         _status = await SavePackage!(export, cancellationToken)
                             ? "Anki text package exported." : "Export cancelled.";
                         break;
@@ -271,11 +279,15 @@ public sealed class DecksCuiWorkspace(
                         _status = "Native JSON export ready in the transfer box (editable, lossless).";
                         break;
                     case "9to1.Decks.ExportCsv":
-                        TransferText = await catalogue.ExportSetCsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken);
+                        TransferText = ProjectText is null
+                            ? await catalogue.ExportSetCsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken)
+                            : CardSetOperations.ExportDelimited(await ExportTextAsync(cancellationToken), ',');
                         _status = "CSV export ready in the transfer box (rich formatting is lost; see its header note).";
                         break;
                     case "9to1.Decks.ExportTsv":
-                        TransferText = await catalogue.ExportSetTsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken);
+                        TransferText = ProjectText is null
+                            ? await catalogue.ExportSetTsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken)
+                            : CardSetOperations.ExportDelimited(await ExportTextAsync(cancellationToken), '\t');
                         _status = "TSV export ready in the transfer box (rich formatting is lost; see its header note).";
                         break;
                     case "9to1.Decks.ToggleImportHeader":
@@ -329,7 +341,9 @@ public sealed class DecksCuiWorkspace(
             {
                 if (_storage == "Checking collection…") _storage = "Collection unavailable";
                 _status = command == "9to1.Decks.LoadPackage"
-                    ? "Choose a legacy Anki package with two-field notes."
+                    ? "Choose a legacy Anki package with two plain-text fields per note and no media."
+                    : error is NotSupportedException
+                        ? "This set contains content that text export cannot preserve. Use native JSON."
                     : "The action could not be confirmed. Check your selection and refresh.";
             }
         }

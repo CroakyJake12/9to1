@@ -25,8 +25,16 @@ internal static class DecksAnkiPackage
         return await Task.Run(async () =>
         {
             using var package = new ZipArchive(bytes, ZipArchiveMode.Read, true);
-            if (package.Entries.Count > 4096 || package.Entries.Any(entry =>
-                entry.FullName is "collection.anki21" or "collection.anki21b")) throw new InvalidDataException();
+            if (package.Entries.Count > 2 || package.Entries.Any(entry =>
+                entry.FullName is not ("collection.anki2" or "media"))) throw new InvalidDataException();
+            if (package.GetEntry("media") is { } map)
+            {
+                if (map.Length > 1024) throw new InvalidDataException();
+                using var manifest = map.Open();
+                using var parsed = JsonDocument.Parse(manifest);
+                if (parsed.RootElement.ValueKind != JsonValueKind.Object || parsed.RootElement.EnumerateObject().Any())
+                    throw new InvalidDataException();
+            }
             var collection = package.Entries.Single(entry => entry.FullName == "collection.anki2");
             if (collection.Length is <= 0 or > Limit) throw new InvalidDataException();
             using var scratch = new Scratch();
@@ -61,7 +69,9 @@ internal static class DecksAnkiPackage
     private static string Plain(string field)
     {
         var breaks = Regex.Replace(field, @"(?i)<br\s*/?>", "\n", RegexOptions.NonBacktracking);
-        var text = WebUtility.HtmlDecode(Regex.Replace(breaks, "<[^>]*>", "", RegexOptions.NonBacktracking));
+        if (Regex.IsMatch(breaks, @"(?i)<[^>]*>|\[sound:", RegexOptions.NonBacktracking))
+            throw new InvalidDataException();
+        var text = WebUtility.HtmlDecode(breaks);
         return "\"" + text.Replace("\"", "\"\"") + "\"";
     }
 

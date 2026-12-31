@@ -5,6 +5,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using HavenOS.Apps.Cards;
 using HavenOS.Apps.Cards.CUI;
+using HavenOS.Apps.Cards.HomeIntegration;
 
 namespace Haven.Desktop.Views.Pages.Decks;
 
@@ -45,6 +46,7 @@ public sealed partial class DecksPage : CuiContainerControl, ICardCuiCardCreator
         {
             Schedule = new DecksScheduleSource(privateDirectory, callers, TimeProvider.System),
             ShowSet = OpenSetAsync,
+            ProjectText = CardSideComposition.PlainProjection,
             LoadPackageDraft = files is null ? null : async token =>
             {
                 await using var stream = await files.OpenAnkiAsync(token);
