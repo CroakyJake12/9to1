@@ -49,10 +49,9 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
         public required bool FromTab;
         public required bool FromCatalogue;
         public required Point Start;
-        public required (List<string> Order, List<string> Popped, Dictionary<string, List<string>> Groups,
-            Dictionary<string, string> ActiveTabs, Dictionary<int, (double[], double[])> Tracks) Snapshot;
         public bool Active;
         public string? MergeTarget;
+        public int DropIndex = -1;
         public IPointer? Pointer;
     }
 
@@ -73,8 +72,8 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
     private readonly List<IDisposable> _subscriptions = [];
     private readonly Dictionary<string, Control> _bodies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TileView> _tiles = new(StringComparer.Ordinal);
-    private readonly Border _placeholder = new() { IsVisible = false, IsHitTestVisible = false };
-    private readonly Border _ghost = new() { IsVisible = false, IsHitTestVisible = false };
+    private readonly Border _placeholder = new() { IsVisible = false, IsHitTestVisible = false, ZIndex = 1, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(12) };
+    private readonly Border _ghost = new() { IsVisible = false, IsHitTestVisible = false, ZIndex = 2, CornerRadius = new CornerRadius(12) };
     private readonly TextBlock _ghostTitle = new();
     private readonly Border _emptyNote = new() { IsVisible = false, IsHitTestVisible = false, Child = new TextBlock() };
     private IBrush? _panelBrush;
@@ -165,7 +164,7 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
     {
         foreach (var tile in _tiles.Values) ApplyBrushes(tile);
         _placeholder.BorderBrush = _accentBrush;
-        _placeholder.Background = _panel2Brush;
+        _placeholder.Background = Brushes.Transparent;
         _ghost.Background = _panel2Brush;
         _ghost.BorderBrush = _lineBrush;
     }
@@ -433,13 +432,6 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
 
     // ---- Drag (reorder / group / ungroup / catalogue) ----
 
-    private (List<string>, List<string>, Dictionary<string, List<string>>, Dictionary<string, string>, Dictionary<int, (double[], double[])>) Snapshot() =>
-        Model.Snapshot();
-
-    private void RestoreSnapshot((List<string> Order, List<string> Popped, Dictionary<string, List<string>> Groups,
-        Dictionary<string, string> ActiveTabs, Dictionary<int, (double[], double[])> Tracks) snapshot) =>
-        Model.LoadState(Model.StateKey, snapshot.Order, snapshot.Popped, snapshot.Groups, snapshot.ActiveTabs, snapshot.Tracks);
-
     private void StartDrag(PointerPressedEventArgs e, string tool, string? originAnchor, bool fromTab, bool fromCatalogue)
     {
         if (!Editing || _resize is not null || _drag is not null) return;
@@ -448,7 +440,7 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
         _drag = new DragState
         {
             Tool = tool, OriginAnchor = originAnchor, FromTab = fromTab, FromCatalogue = fromCatalogue,
-            Start = point, Snapshot = Snapshot(), Pointer = e.Pointer
+            Start = point, Pointer = e.Pointer
         };
         _ghostOffset = new Point(12, 10);
         _ghostPosition = point;
@@ -463,7 +455,7 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
         _drag = new DragState
         {
             Tool = tool, OriginAnchor = Model.AnchorOf(tool), FromTab = false, FromCatalogue = true,
-            Start = startInControl, Snapshot = Snapshot(), Pointer = pointer
+            Start = startInControl, Pointer = pointer
         };
         _ghostOffset = new Point(12, 10);
         _ghostPosition = startInControl;
@@ -480,21 +472,11 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
     {
         var drag = _drag!;
         drag.Active = true;
-        if (drag.FromTab && drag.OriginAnchor is { } anchor && Model.MembersOf(anchor).Count > 1)
-            Model.RemoveMember(drag.Tool);
-        if (!drag.FromCatalogue && Model.AnchorOf(drag.Tool) is null)
-        {
-            Model.AddTool(drag.Tool);
-        }
-        if (drag.FromCatalogue)
-        {
-            Model.Popped.Remove(drag.Tool);
-            if (Model.AnchorOf(drag.Tool) is null) Model.AddTool(drag.Tool);
-        }
+        // Keep the hit targets stationary. Crossing another tool's body
+        // on the way to its title must not move that title out of reach.
         _ghostTitle.Text = TitleOf(drag.Tool);
         _ghost.IsVisible = true;
-        _placeholder.IsVisible = true;
-        RebuildTiles();
+        InvalidateArrange();
     }
 
     private void OnDragMoved(IPointer pointer, Point point)
@@ -508,36 +490,24 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
             drag = _drag!;
         }
         _ghostPosition = point;
+        UpdateDropTarget(drag, point);
+        InvalidateArrange();
+    }
+
+    private void UpdateDropTarget(DragState drag, Point point)
+    {
         drag.MergeTarget = null;
+        drag.DropIndex = -1;
         foreach (var view in _tiles.Values)
         {
-            var onTitle = view.Head.IsVisible && point.X >= view.HeadBounds.X && point.X <= view.HeadBounds.Right &&
-                          point.Y >= view.HeadBounds.Y && point.Y <= view.HeadBounds.Bottom &&
-                          view.Anchor != drag.Tool;
-            view.Head.BorderThickness = onTitle ? new Thickness(0, 0, 0, 3) : new Thickness(0, 0, 0, 1);
-            if (onTitle) drag.MergeTarget = view.Anchor;
+            if (!view.Bounds.Contains(point)) continue;
+            if (view.Head.IsVisible && view.HeadBounds.Contains(point))
+                drag.MergeTarget = view.Anchor;
+            else
+                drag.DropIndex = Model.Order.IndexOf(view.Anchor);
+            break;
         }
-        if (drag.MergeTarget is null && Bounds.Width > 0)
-        {
-            var targetIndex = -1;
-            var i = 0;
-            foreach (var view in _tiles.Values)
-            {
-                if (view.Anchor != drag.Tool && point.X >= view.Bounds.X && point.X <= view.Bounds.Right &&
-                    point.Y >= view.Bounds.Y && point.Y <= view.Bounds.Bottom)
-                {
-                    targetIndex = i;
-                    break;
-                }
-                i++;
-            }
-            if (targetIndex >= 0 && Model.AnchorOf(drag.Tool) is { } anchor)
-            {
-                Model.MoveOrder(anchor, targetIndex);
-                RebuildTiles();
-            }
-        }
-        InvalidateArrange();
+        _placeholder.IsVisible = drag.MergeTarget is not null || drag.DropIndex >= 0;
     }
 
     private void OnDragReleased(IPointer pointer, Point point, bool commit)
@@ -549,6 +519,7 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
 
     private void EndDrag(bool commit, DragState drag, Point point)
     {
+        if (commit && drag.Active) UpdateDropTarget(drag, point);
         _drag = null;
         _ghost.IsVisible = false;
         _placeholder.IsVisible = false;
@@ -562,11 +533,21 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
         var inside = point.X >= 0 && point.Y >= 0 && point.X <= Bounds.Width && point.Y <= Bounds.Height;
         if (!commit || !inside)
         {
-            RestoreSnapshot(drag.Snapshot);
+            InvalidateArrange();
+            return;
         }
-        else if (drag.MergeTarget is { } target && target != drag.Tool)
+        else if (drag.MergeTarget is { } target)
         {
-            Model.MergeInto(drag.Tool, target);
+            if (Model.MembersOf(target).Contains(drag.Tool)) Model.SetActiveTab(target, drag.Tool);
+            else Model.MergeInto(drag.Tool, target);
+        }
+        else
+        {
+            if (drag.FromTab && drag.OriginAnchor is { } source && Model.MembersOf(source).Count > 1)
+                Model.RemoveMember(drag.Tool);
+            if (Model.AnchorOf(drag.Tool) is null) Model.AddTool(drag.Tool);
+            if (drag.DropIndex >= 0 && Model.AnchorOf(drag.Tool) is { } anchor)
+                Model.MoveOrder(anchor, drag.DropIndex);
         }
         RebuildTiles();
         RaiseLayoutChanged();
@@ -669,7 +650,7 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
     private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         if (_resize is not null && _resize.Pointer == e.Pointer) EndResize(false);
-        else if (_drag is not null && _drag.Pointer == e.Pointer && _drag.Active) CancelDrag();
+        else if (_drag is not null && _drag.Pointer == e.Pointer) CancelDrag();
     }
 
     private double Gap => Editing ? 10 : 12;
@@ -694,7 +675,7 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
         var cells = ComputeCells(finalSize.Width, finalSize.Height);
         foreach (var view in _tiles.Values)
         {
-            var rect = cells[view.Anchor];
+            var rect = cells.GetValueOrDefault(view.Anchor);
             view.Bounds = rect;
             view.Root.Arrange(rect);
             var headHeight = view.Head.IsVisible ? view.Head.Height : 0;
@@ -712,10 +693,10 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
                 var y = corner.Contains('n') ? rect.Y : rect.Bottom - 18;
                 handles[i].Arrange(new Rect(x, y, 18, 18));
             }
-            if (_drag is { Active: true } drag && view.Anchor == drag.Tool)
+            if (_drag is { Active: true } drag)
             {
-                _placeholder.IsVisible = true;
-                _placeholder.Arrange(rect);
+                if (view.Anchor == drag.MergeTarget) _placeholder.Arrange(view.HeadBounds);
+                else if (drag.DropIndex == Model.Order.IndexOf(view.Anchor)) _placeholder.Arrange(rect);
             }
         }
         _emptyNote.IsVisible = Model.Order.Count == 0;
