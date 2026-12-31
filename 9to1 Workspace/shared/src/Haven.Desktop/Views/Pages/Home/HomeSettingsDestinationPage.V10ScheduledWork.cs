@@ -15,18 +15,18 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal V10ScheduledWorkService? V10ScheduledWork { get; init; }
-    private readonly TextBox _v10ScheduleWorkId = new() { Name = "home-settings-v10-scheduled-work-id" };
-    private readonly TextBox _v10ScheduleObjective = new() { Name = "home-settings-v10-scheduled-objective" };
-    private readonly TextBox _v10ScheduleTriggerKind = new() { Name = "home-settings-v10-scheduled-trigger-kind" };
-    private readonly TextBox _v10ScheduleTrigger = new() { Name = "home-settings-v10-scheduled-trigger" };
-    private readonly TextBox _v10ScheduleTimezone = new() { Name = "home-settings-v10-scheduled-timezone" };
-    private readonly TextBox _v10ScheduleLocation = new() { Name = "home-settings-v10-scheduled-location" };
-    private readonly TextBox _v10ScheduleNextCheck = new() { Name = "home-settings-v10-scheduled-next-check" };
-    private readonly TextBox _v10RepeatTarget = new() { Name = "home-settings-v10-repeat-target" };
-    private readonly TextBox _v10RepeatInterval = new() { Name = "home-settings-v10-repeat-interval" };
-    private readonly TextBox _v10RepeatWork = new() { Name = "home-settings-v10-repeat-work" };
-    private readonly TextBox _v10RepeatObserved = new() { Name = "home-settings-v10-repeat-observed" };
-    private readonly TextBox _v10RepeatAction = new() { Name = "home-settings-v10-repeat-action" };
+    private readonly TextBox _v10ScheduleWorkId;
+    private readonly TextBox _v10ScheduleObjective;
+    private readonly TextBox _v10ScheduleTriggerKind;
+    private readonly TextBox _v10ScheduleTrigger;
+    private readonly TextBox _v10ScheduleTimezone;
+    private readonly TextBox _v10ScheduleLocation;
+    private readonly TextBox _v10ScheduleNextCheck;
+    private readonly TextBox _v10RepeatTarget;
+    private readonly TextBox _v10RepeatInterval;
+    private readonly TextBox _v10RepeatWork;
+    private readonly TextBox _v10RepeatObserved;
+    private readonly TextBox _v10RepeatAction;
     private ScheduledWorkManagementView? _v10ScheduleRecord;
     private RepeatDetailView? _v10RepeatDetail;
     private bool _v10ScheduleWorkBusy;
@@ -57,11 +57,10 @@ internal sealed partial class HomeSettingsDestinationPage
             ("home-settings-v10-repeat-observed", _v10RepeatObserved, "Check now observed result"),
             ("home-settings-v10-repeat-action", _v10RepeatAction, "Check now applicable action")
         };
-        foreach (var (id, input, name) in inputs)
+        foreach (var (_, input, name) in inputs)
         {
             AutomationProperties.SetName(input, name);
             input.TextChanged += (_, _) => { if (_category == "scheduled-work") RefreshV10ScheduledWorkBindings(); };
-            _loader.BindAuthoredControl(id, _ => input);
         }
     }
 

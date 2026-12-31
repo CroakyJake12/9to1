@@ -15,13 +15,13 @@ internal sealed partial class HomeSettingsDestinationPage
     private static readonly string[] LearningModeNames = Enum.GetNames<BackgroundLearningMode>();
     private static readonly string[] ExtensionUpdateModeNames = Enum.GetNames<ExtensionUpdateMode>();
 
-    private readonly TextBox _extSearch = new();
-    private readonly TextBox _extSourceName = new();
-    private readonly TextBox _extSourceUri = new();
-    private readonly TextBox _extConnectedAccount = new();
-    private readonly TextBox _customMcpUrl = new();
-    private readonly TextBox _customMcpName = new();
-    private readonly TextBox _learnMeCorrection = new();
+    private readonly TextBox _extSearch;
+    private readonly TextBox _extSourceName;
+    private readonly TextBox _extSourceUri;
+    private readonly TextBox _extConnectedAccount;
+    private readonly TextBox _customMcpUrl;
+    private readonly TextBox _customMcpName;
+    private readonly TextBox _learnMeCorrection;
     private bool _customModalOpen;
     private bool _customIsRepo;
     private bool _customAdvancedOpen;
@@ -55,14 +55,6 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         if (_nativeSectionsBound) return;
         _nativeSectionsBound = true;
-        _loader.BindAuthoredControl("home-settings-ext-search", _ => _extSearch);
-        _loader.BindAuthoredControl("home-settings-ext-source-name", _ => _extSourceName);
-        _loader.BindAuthoredControl("home-settings-ext-source-uri", _ => _extSourceUri);
-        _loader.BindAuthoredControl("home-settings-ext-connected-account", _ => _extConnectedAccount);
-        _loader.BindAuthoredControl("home-settings-custom-mcp-url", _ => _customMcpUrl);
-        _loader.BindAuthoredControl("home-settings-custom-mcp-name", _ => _customMcpName);
-        _loader.BindAuthoredControl("home-settings-learnme-correction", _ => _learnMeCorrection);
-        _extSearch.TextChanged += (_, _) => { ClearInstallReview(); PublishVisualConnectors(); };
 
         _bindings.Set("NativePermissionModeLabels", PermissionModeNames);
         _bindings.Set("NativeLearningModeLabels", LearningModeNames);

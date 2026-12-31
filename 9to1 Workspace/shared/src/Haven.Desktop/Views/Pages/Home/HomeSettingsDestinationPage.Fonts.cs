@@ -23,7 +23,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private FontDraft _fontDraft = DefaultFonts;
     private string _fontSlot = "Heading";
     private string _fontScope = "All";
-    private readonly TextBox _fontQuery = new();
+    private readonly TextBox _fontQuery;
     private string _fontNotice = "";
     private bool _fontSaving, _fontImporting;
     private int _fontPage;
@@ -38,7 +38,6 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RegisterFontSettings()
     {
-        _loader.BindAuthoredControl("font-search", _ => _fontQuery);
         _fontQuery.TextChanged += (_, _) =>
         {
             if (!CanEditFonts) return;

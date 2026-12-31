@@ -7,7 +7,7 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal OriginalSpaceRequestPolicySource? MemoryOwner { get; init; }
-    private readonly TextBox _memoryEditor = new() { IsUndoEnabled = false, MaxLength = 160 };
+    private readonly TextBox _memoryEditor;
     private ChatMemoryView? _memoryView;
     private ChatMemoryRow? _editingMemory;
     private bool _confirmForget, _readingMemory, _memoryRequested;

@@ -32,9 +32,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private readonly DulcheLocalClient? _dulche;
     private readonly HomeDulcheExternalSettings? _external;
     private readonly HomeModelConnections? _connectionsEditor;
-    private readonly Border _connectionsHost = new();
+    private readonly CuiContainerControl _connectionsHost;
     private bool _connectionOverviewReady;
-    private readonly Border _externalHost = new();
+    private readonly CuiContainerControl _externalHost;
     private bool _externalActive;
     private string? _additionalCategory;
     private string? _dulcheStatus;
@@ -50,7 +50,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private long _lastType;
     private IReadOnlyList<HomeSettingsCatalog.Link> _links = [];
     private IReadOnlyDictionary<string, HomeAppItem> _nativeApps = new Dictionary<string, HomeAppItem>();
-    private readonly TextBox _search = new();
+    private readonly TextBox _search;
     private string _category = "theme";
     private string _initialCategory = "theme";
     // Explicit Back to appearance can show the gallery while keeping a previous editor draft.
@@ -112,39 +112,21 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (_dulche is not null)
         {
             _external = new(_dulche, RunAuthorizedAsync);
-            _externalHost.Child = _external;
         }
         if (connectionOwner is not null)
         {
             _connectionsEditor = new HomeModelConnections(connectionOwner, RunAuthorizedAsync,
                 IsAdmittedAsync, source.Context, _dulche);
             _connectionsEditor.BusyChanged += OnConnectionEditorBusyChanged;
-            _connectionsHost.Child = _connectionsEditor;
         }
-        MountPersonalFields();
-        _loader.BindAuthoredControl("memory-correction", _ => _memoryEditor);
-        _loader.BindAuthoredControl("home-settings-model-connections-host", _ => _connectionsHost);
-        _loader.BindAuthoredControl("home-settings-dulche-provider-host", _ => _externalHost);
         BindNativeSectionControls();
         _loader.SetThemePreferenceContext(source.Context);
         _loader.SetBindingContext(_bindings); _loader.SetActionDispatcher(this);
-        _loader.BindAuthoredControl("home-settings-search", _ => _search);
-        _loader.BindAuthoredControl("home-settings-assistant-dock", _ => _assistantDock);
-        RegisterV10GuardianControls();
-        RegisterV10ScheduledWorkControls();
-        RegisterInterfaceScale();
-        RegisterAccessibilitySwitches();
+        RegisterModelRules();
         RegisterBrowserPreferences();
         RegisterShortcuts();
         RegisterToolbarEditor();
         RegisterSidebarEditor();
-        RegisterFontSettings();
-        _loader.BindAuthoredControl("home-settings-directory-item", _ =>
-        {
-            var button = new Button();
-            button.AttachedToVisualTree += OnDirectoryItemAttached;
-            return button;
-        });
         RegisterSettingsInputs();
         _creator = new(source, _bindings, () => IsActionAvailable("ApplyHomeAppearance") == true,
             (change, token) => DispatchAsync("ApplyHomeAppearance", change, token).AsTask());
@@ -160,13 +142,65 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (loaded.Root is null || loaded.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("Home Settings could not be rendered: " + string.Join("; ",
                 loaded.Diagnostics.Select(item => item.Code + " " + item.Message)));
-        _loader.WireBindings(loaded.Root);
         var controls = new SettingsControlIndex(loaded.Root);
+        _cloudCode = controls.Get<TextBox>("personal-code");
+        _cloudEmail = controls.Get<TextBox>("personal-email");
+        _cloudEnrol = controls.Get<TextBox>("personal-enrol-code");
+        _cloudName = controls.Get<TextBox>("personal-name");
+        _cloudPassword = controls.Get<TextBox>("personal-password");
+        _cloudQr = controls.Get<Image>("personal-code-image");
+        _customMcpName = controls.Get<TextBox>("home-settings-custom-mcp-name");
+        _customMcpUrl = controls.Get<TextBox>("home-settings-custom-mcp-url");
+        _extConnectedAccount = controls.Get<TextBox>("home-settings-ext-connected-account");
+        _extSearch = controls.Get<TextBox>("home-settings-ext-search");
+        _extSourceName = controls.Get<TextBox>("home-settings-ext-source-name");
+        _extSourceUri = controls.Get<TextBox>("home-settings-ext-source-uri");
+        _fontQuery = controls.Get<TextBox>("font-search");
+        _highContrastSwitch = controls.Get<ToggleSwitch>("home-settings-high-contrast");
+        _interfaceScale = controls.Get<ComboBox>("home-settings-interface-scale");
+        _learnMeCorrection = controls.Get<TextBox>("home-settings-learnme-correction");
+        _memoryEditor = controls.Get<TextBox>("memory-correction");
+        _modelRuleMatch = controls.Get<TextBox>("model-rule-match");
+        _reducedMotionSwitch = controls.Get<ToggleSwitch>("home-settings-reduced-motion");
+        _search = controls.Get<TextBox>("home-settings-search");
+        _sideFilter = controls.Get<TextBox>("side-filter");
+        _sideName = controls.Get<TextBox>("side-name");
+        _sideUrl = controls.Get<TextBox>("side-url");
+        _v10NarrowActions = controls.Get<TextBox>("home-settings-v10-narrow-actions");
+        _v10NarrowResources = controls.Get<TextBox>("home-settings-v10-narrow-resources");
+        _v10RepeatAction = controls.Get<TextBox>("home-settings-v10-repeat-action");
+        _v10RepeatInterval = controls.Get<TextBox>("home-settings-v10-repeat-interval");
+        _v10RepeatObserved = controls.Get<TextBox>("home-settings-v10-repeat-observed");
+        _v10RepeatTarget = controls.Get<TextBox>("home-settings-v10-repeat-target");
+        _v10RepeatWork = controls.Get<TextBox>("home-settings-v10-repeat-work");
+        _v10ScheduleLocation = controls.Get<TextBox>("home-settings-v10-scheduled-location");
+        _v10ScheduleNextCheck = controls.Get<TextBox>("home-settings-v10-scheduled-next-check");
+        _v10ScheduleObjective = controls.Get<TextBox>("home-settings-v10-scheduled-objective");
+        _v10ScheduleTimezone = controls.Get<TextBox>("home-settings-v10-scheduled-timezone");
+        _v10ScheduleTrigger = controls.Get<TextBox>("home-settings-v10-scheduled-trigger");
+        _v10ScheduleTriggerKind = controls.Get<TextBox>("home-settings-v10-scheduled-trigger-kind");
+        _v10ScheduleWorkId = controls.Get<TextBox>("home-settings-v10-scheduled-work-id");
+        _connectionsHost = controls.Get<CuiContainerControl>("home-settings-model-connections-host");
+        _externalHost = controls.Get<CuiContainerControl>("home-settings-dulche-provider-host");
+        _assistantDock = controls.Get<CuiContainerControl>("home-settings-assistant-dock");
+        _memoryEditor.IsUndoEnabled = false;
+        _memoryEditor.MaxLength = 160;
+        MountPersonalFields();
+        _loader.WireBindings(loaded.Root);
+        if (_connectionsEditor != null) _connectionsHost.AddChild(_connectionsEditor);
+        if (_external != null) _externalHost.AddChild(_external);
+        _extSearch.TextChanged += (_, _) => { ClearInstallReview(); PublishVisualConnectors(); };
+        RegisterV10GuardianControls();
+        RegisterV10ScheduledWorkControls();
+        RegisterInterfaceScale();
+        RegisterAccessibilitySwitches();
+        RegisterFontSettings();
+        ObserveSidebarInputs();
         BindDirectory(controls);
         // Keep the live coordinator and its focus in the page's own host as
         // Settings replaces the active navigation/content subtree.
         _assistantSlot.Margin = new Avalonia.Thickness(12, 8, 18, 16);
-        Content = new Grid { Children = { loaded.Root, _assistantSlot } };
+        Content = new CuiMaterialPanel { Children = { loaded.Root, _assistantSlot } };
         PublishCategory();
         SizeChanged += (_, args) => ApplyResponsiveLayout(args.NewSize.Width);
         AddHandler(KeyDownEvent, OnCategoryKeyDown, RoutingStrategies.Tunnel);
@@ -1178,14 +1212,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             .ToDictionary(row => row.Key, row => available[VisibleDirectoryId(row.Key)]);
     }
 
-    private void OnDirectoryItemAttached(object? sender, VisualTreeAttachmentEventArgs args)
-    {
-        if (sender is not Button button || !IsAlive) return;
-        var id = CuiRuntimeIdentity.GetStableId(button);
-        var row = _categoryRows.FirstOrDefault(row => DirectoryItemId(row.Key) == id);
-        if (row is not null) SetDirectoryAutomation(button, row);
-    }
-
     private void UpdateDirectoryAutomation()
     {
         if (!IsAlive) return;
@@ -1612,10 +1638,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         }
         try { _external?.Dispose(); }
         catch (Exception cause) { failures.Add(cause); }
-        _connectionsHost.Child = null;
+        if (_connectionsEditor != null) _connectionsHost.RemoveChild(_connectionsEditor);
         ForgetSession();
         _cloud.Dispose();
-        _externalHost.Child = null;
+        if (_external != null) _externalHost.RemoveChild(_external);
         var disposed = false;
         try { _loader.Dispose(); disposed = true; } catch (Exception cause) { failures.Add(cause); }
         await Join(_loader.WhenActionsIdleAsync());

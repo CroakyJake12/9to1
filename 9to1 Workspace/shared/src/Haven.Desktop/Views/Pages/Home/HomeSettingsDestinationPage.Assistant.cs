@@ -15,8 +15,8 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal IAppAiCoordinatorFactory? LocalAssistant { get; init; }
-    private readonly Border _assistantDock = new() { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
-    private readonly Border _assistantSlot = new() { IsVisible = false };
+    private readonly CuiContainerControl _assistantDock;
+    private readonly CuiContainerControl _assistantSlot = new("Overlay") { IsVisible = false };
     private readonly CancellationTokenSource _assistantLifetime = new();
     private Task? _assistantStart;
     private FloatingAiBarState? _assistantState;
@@ -59,12 +59,12 @@ internal sealed partial class HomeSettingsDestinationPage
         if (shown.State != CuiSceneAvailabilityState.Ready)
         {
             _assistantSlot.IsVisible = true;
-            _assistantSlot.Child = host;
+            _assistantSlot.AddChild(host);
             return;
         }
         await composer.InitializeAsync(token);
         if (token.IsCancellationRequested || !IsAlive) return;
-        _assistantSlot.Child = host;
+        _assistantSlot.AddChild(host);
         SizeChanged += AssistantResized;
         UpdateSettingsAssistant();
     }
@@ -75,17 +75,17 @@ internal sealed partial class HomeSettingsDestinationPage
     private void UpdateSettingsAssistant()
     {
         if (_assistantHost is not { } host ||
-            !ReferenceEquals(_assistantSlot.Child, host) && !ReferenceEquals(_assistantDock.Child, host)) return;
+            !_assistantSlot.AuthoredChildren.Contains(host) && !_assistantDock.AuthoredChildren.Contains(host)) return;
         var show = CanAskSettings && !_narrowNavOpen;
         var expanded = _assistantState?.Mode != FloatingAiBarMode.Collapsed;
         // The closed launcher gets its own measured row. Only the explicitly
         // opened assistant uses the page overlay. Keep the same host and draft.
         var target = expanded ? _assistantSlot : _assistantDock;
-        if (!ReferenceEquals(target.Child, host))
+        if (!target.AuthoredChildren.Contains(host))
         {
-            if (expanded) _assistantDock.Child = null;
-            else _assistantSlot.Child = null;
-            target.Child = host;
+            if (expanded) _assistantDock.RemoveChild(host);
+            else _assistantSlot.RemoveChild(host);
+            target.AddChild(host);
         }
         _bindings.Set("SettingsAssistantDocked", show && !expanded);
         _assistantSlot.IsVisible = show && expanded;
@@ -118,8 +118,12 @@ internal sealed partial class HomeSettingsDestinationPage
         catch (Exception error) { failures.Add(error); }
         try { if (_assistantHost is not null) await _assistantHost.CloseOriginalAsync(); }
         catch (Exception error) { failures.Add(error); }
-        _assistantSlot.Child = null;
-        _assistantDock.Child = null;
+        if (_assistantHost is { } host)
+        {
+            _assistantSlot.RemoveChild(host);
+            _assistantDock.RemoveChild(host);
+        }
+        _assistantSlot.Dispose();
         _assistantBridge?.Dispose();
         _assistantState?.Dispose();
         _assistantLifetime.Dispose();

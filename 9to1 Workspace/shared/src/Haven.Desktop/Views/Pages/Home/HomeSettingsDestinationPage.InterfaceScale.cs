@@ -16,7 +16,7 @@ internal sealed partial class HomeSettingsDestinationPage
         internal object Target => Option.Target!;
     }
 
-    private readonly ComboBox _interfaceScale = new();
+    private readonly ComboBox _interfaceScale;
     private InterfaceScaleOption[] _interfaceScaleOptions = [];
     private InterfaceScaleDraft? _interfaceScaleDraft;
     private InterfaceScaleDraft? _interfaceScaleRetry;
@@ -57,7 +57,6 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RegisterInterfaceScale()
     {
-        _loader.BindAuthoredControl("home-settings-interface-scale", _ => _interfaceScale);
         _interfaceScale.SelectionChanged += OnInterfaceScaleSelected;
         _interfaceScale.PropertyChanged += OnInterfaceScalePropertyChanged;
         _source.Context.Changed += OnEffectiveInterfaceScaleChanged;

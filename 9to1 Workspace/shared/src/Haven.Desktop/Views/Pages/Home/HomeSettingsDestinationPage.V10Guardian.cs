@@ -13,8 +13,8 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal V10GuardianService? V10Guardian { get; init; }
-    private readonly TextBox _v10NarrowResources = new() { Name = "home-settings-v10-narrow-resources" };
-    private readonly TextBox _v10NarrowActions = new() { Name = "home-settings-v10-narrow-actions" };
+    private readonly TextBox _v10NarrowResources;
+    private readonly TextBox _v10NarrowActions;
     private readonly HashSet<string> _v10GuardianNarrowScopes = new(StringComparer.Ordinal);
     private V10GuardianSnapshot? _v10GuardianSnapshot;
     private bool _v10GuardianBusy;
@@ -40,13 +40,11 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RegisterV10GuardianControls()
     {
-        RegisterModelRules();
+        ObserveModelRuleInput();
         AutomationProperties.SetName(_v10NarrowResources, "Resources this caller can reach");
         AutomationProperties.SetName(_v10NarrowActions, "Actions this caller can perform");
         _v10NarrowResources.TextChanged += (_, _) => { if (_v10GuardianNarrowId is not null) RefreshV10GuardianBindings(); };
         _v10NarrowActions.TextChanged += (_, _) => { if (_v10GuardianNarrowId is not null) RefreshV10GuardianBindings(); };
-        _loader.BindAuthoredControl("home-settings-v10-narrow-resources", _ => _v10NarrowResources);
-        _loader.BindAuthoredControl("home-settings-v10-narrow-actions", _ => _v10NarrowActions);
     }
 
     private bool V10GuardianActionAvailable(string command)
