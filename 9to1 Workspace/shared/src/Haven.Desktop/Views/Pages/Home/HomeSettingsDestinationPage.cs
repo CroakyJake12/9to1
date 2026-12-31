@@ -315,6 +315,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             SelectCategory(_initialCategory, _initialThemePage, scroll: false);
         }
         _active = true;
+        if (BlitzPreferencesStore is { } blitz)
+        {
+            blitz.Committed -= OnBlitzChange;
+            blitz.Committed += OnBlitzChange;
+            RefreshBlitz();
+        }
         if (DebugPreferences is { } diagnostics)
         {
             diagnostics.Committed -= OnDebugChange;
@@ -344,6 +350,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
         if (DebugPreferences is { } diagnostics) diagnostics.Committed -= OnDebugChange;
+        if (BlitzPreferencesStore is { } blitz) blitz.Committed -= OnBlitzChange;
         _connectionOverviewReady = false;
         _v10GuardianLoaded = false;
 #if !ANDROID
@@ -388,6 +395,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         NativeHomeThemePreferences.BindAppearanceLayout(_loader, _bindings, ApplyAppearance);
         HomeSettingsInputs.BindSwitch(_bindings, "MemoryEnabled", () => Apply("Memory.Toggle"));
         HomeSettingsInputs.BindSelect(_bindings, "MemoryFrequencies", frequency => Apply("Memory.Frequency", frequency), "Name");
+        HomeSettingsInputs.BindSelect(_bindings, "BlitzModes", mode => Apply("Settings.BlitzMode", mode));
+        HomeSettingsInputs.BindSelect(_bindings, "BlitzAnnotations", choice => Apply("Settings.BlitzAnnotations", choice));
+        HomeSettingsInputs.BindSwitch(_bindings, "BlitzKeyboardEnabled", () => Apply("Settings.BlitzKeyboard"));
         HomeSettingsInputs.BindSwitch(_bindings, "SettingsDebugEnabled", () => Apply("Settings.ToggleDebug"));
         HomeSettingsInputs.BindSwitch(_bindings, "ProjectTasksEnabled", () => Apply("SettingsProjectTasks"));
         HomeSettingsInputs.BindSelect(_bindings, "DulchePolicyChoices", command => Apply((string)command));
@@ -514,6 +524,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when command.StartsWith("Toolbar.", StringComparison.Ordinal) => ToolbarAvailable(command),
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
         "SettingsLayoutAccessibility" => _category == "layout",
+        "Settings.BlitzMode" => CanEditBlitz,
+        "Settings.BlitzAnnotations" or "Settings.BlitzKeyboard" => CanEditBlitz && _blitzDisplayed?.Value.Mode == "On",
         "Settings.ToggleDebug" => CanSetDebugMode,
         "SettingsAccessibilityShortcuts" => _category == "accessibility",
         "SettingsInterfaceScaleApply" => CanApplyInterfaceScale,
@@ -655,6 +667,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             case "SettingsOptionsAccessibility":
                 OpenRelatedCategory("accessibility");
                 return ValueTask.CompletedTask;
+            case "Settings.BlitzMode":
+            case "Settings.BlitzAnnotations":
+            case "Settings.BlitzKeyboard":
+                return SaveBlitzAsync(command, parameter, cancellationToken);
             case "Settings.ToggleDebug":
                 return SetDebugModeAsync(cancellationToken);
             case "SettingsLayoutOpenNewTab":
@@ -1020,6 +1036,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsShowCatalogDescription", true);
         _bindings.Set("SettingsCatalogAvailability", item.Availability);
         PublishDulchePolicy();
+        RefreshBlitz();
         _bindings.Set("SettingsDulcheProviderVisible", _external is not null && _category == "ai-providers");
         PublishConnectionHosts();
         var voiceProfiles = _category == "ai-voice" ? LocalPreferences?.CustomVoiceProfiles : null;
@@ -1495,6 +1512,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
         if (DebugPreferences is { } diagnostics) diagnostics.Committed -= OnDebugChange;
+        if (BlitzPreferencesStore is { } blitz) blitz.Committed -= OnBlitzChange;
         EndLayoutDrag();
         DeactivateAdditionalOwners();
         RetireInterfaceScale();

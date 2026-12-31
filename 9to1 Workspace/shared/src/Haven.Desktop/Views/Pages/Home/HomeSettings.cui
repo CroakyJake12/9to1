@@ -1005,6 +1005,31 @@
               </Container>
             </Container>
 
+            <Container id="home-settings-blitz" Type="Vertical Stack" CellGap="10" IsVisible="{Binding BlitzControlsVisible, fallback=false}">
+              <Text Text="Blitz &amp; MIP" FontSize="16" FontRole="SectionTitle" />
+              <Container Type="Vertical Stack" Padding="18" CellGap="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Enable Blitz" FontWeight="SemiBold" />
+                    <Text Text="View Only lets the model see the screen. On also lets it interact with apps during a session." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Input Type="Select" Column="1" AccessibleName="Enable Blitz" ItemsSource="{Binding BlitzModes.Labels}" SelectedIndex="{Binding BlitzModes.SelectedIndex, Mode=TwoWay, type=int}" IsEnabled="{Binding BlitzControlsEnabled, fallback=false}" MinWidth="135" VerticalAlignment="Center" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding BlitzInputsVisible, fallback=false}">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Temporary screen annotations" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Text Text="Annotations disappear when the session ends." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Input Type="Select" Column="1" AccessibleName="Temporary screen annotations" ItemsSource="{Binding BlitzAnnotations.Labels}" SelectedIndex="{Binding BlitzAnnotations.SelectedIndex, Mode=TwoWay, type=int}" IsEnabled="{Binding BlitzControlsEnabled, fallback=false}" MinWidth="135" VerticalAlignment="Center" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding BlitzInputsVisible, fallback=false}">
+                  <Text Text="Allow virtual keyboard input for models" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Allow virtual keyboard input for models" IsChecked="{Binding BlitzKeyboardEnabled, Mode=TwoWay, type=bool}" IsEnabled="{Binding BlitzControlsEnabled, fallback=false}" />
+                </Container>
+                <Text IsVisible="{Binding BlitzNoticeVisible, fallback=false}" Text="{Binding BlitzNotice}" FontSize="13" TextWrapping="Wrap" Role="status" />
+              </Container>
+            </Container>
+
             <Container id="home-settings-native-extensions" Type="Vertical Stack" CellGap="18" IsVisible="{Binding NativeExtensionsVisible, fallback=false}">
               <Container id="home-settings-connectors-toolbar" Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                 <Container id="home-settings-connectors-search-box" Type="Grid" ColumnSizes="Auto 1fr" CellGap="8"
