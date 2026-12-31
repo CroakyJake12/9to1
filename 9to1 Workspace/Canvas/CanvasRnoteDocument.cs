@@ -525,6 +525,31 @@ public sealed class CanvasRnoteDocument : IDisposable
         Rename(name, new CanvasMutationRequest(expectedRevision, Guid.NewGuid(), new("canvas.input", "Canvas native input")));
     }
 
+    // Called only on the private candidate for an exact, frozen Files request.
+    // A rejection leaves the owner's document, draft and undo stack untouched.
+    internal void ApplyWorkChanges(CanvasDrawingBatch changes, CanvasActorContext actor, CancellationToken token)
+    {
+        if (changes.Removed.Count + changes.Updated.Count + changes.Added.Count == 0) return;
+        lock (_gate)
+        {
+            EnsureOpen();
+            var page = _session.GetArtifactSnapshot().Pages.SingleOrDefault(p => p.PageId == changes.PageId)
+                ?? throw new InvalidDataException("The page changed before saving.");
+            var byId = page.Objects.ToDictionary(item => item.ObjectId);
+            foreach (var id in changes.Removed.Concat(changes.Updated.Select(item => item.ObjectId)))
+                if (!byId.TryGetValue(id, out var original) || !CanvasWorkContent.IsBlock(original))
+                    throw new InvalidDataException("An object changed before saving.");
+            CanvasMutationRequest Request()
+            {
+                token.ThrowIfCancellationRequested();
+                return new(_session.CurrentRevisionId, Guid.NewGuid(), actor);
+            }
+            if (changes.Removed.Count > 0) RequireSuccess(_session.RemoveSharedObjects(Request(), page.PageId, changes.Removed));
+            foreach (var updated in changes.Updated) RequireSuccess(_session.UpdateSharedObject(Request(), page.PageId, updated));
+            if (changes.Added.Count > 0) RequireSuccess(_session.InsertSharedObjects(Request(), page.PageId, changes.Added));
+        }
+    }
+
     public void Rename(string name, CanvasMutationRequest request)
     {
         lock (_gate) { EnsureOpen(); RequireSuccess(_session.RenameArtifact(request, name)); }
