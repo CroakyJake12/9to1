@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Avalonia.Controls;
+using CakeOS.Cui.Runtime;
 using Avalonia.Threading;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Dev;
@@ -16,7 +16,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private Guid _cuiLiveReloadTab;
     private long _cuiLiveReloadDraft = -1;
     private long _cuiLiveReloadGeneration = -1;
-    private ContentControl? _cuiLiveReloadSlot;
+    private CuiMaterialBorder? _cuiLiveReloadSlot;
     private string? _cuiLiveReloadPath;
     private string? _cuiLiveReloadSource;
     private long _cuiLiveReloadSequence;

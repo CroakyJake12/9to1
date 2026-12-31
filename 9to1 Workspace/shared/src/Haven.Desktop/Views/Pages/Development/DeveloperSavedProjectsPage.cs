@@ -158,6 +158,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         Content = _host;
     }
 
+    private readonly CuiControlLoader? _setupLoader;
+
     private DeveloperSavedProjectsPage(string setupRequired, Action<DeveloperSavedProjectsPage> retainActualPartial)
     {
         ArgumentNullException.ThrowIfNull(retainActualPartial);
@@ -166,16 +168,19 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         retainActualPartial(this);
         _work.DemandAdmission();
         AutomationProperties.SetAutomationId(this, "DeveloperSavedProjectsSetupRequired");
-        AutomationProperties.SetName(this, "Dev setup required");
-        Content = new StackPanel
-        {
-            Margin = new Thickness(24), Spacing = 12,
-            Children =
-            {
-                new TextBlock { Text = "Dev setup required", FontFamily = new FontFamily("Montserrat"), FontSize = 24 },
-                new TextBlock { Text = setupRequired, FontFamily = new FontFamily("Montserrat"), TextWrapping = TextWrapping.Wrap }
-            }
-        };
+        AutomationProperties.SetName(this, "Build setup");
+        _setupLoader = new CuiControlLoader();
+        var document = new CakeOS.Cui.Language.CuiRichParser().Parse($"""
+            <Cui id="dev.setup" version="1">
+              <Page>
+                <Container Type="Vertical Stack" CellGap="12" Padding="24">
+                  <Text Text="Connect Home to use Build" FontSize="24" FontWeight="700" />
+                  <Text Text="{System.Security.SecurityElement.Escape(setupRequired)}" TextWrapping="Wrap" />
+                </Container>
+              </Page>
+            </Cui>
+            """, "BuildSetup.cui");
+        Content = _setupLoader.TryLoad(document).Root ?? throw new InvalidDataException("Unable to display Build setup.");
     }
 
     public static DeveloperSavedProjectsPage CreateSetupRequired(Action<DeveloperSavedProjectsPage> retainActualPartial) =>
@@ -1547,7 +1552,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         if (_hostClose is not { IsCompletedSuccessfully: true })
             throw new InvalidOperationException("The actual saved-project host has not acknowledged close.");
         _detach ??= InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
-            InvokeOriginalSource(() => { Content = null; return true; })).GetTask());
+            InvokeOriginalSource(() => { Content = null; _setupLoader?.Dispose(); return true; })).GetTask());
         try { await _detach.ConfigureAwait(false); }
         catch { if (_detach.IsFaulted) throw _detach.Exception!; throw; }
     }

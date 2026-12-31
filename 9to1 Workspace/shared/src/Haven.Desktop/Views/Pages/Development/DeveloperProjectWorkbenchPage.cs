@@ -195,7 +195,6 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
         RegisterOperationLiveTestTarget();
-        _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         // Host custody precedes actual property/content publication callbacks. If a later
@@ -278,7 +277,6 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
         RegisterOperationLiveTestTarget();
-        _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         if (retainOriginalAcquisition is not null)
@@ -406,6 +404,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 try { await original.AwaitAsync(show).ConfigureAwait(false); }
                 catch (Exception error) { original.Capture(show, error); }
             else original.Retain(new InvalidOperationException("The original Dev host Show was not acquired."));
+            await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                original.DemandPublication();
+                AttachCodePresentation();
+            }).GetTask()).ConfigureAwait(false);
             await ShowSharedAiBarAsync(original, generation, scope.Token).ConfigureAwait(false);
             original.ThrowRetained();
         });
@@ -1921,11 +1924,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     // Borrow only the existing bounded native text decoration. CUI still binds the same
     // TextBox selection and draft, and the workbench remains the only source/edit owner.
-    private GamesCodeEditor CreatePresentationCodeEditor()
+    private void AttachCodePresentation()
     {
-        var editor = _presentationCodeEditor = new GamesCodeEditor();
+        if (FindAuthored("dev-code-editor") is not TextBox input) return;
+        _presentationCodeEditor = new GamesCodeEditor(input);
         UpdatePresentationCodeLanguage();
-        return editor;
     }
 
     private void UpdatePresentationCodeLanguage()
@@ -2044,7 +2047,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             catch (Exception error) { foreach (var cause in _aiBarClose.Exception?.InnerExceptions ?? new[] { error }.AsEnumerable()) if (!errors.Any(value => ReferenceEquals(value, cause))) errors.Add(cause); }
         if (errors.Count != 0) throw new AggregateException("Dev presentation originals did not drain cleanly.", errors);
         _detachOriginalDispatcher = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
-            InvokeOriginalSource(() => { if (ReferenceEquals(Content, _host) || ReferenceEquals(Content, _aiBarWrapper)) Content = null; return true; })).GetTask());
+            InvokeOriginalSource(() => { if (ReferenceEquals(Content, _host) || ReferenceEquals(Content, _aiBarWrapper)) Content = null; _aiBarWrapper?.Dispose(); return true; })).GetTask());
         try { await _detachOriginalDispatcher.ConfigureAwait(false); }
         catch when (_detachOriginalDispatcher.IsFaulted) { throw _detachOriginalDispatcher.Exception!; }
     }
