@@ -16,15 +16,39 @@ internal sealed record CreateCandidateRow(string CandidateId, string VersionLabe
 internal sealed record CreateWorkspaceTarget(string TargetId, string TargetRevision,
     string App = "", string Name = "", CreateSourceAsset[]? Sources = null)
 {
+    internal Guid TabId { get; init; }
+    internal Guid ProfileId { get; init; }
+    internal string Prefix => $"create-{ProfileId:N}-";
     internal string Output => App switch { "Frame" => "image", "Wave" => "audio", "Motion" => "video", _ => "" };
     internal bool Matches(CreateWorkspaceTarget? other) =>
-        other is not null && App == other.App && TargetId == other.TargetId && TargetRevision == other.TargetRevision &&
+        other is not null && TabId == other.TabId && ProfileId == other.ProfileId && App == other.App &&
+        TargetId == other.TargetId && TargetRevision == other.TargetRevision &&
         Sources is { Length: > 0 } && other.Sources is not null && Sources.SequenceEqual(other.Sources);
 }
 
 internal interface ICreateBriefSource
 {
     CreateWorkspaceTarget? CaptureBriefTarget();
+}
+
+internal delegate Task<bool> OpenCreativeBrief(ICreateBriefSource editor, CancellationToken token);
+
+internal static class CreativeBrief
+{
+    internal static ValueTask Open(ICreateBriefSource source, WorkspaceAction run, OpenCreativeBrief open,
+        Action<string> status, CancellationToken token) => new(run(async () =>
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!await open(source, token)) status("Finish your changes and select a saved project to open its brief.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            status("Couldn’t open the brief. Check the current project and try again.");
+        }
+    }));
 }
 
 /// <summary>Customer-facing Creative Brief &amp; Candidates drawer for Frame, Wave,
@@ -37,6 +61,11 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
     private readonly V10CreateCandidateService? _service;
     private readonly Func<CreateWorkspaceTarget?>? _captureActiveTarget;
     private readonly CuiSceneHost _host;
+    private readonly Func<CreateWorkspaceTarget, CancellationToken, Task> _admit;
+    private readonly Func<CreateWorkspaceTarget, string, CancellationToken, Task<string>> _draft;
+    private readonly Dictionary<(Guid Profile, Guid Tab, string Project), string> _drafts = [];
+    private IReadOnlyList<CreateBriefSummary> _history = [];
+    private string _savedText = "";
     private readonly List<CreateCandidateRow> _candidates = [];
     private string? _workspaceId;
     private CreateWorkspaceTarget? _target;
@@ -48,11 +77,15 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
 
     public CreateWorkspaceCuiView(
         V10CreateCandidateService? service,
-        Func<CreateWorkspaceTarget?>? captureActiveTarget = null,
-        CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null)
+        Func<CreateWorkspaceTarget?> captureActiveTarget,
+        CakeOS.Cui.Themes.CuiThemePreferenceContext theme,
+        Func<CreateWorkspaceTarget, CancellationToken, Task> admit,
+        Func<CreateWorkspaceTarget, string, CancellationToken, Task<string>> draft)
     {
         _service = service;
         _captureActiveTarget = captureActiveTarget;
+        _admit = admit;
+        _draft = draft;
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
         _host = new CuiSceneHost(registry);
         Content = _host;
@@ -64,24 +97,39 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
     public new event PropertyChangedEventHandler? PropertyChanged;
 
     public void OnDrawerOpened() => Capture();
-    public void OnActiveContextChanged() => Capture();
+    public void OnActiveContextChanged()
+    {
+        Capture();
+        if (_target is null) CloseRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private void Capture()
     {
         CreateWorkspaceTarget? current;
         try { current = _captureActiveTarget?.Invoke(); }
         catch (UnauthorizedAccessException) { current = null; }
-        if (current is null || current.Output.Length == 0 || current.TargetRevision == "current" ||
+        if (current is null || current.TabId == Guid.Empty || current.ProfileId == Guid.Empty ||
+            current.Output.Length == 0 || current.TargetRevision == "current" ||
             current.Sources is not { Length: > 0 } || !Guid.TryParse(current.TargetId, out var id) || id == Guid.Empty)
             current = null;
         if (_target?.Matches(current) == true) return;
+        if (_target is { } prior)
+        {
+            var key = (prior.ProfileId, prior.TabId, prior.TargetId);
+            if (_constraints.Length == 0 || _constraints.Trim() == _savedText) _drafts.Remove(key);
+            else _drafts[key] = _constraints;
+        }
         _workspaceId = null;
         _target = current;
-        _constraints = _comparisonMessage = string.Empty;
+        _history = [];
+        _savedText = _comparisonMessage = string.Empty;
+        _constraints = current is null ? "" :
+            _drafts.GetValueOrDefault((current.ProfileId, current.TabId, current.TargetId), "");
         _candidates.Clear();
         _status = _service is null ? "Creative briefs are unavailable." :
             current is null ? "Open a saved project in Frame, Wave or Motion to start a brief." :
-            "A brief records your instructions for this revision. It leaves the project unchanged.";
+            _constraints.Length > 0 ? "Unsaved instructions. Review them against the current revision." :
+            "Save your instructions with this project revision. The project stays unchanged.";
         Notify();
     }
 
@@ -107,7 +155,11 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
     public bool TrySetValue(string path, object? value)
     {
         if (path != "Create.Constraints" || _busy || _target is null) return false;
-        _constraints = value?.ToString() ?? string.Empty;
+        var next = value?.ToString() ?? "";
+        if (next == _constraints) return true;
+        _constraints = next;
+        _status = _constraints.Length > 4096 ? "Use up to 4,096 characters." :
+            _constraints.Trim() == _savedText ? HasBrief ? "Saved brief." : "" : "Unsaved instructions.";
         Notify();
         return true;
     }
@@ -121,6 +173,11 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
             "Create.Idle" => !_busy,
             "Create.Target" => _target is null ? "" : $"{_target.App} · {_target.Name}",
             "Create.Constraints" => _constraints,
+            "Create.Sources" => _target?.Sources is { } assets
+                ? $"{assets.Length} source{(assets.Length == 1 ? "" : "s")} · {_target.Output}" : "",
+            "Create.History" => _history,
+            "Create.HasHistory" => _history.Count > 0,
+            "Create.CanDraft" => IsActionAvailable("create.chat"),
             "Create.HasBrief" => HasBrief,
             "Create.HasCandidate" => HasCandidate,
             "Create.CandidatesHeading" => $"CANDIDATES ({_candidates.Count})",
@@ -136,6 +193,19 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (item is CreateBriefSummary brief)
+        {
+            value = path switch
+            {
+                "Id" => brief.WorkspaceId,
+                "Text" => string.Join(Environment.NewLine, brief.Constraints),
+                "Label" => brief.UpdatedAt.ToLocalTime().ToString("d MMM yyyy, HH:mm") +
+                    (brief.TargetRevision == _target?.TargetRevision ? " · This revision" : " · Earlier revision"),
+                "Action" => brief.TargetRevision == _target?.TargetRevision ? "Open brief" : "Reuse instructions",
+                _ => null
+            };
+            return value is not null;
+        }
         if (item is CreateCandidateRow row)
         {
             value = path switch
@@ -157,8 +227,11 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
     public bool? IsActionAvailable(string command) => command switch
     {
         "create.close" => true,
-        "create.start-brief" => !_busy && _service is not null && _target is not null &&
-            _constraints.Length <= 4096 && _constraints.Any(c => c != ';' && !char.IsWhiteSpace(c)),
+        "create.history" => !_busy && _service is not null && _target is not null,
+        "create.open" => !_busy && _service is not null && _target is not null && _history.Count > 0,
+        "create.chat" => !_busy && _service is not null && _target is not null &&
+            _constraints.Length <= 4096 && !string.IsNullOrWhiteSpace(_constraints),
+        "create.start-brief" => IsActionAvailable("create.chat") == true && _constraints.Trim() != _savedText,
         "create.refresh" => !_busy && _service is not null && HasBrief,
         "create.compare" => !_busy && _service is not null && _candidates.Count >= 2,
         "create.select" => !_busy && _service is not null && HasCandidate,
@@ -175,20 +248,67 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         Notify();
         try
         {
-            CreateWorkspaceView view;
-            if (command == "create.start-brief")
+            Task Admit(CancellationToken ct) => _admit(target, ct);
+            bool Current() => !_disposed && ReferenceEquals(target, _target) && target.Matches(_captureActiveTarget?.Invoke());
+            await Admit(token);
+            if (!Current()) return;
+            var app = target.App.ToLowerInvariant();
+            if (command == "create.chat")
             {
-                var constraints = _constraints.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var message = await _draft(target, _constraints.Trim(), token);
+                if (Current()) _status = message;
+                return;
+            }
+            if (command == "create.history")
+            {
+                var items = await _service.ListBriefsAsync(app, target.TargetId, target.Prefix, token);
+                if (!Current()) return;
+                _history = items;
+                _status = items.Count == 0 ? "No saved briefs for this project." :
+                    "Open a saved brief or reuse instructions from an earlier revision.";
+                return;
+            }
+
+            CreateWorkspaceView view;
+            if (command == "create.open")
+            {
+                if (parameter is not string id || !_history.Any(item => item.WorkspaceId == id) ||
+                    !id.StartsWith(target.Prefix, StringComparison.Ordinal)) return;
+                if (!string.IsNullOrWhiteSpace(_constraints) && _constraints.Trim() != _savedText)
+                {
+                    _status = "Save or clear your current instructions first.";
+                    return;
+                }
+                view = await _service.OpenWorkspaceAsync(id, token);
+                if (!Current()) return;
+                if (view.WorkspaceId != id || view.TargetId != target.TargetId || view.App != app ||
+                    view.OutputType != target.Output) throw new InvalidDataException();
+                if (view.TargetRevision != target.TargetRevision)
+                {
+                    _workspaceId = null;
+                    _candidates.Clear();
+                    _comparisonMessage = _savedText = "";
+                    _constraints = string.Join(Environment.NewLine, view.Constraints);
+                    _status = "Instructions copied. Check the current revision before saving a new brief.";
+                    return;
+                }
+            }
+            else if (command == "create.start-brief")
+            {
+                _status = "Saving brief…";
+                Notify();
+                var id = target.Prefix + Guid.NewGuid().ToString("N");
                 view = await _service.StartBriefAsync(new CreateBriefStartRequest(
-                    $"create-{Guid.NewGuid():N}", target.App.ToLowerInvariant(), target.App == "Frame" ? "asset" : "timeline",
-                    target.TargetId, target.TargetRevision, target.Sources!, target.Output, constraints, target.TargetRevision), token);
+                    id, app, target.App == "Frame" ? "asset" : "timeline", target.TargetId, target.TargetRevision,
+                    target.Sources!, target.Output, [_constraints.Trim()], target.TargetRevision), Admit, token);
+                if (view.WorkspaceId != id) throw new InvalidDataException();
             }
             else if (_workspaceId is { } ws)
             {
                 if (command == "create.compare")
                 {
                     var pair = await _service.CompareCandidatesAsync(ws, _candidates[^2].CandidateId, _candidates[^1].CandidateId, token);
-                    if (ReferenceEquals(target, _target))
+                    if (Current())
                         _comparisonMessage = $"{pair.LeftVersionLabel} vs {pair.RightVersionLabel}: {pair.Comparison}";
                     return;
                 }
@@ -197,27 +317,40 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
                     : await _service.OpenWorkspaceAsync(ws, token);
             }
             else return;
-            if (_disposed || !ReferenceEquals(target, _target)) return;
-            if (view.TargetId != target.TargetId || view.TargetRevision != target.TargetRevision ||
-                view.ProjectRevision != target.TargetRevision || view.OutputType != target.Output)
-                throw new InvalidDataException();
+            if (!Current()) return;
+            if (!view.WorkspaceId.StartsWith(target.Prefix, StringComparison.Ordinal) || view.App != app ||
+                view.TargetId != target.TargetId || view.TargetRevision != target.TargetRevision ||
+                view.ProjectRevision != target.TargetRevision || view.OutputType != target.Output ||
+                !view.SourceAssets.SequenceEqual(target.Sources!)) throw new InvalidDataException();
             _workspaceId = view.WorkspaceId;
+            _savedText = string.Join(Environment.NewLine, view.Constraints);
+            if (command is "create.start-brief" or "create.open")
+            {
+                _constraints = _savedText;
+                _drafts.Remove((target.ProfileId, target.TabId, target.TargetId));
+                _history = [];
+            }
             _comparisonMessage = string.Empty;
             _candidates.Clear();
             foreach (var candidate in view.Candidates)
                 _candidates.Add(new(candidate.CandidateId, candidate.VersionLabel,
                     candidate.IsCurrent ? "Current" : candidate.IsInspected ? "Inspecting" : "Candidate",
                     $"{candidate.Format} · {candidate.RenderState}"));
-            _status = HasCandidate ? "Choose a candidate to inspect." : "Brief recorded. No candidates have been added.";
+            _status = command == "create.start-brief" ? "Brief saved for this revision." :
+                HasCandidate ? "Choose a candidate to inspect." : "Brief opened. The project is unchanged.";
         }
         catch (OperationCanceledException) { if (ReferenceEquals(target, _target)) _status = "Request cancelled."; }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             if (ReferenceEquals(target, _target)) _status = "Check the project and try again.";
         }
-        finally { _busy = false; if (!_disposed) Notify(); }
+        finally
+        {
+            _busy = false;
+            if (!_disposed) { Capture(); Notify(); }
+        }
     }
 
     private void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
-    public void Dispose() { if (_disposed) return; _disposed = true; _host.Dispose(); }
+    public void Dispose() { if (_disposed) return; _disposed = true; _drafts.Clear(); _history = []; _host.Dispose(); }
 }

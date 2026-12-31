@@ -28,6 +28,22 @@ public sealed class CreateCandidateService : ICreateCandidateService
         _audit = audit;
     }
 
+    public async Task<IReadOnlyList<CreateBriefSummary>> ListBriefsAsync(string app, string targetId,
+        string workspacePrefix, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(targetId, nameof(targetId));
+        V10Guard.Required(workspacePrefix, nameof(workspacePrefix));
+        var owner = ctx.Principal.PrincipalId;
+        var application = NormalizeChoice(app, Apps, "create-workspace.app_invalid", "Choose a Create app.");
+        return await _state.ReadAsync(persisted => persisted.Workspaces.Values
+            .Where(item => item.PrincipalId == owner && item.App == application && item.TargetId == targetId &&
+                item.WorkspaceId.StartsWith(workspacePrefix, StringComparison.Ordinal))
+            .OrderByDescending(item => item.UpdatedAt).ThenBy(item => item.WorkspaceId, StringComparer.Ordinal)
+            .Take(50).Select(item => new CreateBriefSummary(item.WorkspaceId, item.TargetRevision,
+                item.Constraints.ToArray(), item.UpdatedAt)).ToArray(), ct).ConfigureAwait(false);
+    }
+
     public async Task<CreateWorkspaceView> StartBriefAsync(CreateBriefStartRequest request,
         RequestContext ctx, CancellationToken ct = default)
     {
@@ -95,7 +111,7 @@ public sealed class CreateCandidateService : ICreateCandidateService
                     OutputType = request.OutputType.Trim(),
                     Constraints = constraints.ToList(),
                     ProjectRevision = request.ProjectRevision.Trim(),
-                    Message = $"{label} opened the agent conversation beside the selected {targetKind} {request.TargetId.Trim()}@{request.TargetRevision.Trim()}; brief retains source assets, output type and constraints.",
+                    Message = $"{label} saved the brief with its source assets, output type and constraints.",
                     UpdatedAt = DateTimeOffset.UtcNow
                 };
                 persisted.Workspaces[workspaceId] = workspace;

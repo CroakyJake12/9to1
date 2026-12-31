@@ -1,6 +1,9 @@
 <Cui id="create.candidates" version="1">
   <Actions>
     <Action name="create.close" command="create.close" />
+    <Action name="create.history" command="create.history" />
+    <Action name="create.open" command="create.open" parameter="{Binding saved.Id}" />
+    <Action name="create.chat" command="create.chat" />
     <Action name="create.start-brief" command="create.start-brief" />
     <Action name="create.select" command="create.select" parameter="{Binding cand.CandidateId}" />
     <Action name="create.compare" command="create.compare" />
@@ -10,14 +13,14 @@
     <Page id="create-workspace-page" OwnsBackdrop="False">
       <Container id="create-panel" Type="Grid" RowSizes="Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
                  Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
-                 AccessibleName="Creative candidates">
+                 AccessibleName="Creative brief and candidates">
         <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 12 12 10"
                    BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
           <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-            <Text Text="Creative candidates" FontSize="15" FontWeight="750" />
-            <Text Text="{Binding Create.Target}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Creative brief" FontSize="17" FontWeight="750" />
+            <Text Text="{Binding Create.Target}" TextWrapping="Wrap" MaxLines="3" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Button Column="1" Action="create.close" AccessibleName="Close creative candidates" Tooltip="Close"
+          <Button Column="1" Action="create.close" AccessibleName="Close creative brief" Tooltip="Close"
                   Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
                   Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
         </Container>
@@ -25,14 +28,33 @@
         <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
                      BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Create.Connected}" IsEnabled="{Binding Create.Idle}">
-            <Text Text="CREATIVE BRIEF" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Input Type="Text" Value="{Binding Create.Constraints, mode=TwoWay}" PlaceholderText="Describe the style, mood or constraints…" AccessibleName="Brief constraints" MinHeight="36" CornerRadius="12" />
-            <Button Action="create.start-brief" Content="Start brief" AccentRole="Primary" Interactive="{Binding Create.CanStartBrief}"
-                    HorizontalAlignment="Left" MinHeight="32" Padding="14 5" CornerRadius="12" FontSize="12" />
+            <Text Text="{Binding Create.Sources}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Instructions" FontWeight="650" />
+            <Input Type="Text" Value="{Binding Create.Constraints, mode=TwoWay}" PlaceholderText="Describe the result you want…"
+                   AccessibleName="Brief instructions" MinHeight="116" MaxHeight="230" Padding="12 10" CornerRadius="12"
+                   AcceptsReturn="True" TextWrapping="Wrap"/>
+            <Container Type="Wrap" CellGap="8">
+              <Button Action="create.start-brief" Content="Save brief" AccentRole="Primary" Interactive="{Binding Create.CanStartBrief}"
+                      MinHeight="36" Padding="14 7" CornerRadius="16"/>
+              <Button Action="create.history" Content="Saved briefs" MinHeight="36" Padding="14 7" CornerRadius="16"/>
+            </Container>
+            <Text Text="Draft in Chat copies only these instructions. Review the message before sending." FontSize="13"
+                  Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Margin="0 6 0 0"/>
+            <Button Action="create.chat" Content="Draft in Chat" HorizontalAlignment="Left" Interactive="{Binding Create.CanDraft}"
+                    MinHeight="36" Padding="14 7" CornerRadius="16"/>
           </Container>
-
+          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Create.HasHistory}" IsEnabled="{Binding Create.Idle}">
+            <Text Text="Recent briefs for this project" FontSize="14" FontWeight="650" />
+            <Repeat Source="{Binding Create.History}" As="saved" Key="{Binding saved.Id}" Panel="Vertical Stack">
+              <Container Type="Vertical Stack" CellGap="8" Padding="12" Margin="0 0 0 8" CornerRadius="12" Background="{Resource CuiPanel2Brush}">
+                <Text Text="{Binding saved.Label}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap"/>
+                <Text Text="{Binding saved.Text}" TextWrapping="Wrap" FontSize="14"/>
+                <Button Action="create.open" Content="{Binding saved.Action}" HorizontalAlignment="Left" MinHeight="34" Padding="12 6" CornerRadius="15"/>
+              </Container>
+            </Repeat>
+          </Container>
           <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
-                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Create.HasBrief}" IsEnabled="{Binding Create.Idle}">
+                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding Create.HasCandidate}" IsEnabled="{Binding Create.Idle}">
             <Text Text="{Binding Create.CandidatesHeading}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Wrap" CellGap="6">
               <Button Action="create.refresh" Content="Refresh" MinHeight="30" Padding="11 4" CornerRadius="12"/>
@@ -54,7 +76,7 @@
         </Container>
 
         <Container Row="2" Type="Vertical Stack" Padding="12 10" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text Text="{Binding Create.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="{Binding Create.Status}" Role="status" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
         </Container>
       </Container>
     </Page>

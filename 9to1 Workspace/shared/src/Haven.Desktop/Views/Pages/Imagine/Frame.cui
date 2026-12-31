@@ -1,5 +1,6 @@
 <Cui id="frame.workspace" version="1">
   <Actions>
+    <Action name="Brief" command="frame.brief"/>
     <Action name="Install" command="frame.install"/>
     <Action name="Cancel" command="frame.cancel"/>
     <Action name="Generate" command="frame.generate"/>
@@ -43,6 +44,8 @@
           </Container>
           <Container Column="1" Type="Horizontal Stack" CellGap="7" VerticalAlignment="Center" IsEnabled="{Binding notPreviewing}">
             <Button Action="Gallery" Content="Recent" Selected="{Binding gallery}" Padding="15 8" CornerRadius="18" MinHeight="36"/>
+            <Button Action="Brief" Content="Brief" AccessibleName="Creative brief" Tooltip="Creative brief"
+                    IsVisible="{Binding hasImage}" MinHeight="36" CornerRadius="18" Padding="14 8"/>
             <Button Action="New" Content="+ New" Padding="15 8" CornerRadius="18" MinHeight="36"/>
             <Button Action="Export" Content="Export PNG" IsVisible="{Binding hasImage}" AccentRole="Primary" Padding="16 8" CornerRadius="18" MinHeight="36"/>
           </Container>

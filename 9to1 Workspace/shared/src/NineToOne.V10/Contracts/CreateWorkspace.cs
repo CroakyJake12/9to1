@@ -163,8 +163,15 @@ public sealed record CreateWorkspaceView(
     string Message,
     DateTimeOffset UpdatedAt);
 
+/// <summary>Saved constraints for one source revision. Opening the full
+/// workspace still requires a fresh ownership and project check.</summary>
+public sealed record CreateBriefSummary(string WorkspaceId, string TargetRevision,
+    IReadOnlyList<string> Constraints, DateTimeOffset UpdatedAt);
+
 public interface ICreateCandidateService
 {
+    Task<IReadOnlyList<CreateBriefSummary>> ListBriefsAsync(string app, string targetId,
+        string workspacePrefix, RequestContext ctx, CancellationToken ct = default);
     Task<CreateWorkspaceView> StartBriefAsync(CreateBriefStartRequest request, RequestContext ctx,
         CancellationToken ct = default);
     Task<CreateWorkspaceView> OpenWorkspaceAsync(string workspaceId, RequestContext ctx,

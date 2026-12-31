@@ -605,13 +605,13 @@ public sealed partial class App
                                 _services.GetRequiredService<PlannerCalendarConnections>(), actualTheme.Context, taskId)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "imagine", "Frame", HavenAppRouteKind.Imagine, (actor, run) =>
-                            new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run, actualTheme.Context)))
+                            new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run, actualTheme.Context, ToggleCreativeBriefAsync)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "wave", "Wave", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
-                            new Views.Pages.Wave.WaveGenerator(_services, _home, actor, run, actualTheme.Context)))
+                            new Views.Pages.Wave.WaveGenerator(_services, _home, actor, run, actualTheme.Context, ToggleCreativeBriefAsync)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "motion", "Motion", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
-                            new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run, actualTheme.Context)))
+                            new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run, actualTheme.Context, ToggleCreativeBriefAsync)))
                     .Concat(TerminalRegistration(actualTheme.Context))
                     .Concat(ExperimentRegistrations(actualTheme.Context))
                     .Append(ModelWorkspaceAppContentFactory.Native(_services, _home, _appLifetime, _windowLifetime,
@@ -907,7 +907,7 @@ public sealed partial class App
                     liveBlitz, blitzPreferences),
                 createView: new Haven.Desktop.Views.Pages.Create.CreateWorkspaceCuiView(
                     _services.GetService<V10CreateCandidateService>(),
-                    CaptureActiveCreateTarget, actualTheme.Context),
+                    CaptureActiveCreateTarget, actualTheme.Context, AdmitCreativeBriefAsync, DraftCreativeBriefAsync),
                 workView: new Haven.Desktop.Views.Pages.Work.WorkDocumentContextCuiView(
                     _services.GetService<V10WorkDocumentContextService>(),
                     CaptureActiveWorkDocument, CreateChartReferences(), task => Track(task)),
@@ -966,9 +966,10 @@ public sealed partial class App
             BindDocumentInspector();
         }
 
-        private Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget? CaptureActiveCreateTarget()
+        private Views.Pages.Create.ICreateBriefSource? ActiveCreateEditor()
         {
-            if (!IsCurrent || _chrome is null || _workspace is null || _actor is null) return null;
+            if (!IsCurrent || OriginalClose is not null || _chrome is null || _workspace is not { IsReady: true } ||
+                _actor is null) return null;
             var tab = _chrome.State.SelectedTab;
             if (tab.Privacy != BrowserTabPrivacy.Standard || tab.ProfileId != _actor.ProfileId) return null;
             return _chrome.ObserveOriginalAppContent(tab.Id) is IBrowseNativeAppContentSession
@@ -979,7 +980,47 @@ public sealed partial class App
                     IsEnabled: true,
                     Content: Views.Pages.Create.ICreateBriefSource source
                 }
-            } ? source.CaptureBriefTarget() : null;
+            } ? source : null;
+        }
+
+        private Views.Pages.Create.CreateWorkspaceTarget? CaptureActiveCreateTarget()
+        {
+            var selected = ActiveCreateEditor()?.CaptureBriefTarget();
+            if (selected is null || _chrome is null || !Guid.TryParse(_actor?.ProfileId, out var profile) ||
+                profile == Guid.Empty) return null;
+            return selected with { TabId = _chrome.State.SelectedTabId, ProfileId = profile };
+        }
+
+        private async Task<bool> ToggleCreativeBriefAsync(Views.Pages.Create.ICreateBriefSource editor,
+            CancellationToken token)
+        {
+            const string action = "9to1.Browse.ToggleCreate";
+            if (!ReferenceEquals(editor, ActiveCreateEditor()) || CaptureActiveCreateTarget() is null ||
+                _workspace is not { } workspace || workspace.IsActionAvailable(action) != true) return false;
+            await workspace.DispatchAsync(action, null, token);
+            return true;
+        }
+
+        private async Task AdmitCreativeBriefAsync(Views.Pages.Create.CreateWorkspaceTarget target, CancellationToken token)
+        {
+            if (_actor is not { } actor || await _home.Profiles.GetCurrentAsync(token) != actor ||
+                !target.Matches(CaptureActiveCreateTarget()))
+                throw new UnauthorizedAccessException("The active project changed.");
+        }
+
+        private async Task<string> DraftCreativeBriefAsync(Views.Pages.Create.CreateWorkspaceTarget target, string text,
+            CancellationToken token)
+        {
+            await AdmitCreativeBriefAsync(target, token);
+            var tab = _chrome!.State.SelectedTab;
+            var origin = new BrowseAppContentRequest(tab.Id, tab.Address, tab.ProfileId, tab.Privacy);
+            bool Current() => target.Matches(CaptureActiveCreateTarget());
+            var address = await CreateChatDraftAsync(origin, text, Current, token);
+            if (Current() && _workspace is { } workspace &&
+                workspace.TryQueueNavigationOriginal(new(tab.Id, address, OpenInNewTab: true), Task.CompletedTask,
+                    out var movement) && movement is not null)
+                await movement;
+            return "Draft saved in Spaces. Review it there before sending.";
         }
 
         private WorkChartReferences CreateChartReferences()

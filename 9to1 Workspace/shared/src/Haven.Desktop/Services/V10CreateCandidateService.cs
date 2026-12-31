@@ -16,10 +16,21 @@ internal sealed class V10CreateCandidateService
         _foundation = foundation ?? throw new ArgumentNullException(nameof(foundation));
     }
 
-    public async Task<CreateWorkspaceView> StartBriefAsync(CreateBriefStartRequest request,
-        CancellationToken token = default)
+    public async Task<IReadOnlyList<CreateBriefSummary>> ListBriefsAsync(string app, string targetId,
+        string workspacePrefix, CancellationToken token)
     {
         var runtime = await _foundation.GetRuntimeAsync(token).ConfigureAwait(false);
+        return await runtime.CreateWorkspace.ListBriefsAsync(app, targetId, workspacePrefix,
+            runtime.OwnerContext, token).ConfigureAwait(false);
+    }
+
+    public async Task<CreateWorkspaceView> StartBriefAsync(CreateBriefStartRequest request,
+        Func<CancellationToken, Task> admit, CancellationToken token)
+    {
+        var runtime = await _foundation.GetRuntimeAsync(token);
+        // Home may have finished initialising after the project or profile changed.
+        await admit(token);
+        token.ThrowIfCancellationRequested();
         return await runtime.CreateWorkspace.StartBriefAsync(request, runtime.OwnerContext, token).ConfigureAwait(false);
     }
 

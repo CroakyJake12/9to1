@@ -1,5 +1,6 @@
 <Cui id="wave.generator" version="1">
   <Actions>
+    <Action name="Brief" command="wave.Brief"/>
     <Action name="New" command="wave.New"/>
     <Action name="Recent" command="wave.Recent"/>
     <Action name="Speech" command="wave.Speech"/>
@@ -40,6 +41,8 @@
           </Container>
           <Container Column="1" Type="Horizontal Stack" CellGap="8" IsEnabled="{Binding idle}">
             <Button Action="Recent" Content="Recent" Selected="{Binding recent}" MinHeight="36" CornerRadius="18" Padding="15 8"/>
+            <Button Action="Brief" Content="Brief" AccessibleName="Creative brief" Tooltip="Creative brief"
+                    IsVisible="{Binding hasProject}" MinHeight="36" CornerRadius="18" Padding="14 8"/>
             <Button Action="New" Content="+ New" MinHeight="36" CornerRadius="18" Padding="15 8"/>
             <Button Action="Deliver" Content="Export…" IsVisible="{Binding hasProject}" MinHeight="36" CornerRadius="18" Padding="16 8" AccentRole="Primary"/>
           </Container>

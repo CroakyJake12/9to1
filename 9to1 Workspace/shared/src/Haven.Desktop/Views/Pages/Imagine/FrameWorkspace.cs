@@ -27,6 +27,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
     private readonly HomeNativeWindowsComposition _home;
     private readonly AuthenticatedResourceActor _actor;
     private readonly WorkspaceAction _run;
+    private readonly OpenCreativeBrief _openBrief;
     private readonly IImagineProjectRepository _projects;
     private readonly IAppPaths _paths;
     private readonly HomeNativeApprovalWindowOwner _approvals;
@@ -54,9 +55,11 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
     }
 
     internal FrameWorkspace(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor,
-        WorkspaceAction run, CuiThemePreferenceContext theme)
+        WorkspaceAction run, CuiThemePreferenceContext theme,
+        OpenCreativeBrief openBrief)
     {
         _home = home; _actor = actor; _run = run;
+        _openBrief = openBrief;
         _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
         _projects = services.GetRequiredService<IImagineProjectRepository>();
         _paths = services.GetRequiredService<IAppPaths>();
@@ -201,6 +204,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             return ValueTask.CompletedTask;
         }
         if (_busy) return ValueTask.CompletedTask;
+        if (command == "frame.brief") return CreativeBrief.Open(this, _run, _openBrief, Status, token);
         return new(_run(() => ObserveAsync(async () =>
         {
             await DemandAsync(token);

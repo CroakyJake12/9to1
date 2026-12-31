@@ -32,6 +32,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
     private static readonly int[] FrameCounts = [12, 20, 32];
     private static readonly int[] TitleLengths = [2, 3, 4, 6];
     private readonly WorkspaceAction _run;
+    private readonly OpenCreativeBrief _openBrief;
     private readonly HomeNativeWindowsComposition _home;
     private readonly AuthenticatedResourceActor _actor;
     private readonly HomeNativeApprovalWindowOwner _approvals;
@@ -91,9 +92,11 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
         Set("hasStatus", message.Length > 0);
     }
 
-    internal MotionGenerator(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor, WorkspaceAction run, CuiThemePreferenceContext theme)
+    internal MotionGenerator(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor, WorkspaceAction run, CuiThemePreferenceContext theme,
+        OpenCreativeBrief openBrief)
     {
         _home = home; _actor = actor; _run = run;
+        _openBrief = openBrief;
         _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
         _packages = services.GetRequiredService<DulcheMediaPackages>();
         _model = services.GetRequiredService<DulcheSdxs>();
@@ -324,6 +327,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
             return ValueTask.CompletedTask;
         }
         if (_busy) return ValueTask.CompletedTask;
+        if (command == "motion.Brief") return CreativeBrief.Open(this, _run, _openBrief, Status, cancellationToken);
         return new(_run(() => ObserveAsync(async () =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
