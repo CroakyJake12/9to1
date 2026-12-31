@@ -34,6 +34,13 @@ public sealed class FormsPage : CuiContainerControl
     }
 
     public FormsCuiWorkspace Workspace { get; }
+    internal bool CanLeave => Workspace.CanLeave && _builderLoader.WhenActionsIdleAsync().IsCompleted;
+    internal void EndSession()
+    {
+        if (!_lifetime.IsCancellationRequested) _lifetime.Cancel();
+        _session.Dispose();
+    }
+    internal Task FinishAsync() => _builderLoader.WhenActionsIdleAsync();
 
     private Task ShowPreviewAsync(FormNativePreview preview, CancellationToken token) =>
         ShowAsync(preview.CreateDocument(), preview.Register, preview, preview, null, token);
@@ -62,14 +69,17 @@ public sealed class FormsPage : CuiContainerControl
         navigation.SetThemePreferenceContext(_theme);
         if (navigation.LoadMarkup("""<Cui><Button Content="Back to builder" /></Cui>""").Root is not Button back)
             throw new InvalidDataException("The builder cannot be displayed.");
-        if (response?.ReturnToAttempts == true) back.Content = "Back to responses";
+        var backLabel = response?.ReturnToAttempts == true ? "Back to responses" : "Back to builder";
+        void BackLabel(string label) =>
+            CuiPropertyPresentation.Set(back, "Content", label, CuiPropertyLevel.Overlay, "Forms navigation");
+        BackLabel(backLabel);
         var close = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         back.Click += (_, _) =>
         {
             if (response is { IsBusy: true }) return;
             if (response is { UnsavedAnswerCount: > 0 })
             {
-                back.Content = "Save or reload answers before going back";
+                BackLabel("Save or reload your answers, then return");
                 return;
             }
             close.TrySetResult();
@@ -81,6 +91,7 @@ public sealed class FormsPage : CuiContainerControl
         try
         {
             await close.Task.WaitAsync(lifetime.Token);
+            await loader.WhenActionsIdleAsync();
             await _session.RequireCurrentAsync(lifetime.Token);
         }
         finally
@@ -97,8 +108,7 @@ public sealed class FormsPage : CuiContainerControl
     {
         if (_disposed) return;
         _disposed = true;
-        _lifetime.Cancel();
-        _session.Dispose();
+        EndSession();
         _builderLoader.Dispose();
         _lifetime.Dispose();
         base.Dispose();

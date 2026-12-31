@@ -79,6 +79,7 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
     }
     public event PropertyChangedEventHandler? PropertyChanged;
     public Guid? FormID => _opened?.FormID;
+    public bool CanLeave => !_busy && !HasDirtyInspector;
     private FormPage? Page => _project?.Pages.SingleOrDefault(page => page.PageID == _pageID);
     private (FormPage Page, int Index)? FieldPosition
     {
