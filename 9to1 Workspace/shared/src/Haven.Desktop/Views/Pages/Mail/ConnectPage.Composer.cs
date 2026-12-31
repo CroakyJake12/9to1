@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
+using MailLimits = HavenOS.Mail.MailAttachmentLimits;
 using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Mail;
@@ -186,33 +187,63 @@ public sealed partial class ConnectPage
         foreach (var file in files)
         {
             if (!_mail.CanPublishCompose(generation) || !Editing) return;
+            if (!MailLimits.IsFileName(file.Name))
+            {
+                _notice = "Choose a file with a valid name.";
+                return;
+            }
+            var remaining = MailLimits.TotalBytes - _mail.ComposeAttachments.Sum(item => item.Content.LongLength);
+            if (remaining <= 0) { _notice = MailLimits.LimitMessage; return; }
             _notice = $"Preparing {file.Name}…";
             Publish();
             try
             {
                 await using var stream = await file.OpenReadAsync();
                 using var memory = new MemoryStream();
-                await stream.CopyToAsync(memory, token);
+                var buffer = new byte[64 * 1024];
+                int count;
+                while ((count = await stream.ReadAsync(buffer, token)) != 0)
+                {
+                    if (memory.Length + count > remaining) { _notice = MailLimits.LimitMessage; return; }
+                    memory.Write(buffer, 0, count);
+                }
+                token.ThrowIfCancellationRequested();
                 if (!_mail.CanPublishCompose(generation) || !Editing) return;
                 if (memory.Length == 0) { _notice = $"{file.Name} is empty. It was not attached."; return; }
                 _mail.AddComposeAttachment(file.Name, MimeKit.MimeTypes.GetMimeType(file.Name), memory.ToArray());
                 _notice = "";
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception) { _notice = $"Could not attach {file.Name}. Check the file and try again."; return; }
         }
     }
 
     private async Task DownloadAsync(MailAttachmentDescriptor attachment, CancellationToken token)
     {
+        var account = _mail.SelectedAccount;
+        var message = _mail.SelectedMessage;
+        bool Current() => !_disposed && account is not null && message is not null &&
+            ReferenceEquals(account, _mail.SelectedAccount) && ReferenceEquals(message, _mail.SelectedMessage) &&
+            message.Attachments.Any(item => ReferenceEquals(item, attachment));
+        if (!Current()) return;
+        if (attachment.Size > MailLimits.TotalBytes) { _notice = "Choose an attachment up to 32 MiB."; return; }
         var storage = Avalonia.Controls.TopLevel.GetTopLevel(View)?.StorageProvider;
         if (storage?.CanSave != true) { _notice = "File saving is unavailable."; return; }
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save mail attachment", SuggestedFileName = Path.GetFileName(attachment.FileName.Replace('\\', '/')),
+            Title = "Save mail attachment", SuggestedFileName = MailLimits.IsFileName(attachment.FileName)
+                ? attachment.FileName : "attachment",
             ShowOverwritePrompt = true
         });
-        if (file is null) return;
+        if (file is null || !Current()) return;
         var bytes = await _mail.DownloadAttachmentAsync(attachment, token);
+        if (!Current()) return;
+        if (bytes.LongLength > MailLimits.TotalBytes || attachment.Size > 0 && bytes.LongLength != attachment.Size)
+        {
+            _notice = "The attachment size could not be verified. The file was not saved.";
+            return;
+        }
+        token.ThrowIfCancellationRequested();
         await using (var stream = await file.OpenWriteAsync())
         {
             stream.SetLength(0);

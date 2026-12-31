@@ -132,12 +132,11 @@ public sealed class MailKitImapSmtpProvider : IMailProviderAdapter
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             { throw new MailProviderException(MailErrorCode.AttachmentUnavailable, "The original attachment cannot be read. Keep the draft and select an available authorized attachment.", false, ex); }
-            if (content.AttachmentId != attachmentId || string.IsNullOrWhiteSpace(content.FileName) ||
-                content.FileName.Length > 255 || content.FileName.IndexOfAny(['/', '\\']) >= 0 || content.FileName.Any(char.IsControl))
+            if (content.AttachmentId != attachmentId || !MailAttachmentLimits.IsFileName(content.FileName))
                 throw new MailProviderException(MailErrorCode.AttachmentUnavailable, "The original attachment is unavailable.", false);
             totalAttachmentBytes = checked(totalAttachmentBytes + content.Bytes.Length);
-            if (totalAttachmentBytes > 32L * 1024 * 1024)
-                throw new MailProviderException(MailErrorCode.AttachmentUnavailable, "Attachments exceed the 32 MiB submission limit.", false);
+            if (totalAttachmentBytes > MailAttachmentLimits.TotalBytes)
+                throw new MailProviderException(MailErrorCode.AttachmentUnavailable, MailAttachmentLimits.LimitMessage, false);
             ContentType type;
             try { type = ContentType.Parse(content.MimeType); }
             catch (FormatException ex) { throw new MailProviderException(MailErrorCode.AttachmentUnavailable, "The attachment content type is invalid.", false, ex); }

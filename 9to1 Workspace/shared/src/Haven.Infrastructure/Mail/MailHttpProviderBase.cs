@@ -40,8 +40,14 @@ public abstract class MailHttpProviderBase(
         try
         {
             using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) ThrowProviderError(response.StatusCode);
+            // Bound chunked and declared lengths alike, allowing for a base64
+            // attachment, envelope and message metadata. Never read an error body.
+            const long maximumResponse = 2 * HavenOS.Mail.MailAttachmentLimits.TotalBytes;
+            if (response.Content.Headers.ContentLength > maximumResponse)
+                throw new MailProviderException(MailFailureKind.ProviderError, "This mail response is too large to open.");
+            await response.Content.LoadIntoBufferAsync(maximumResponse, cancellationToken).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) ThrowProviderError(response.StatusCode, body);
             return JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
         }
         catch (MailProviderException)
@@ -75,9 +81,8 @@ public abstract class MailHttpProviderBase(
         _ => new(false, "The mail provider could not complete this operation.", MailFailureKind.ProviderError)
     };
 
-    private static void ThrowProviderError(HttpStatusCode statusCode, string body)
+    private static void ThrowProviderError(HttpStatusCode statusCode)
     {
-        _ = body; // Never expose provider response bodies: they can contain request/auth context.
         if (statusCode is HttpStatusCode.Unauthorized)
             throw new MailProviderException(MailFailureKind.ReconnectRequired, "The mail session has expired. Reconnect the account in Settings.");
         if (statusCode is HttpStatusCode.Forbidden)
