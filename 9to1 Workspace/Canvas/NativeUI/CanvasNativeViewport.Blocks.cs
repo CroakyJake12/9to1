@@ -241,7 +241,11 @@ public partial class CanvasNativeViewport
             void Bind(TextBox field, int row, int column)
             {
                 fields[(row, column)] = field;
-                if (printing is not null) return;
+                if (printing is not null)
+                {
+                    CuiControlTemplates.PrepareDocumentText(field);
+                    return;
+                }
                 var target = new BlockFocus(item.ObjectId, row, column);
                 field.ClearSelectionOnLostFocus = false;
                 field.IsInactiveSelectionHighlightEnabled = false;

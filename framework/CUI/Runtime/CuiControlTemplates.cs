@@ -411,6 +411,33 @@ public static class CuiControlTemplates
         return track;
     }
 
+    /// <summary>Prepare a detached document input for printing. Keep the shaped
+    /// glyphs, paper, border and padding without a window-dependent scroll host,
+    /// selection, composing text, placeholder, caret or validation UI.</summary>
+    public static void PrepareDocumentText(TextBox input)
+    {
+        if (TopLevel.GetTopLevel(input) is not null || input.PasswordChar != default)
+            throw new InvalidOperationException("Only detached document fields can be printed.");
+        CuiPropertyPresentation.Set(input, "Template", DocumentTextTemplate, CuiPropertyLevel.Instance, "Document rendering");
+    }
+
+    private static readonly IControlTemplate DocumentTextTemplate =
+        new FuncControlTemplate<TextBox>((owner, scope) =>
+        {
+            if (owner.PasswordChar != default) throw new InvalidOperationException("Cannot print a protected field.");
+            var text = Name(new CuiFormattedTextPresenter
+            {
+                Text = owner.Text, Presentation = CuiFormattedTextInput.GetPresentation(owner),
+                TextAlignment = owner.TextAlignment, TextWrapping = owner.TextWrapping,
+                FontFamily = owner.FontFamily, FontSize = owner.FontSize, FontWeight = owner.FontWeight,
+                FontStyle = owner.FontStyle, Foreground = owner.Foreground, LineHeight = owner.LineHeight,
+                FlowDirection = owner.FlowDirection, ShowSelectionHighlight = false,
+                VerticalAlignment = owner.IsSet(TextBox.VerticalContentAlignmentProperty)
+                    ? owner.VerticalContentAlignment : VerticalAlignment.Top
+            }, "PART_TextPresenter", scope);
+            return Frame(owner, new Grid { ClipToBounds = true, Margin = owner.Padding, Children = { text } });
+        });
+
     private static Control TextInput(TextBox owner, INameScope scope)
     {
         if(owner.ContextMenu is null)
