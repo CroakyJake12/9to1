@@ -3,12 +3,15 @@ using System.Text;
 using System.Text.Json;
 using Haven.Application;
 using Haven.Core;
+using HavenOS.Mail.Services;
+using MimeKit;
 
 namespace Haven.Infrastructure;
 
 public sealed class GoogleMailProvider(
     IHttpClientFactory httpClientFactory,
-    IConnectedAccountAccessTokenProvider tokenProvider)
+    IConnectedAccountAccessTokenProvider tokenProvider,
+    IPlannerRepository? planner = null)
     : MailHttpProviderBase(httpClientFactory, tokenProvider), IMailProvider
 {
     private static readonly Uri BaseUri = new("https://gmail.googleapis.com/gmail/v1/users/me/");
@@ -77,7 +80,11 @@ public sealed class GoogleMailProvider(
     {
         var uri = Query(new Uri(BaseUri, $"messages/{Uri.EscapeDataString(messageId)}"), [new("format", "full")]);
         using var document = await SendJsonAsync(accountId, HttpMethod.Get, uri, null, cancellationToken).ConfigureAwait(false);
-        var root = document.RootElement;
+        return ReadMessage(document.RootElement);
+    }
+
+    private static MailMessage ReadMessage(JsonElement root)
+    {
         var payload = root.GetProperty("payload");
         var headers = ReadHeaders(payload);
         var parts = new GmailBodyParts();
@@ -103,8 +110,11 @@ public sealed class GoogleMailProvider(
         var result = new List<MailMessage>();
         foreach (var item in messages.EnumerateArray())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var id = Text(item, "id");
-            if (!string.IsNullOrWhiteSpace(id)) result.Add(await GetMessageAsync(accountId, id, cancellationToken).ConfigureAwait(false));
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            result.Add(item.TryGetProperty("payload", out _) ? ReadMessage(item)
+                : await GetMessageAsync(accountId, id, cancellationToken).ConfigureAwait(false));
         }
         return result.OrderBy(message => message.ReceivedAt).ToArray();
     }
@@ -243,48 +253,78 @@ public sealed class GoogleMailProvider(
         string? replyMessageId = null;
         if (draft.ResponseKind is MailResponseKind.Reply or MailResponseKind.ReplyAll && !string.IsNullOrWhiteSpace(draft.SourceMessageId))
             replyMessageId = (await GetMessageAsync(draft.AccountId, draft.SourceMessageId, cancellationToken).ConfigureAwait(false)).InternetMessageId;
-        return EncodeBase64Url(BuildMime(draft, replyMessageId));
-    }
-
-    private static byte[] BuildMime(MailDraft draft, string? inReplyTo)
-    {
-        var builder = new StringBuilder();
-        if (draft.To.Count > 0) builder.Append("To: " + string.Join(", ", draft.To.Select(FormatAddress)) + "\r\n");
-        if (draft.Cc.Count > 0) builder.Append("Cc: " + string.Join(", ", draft.Cc.Select(FormatAddress)) + "\r\n");
-        if (draft.Bcc.Count > 0) builder.Append("Bcc: " + string.Join(", ", draft.Bcc.Select(FormatAddress)) + "\r\n");
-        builder.Append("Subject: " + EncodeHeader(draft.Subject) + "\r\n");
-        builder.Append("MIME-Version: 1.0\r\n");
-        if (!string.IsNullOrWhiteSpace(inReplyTo))
+        string from;
+        if (planner is not null)
         {
-            builder.Append("In-Reply-To: " + inReplyTo + "\r\n");
-            builder.Append("References: " + inReplyTo + "\r\n");
+            var account = (await planner.GetCalendarAccountsAsync(cancellationToken).ConfigureAwait(false))
+                .FirstOrDefault(item => item.Id == draft.AccountId && item.Provider == Kind
+                    && item.Status is not (CalendarSyncStatus.NotConfigured or CalendarSyncStatus.Disconnected));
+            from = account?.AccountIdentifier ?? string.Empty;
+        }
+        else
+        {
+            using var profile = await SendJsonAsync(draft.AccountId, HttpMethod.Get,
+                new Uri(BaseUri, "profile"), null, cancellationToken).ConfigureAwait(false);
+            from = Text(profile.RootElement, "emailAddress");
+        }
+        if (!from.Contains('@') || !MailboxAddress.TryParse(HeaderValue(from), out var sender))
+            throw new MailProviderException(MailFailureKind.NotConnected, "Check the sending account.");
+        using var message = new MimeMessage();
+        message.From.Add(sender);
+        AddAddresses(message.To, draft.To);
+        AddAddresses(message.Cc, draft.Cc);
+        AddAddresses(message.Bcc, draft.Bcc);
+        message.Subject = HeaderValue(draft.Subject);
+        if (!string.IsNullOrWhiteSpace(replyMessageId))
+        {
+            var parent = HeaderValue(replyMessageId).Trim().Trim('<', '>');
+            message.InReplyTo = parent;
+            message.References.Add(parent);
         }
 
-        if (draft.Attachments.Count == 0)
+        var body = new BodyBuilder();
+        if (draft.IsHtml)
         {
-            builder.Append($"Content-Type: {(draft.IsHtml ? "text/html" : "text/plain")}; charset=utf-8\r\n");
-            builder.Append("Content-Transfer-Encoding: base64\r\n\r\n");
-            builder.Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(draft.Body)));
-            return Encoding.UTF8.GetBytes(builder.ToString());
+            body.HtmlBody = draft.Body;
+            body.TextBody = new MailHtmlSanitizer().ToPlainText(draft.Body);
         }
-
-        var boundary = "haven_" + Guid.NewGuid().ToString("N");
-        builder.Append($"Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n");
-        builder.Append($"--{boundary}\r\nContent-Type: {(draft.IsHtml ? "text/html" : "text/plain")}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
-        builder.Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(draft.Body)) + "\r\n");
+        else body.TextBody = draft.Body;
         foreach (var attachment in draft.Attachments)
         {
-            var name = attachment.FileName.Replace("\"", string.Empty, StringComparison.Ordinal);
-            builder.Append($"--{boundary}\r\nContent-Type: {attachment.ContentType}; name=\"{name}\"\r\nContent-Disposition: attachment; filename=\"{name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n");
-            builder.Append(Convert.ToBase64String(attachment.Content, Base64FormattingOptions.InsertLineBreaks) + "\r\n");
+            cancellationToken.ThrowIfCancellationRequested();
+            var type = ContentType.TryParse(attachment.ContentType, out var parsed)
+                ? parsed : new ContentType("application", "octet-stream");
+            body.Attachments.Add(HeaderValue(attachment.FileName), attachment.Content, type);
         }
-        builder.Append($"--{boundary}--\r\n");
-        return Encoding.UTF8.GetBytes(builder.ToString());
+        message.Body = body.ToMessageBody();
+        using var output = new MemoryStream();
+        var options = FormatOptions.Default.Clone();
+        options.NewLineFormat = NewLineFormat.Dos;
+        // Gmail expands envelope recipients from the raw message, including Bcc.
+        options.HiddenHeaders.Remove(HeaderId.Bcc);
+        message.WriteTo(options, output, false, cancellationToken);
+        return EncodeBase64Url(output.ToArray());
     }
+
+    private static void AddAddresses(InternetAddressList target, IReadOnlyList<MailAddress> addresses)
+    {
+        foreach (var address in addresses)
+        {
+            if (!MailboxAddress.TryParse(HeaderValue(address.Address), out var mailbox))
+                throw new MailProviderException(MailFailureKind.InvalidRequest, "Check the recipient address.");
+            if (!string.IsNullOrWhiteSpace(address.DisplayName)) mailbox.Name = HeaderValue(address.DisplayName);
+            target.Add(mailbox);
+        }
+    }
+
+    private static string HeaderValue(string value) =>
+        value.IndexOfAny(['\r', '\n', '\0']) >= 0
+            ? throw new MailProviderException(MailFailureKind.InvalidRequest, "Check the message headers.")
+            : value;
 
     private static MailMessageSummary ToSummary(MailMessage message) => new(
         message.Id, message.ThreadId, message.From, message.To, message.Subject,
-        StripHtml(string.IsNullOrWhiteSpace(message.PlainTextBody) ? message.HtmlBody ?? string.Empty : message.PlainTextBody),
+        Preview(message),
         message.ReceivedAt, message.IsRead, message.IsFlagged, message.IsImportant, message.Attachments.Count > 0, message.Labels);
 
     private static string BuildSearch(MailQuery query)
@@ -317,7 +357,9 @@ public sealed class GoogleMailProvider(
         if (part.TryGetProperty("body", out var body))
         {
             var data = Text(body, "data");
-            if (!string.IsNullOrWhiteSpace(data))
+            if (fileName.Length == 0 && !string.IsNullOrWhiteSpace(data) &&
+                (mime.Equals("text/plain", StringComparison.OrdinalIgnoreCase)
+                    || mime.Equals("text/html", StringComparison.OrdinalIgnoreCase)))
             {
                 var text = Encoding.UTF8.GetString(DecodeBase64Url(data));
                 if (mime.Equals("text/plain", StringComparison.OrdinalIgnoreCase)) result.PlainText += text;
@@ -334,24 +376,20 @@ public sealed class GoogleMailProvider(
     private static MailAddress ParseSingleAddress(string value) => ParseAddresses(value).FirstOrDefault() ?? new MailAddress(string.Empty, value);
     private static IReadOnlyList<MailAddress> ParseAddresses(string value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return [];
-        try
-        {
-            var message = new System.Net.Mail.MailMessage();
-            message.To.Add(value);
-            return message.To.Select(address => new MailAddress(address.DisplayName ?? string.Empty, address.Address)).ToArray();
-        }
-        catch (FormatException)
-        {
-            return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(address => new MailAddress(string.Empty, address)).ToArray();
-        }
+        if (!InternetAddressList.TryParse(value, out var list)) return [];
+        return list.Mailboxes.Select(item => new MailAddress(item.Name ?? string.Empty, item.Address)).ToArray();
     }
 
-    private static string FormatAddress(MailAddress address) => string.IsNullOrWhiteSpace(address.DisplayName) ? address.Address : $"\"{address.DisplayName.Replace("\"", string.Empty, StringComparison.Ordinal)}\" <{address.Address}>";
-    private static string EncodeHeader(string value) => value.All(character => character <= 127) ? value : $"=?UTF-8?B?{Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}?=";
     private static string Header(IReadOnlyDictionary<string, string> headers, string name) => headers.TryGetValue(name, out var value) ? value : string.Empty;
     private static DateTimeOffset ParseDate(string value) => DateTimeOffset.TryParse(value, out var parsed) ? parsed : DateTimeOffset.MinValue;
-    private static string StripHtml(string value) => System.Text.RegularExpressions.Regex.Replace(value, "<[^>]+>", " " ).Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal).Trim();
+    private static string Preview(MailMessage message)
+    {
+        var text = string.IsNullOrWhiteSpace(message.PlainTextBody)
+            ? new MailHtmlSanitizer().ToPlainText(message.HtmlBody) : message.PlainTextBody;
+        var preview = text.ReplaceLineEndings(" ").Trim();
+        if (preview.Length <= 240) return preview;
+        return preview[..(char.IsHighSurrogate(preview[239]) ? 239 : 240)] + "…";
+    }
     private static string Text(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.GetString() ?? value.ToString() : string.Empty;
     private static int? Number(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.TryGetInt32(out var number) ? number : null;
     private static long LongNumber(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : 0;
