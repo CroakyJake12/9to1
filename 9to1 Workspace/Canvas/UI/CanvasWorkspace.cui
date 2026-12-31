@@ -43,7 +43,7 @@
         <Button Action="9to1.Canvas.Artifact.Export" AccessibleName="Rnote (.rnote)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
           <Container Type="Vertical Stack" CellGap="3">
             <Text Text="Rnote (.rnote)" FontWeight="SemiBold" FontSize="14" />
-            <Text Text="Drawing layers and page images for Rnote." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+            <Text Text="Editable ink. Text, shapes and tables become images." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
           </Container>
         </Button>
         <Button Action="9to1.Canvas.Export.Pdf" AccessibleName="PDF" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
@@ -55,7 +55,7 @@
         <Button Action="9to1.Canvas.Export.Svg" AccessibleName="SVG" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
           <Container Type="Vertical Stack" CellGap="3">
             <Text Text="SVG" FontWeight="SemiBold" FontSize="14" />
-            <Text Text="One vector drawing with embedded pictures." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+            <Text Text="Vector ink with text and tables embedded as images." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
           </Container>
         </Button>
         <Button Action="9to1.Canvas.Export.Png" AccessibleName="PNG" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">

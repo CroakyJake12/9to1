@@ -53,7 +53,9 @@ public sealed partial class CanvasNativeCuiSurface
             }
             var target = file.TryGetLocalPath() is { Length: > 0 } path ? WorkExportDestination.Capture(path) : null;
             _bindings?.ShowNotice("Preparing " + label + "…");
-            var bytes = await Task.Run(() => ExportDrawing(document, command.Format, token), token);
+            var layouts = command.Format == CanvasExportFormat.Canvas ? Array.Empty<CanvasNativeViewport.BlockPixels>()
+                : _viewport!.Blocks.CaptureForExport(_blocks);
+            var bytes = await Task.Run(() => ExportDrawing(document, command.Format, layouts, token), token);
             if (!Current() || (await readiness.CheckAsync(token)).State != CakeOS.Cui.Runtime.CuiSceneAvailabilityState.Ready || !Current())
             {
                 if (!_disposed) _bindings?.ShowNotice("The drawing changed. Export again to save the current version.");
@@ -87,7 +89,8 @@ public sealed partial class CanvasNativeCuiSurface
         }
     }
 
-    private static byte[] ExportDrawing(CanvasRnoteDocument document, CanvasExportFormat format, CancellationToken token)
+    private static byte[] ExportDrawing(CanvasRnoteDocument document, CanvasExportFormat format,
+        IReadOnlyList<CanvasNativeViewport.BlockPixels> layouts, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (format == CanvasExportFormat.Canvas)
@@ -98,8 +101,15 @@ public sealed partial class CanvasNativeCuiSurface
             return CanvasArtifactCodec.Serialize(copy);
         }
         var native = document.ExportRnote();
-        if (format == CanvasExportFormat.Rnote) return native;
+        if (format == CanvasExportFormat.Rnote && layouts.Count == 0) return native;
         using var drawing = RnoteCanvasEngine.Open(native);
+        foreach (var layer in layouts)
+        {
+            token.ThrowIfCancellationRequested();
+            var rect = layer.Bounds;
+            drawing.AddExportBlock(layer.Png, rect.X, rect.Y, rect.Width, rect.Height);
+        }
+        if (format == CanvasExportFormat.Rnote) return drawing.Save();
         token.ThrowIfCancellationRequested();
         if (format == CanvasExportFormat.Pdf) return drawing.ExportPdf();
         if (format == CanvasExportFormat.Svg) return drawing.Render().Svg;
