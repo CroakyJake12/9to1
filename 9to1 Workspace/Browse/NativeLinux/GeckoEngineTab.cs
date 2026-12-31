@@ -30,7 +30,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private bool _retiring, _disposed, _viewportReady, _pageVisible = true;
     private Task? _closeTask;
     private ChromiumViewport _viewport = ChromiumViewport.Default;
-    private readonly List<string> _history = [];
+    private readonly List<(string Address, string Title)> _history = [];
     private int _historyIndex = -1;
     private long _paintableGeneration = -1;
     private int _observedHistoryLength;
@@ -287,7 +287,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 if (step != null)
                 {
                     if (step.Source != _historySource || step.EntryId < 0 || step.EntryId >= _history.Count ||
-                        _history[step.EntryId] != step.Address || step.EntryId == _historyIndex)
+                        _history[step.EntryId].Address != step.Address || step.EntryId == _historyIndex)
                         throw new InvalidOperationException("Navigation history changed. Choose a page again.");
                     delta = step.EntryId - _historyIndex;
                 }
@@ -298,7 +298,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 Publish(State with { Status = delta < 0 ? "No previous page." : "No forward page." });
                 return;
             }
-            if (!Uri.TryCreate(_history[target], UriKind.Absolute, out var expected) ||
+            if (!Uri.TryCreate(_history[target].Address, UriKind.Absolute, out var expected) ||
                 expected.Scheme is not ("http" or "https") || expected.UserInfo.Length != 0 ||
                 !GeckoNavigationPolicy.Assess(expected).IsAllowed || step != null && admit?.Invoke(expected) != true)
                 throw new InvalidOperationException("Check the selected tab and site engine before opening this page.");
@@ -360,15 +360,26 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             Publish(State);
             try
             {
-                await SendVoidAsync("browsingContext.reload", new Dictionary<string, object?>
+                // The packaged Firefox rejects the optional ignoreCache field,
+                // even when false. Its supported cache override is context scoped.
+                // Both owners run on this tab's input queue, so a hard reload
+                // cannot remove a cache override owned by the Network panel.
+                var temporary = ignoreCache && !_inspectorCacheBypass;
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                try
                 {
-                    ["context"] = RequireContext(),
-                    ["ignoreCache"] = ignoreCache
-                }, cancellationToken).ConfigureAwait(false);
-            }
-            catch (GeckoBiDiException) when (!ignoreCache)
-            {
-                await EvaluateStringAsync("(()=>{location.reload();return true})()", cancellationToken).ConfigureAwait(false);
+                    if (temporary) await ChangeCacheAsync(true, deadline.Token).ConfigureAwait(false);
+                    await SendVoidAsync("browsingContext.reload", new
+                    {
+                        context = RequireContext(), wait = ignoreCache ? "complete" : "none"
+                    }, deadline.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (temporary && !_retiring && !_disposed)
+                        await ChangeCacheAsync(false, CancellationToken.None).ConfigureAwait(false);
+                }
             }
             catch
             {
@@ -512,7 +523,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             if (_retiring || _disposed) return;
             if (generation != Interlocked.Read(ref _documentGeneration) ||
                 (!_state.IsLoading && _completedMainFrame == address)) return;
-            RememberPage(address, length, false);
+            RememberPage(address, length, false, title);
             _priorDocument = null;
             _completedMainFrame = address;
             _state = _state with
@@ -531,22 +542,24 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         RequestCapture();
     }
 
-    private void RememberPage(Uri address, string? historyLength, bool sameDocument)
+    private void RememberPage(Uri address, string? historyLength, bool sameDocument, string? title)
     {
         var raw = address.AbsoluteUri;
         var validLength = int.TryParse(historyLength, out var count) && count > 0;
-        if (_historyIndex < 0 || _history[_historyIndex] != raw)
+        if (_historyIndex < 0 || _history[_historyIndex].Address != raw)
         {
             if (sameDocument && _historyIndex >= 0 && validLength && count == _observedHistoryLength)
-                _history[_historyIndex] = raw;
+                _history[_historyIndex] = (raw, address.Host);
             else
             {
                 if (_historyIndex + 1 < _history.Count)
                     _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-                _history.Add(raw);
+                _history.Add((raw, address.Host));
                 _historyIndex = _history.Count - 1;
             }
         }
+        var caption = BrowserNativeRequestPolicy.NormalizePageMetadata(address, title, null).Title;
+        _history[_historyIndex] = (raw, caption);
         if (validLength) _observedHistoryLength = count;
     }
 
@@ -569,7 +582,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 if (_retiring || _disposed || _websiteRefusal != null || generation != Interlocked.Read(ref _documentGeneration) ||
                     (_completedMainFrame ?? _priorDocument)?.GetLeftPart(UriPartial.Authority) !=
                     address.GetLeftPart(UriPartial.Authority)) return;
-                RememberPage(address, length, true);
+                RememberPage(address, length, true, _state.Title);
                 _priorDocument = null;
                 _completedMainFrame = address;
                 snapshot = _state = _state with

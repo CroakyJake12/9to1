@@ -98,9 +98,18 @@ internal sealed partial class GeckoEngineTab : IBrowseNetworkInspector
     private readonly Func<BrowserDeveloperToolsPreferences>? _inspectorPreferences;
     public BrowserDeveloperToolsPreferences InspectorPreferences => _inspectorPreferences?.Invoke() ?? new();
 
-    public async Task SetCacheBypassAsync(long generation, bool bypass, CancellationToken token)
+    private bool _inspectorCacheBypass;
+
+    public Task SetCacheBypassAsync(long generation, bool bypass, CancellationToken token) =>
+        Enqueue(async () =>
+        {
+            if (_retiring || _disposed || bypass && !InspectorCurrent(generation)) return;
+            await ChangeCacheAsync(bypass, token).ConfigureAwait(false);
+            _inspectorCacheBypass = bypass;
+        });
+
+    private async Task ChangeCacheAsync(bool bypass, CancellationToken token)
     {
-        if (_retiring || _disposed || bypass && !InspectorCurrent(generation)) return;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         await SendVoidAsync("network.setCacheBehavior", new

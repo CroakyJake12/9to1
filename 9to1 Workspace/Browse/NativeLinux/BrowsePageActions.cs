@@ -63,10 +63,10 @@ internal sealed partial class GeckoEngineTab : IBrowseHistorySource, IBrowseHard
         {
             for (var i = _historyIndex + delta; i >= 0 && i < _history.Count; i += delta)
             {
-                if (!Uri.TryCreate(_history[i], UriKind.Absolute, out var uri) ||
+                if (!Uri.TryCreate(_history[i].Address, UriKind.Absolute, out var uri) ||
                     uri.Scheme is not ("http" or "https") || BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri) ||
                     !GeckoNavigationPolicy.Assess(uri).IsAllowed) continue;
-                steps.Add(new BrowseHistoryStep(i, uri.Host, _history[i]) { Source = _historySource });
+                steps.Add(new BrowseHistoryStep(i, _history[i].Title, _history[i].Address) { Source = _historySource });
             }
         }
         return Task.FromResult<IReadOnlyList<BrowseHistoryStep>>(steps);

@@ -652,24 +652,38 @@ internal sealed partial class GeckoConnection : IGeckoEndpoint
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await _client.SendAsync("session.end", new Dictionary<string, object?>(), timeout.Token).ConfigureAwait(false);
+            // The last browsingContext.close intentionally leaves one tab.
+            // Only the last profile lease reaches here. Ask that exact owned
+            // browser to finish and flush its profile before closing transport.
+            await _client.SendAsync("browser.close", new { }, timeout.Token).ConfigureAwait(false);
         }
-        catch (Exception) { }
+        catch (Exception error) when (error is GeckoBiDiException or OperationCanceledException or
+            System.Net.WebSockets.WebSocketException or IOException or InvalidOperationException)
+        {
+            // A natural exit may precede the protocol acknowledgement.
+            // The original process and stream observations below decide reuse.
+        }
         try
         {
             var close = _originalCloseClientClose = _client.DisposeAsync().AsTask();
             await close.ConfigureAwait(false);
         }
         catch (Exception failure) { failures.Add(failure); }
-        // Observation only: preserve the existing termination path unchanged.
-        // Its successful exit is NOT evidence of natural retirement if this
-        // exact process had not already exited before the fallback.
+        // Give the original process time to finish. Only a verified natural
+        // zero exit plus joined stream cleanup can release the reservation.
         var process = _process;
         var exitedBeforeFallback = false;
         var observedBeforeFallback = false;
         if (process is not null)
         {
-            try { exitedBeforeFallback = process.HasExited; observedBeforeFallback = true; }
+            try
+            {
+                _originalCloseExitWait = process.WaitForExitAsync();
+                try { await _originalCloseExitWait.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+                catch (TimeoutException) { }
+                exitedBeforeFallback = process.HasExited;
+                observedBeforeFallback = true;
+            }
             catch (Exception failure) { failures.Add(failure); }
         }
         // No new termination action. Keep the existing fallback only when the
@@ -682,7 +696,7 @@ internal sealed partial class GeckoConnection : IGeckoEndpoint
         {
             try
             {
-                var wait = _originalCloseExitWait = process.WaitForExitAsync();
+                var wait = _originalCloseExitWait ??= process.WaitForExitAsync();
                 await wait.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
                 if (process.HasExited)
                 {

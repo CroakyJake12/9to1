@@ -58,8 +58,9 @@ internal sealed partial class InspectorDock
                             if (token.IsCancellationRequested || !Current(generation)) return;
                             if (!_networkPaused && !_networkRows.SequenceEqual(rows))
                             {
-                                if (rows.LastOrDefault()?.Sequence < _networkRows.LastOrDefault()?.Sequence)
-                                    _networkCleared = 0;
+                                // A paused observer can expire and replay its buffered
+                                // navigation before subsequent resources arrive. Only
+                                // StopNetwork may release this document's Clear boundary.
                                 _networkRows = rows;
                                 PublishNetwork();
                                 _loader?.RefreshBindings();
