@@ -316,14 +316,14 @@
             summary returns when the workspace retires; nothing here invents a second navigation.
           -->
           <Container id="space-app-content" Row="0" accessible-name="Space workspace" Type="Overlay" Column="1" IsVisible="{Binding spaces.showWorkspace}" Background="{Resource CuiPageCanvasBrush}" CornerRadius="0" />
-          <If Condition="{Binding story.visible}">
-            <Container id="story-sequences" Row="0" Column="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="22 18" CellGap="14" Background="{Resource CuiPageCanvasBrush}" AccessibleName="Story Sequences">
+          <Container id="story-workspace" Row="0" Column="1" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" MinWidth="0" IsVisible="{Binding story.visible}">
+            <Container id="story-sequences" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="22 18" CellGap="14" Background="{Resource CuiPageCanvasBrush}" AccessibleName="Story Sequences">
               <Container Type="Wrap" CellGap="10">
                 <Text Text="Story Sequences" FontSize="23" FontRole="PageTitle" VerticalAlignment="Center" />
                 <Button Content="Back to chat" Action="story.close" />
               </Container>
-              <Text Text="{Binding story.status}" IsVisible="{Binding story.hasNotice}" TextWrapping="Wrap" />
-              <Container Type="Vertical Stack" CellGap="14" Interactive="{Binding story.ready}" MaxWidth="920" HorizontalAlignment="Stretch">
+              <Text Text="{Binding story.status}" MinHeight="22" Role="status" TextWrapping="Wrap" />
+              <Container Type="Vertical Stack" CellGap="14" Interactive="{Binding story.ready}" HorizontalAlignment="Stretch">
                 <If Condition="{Binding story.library}">
                   <Container Type="Vertical Stack" CellGap="12">
                     <Container Type="Wrap" CellGap="10">
@@ -331,11 +331,16 @@
                       <Button Content="Reload" Action="story.reload" />
                     </Container>
                     <Repeat id="story-books" Source="{Binding story.books}" As="entry" Key="{Binding entry.key}">
-                      <Button Content="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                      <Button AccessibleName="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="36">
+                        <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                      </Button>
                     </Repeat>
-                    <Container Type="Vertical Stack" IsVisible="{Binding story.canCreate}" Padding="16" CornerRadius="14" CellGap="10" Background="{Resource CuiPanelBrush}">
-                      <Input Type="Text" Value="{Binding story.name, mode=TwoWay}" PlaceholderText="New story title" AccessibleName="New story title" />
-                      <Button Content="Create story" Action="story.create" HorizontalAlignment="Left" AccentRole="Primary" />
+                    <Container Type="Vertical Stack" MaxWidth="680" HorizontalAlignment="Left" IsVisible="{Binding story.canCreate}" Padding="16" CornerRadius="14" CellGap="10" Background="{Resource CuiPanelBrush}">
+                      <Input Type="Text" MinWidth="250" Value="{Binding story.name, mode=TwoWay}" PlaceholderText="New story title" AccessibleName="New story title" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Content="Create story" Action="story.create" Interactive="{Binding story.named}" AccentRole="Primary" />
+                        <Button Content="Clear title" Action="story.clear-title" IsVisible="{Binding story.hasName}" />
+                      </Container>
                     </Container>
                   </Container>
                 </If>
@@ -350,6 +355,12 @@
                       <Button Content="{Binding story.readLabel}" Action="story.read" IsVisible="{Binding story.published}" AccentRole="Primary" />
                       <Button Content="Start over" Action="story.restart" IsVisible="{Binding story.canRestart}" />
                     </Container>
+                    <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding story.hasPrevious}">
+                      <Text Text="Previous attempts" FontWeight="650" />
+                      <Repeat id="story-previous" Source="{Binding story.previous}" As="entry" Key="{Binding entry.key}">
+                        <Button id="story-open-previous" Content="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Left" />
+                      </Repeat>
+                    </Container>
                     <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding story.review}">
                       <Text Text="{Binding story.publication}" TextWrapping="Wrap" />
                       <Container Type="Wrap" CellGap="8">
@@ -358,92 +369,105 @@
                       </Container>
                     </Container>
                     <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding story.restartReview}">
-                      <Text Text="Replace your saved progress with a new attempt on the latest published version?" TextWrapping="Wrap" />
+                      <Text Text="Start again on the latest published version? You can still review your previous attempt." TextWrapping="Wrap" />
                       <Container Type="Wrap" CellGap="8">
-                        <Button Content="Replace progress" Action="story.replace" />
+                        <Button Content="Start new attempt" Action="story.replace" />
                         <Button id="story-cancel-replace-progress" Content="Cancel" Action="story.cancel" />
                       </Container>
                     </Container>
-                    <Container Type="Vertical Stack" CellGap="8" Padding="14" CornerRadius="14" Background="{Resource CuiPanelBrush}">
-                      <Container Type="Wrap" CellGap="8">
-                        <Text Text="Steps" VerticalAlignment="Center" FontWeight="650" />
-                        <Button Content="Add step" Action="story.new" />
-                        <Button Content="{Binding story.graphButton}" Action="story.map" IsVisible="{Binding story.hasGraph}" />
-                      </Container>
-                      <If Condition="{Binding story.graphVisible}">
-                        <Container Type="Vertical Stack" CellGap="6">
-                          <Container Type="Wrap" CellGap="6">
-                            <Button Content="Zoom out" Action="story.zoom-out" IsVisible="{Binding story.zoomOut}" />
-                            <Button Content="Fit width" Action="story.fit" />
-                            <Button Content="Zoom in" Action="story.zoom-in" IsVisible="{Binding story.zoomIn}" />
-                          </Container>
-                          <Container Type="Vertical Stack" MaxHeight="400" VerticalScrolling="True" HorizontalScrolling="True">
-                            <Image Source="{Binding story.graph}" Width="{Binding story.graphWidth}" Height="{Binding story.graphHeight}"
-                                   AccessibleName="Story route map. Choose a step in the outline below to inspect its routes." />
-                          </Container>
-                        </Container>
-                      </If>
-                      <Repeat id="story-outline" Source="{Binding story.steps}" As="entry" Key="{Binding entry.key}">
-                        <Button Content="{Binding entry.label}" Selected="{Binding entry.selected}" Action="StoryEntry" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" />
-                      </Repeat>
-                    </Container>
-                    <Container Type="Vertical Stack" Padding="14" CellGap="10" CornerRadius="14" Background="{Resource CuiPanelBrush}">
-                      <Text Text="{Binding story.stepHeading}" FontWeight="650" />
-                      <Input Type="Select" IsVisible="{Binding story.adding}" ItemsSource="{Binding story.types}" SelectedIndex="{Binding story.kind, mode=TwoWay, type=int}" AccessibleName="Step type" />
-                      <Input Type="Text" Value="{Binding story.stepName, mode=TwoWay}" PlaceholderText="Step title" AccessibleName="Step title" />
-                      <Input Type="Text" Value="{Binding story.body, mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" PlaceholderText="Reader text or question" AccessibleName="Step content" />
-                      <Container Type="Wrap" CellGap="8">
-                        <Button Content="Save step" Action="story.save" AccentRole="Primary" />
-                        <Button Content="Discard edits" Action="story.discard" />
-                        <Button Content="Set as start" Action="story.start" IsVisible="{Binding story.canStart}" />
-                        <Button Content="Move up" Action="story.up" IsVisible="{Binding story.canMoveUp}" />
-                        <Button Content="Move down" Action="story.down" IsVisible="{Binding story.canMoveDown}" />
-                        <Button Content="Delete step" Action="story.delete" IsVisible="{Binding story.editing}" />
-                      </Container>
-                      <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding story.deleting}">
-                        <Text Text="{Binding story.deleteImpact}" TextWrapping="Wrap" />
+                    <Container id="story-editor-layout" Type="Grid" CellGap="14" ColumnSizes="{Binding story.editorColumns}" RowSizes="{Binding story.editorRows}">
+                      <Container Type="Vertical Stack" CellGap="8" Padding="14" CornerRadius="14" Background="{Resource CuiPanelBrush}">
                         <Container Type="Wrap" CellGap="8">
-                          <Button Content="Confirm deletion" Action="story.remove" AccentRole="Negative" />
-                          <Button id="story-cancel-confirm-deletion" Content="Cancel" Action="story.cancel" />
+                          <Text Text="Steps" VerticalAlignment="Center" FontWeight="650" />
+                          <Button Content="Add step" Action="story.new" IsVisible="{Binding story.editing}" />
+                          <Button Content="{Binding story.graphButton}" Action="story.map" IsVisible="{Binding story.hasGraph}" />
                         </Container>
-                      </Container>
-                    </Container>
-                    <If Condition="{Binding story.routePanel}">
-                      <Container Type="Vertical Stack" Padding="14" CellGap="10" CornerRadius="14" Background="{Resource CuiPanelBrush}">
-                        <Text Text="Routes" FontWeight="650" />
-                        <Repeat id="story-edges" Source="{Binding story.routes}" As="entry" Key="{Binding entry.key}">
-                          <Button Content="{Binding entry.label}" Action="StoryEntry" Selected="{Binding entry.selected}" HorizontalAlignment="Left" />
-                        </Repeat>
-                        <If Condition="{Binding story.canConnect}">
-                          <Container Type="Vertical Stack" CellGap="8">
-                            <Input Type="Text" IsVisible="{Binding story.choiceStep}" Value="{Binding story.choice, mode=TwoWay}" PlaceholderText="Choice label" AccessibleName="Choice label" />
-                            <Text Text="Target step" />
-                            <Input Type="Select" ItemsSource="{Binding story.targets}" SelectedIndex="{Binding story.target, mode=TwoWay, type=int}" AccessibleName="Target step" />
-                            <Input Type="Select" IsVisible="{Binding story.choiceStep}" ItemsSource="{Binding story.conditions}" SelectedIndex="{Binding story.condition, mode=TwoWay, type=int}" AccessibleName="Show when" />
-                            <Container Type="Wrap" CellGap="8">
-                              <Button Content="{Binding story.routeLabel}" Action="story.connect" AccentRole="Primary" />
-                              <Button Content="Move earlier" Action="story.route-up" IsVisible="{Binding story.moveRouteUp}" />
-                              <Button Content="Move later" Action="story.route-down" IsVisible="{Binding story.moveRouteDown}" />
-                              <Button Content="Remove route" Action="story.disconnect" IsVisible="{Binding story.routeEditing}" />
-                              <Button Content="Cancel" Action="story.discard" IsVisible="{Binding story.routeEditing}" />
+                        <If Condition="{Binding story.graphVisible}">
+                          <Container Type="Vertical Stack" CellGap="6">
+                            <Container Type="Wrap" CellGap="6">
+                              <Button Content="Zoom out" Action="story.zoom-out" IsVisible="{Binding story.zoomOut}" />
+                              <Button Content="Fit width" Action="story.fit" />
+                              <Button Content="Zoom in" Action="story.zoom-in" IsVisible="{Binding story.zoomIn}" />
+                            </Container>
+                            <Container Type="Vertical Stack" MaxHeight="400" VerticalScrolling="True" HorizontalScrolling="True">
+                              <Image Source="{Binding story.graph}" Width="{Binding story.graphWidth}" Height="{Binding story.graphHeight}"
+                                     AccessibleName="Story route map. Choose a step in the outline below to inspect its routes." />
                             </Container>
                           </Container>
                         </If>
+                        <Repeat id="story-outline" Source="{Binding story.steps}" As="entry" Key="{Binding entry.key}">
+                          <Button AccessibleName="{Binding entry.label}" Selected="{Binding entry.selected}" Action="StoryEntry" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" MinHeight="36">
+                            <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                          </Button>
+                        </Repeat>
                       </Container>
-                    </If>
+                      <Container id="story-inspector" Type="Vertical Stack" CellGap="12" MinWidth="0" Column="{Binding story.inspectorColumn}" Row="{Binding story.inspectorRow}">
+                        <Container Type="Vertical Stack" Padding="14" CellGap="10" CornerRadius="14" Background="{Resource CuiPanelBrush}">
+                          <Text Text="{Binding story.stepHeading}" FontWeight="650" />
+                          <Input Type="Select" IsVisible="{Binding story.adding}" ItemsSource="{Binding story.types}" SelectedIndex="{Binding story.kind, mode=TwoWay, type=int}" AccessibleName="Step type" />
+                          <Input Type="Text" Value="{Binding story.stepName, mode=TwoWay}" PlaceholderText="Step title" AccessibleName="Step title" />
+                          <Input Type="Text" Value="{Binding story.body, mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" PlaceholderText="Reader text or question" AccessibleName="Step content" />
+                          <Container Type="Wrap" CellGap="8">
+                            <Button Content="Save step" Action="story.save" AccentRole="Primary" />
+                            <Button Content="Discard edits" Action="story.discard" />
+                            <Button Content="Set as start" Action="story.start" IsVisible="{Binding story.canStart}" />
+                            <Button Content="Move up" Action="story.up" IsVisible="{Binding story.canMoveUp}" />
+                            <Button Content="Move down" Action="story.down" IsVisible="{Binding story.canMoveDown}" />
+                            <Button Content="Delete step" Action="story.delete" IsVisible="{Binding story.editing}" />
+                          </Container>
+                          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding story.deleting}">
+                            <Text Text="{Binding story.deleteImpact}" TextWrapping="Wrap" />
+                            <Container Type="Wrap" CellGap="8">
+                              <Button Content="Confirm deletion" Action="story.remove" AccentRole="Negative" />
+                              <Button id="story-cancel-confirm-deletion" Content="Cancel" Action="story.cancel" />
+                            </Container>
+                          </Container>
+                        </Container>
+                        <If Condition="{Binding story.routePanel}">
+                          <Container Type="Vertical Stack" Padding="14" CellGap="10" CornerRadius="14" Background="{Resource CuiPanelBrush}">
+                            <Text Text="Routes" FontWeight="650" />
+                            <Text Text="Add another step to choose where this one leads." TextWrapping="Wrap" IsVisible="{Binding story.needsTarget}" />
+                            <Repeat id="story-edges" Source="{Binding story.routes}" As="entry" Key="{Binding entry.key}">
+                              <Button AccessibleName="{Binding entry.label}" Action="StoryEntry" Selected="{Binding entry.selected}" HorizontalAlignment="Left" MinHeight="36">
+                                <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                              </Button>
+                            </Repeat>
+                            <If Condition="{Binding story.canConnect}">
+                              <Container Type="Vertical Stack" CellGap="8">
+                                <Input Type="Text" IsVisible="{Binding story.choiceStep}" Value="{Binding story.choice, mode=TwoWay}" PlaceholderText="Choice label" AccessibleName="Choice label" />
+                                <Text Text="Target step" />
+                                <Input Type="Select" ItemsSource="{Binding story.targets}" SelectedIndex="{Binding story.target, mode=TwoWay, type=int}" AccessibleName="Target step" />
+                                <Input Type="Select" IsVisible="{Binding story.choiceStep}" ItemsSource="{Binding story.conditions}" SelectedIndex="{Binding story.condition, mode=TwoWay, type=int}" AccessibleName="Show when" />
+                                <Container Type="Wrap" CellGap="8">
+                                  <Button Content="{Binding story.routeLabel}" Action="story.connect" AccentRole="Primary" />
+                                  <Button Content="Move earlier" Action="story.route-up" IsVisible="{Binding story.moveRouteUp}" />
+                                  <Button Content="Move later" Action="story.route-down" IsVisible="{Binding story.moveRouteDown}" />
+                                  <Button Content="Remove route" Action="story.disconnect" IsVisible="{Binding story.routeEditing}" />
+                                  <Button Content="Cancel" Action="story.discard" IsVisible="{Binding story.routeEditing}" />
+                                </Container>
+                              </Container>
+                            </If>
+                          </Container>
+                        </If>
+                      </Container>
+                    </Container>
                   </Container>
                 </If>
                 <If Condition="{Binding story.reading}">
                   <Container Type="Vertical Stack" Padding="20" CellGap="14" CornerRadius="14" Background="{Resource CuiPanelBrush}">
                     <Text Text="{Binding story.readerHeading}" FontWeight="650" TextWrapping="Wrap" />
-                    <Text Text="{Binding story.progress}" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text Text="{Binding story.progress}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                     <Text Text="{Binding story.readerTitle}" FontSize="22" FontWeight="650" TextWrapping="Wrap" />
                     <Text Text="{Binding story.readerBody}" TextWrapping="Wrap" />
                     <Repeat id="story-answers" Source="{Binding story.routes}" As="entry" Key="{Binding entry.key}">
-                      <Button Content="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Left" AccentRole="Primary" />
+                      <Button AccessibleName="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Left" AccentRole="Primary" MinHeight="36">
+                        <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                      </Button>
                     </Repeat>
                     <Text Text="End of story" IsVisible="{Binding story.finished}" FontWeight="650" />
                     <Container Type="Wrap" CellGap="8">
+                      <Button Content="Previous step" Action="story.back" IsVisible="{Binding story.canBack}" />
+                      <Button Content="Next visited step" Action="story.forward" IsVisible="{Binding story.canForward}" />
                       <Button Content="Restart preview" Action="story.reset" IsVisible="{Binding story.preview}" />
                       <Button Content="Back to editor" Action="story.edit" />
                     </Container>
@@ -451,7 +475,7 @@
                 </If>
               </Container>
             </Container>
-          </If>
+          </Container>
           <Container id="space-details" Row="0" accessible-name="Selected Space" Column="1" Type="Vertical Stack" Padding="28 20 28 24" Background="{Resource CuiPageCanvasBrush}" CornerRadius="0" VerticalScrolling="True" HorizontalScrolling="False" CellGap="14" IsVisible="{Binding spaces.showSummary}">
             <Container Type="Vertical Stack" MaxWidth="980" FollowContentWidth="True" HorizontalAlignment="Stretch" CellGap="14">
               <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" IsVisible="{Binding spaces.isManaging}">
