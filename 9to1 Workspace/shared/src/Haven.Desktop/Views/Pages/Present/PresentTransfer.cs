@@ -2,6 +2,8 @@ using HavenOS.Apps.Canvas;
 using Haven.Application;
 using Haven.Core;
 using HavenOS.Home.Core;
+using HavenOS.Home.NativeUI;
+using Avalonia;
 
 namespace Haven.Desktop.Views.Pages.Present;
 
@@ -127,19 +129,45 @@ internal static class PresentTransfer
     };
 
     internal static List<PresentElement> Import(HomeProductivityEngine engine, HomeProductivityContext context,
-        IReadOnlyList<HomeProductivityObject> objects, Guid slideId, PresentSlideSize slideSize)
+        IReadOnlyList<HomeProductivityObject> objects, PresentSlide slide, PresentSlideSize slideSize)
     {
         var ink = objects.Where(value => value.ObjectType == "drawing.ink").ToArray();
         var height = Math.Max(540, 960 * slideSize.HeightInches / slideSize.WidthInches);
         var width = height * slideSize.WidthInches / slideSize.HeightInches;
-        var placement = ink.Length == 0 ? null : CanvasSharedInkStrokeFactory.Place(engine, context, slideId, ink, width, height);
+        var slideId = slide.Id;
+        var area = new Rect(0, 0, width, height);
+        static bool VisibleContent(PresentElement element) => element.Visible && element.Opacity > 0 &&
+            element.Kind != PresentElementKind.Group &&
+            (element.Kind != PresentElementKind.Text || !string.IsNullOrWhiteSpace(element.Text));
+        Rect Bounds(PresentElement item) => new(item.X * width, item.Y * height, item.Width * width, item.Height * height);
+        var occupied = slide.Elements.Where(VisibleContent).Select(item => Bounds(item).Inflate(6)).ToList();
+        Rect? Open(double w, double h, Point target) => occupied.Count <= 512
+            ? WorkPlacement.Find(area, w, h, target, occupied) : null;
+
+        // Keep all of the strokes in one frame. Prefer the slide at full
+        // size, then leave space for the existing title or picture.
+        var mixed = ink.Length > 0 && ink.Length < objects.Count;
+        var room = mixed ? new Rect(0, height * .52, width, height * .48) : area;
+        if (ink.Length > 0 && occupied.Count > 0)
+        {
+            for (var percent = 100; percent >= 40; percent -= 5)
+                if (Open(room.Width * percent / 100, room.Height * percent / 100, room.Center) is { } free)
+                {
+                    room = free;
+                    break;
+                }
+        }
+        var placement = ink.Length == 0 ? null : CanvasSharedInkStrokeFactory.PlaceAt(engine, context, slideId,
+            ink, room.Width, room.Height, room.Center.X, room.Center.Y);
+        if (mixed) occupied.Add(room);
         var result = new List<PresentElement>(objects.Count);
-        var step = .76 / Math.Max(1, objects.Count);
+        var step = (mixed ? .44 : .76) / Math.Max(1, objects.Count - ink.Length);
+        var nextTop = mixed ? .04 : .14;
         foreach (var item in objects)
         {
             var element = new PresentElement
             {
-                Id = item.ObjectId, X = .10, Y = .14 + step * result.Count,
+                Id = item.ObjectId, X = .10, Y = nextTop,
                 Width = .80, Height = Math.Min(.55, step * .9)
             };
             if (item.ObjectType == "drawing.vector")
@@ -201,6 +229,17 @@ internal static class PresentTransfer
                     if (block.ListMarker is { } marker)
                         element.TextRuns.Insert(0, new PresentTextRunData { Text = marker.Prefix(), Style = element.TextStyle });
                 }
+            }
+            if (item.ObjectType != "drawing.ink")
+            {
+                var frame = Bounds(element);
+                if (occupied.Count > 0 && Open(frame.Width, frame.Height, frame.Center) is { } free)
+                {
+                    element.X = free.Left / width;
+                    element.Y = free.Top / height;
+                }
+                occupied.Add(Bounds(element).Inflate(6));
+                nextTop += step;
             }
             result.Add(element);
         }

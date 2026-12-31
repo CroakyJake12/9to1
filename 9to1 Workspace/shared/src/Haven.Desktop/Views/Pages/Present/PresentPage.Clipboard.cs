@@ -96,7 +96,7 @@ public sealed partial class PresentPage
                 if (inkCount > 0 && inkCount + editor.SelectedSlide.Elements.Count(item => item.Kind == PresentElementKind.SharedObject)
                     > MaximumSharedInkViews)
                 { Status("Choose fewer strokes or paste them on another slide."); return; }
-                var values = PresentTransfer.Import(engine, context, incoming, selection.SlideId, document.SlideSize);
+                var values = PresentTransfer.Import(engine, context, incoming, editor.SelectedSlide, document.SlideSize);
                 if (!Current()) return;
                 var bridge = new CanvasPresentInkBridge(engine, document.Id, document.Version);
                 PublishOriginalPresentSource(() => Inserted(editor.PasteWorkSelection(values, bridge).Count));
