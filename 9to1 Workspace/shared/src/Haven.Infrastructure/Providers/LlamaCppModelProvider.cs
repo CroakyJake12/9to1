@@ -198,6 +198,10 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     }
     public async Task<IReadOnlyList<ProviderModelDescriptor>> GetModelsAsync(CancellationToken token)
     {
+        // Do not create an independent health request during the owned
+        // readiness loop. Cancelling a reader never cancels the shared load.
+        if (_verifiedPreviewState?.CatalogueReady is { } readiness &&
+            !await readiness.WaitAsync(token).ConfigureAwait(false)) return [];
         EnsureVerifiedPreviewOptionsApplied();
         if (!_options.Enabled) return [];
         LocalModelEndpointObservation observation;
@@ -208,9 +212,12 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         lock (_sync)
         {
             if (!IsOriginalEndpointObservation(observation)) throw new InvalidOperationException("The local model changed during discovery.");
+            var label = observation.ModelId == LlamaCppPreviewBootstrap.DefaultSeedModelId &&
+                string.Equals(observation.ConfiguredModelSha256, LlamaCppPreviewBootstrap.DefaultSeedModelSha256,
+                    StringComparison.OrdinalIgnoreCase) ? "Qwen3 0.6B Q6_K" : observation.ModelId;
             return [new(Id, true, new(observation.ModelId, observation.ModelBytes, "llama.cpp", "", "",
                 observation.ObservedCapabilities, observation.ObservedAt) { Evidence = _evidence, ReportedContextWindow = _context },
-                _context, observation.ModelId)];
+                _context, label)];
         }
     }
     public Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken token) => StartOriginal(async ct =>

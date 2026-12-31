@@ -82,6 +82,13 @@ public static class LocalLlamaCppRegistration
 public sealed class LlamaCppPreviewBootstrapState
 {
     private readonly object _gate = new();
+    private Task<bool>? _catalogueReady;
+
+    // Registered before discovery starts. Inventory readers can join the
+    // existing load without racing the socket or initiating a second load.
+    internal Task<bool>? CatalogueReady { get { lock (_gate) return _catalogueReady; } }
+    internal void TrackStartup(Task<bool> ready) { lock (_gate) _catalogueReady = ready; }
+
     private LlamaCppPreviewDiscovery _discovery =
         new(false, null, null, null, null, null, null, null, null, []);
     private LlamaCppLocalEndpointOptions _endpoint = new();
@@ -159,12 +166,15 @@ public sealed class LlamaCppPreviewLifecycle : IAsyncDisposable
     public async Task StartIfReadyAsync(CancellationToken cancellationToken)
     {
         var acquired = false;
+        TaskCompletionSource<bool>? catalogue = null;
         try
         {
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             acquired = true;
             if (_runtime is not null || _failure is not null) return;
 
+            catalogue = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _state.TrackStartup(catalogue.Task);
             var discovery = await _bootstrap.DiscoverAsync(cancellationToken).ConfigureAwait(false);
 
             // Fresh-user boundary: adopt the bundled default model only when no verified model exists
@@ -222,6 +232,9 @@ public sealed class LlamaCppPreviewLifecycle : IAsyncDisposable
         }
         finally
         {
+            // The lifecycle retains the original startup cause. A catalogue
+            // reader only needs to know whether the capability probes passed.
+            catalogue?.TrySetResult(_ready);
             if (acquired) _gate.Release();
         }
     }
