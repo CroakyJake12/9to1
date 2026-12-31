@@ -165,7 +165,7 @@ public sealed class HavenSceneRenderer
         foreach (var item in popup.Items)
         {
             if (item.Index == select.SelectedIndex)
-                AddFill(context, item.Bounds, "AccentMuted", 10d, opacity * .72d);
+                AddFill(context, item.Bounds, select.SelectedFill, 10d, opacity * .72d);
             var textRect = new HavenRect(item.Bounds.X + 12d, item.Bounds.Y, Math.Max(0d, item.Bounds.Width - 24d), item.Bounds.Height);
             var layout = HavenTextLayout.FromElement(item.Text, select, textRect.Width, centerVertically: true);
             AddText(context, textRect, layout, select.GetValue(HavenProperties.Foreground), opacity);

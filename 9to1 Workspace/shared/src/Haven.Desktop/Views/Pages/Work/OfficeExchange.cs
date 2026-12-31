@@ -130,13 +130,22 @@ internal static class OfficeExchange
             {
                 XmlResolver = null, DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = MaxBytes
             });
+            var frame = -1;
+            var tablePreview = false;
             while (reader.Read())
             {
                 ct.ThrowIfCancellationRequested();
+                if (reader.Depth <= frame) { frame = -1; tablePreview = false; }
                 if (reader.NodeType != XmlNodeType.Element) continue;
                 switch (reader.LocalName)
                 {
-                    case "tbl" or "table": tables++; break;
+                    case "frame": frame = reader.Depth; break;
+                    case "tbl" or "table":
+                        tables++;
+                        tablePreview = frame >= 0 && reader.Depth == frame + 1;
+                        break;
+                    // ODF carries a fallback bitmap beside an editable table.
+                    case "image" when tablePreview && reader.Depth == frame + 1: break;
                     case "pic" or "image": images++; break;
                     case "comment" or "annotation": comments++; break;
                     case "ins" or "del" or "changed-region": changes++; break;

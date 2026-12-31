@@ -425,7 +425,13 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
 
     private static string PresentExportDetails(PresentCompatibilityReport? report, string extension)
     {
-        var lines = report?.Issues.Select(issue => issue.Description).Distinct().ToList() ?? [];
+        var lines = report?.Issues.Select(issue => issue.FeatureType switch
+        {
+            "presentation-structure" or "slide-layout" => "Custom masters, layouts and sections stay in the original presentation.",
+            "slide-background" => "Image backgrounds are replaced by the theme background.",
+            "animation" or "transition" => "Animations and slide transitions are omitted.",
+            _ => issue.Description
+        }).Distinct().ToList() ?? [];
         if (extension is ".pdf" or ".png")
             lines.Insert(0, "Text and objects are flattened. Notes, actions and animations stay in Present.");
         if (extension == ".odp")

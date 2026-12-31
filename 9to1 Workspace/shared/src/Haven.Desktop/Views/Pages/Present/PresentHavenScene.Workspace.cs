@@ -1218,6 +1218,7 @@ internal sealed partial class PresentHavenScene
         ExportPanel.Add(_exportBody);
         _exportBody.Add(Caption("Slides"));
         ExportScopeSelect = new Select { Name = "Present.Export.Scope", Items = new[] { "All slides", "Selected slide", "Range" } };
+        ExportScopeSelect.SelectedFill = "AccentSubtle";
         ExportScopeSelect.Accessibility.AccessibleName = "Export slide scope";
         ExportScopeSelect.SelectedIndex = 0;
         _exportBody.Add(ExportScopeSelect);
@@ -1248,6 +1249,7 @@ internal sealed partial class PresentHavenScene
                 ? ["PowerPoint (.pptx)", "9to1 presentation (.9to1p)", "OpenDocument (.odp)", "PDF (.pdf)", "Slide image (.png)"]
                 : ["PowerPoint (.pptx)", "9to1 presentation (.9to1p)"]
         };
+        ExportFormatSelect.SelectedFill = "AccentSubtle";
         ExportFormatSelect.Accessibility.AccessibleName = "Export format";
         ExportFormatSelect.SelectedIndex = 0;
         _exportBody.Add(ExportFormatSelect);

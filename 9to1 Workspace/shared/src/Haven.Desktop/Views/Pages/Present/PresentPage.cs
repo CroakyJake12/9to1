@@ -461,9 +461,10 @@ public sealed partial class PresentPage : UserControl, IDisposable
                         return false;
                     }
                 }
-                var total = snapshot.Slides.Count;
-                var scope = $"{total} {(total == 1 ? "slide" : "slides")} · {format.ToUpperInvariant()}" +
-                    (includeNotes ? " · With speaker notes" : "");
+                var first = document.Slides.FindIndex(item => item.Id == snapshot.Slides[0].Id) + 1;
+                var last = document.Slides.FindIndex(item => item.Id == snapshot.Slides[^1].Id) + 1;
+                var range = slideIds is null ? "All slides" : first == last ? $"Slide {first}" : $"Slides {first}–{last}";
+                var scope = $"{range} · {format.ToUpperInvariant()}" + (includeNotes ? " · With speaker notes" : "");
                 var request = new OfficeReviewRequest("Present", Path.GetFileName(displayName ?? destinationPath),
                     format, false, scope, PresentExportDetails(report, "." + format),
                     ct => OfficeExchange.PrepareAsync("pptx", (file, token) => _exporter.ExportAsync(snapshot, file, token), ct));

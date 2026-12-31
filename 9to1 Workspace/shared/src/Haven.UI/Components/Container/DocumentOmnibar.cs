@@ -59,6 +59,7 @@ public static class DocumentOmnibar
 
     public static void ConfigureChoice(Select choice, double width)
     {
+        choice.SelectedFill = "AccentSubtle";
         choice.SetValue(HavenProperties.MinWidth, HavenLength.Px(width));
         choice.SetValue(HavenProperties.Width, HavenLength.Px(width));
         choice.SetValue(HavenProperties.MaxWidth, HavenLength.Px(width));
