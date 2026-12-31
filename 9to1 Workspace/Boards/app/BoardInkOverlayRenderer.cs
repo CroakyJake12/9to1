@@ -3,9 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
-using System.Globalization;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -34,45 +32,21 @@ public static class BoardInkOverlayRenderer
         foreach (var stroke in strokes)
         {
             if (stroke.Points.Count == 0) continue;
+            stroke.Selected = false;
             AddRenderedStroke(overlay, stroke, panX, panY, zoom);
         }
     }
 
-    /// <summary>Sizes the absolute ink layer to the page it covers. The authored layer has no
-    /// intrinsic size, so it measures as an empty strip: strokes are clipped and the layer cannot
-    /// receive pointer input, which made Draw look like it never activated. The page content is
-    /// the floor and any stroke can extend past it.</summary>
-    public static void ApplyOverlayExtent(Panel overlay, double strokeExtentHeight)
+    /// <summary>The containing page grid supplies the content extent.
+    /// A minimum keeps blank pages writable and lets ink grow the scroll area.
+    /// An explicit height would centre a short overlay inside a tall document.</summary>
+    public static void ApplyOverlayExtent(Panel overlay, double strokeExtentHeight) =>
+        ApplyOverlayExtent(overlay, strokeExtentHeight, 0);
+
+    internal static void ApplyOverlayExtent(Panel overlay, double strokeExtentHeight, double viewportHeight)
     {
         ArgumentNullException.ThrowIfNull(overlay);
-        var contentHeight = 0d;
-        var contentWidth = 0d;
-        if (overlay.Parent is Panel siblings)
-        {
-            foreach (var sibling in siblings.Children)
-            {
-                if (ReferenceEquals(sibling, overlay) || sibling is not Control control)
-                    continue;
-                contentHeight = Math.Max(contentHeight, control.Bounds.Height);
-                contentWidth = Math.Max(contentWidth, control.Bounds.Width);
-            }
-        }
-        var required = Math.Max(Math.Max(contentHeight, strokeExtentHeight), 0d);
-        if (required > overlay.Bounds.Height + 1)
-        {
-            overlay.Height = required;
-            // Avalonia rejects NaN for MinWidth (it validates a finite non-negative value), so "no
-            // width floor" is 0, exactly the convention BlockRenderer already uses for the absolute
-            // block host. Writing NaN here aborts the process: measured on the running app on 1 Nov,
-            // pressing the pointer to draw raised System.ArgumentException "NaN is not a valid value
-            // for 'MinWidth'" from this line's family and the app exited with SIGABRT (exit 134).
-            overlay.MinWidth = contentWidth > 0 ? contentWidth : 0d;
-        }
-        else if (overlay.Height > 0 && required < overlay.Bounds.Height - 24)
-        {
-            overlay.Height = double.NaN;   // auto is valid for Height; it is not for MinWidth.
-            overlay.MinWidth = 0d;
-        }
+        overlay.MinHeight = Math.Max(0, Math.Max(viewportHeight, strokeExtentHeight));
     }
 
     public static void AddRenderedStroke(Panel overlay, InkStrokeView stroke, double panX, double panY, double zoom)
@@ -82,6 +56,7 @@ public static class BoardInkOverlayRenderer
             var point = ToOverlayCoordinates(stroke.Points[0].X, stroke.Points[0].Y, panX, panY, zoom);
             var diameter = EffectiveStrokeWidth(stroke, stroke.Points) * 1.5;
             AddDot(overlay, point, diameter, BrushForInk(stroke.Color));
+            if (stroke.Selected) AddDot(overlay, point, Math.Max(10, diameter + 4), Brushes.Transparent, BoardsTheme.AccentBrush, 2);
             return;
         }
 
@@ -158,50 +133,7 @@ public static class BoardInkOverlayRenderer
             return;
         }
 
-        // The authored Boards overlay is CUI's Absolute layout (CuiAbsolutePanel). Its pixel
-        // coordinates are centre-origin, but the centre belongs to the placement scope the panel
-        // resolves - the nearest ancestor Container with an inherited axis, otherwise the
-        // OUTERMOST container - and that scope's origin is added to the result. Assuming the
-        // layer's own bounds made every stroke land away from the pointer, which the owner saw
-        // as a constant pen offset. Resolve the same scope and convert through it.
-        var (xScope, yScope) = PlacementScopes(overlay);
-        var xOrigin = xScope is null ? default : xScope.TranslatePoint(default, overlay) ?? default;
-        var yOrigin = yScope is null ? default : yScope.TranslatePoint(default, overlay) ?? default;
-        var xLength = xScope?.Bounds.Width ?? overlay.Bounds.Width;
-        var yLength = yScope?.Bounds.Height ?? overlay.Bounds.Height;
-        var x = center.X - (xOrigin.X + xLength / 2);
-        var y = (yOrigin.Y + yLength / 2) - center.Y;
-        if (!CuiLayoutProperties.SetLiteral(element, "XPixel", x.ToString(CultureInfo.InvariantCulture),
-                source: "Boards ink renderer") ||
-            !CuiLayoutProperties.SetLiteral(element, "YPixel", y.ToString(CultureInfo.InvariantCulture),
-                source: "Boards ink renderer"))
-            throw new InvalidOperationException("The Boards drawing overlay does not expose CUI absolute pixel placement.");
-    }
-
-    private static readonly System.Reflection.PropertyInfo? InheritXProperty =
-        typeof(CuiContainerControl).GetProperty("InheritX", System.Reflection.BindingFlags.Instance |
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-    private static readonly System.Reflection.PropertyInfo? InheritYProperty =
-        typeof(CuiContainerControl).GetProperty("InheritY", System.Reflection.BindingFlags.Instance |
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-
-    /// <summary>Mirrors CuiAbsolutePanel.ArrangeOverride scope selection so the renderer and the
-    /// runtime agree on which centre a pixel coordinate is measured from.</summary>
-    private static (CuiContainerControl? X, CuiContainerControl? Y) PlacementScopes(Panel overlay)
-    {
-        var ancestors = overlay.GetVisualAncestors().OfType<CuiContainerControl>().ToArray();
-        if (ancestors.Length == 0) return (null, null);
-        return (
-            ancestors.FirstOrDefault(container => AxisInherited(InheritXProperty, container)) ?? ancestors[^1],
-            ancestors.FirstOrDefault(container => AxisInherited(InheritYProperty, container)) ?? ancestors[^1]);
-    }
-
-    private static bool AxisInherited(System.Reflection.PropertyInfo? property, CuiContainerControl container)
-    {
-        if (property?.GetValue(container) is bool inherited) return inherited;
-        // Unknown axis flag: treat it as inherited so the nearest container wins, which is the
-        // authored intent for the page surface and its drawing layer.
-        return true;
+        CuiLayoutProperties.SetDocumentCenter(element, center);
     }
 
     private static Point ToOverlayCoordinates(double x, double y, double panX, double panY, double zoom) =>

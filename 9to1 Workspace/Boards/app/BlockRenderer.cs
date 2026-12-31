@@ -477,14 +477,11 @@ public static class BlockRenderer
 
         private readonly Panel _host;
         private readonly List<Placement> _placements = [];
-        private Size _lastSize;
-        private bool _hasSize;
         public double BottomExtent => _placements.Select(placement => placement.Top + placement.Height).DefaultIfEmpty(0).Max();
 
         public AbsoluteHostPlacementState(Panel host)
         {
             _host = host;
-            _host.SizeChanged += OnSizeChanged;
         }
 
         public void Reset()
@@ -502,7 +499,6 @@ public static class BlockRenderer
                 }
             }
             _placements.Clear();
-            _hasSize = false;
         }
 
         public void Add(Control cell, Control coordinateTarget, double left, double top, double width, double height)
@@ -517,26 +513,7 @@ public static class BlockRenderer
             var index = _placements.FindIndex(value => ReferenceEquals(value.Cell, cell));
             if (index < 0) _placements.Add(placement);
             else _placements[index] = placement;
-            Apply(placement);
-        }
-
-        private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
-        {
-            if (_hasSize && _lastSize == e.NewSize) return;
-            _hasSize = true;
-            _lastSize = e.NewSize;
-            foreach (var placement in _placements) Apply(placement);
-        }
-
-        private void Apply(Placement placement)
-        {
-            var xPixel = placement.Left + placement.Width / 2 - _host.Bounds.Width / 2;
-            var yPixel = _host.Bounds.Height / 2 - (placement.Top + placement.Height / 2);
-            if (!CuiLayoutProperties.SetLiteral(placement.CoordinateTarget, "XPixel",
-                    xPixel.ToString(CultureInfo.InvariantCulture), source: "Boards native block placement") ||
-                !CuiLayoutProperties.SetLiteral(placement.CoordinateTarget, "YPixel",
-                    yPixel.ToString(CultureInfo.InvariantCulture), source: "Boards native block placement"))
-                throw new InvalidOperationException("The authored AbsoluteBlocksHost does not expose CUI pixel placement.");
+            CuiLayoutProperties.SetDocumentCenter(coordinateTarget, new Point(left + width / 2, top + height / 2));
         }
     }
 

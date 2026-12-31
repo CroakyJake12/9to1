@@ -59,8 +59,7 @@ public sealed class BoardInkInteractionController : IDisposable
         _overlay.SizeChanged += _resized;
     }
 
-    private void OnViewportResized(object? sender, SizeChangedEventArgs e) =>
-        _overlay.MinHeight = e.NewSize.Height;
+    private void OnViewportResized(object? sender, SizeChangedEventArgs e) => Track(RenderAsync());
 
     private void OnCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
@@ -97,22 +96,19 @@ public sealed class BoardInkInteractionController : IDisposable
                 // fell through to the text underneath and Draw looked dead. A transparent fill
                 // makes the sized layer receive them while Draw is on.
                 _overlay.Background = canDraw ? Brushes.Transparent : null;
-                ToolTip.SetTip(_overlay, canDraw ? "Draw directly over this page" : "Use Draw to annotate this page");
                 AutomationProperties.SetName(_overlay, "Page drawing layer");
 
-                // The ink layer places children from its own centre, so its size is part of every
-                // stroke's coordinates. Sizing it after the strokes were added moved the layer
-                // under the pen: the owner saw ink land away from the pointer. Decide the extent
-                // first, then draw into that fixed space.
+                // The grid stretches the annotation surface over the page.
                 var requiredHeight = strokes
                     .Where(stroke => stroke.Points.Count > 0)
                     .Select(stroke => stroke.Points.Max(point => point.Y * zoom + panY) + stroke.Width + 48)
                     .DefaultIfEmpty(0d)
                     .Max();
-                BoardInkOverlayRenderer.ApplyOverlayExtent(_overlay, requiredHeight);
+                BoardInkOverlayRenderer.ApplyOverlayExtent(_overlay, requiredHeight, _viewport?.Bounds.Height ?? 0);
                 foreach (var stroke in strokes)
                 {
                     if (stroke.Points.Count == 0) continue;
+                    stroke.Selected &= canDraw && _viewModel.InkTool == "Select";
                     BoardInkOverlayRenderer.AddRenderedStroke(_overlay, stroke, panX, panY, zoom);
                 }
                 // Saving the previous symbol can finish during the next stroke.
@@ -233,10 +229,9 @@ public sealed class BoardInkInteractionController : IDisposable
         foreach (var preview in _overlay.Children.Where(child => Equals(child.Tag, "live-ink")).ToArray())
             _overlay.Children.Remove(preview);
         if (_points.Count == 0) return;
-        // Grow the layer before placing the live stroke in it. The layer positions children from
-        // its centre, so growing afterwards would slide the stroke away from the pen mid-draw.
+        // Leave room for drawing beyond the last visible block.
         var lowest = _points.Max(point => point.Y * _drawingZoom + _drawingPanY) + _drawingWidth + 48;
-        BoardInkOverlayRenderer.ApplyOverlayExtent(_overlay, lowest);
+        BoardInkOverlayRenderer.ApplyOverlayExtent(_overlay, Math.Max(_overlay.MinHeight, lowest), _viewport?.Bounds.Height ?? 0);
         if (_points.Count == 1)
         {
             var point = ToOverlayCoordinates(_points[0].X, _points[0].Y, _drawingPanX, _drawingPanY, _drawingZoom);
