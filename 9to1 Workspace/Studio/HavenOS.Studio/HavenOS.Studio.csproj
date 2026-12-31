@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../9to1 Models/Dulche Alpha/Den.csproj" />
     <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
+    <Compile Include="../../Files/NativeHost/SelectedLocalOutput.cs" Link="Files/SelectedLocalOutput.cs" />
     <EmbeddedResource Include="CUI/Studio.cui" LogicalName="HavenOS.AIStudio.Studio.cui" />
   </ItemGroup>
 </Project>

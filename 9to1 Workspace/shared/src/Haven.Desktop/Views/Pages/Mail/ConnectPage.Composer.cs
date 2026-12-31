@@ -229,13 +229,15 @@ public sealed partial class ConnectPage
         if (attachment.Size > MailLimits.TotalBytes) { _notice = "Choose an attachment up to 32 MiB."; return; }
         var storage = Avalonia.Controls.TopLevel.GetTopLevel(View)?.StorageProvider;
         if (storage?.CanSave != true) { _notice = "File saving is unavailable."; return; }
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        using var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save mail attachment", SuggestedFileName = MailLimits.IsFileName(attachment.FileName)
                 ? attachment.FileName : "attachment",
             ShowOverwritePrompt = true
         });
-        if (file is null || !Current()) return;
+        if (file is null || !Current() || CheckProfile is not null && !await CheckProfile(token)) return;
+        using var destination = file.TryGetLocalPath() is { } path
+            ? new SelectedLocalOutput(path, replaceConfirmed: true) : null;
         var bytes = await _mail.DownloadAttachmentAsync(attachment, token);
         if (!Current()) return;
         if (bytes.LongLength > MailLimits.TotalBytes || attachment.Size > 0 && bytes.LongLength != attachment.Size)
@@ -244,10 +246,17 @@ public sealed partial class ConnectPage
             return;
         }
         token.ThrowIfCancellationRequested();
-        await using (var stream = await file.OpenWriteAsync())
+        if (CheckProfile is not null && !await CheckProfile(token) || !Current()) return;
+        await using (var stream = destination?.Open() ?? await file.OpenWriteAsync())
         {
-            stream.SetLength(0);
+            if (stream.CanSeek) stream.SetLength(0);
             await stream.WriteAsync(bytes, token);
+            await stream.FlushAsync(token);
+        }
+        if (destination is not null)
+        {
+            if (CheckProfile is not null && !await CheckProfile(token) || !Current()) return;
+            destination.Publish(token, bytes.LongLength);
         }
         _notice = $"Saved {file.Name}.";
     }

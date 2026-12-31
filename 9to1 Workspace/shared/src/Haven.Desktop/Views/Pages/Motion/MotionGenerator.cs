@@ -468,7 +468,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
             if (file is null) return;
             var path = file.TryGetLocalPath() ?? throw new ArgumentException("Choose a local destination.");
             await DemandAsync(token);
-            using var output = new CreateOutput(path, extension);
+            using var output = new SelectedLocalOutput(path, extension);
             Update("Checking the selected frames…");
             await Task.Run(() => _projects.VerifyDeliveryAsync(project, start, source, token), token);
             await DemandAsync(token);

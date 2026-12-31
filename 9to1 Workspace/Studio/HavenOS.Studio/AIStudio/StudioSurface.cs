@@ -81,7 +81,8 @@ public sealed partial class StudioSurface : UserControl, IStudioFileDialogs, IAs
         var files = await Storage.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "Open an AI Studio project", AllowMultiple = false, FileTypeFilter = [new("AI Studio project") { Patterns = ["*.json"] }] });
         if (files.Count == 0) return null;
-        await using var stream = await files[0].OpenReadAsync();
+        using var file = files[0];
+        await using var stream = await file.OpenReadAsync();
         using var output = new MemoryStream();
         var buffer = new byte[64 * 1024];
         int count;
@@ -95,12 +96,24 @@ public sealed partial class StudioSurface : UserControl, IStudioFileDialogs, IAs
 
     public async Task<bool> ExportAsync(string suggestedName, byte[] bytes, CancellationToken cancellationToken)
     {
-        var file = await Storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        using var file = await Storage.SaveFilePickerAsync(new FilePickerSaveOptions
         { Title = "Export AI Studio project", SuggestedFileName = suggestedName, DefaultExtension = "json",
+          ShowOverwritePrompt = true,
           FileTypeChoices = [new("AI Studio project") { Patterns = ["*.json"] }] });
         if (file is null) return false;
-        await using var output = await file.OpenWriteAsync();
-        await StudioProjectExport.WriteAsync(output, bytes, cancellationToken);
+        if (_closingTask is not null) return false;
+        using var destination = file.TryGetLocalPath() is { } path
+            ? new HavenOS.Files.NativeHost.SelectedLocalOutput(path, replaceConfirmed: true) : null;
+        await using (var output = destination?.Open() ?? await file.OpenWriteAsync())
+        {
+            await StudioProjectExport.WriteAsync(output, bytes, cancellationToken);
+            await output.FlushAsync(cancellationToken);
+        }
+        if (destination is not null)
+        {
+            if (_closingTask is not null) return false;
+            destination.Publish(cancellationToken, bytes.LongLength);
+        }
         return true;
     }
 

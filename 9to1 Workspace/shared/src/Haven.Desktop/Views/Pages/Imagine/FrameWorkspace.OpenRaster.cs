@@ -41,7 +41,7 @@ internal sealed partial class FrameWorkspace
                 var owned = false;
                 try
                 {
-                    await using (var stream = CreateOutput.CreatePrivate(file))
+                    await using (var stream = SelectedLocalOutput.CreatePrivate(file))
                     {
                         owned = true;
                         await stream.WriteAsync(layer.Png, token);

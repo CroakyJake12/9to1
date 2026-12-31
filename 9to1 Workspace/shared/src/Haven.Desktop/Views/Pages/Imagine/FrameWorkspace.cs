@@ -432,7 +432,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         if (file is null) return;
         var path = file.TryGetLocalPath() ?? throw new ArgumentException("Choose a local destination.");
         await DemandAsync(token);
-        using var output = new CreateOutput(path, extension);
+        using var output = new SelectedLocalOutput(path, extension);
         if ((await _projects.GetAsync(project.Id, token))?.UpdatedAt != _saved)
             throw new InvalidOperationException("Reopen the latest project before exporting.");
         Status("Checking source images…");

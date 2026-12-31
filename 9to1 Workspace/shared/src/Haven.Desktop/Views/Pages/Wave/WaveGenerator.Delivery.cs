@@ -112,7 +112,7 @@ internal sealed partial class WaveGenerator
         if (file is null) return;
         var path = file.TryGetLocalPath() ?? throw new ArgumentException("Choose a local audio destination.");
         await DemandAsync(token);
-        using var output = new CreateOutput(path, extension);
+        using var output = new SelectedLocalOutput(path, extension);
         Status("Rendering audio…");
         await Task.Run(() => _store.VerifyRevision(project, token), token);
         await DemandAsync(token);
