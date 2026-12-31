@@ -432,6 +432,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
 
     public bool TryGetValue(string path, out object? value)
     {
+        if (path.StartsWith("story.", StringComparison.Ordinal))
+        { lock (_gate) return StoryValue(path, out value); }
         if (path is "spaces.sidebarExpanded" or "spaces.sidebarCollapsed")
         {
             lock (_gate)
@@ -500,9 +502,9 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         // showWorkspace is true only when a workspace is mounted AND the manager is closed. This is
         // pure CUI presentation; the mounted chat/draft/selection/queue are never touched.
         if (path == "spaces.showWorkspace")
-        { lock (_gate) value = _spaceWorkspace?.Content is not null && !_controller.State.IsManaging; return true; }
+        { lock (_gate) value = _spaceWorkspace?.Content is not null && !_controller.State.IsManaging && !StoryVisible; return true; }
         if (path == "spaces.showSummary")
-        { lock (_gate) value = _spaceWorkspace?.Content is null || _controller.State.IsManaging; return true; }
+        { lock (_gate) value = !StoryVisible && (_spaceWorkspace?.Content is null || _controller.State.IsManaging); return true; }
         if (path.StartsWith("spaces.conversation", StringComparison.Ordinal) || path is "spaces.hasConversations" or "spaces.canSearchConversations")
         {
             lock (_gate)
@@ -535,9 +537,16 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         return _bindings.TryGetValue(path, out value);
     }
     public bool TrySetValue(string path, object? value)
-    { lock (_gate) return CanAdmitHomeMutation() && _bindings.TrySetValue(path, value); }
+    { lock (_gate) return CanAdmitHomeMutation() && (path.StartsWith("story.", StringComparison.Ordinal)
+        ? SetStoryValue(path, value) : _bindings.TrySetValue(path, value)); }
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (item is StoryRow entry)
+        {
+            value = path switch { "key" => entry.Key, "label" => entry.Label, "selected" => entry.Selected,
+                "intent" => entry, _ => null };
+            return value != null;
+        }
         if (TryGetTaskSidebarItem(item, path, out value)) return true;
         if (item is SpacesHomeConversationRow row)
         {
@@ -590,7 +599,9 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
     public bool? IsActionAvailable(string command)
     {
         lock (_gate)
-            return command.StartsWith("spaces.tasks.", StringComparison.Ordinal) ? IsTaskSidebarActionAvailable(command) :
+            return command.StartsWith("story.", StringComparison.Ordinal) ? CanAdmitHomeMutation() && StorySelected &&
+                    !_storyBusy && (command == "story.show" || StoryVisible) :
+                command.StartsWith("spaces.tasks.", StringComparison.Ordinal) ? IsTaskSidebarActionAvailable(command) :
                 CanAdmitHomeMutation() && _bindings.IsActionAvailable(command) == true &&
                 (command != "spaces.open-team-chat" ||
                  _workspaceCommandHost is not null && _controller.State.Selection is { } teamSpace && SupportsTeamChatDestination(teamSpace.Id)) &&
@@ -616,6 +627,15 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 if (IsSavedDraftSourceRefusal(command, parameter)) return ValueTask.CompletedTask;
                 throw new InvalidOperationException($"Spaces Home command '{command}' is unavailable.");
             }
+            if (StoryVisible && StoryDirty && command is ("spaces.open" or "spaces.select" or "spaces.new-chat" or
+                "spaces.open-conversation" or "spaces.open-manager" or "spaces.manage" or "spaces.settings" or
+                "spaces.open-sidebar-item" or "spaces.open-groups" or "spaces.open-specialists"))
+            {
+                StoryNotice("Save or discard the current edits before leaving the story.");
+                return ValueTask.CompletedTask;
+            }
+            if (command.StartsWith("story.", StringComparison.Ordinal))
+                parameter = new StoryInvocation(_storyGeneration, _controller.State.Selection, parameter);
             var generation = _generation;
             var actual = RunHomeOriginal(async original =>
             {
@@ -653,6 +673,19 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
         string command, object? parameter, CancellationToken token)
     {
         original.DemandPublication();
+        if (command.StartsWith("story.", StringComparison.Ordinal))
+        {
+            var dispatch = Dispatcher.UIThread.InvokeAsync<Task>(() => DispatchStoryAsync(original, command[6..], parameter, token));
+            await original.AwaitAsync(dispatch.GetTask().Unwrap()).ConfigureAwait(false);
+            return;
+        }
+        if (command is "spaces.new-chat" or "spaces.open-conversation")
+        {
+            lock (_gate)
+            {
+                if (_storyOpen) { _storyOpen = false; _storyGeneration++; }
+            }
+        }
         var id = parameter is Guid g ? g : _controller.State.Selection?.Id ?? Guid.Empty;
         if (command.StartsWith("spaces.tasks.", StringComparison.Ordinal))
         { await DispatchTaskSidebarAsync(original, generation, command, parameter, token).ConfigureAwait(false); return; }

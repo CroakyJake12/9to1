@@ -130,6 +130,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private bool _pendingInstructionPreservesDraft;
     private ChatMentionQuery? _activeMention;
     private CancellationTokenSource? _sendCancellation;
+#if !ANDROID
+    private BlitzWorkReference[] _blitzAttachments = [];
+    internal IReadOnlyList<BlitzWorkReference> BlitzAttachments =>
+        _sendCancellation is { IsCancellationRequested: false } && !WorkContextDetached && !IsTemporary
+            ? _blitzAttachments : [];
+#endif
     private readonly DispatcherTimer _sendProgressTimer;
     private bool _isSending;
     private bool _safetyLocked;
@@ -2190,6 +2196,19 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _acceptedPersistedContextNeedsRefresh = false;
         }
 
+#if !ANDROID
+        if (regeneration is null && _appReferences.Count > 0)
+        {
+            string? notice = null;
+            await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+            {
+                DemandOriginalChatPublication();
+                notice = WorkInteractionNotice(admittedModel);
+                if (notice != null) SetProjectionStatus(notice);
+            }));
+            if (notice != null) return;
+        }
+#endif
         ReviewedDocumentTurn? documentTurn = null;
         var documentSections = regeneration?.AttachmentContext ?? _attachedContext.Values.ToArray();
         if (admittedModel.ProviderIdentity is not { IsLocal: true } &&
@@ -2446,6 +2465,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             DemandOriginalChatPublication();
             _sendCancellation = CancellationTokenSource.CreateLinkedTokenSource(RequireChatOriginal().Token);
             originalSendCancellation = _sendCancellation;
+#if !ANDROID
+            _blitzAttachments = regeneration is null ? BlitzWorkReference.Capture(_appReferences) : [];
+#endif
             RefreshVisualState();
         }));
 

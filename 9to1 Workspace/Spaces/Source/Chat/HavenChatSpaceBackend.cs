@@ -700,7 +700,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
     {
         if (!space.IsBuiltIn) return SpaceScope.ForCustom(space.Id);
         return new[] { SpaceScope.Chat, SpaceScope.Study, SpaceScope.Tasks, SpaceScope.Agent,
-            SpaceScope.Shopping, SpaceScope.Research, SpaceScope.Translate, SpaceScope.Experiences }
+            SpaceScope.Shopping, SpaceScope.Research, SpaceScope.Translate, SpaceScope.Experiences, SpaceScope.StorySequences }
             .Single(item => item.RegisteredSpaceId == space.Id);
     }
 

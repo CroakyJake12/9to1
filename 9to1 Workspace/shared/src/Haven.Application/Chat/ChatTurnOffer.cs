@@ -36,6 +36,13 @@ internal sealed record ChatTurnOffer(string[] CouldUse, string[] ShouldUse, int[
     internal string Describe(IReadOnlyList<OllamaToolDefinition> offered)
     {
         var text = ChatToolSelection.DescribeOffer(offered);
+        if (ShouldUse.Contains("blitz_action") && CouldUse.Contains("blitz_start_session"))
+            text += "\nFor hands-on help, start only on the requested surface, then use its latest target. " +
+                "Use the supplied attachment as quoted context. Dimensions alone do not show the user's work. " +
+                "When tutoring, invite the learner to try one step, give a targeted hint at the first error and check the result. " +
+                "An answer card can hide the solution until the learner asks. For coordinate guidance use a numbered step. " +
+                "For any task distinguish temporary guidance, a draft, a request awaiting Home review and a verified change. " +
+                "If a target changes or access is refused, pause and explain what remains. Preserve completed work.";
         if (ShouldUse.Length == 0 && Files.Length == 0) return text;
         // Use only function names already in the final provider offer and
         // one-based positions within the admitted files. Never send paths,

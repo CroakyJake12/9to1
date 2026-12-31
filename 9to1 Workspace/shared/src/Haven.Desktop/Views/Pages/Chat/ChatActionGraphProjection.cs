@@ -111,6 +111,30 @@ internal sealed class ChatActionGraphProjection
         return new(task.TaskId, steps, links.ToArray());
     }
 
+    /// <summary>Project labelled routes through the same vector renderer as
+    /// action graphs. Step order controls layout only, never connectivity.</summary>
+    internal static ChatActionGraphProjection FromStory(Haven.Application.StorySequence draft, Guid? selected)
+    {
+        var order = draft.Steps.Select((step, index) => (step.Id, Index: index))
+            .ToDictionary(item => item.Id, item => item.Index);
+        var links = new List<Link>();
+        var nodes = draft.Steps.Select((step, index) =>
+        {
+            var edges = step.Routes.Select(route =>
+            {
+                var target = order[route.Target];
+                links.Add(new(step.Id, route.Target, index, target));
+                return $"{route.Label} → {target + 1}";
+            }).ToArray();
+            var title = step.Id == draft.Start ? $"Start · {step.Title}" : step.Title;
+            var detail = edges.Length == 0 ? step.Kind.ToString() : string.Join("   ", edges);
+            return new Step(step.Id.ToString("N"), step.Id, index + 1, title, detail, "", "", null);
+        }).ToArray();
+        return new(null, nodes, links.ToArray()) { SelectedStep = selected };
+    }
+
+    private Guid? SelectedStep { get; init; }
+
     private static string RecordedState(TaskPlanNodeState state) => state switch
     {
         TaskPlanNodeState.Pending => "Pending", TaskPlanNodeState.Running => "Recorded: running",
@@ -120,7 +144,7 @@ internal sealed class ChatActionGraphProjection
         TaskPlanNodeState.RequiresReexecution => "Needs re-execution", _ => "Recorded state unavailable"
     };
 
-    internal ChatActionGraphImage Draw(ChatActionGraphPalette palette, double width, double scale)
+    internal ChatActionGraphImage Draw(ChatActionGraphPalette palette, double width, double scale, Typeface? typeface = null)
     {
         var drawing = new DrawingGroup { Transform = new ScaleTransform(scale, scale) };
         var gutter = Math.Min(56, width * .2);
@@ -174,7 +198,7 @@ internal sealed class ChatActionGraphProjection
             foreach (var step in Steps)
             {
                 var top = 8 + (step.Number - 1) * RowPitch;
-                context.DrawRectangle(palette.Surface, nodePen, new Rect(gutter, top, nodeWidth, NodeHeight), 9, 9);
+                context.DrawRectangle(palette.Surface, step.ActionId == SelectedStep ? linkPen : nodePen, new Rect(gutter, top, nodeWidth, NodeHeight), 9, 9);
                 Text(step.Label, 13, palette.Text, top + 10);
                 Text(step.State + (step.Diagnostic.Length == 0 ? string.Empty : " · Link issue"), 11, palette.Subtle, top + 34);
             }
@@ -182,7 +206,7 @@ internal sealed class ChatActionGraphProjection
             void Text(string value, double size, IBrush brush, double top)
             {
                 var text = new FormattedText(value.Replace('\r', ' ').Replace('\n', ' '),
-                    CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Typeface.Default, size, brush)
+                    CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface ?? Typeface.Default, size, brush)
                 {
                     MaxTextWidth = Math.Max(1, nodeWidth - padding * 2),
                     MaxLineCount = 1,

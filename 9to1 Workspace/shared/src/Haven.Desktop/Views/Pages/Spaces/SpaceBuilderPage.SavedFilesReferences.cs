@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Threading;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -105,36 +104,11 @@ public sealed partial class SpaceBuilderPage
                             var content = loader.Load(new CuiRichParser().Parse(rendered.CuiSource))
                                 ?? throw new InvalidOperationException("The shared saved-reference renderer produced no display.");
                             var display = new SavedFilesReferenceDisplay(snapshot, actualPrepared, loader);
-                            var close = new Button { Name = "space-builder-hide-saved-file-reference", Content = "Hide reference" };
-                            close.Click += (_, _) =>
-                            {
-                                lock (_gate)
-                                {
-                                    if (!_live || _work.IsRetiring || !ReferenceEquals(_savedFilesReferenceDisplay, display)) return;
-                                    _work.RunSynchronous(operation =>
-                                    {
-                                        operation.BindPublicationGuard(IsPresentationCurrent);
-                                        operation.DemandPublication();
-                                        RetireSavedFilesReferenceOnUi();
-                                    });
-                                }
-                            };
-                            var panel = new StackPanel
-                            {
-                                Spacing = 6, Margin = new Avalonia.Thickness(24, 8),
-                                Children =
-                                {
-                                    new TextBlock { Text = "Saved file reference", FontWeight = FontWeight.SemiBold },
-                                    content,
-                                    new TextBlock { Text = "Reference metadata only. File contents and access remain with Files." },
-                                    close
-                                }
-                            };
                             linked.Token.ThrowIfCancellationRequested();
                             original.DemandPublication();
                             _savedFilesReferenceDisplay = display;
                             Interlocked.Exchange(ref transferred, 1);
-                            _savedFilesReferenceContent.Content = panel;
+                            _savedFilesReferenceContent.Content = content;
                             _savedFilesReferenceContent.IsVisible = true;
                         }
                         catch
@@ -148,7 +122,7 @@ public sealed partial class SpaceBuilderPage
                     await original.AwaitAsync(publication).ConfigureAwait(false);
                     prepared = null; // The mounted display now owns this exact acquisition.
                 }
-                catch (Exception error)
+                catch
                 {
                     if (original.IsPublicationCurrent && SavedFilesReferenceIsCurrent(snapshot) && !linked.IsCancellationRequested)
                     {
@@ -159,7 +133,7 @@ public sealed partial class SpaceBuilderPage
                                 if (original.IsPublicationCurrent && SavedFilesReferenceIsCurrent(snapshot) && !linked.IsCancellationRequested)
                                     original.RunAcceptedPublicationCallback(() => Source(() =>
                                     {
-                                        _controller.ReportSourceStatus("Could not inspect the saved Files reference; the Builder draft is preserved: " + error.Message);
+                                        _controller.ReportSourceStatus("Couldn’t open this reference. Your draft is unchanged. Check Files access and try again.");
                                         return true;
                                     }));
                             }).GetTask()).ConfigureAwait(false);

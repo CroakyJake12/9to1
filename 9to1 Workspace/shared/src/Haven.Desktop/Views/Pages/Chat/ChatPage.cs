@@ -27,7 +27,7 @@ namespace Haven.Desktop.Views.Pages.Chat;
 /// <summary>
 /// Chat page. Full conversation interface with messages, composer, plugin/prompt pickers,
 /// model selection, container/lesson sidebar, attachments, streaming, and draft persistence.
-/// All ViewModel logic is inline. All pointer events are wired through the HavenEventBus.
+/// Shared Spaces controls forward semantic actions to the existing conversation owner.
 /// </summary>
 public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, IChatWorkspaceScope
 {
@@ -85,7 +85,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
 
     // ─── Code-behind state fields ───────────────────────────────────
     private CancellationTokenSource? _draftDebounce;
-    private CancellationTokenSource? _enterDebounce;
     private bool _loadingDraft;
     private bool _suppressAttachmentCleanup;
     private readonly Dictionary<string, Guid> _attachmentIdsByPath = new(StringComparer.OrdinalIgnoreCase);
@@ -164,8 +163,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
         ResolveErrorsCommand = new AsyncRelayCommand(ResolveErrorsAsync);
 
         DataContext = this;
-        InitializeComponent();
-        WireEvents();
+        BindPresentation();
 
         PropertyChanged += OnSelfPropertyChanged;
         ConversationChanged += OnConversationChangedHandler;
@@ -472,22 +470,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
 
     // ─── Wire-up / lifecycle ────────────────────────────────────────
 
-    private void WireEvents()
-    {
-        WireButton("Chat.Composer.SendClick", SendButton);
-        WireButton("Chat.Composer.StopClick", StopButton);
-        WireButton("Chat.Composer.AttachClick", AttachButton);
-        WireButton("Chat.Composer.PluginClick", PluginButton);
-        WireButton("Chat.Composer.PromptClick", PromptButton);
-        WireButton("Chat.Pickers.PluginDismiss", DismissOverlay);
-    }
-
-    private void WireButton(string qualifiedName, Control control)
-    {
-        _bus.RegisterElement(qualifiedName, control);
-        _bus.WirePointerEvents(qualifiedName, control);
-    }
-
     private void Detach()
     {
         PropertyChanged -= OnSelfPropertyChanged;
@@ -496,9 +478,7 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
         _draftDebounce?.Cancel();
         _draftDebounce?.Dispose();
         _draftDebounce = null;
-        _enterDebounce?.Cancel();
-        _enterDebounce?.Dispose();
-        _enterDebounce = null;
+        _presentationDetached = true;
     }
 
     // ─── Self property changed routing ──────────────────────────────
@@ -562,50 +542,26 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
         }
     }
 
-    // ─── Composer key handling ──────────────────────────────────────
+    // ─── Attachments: File Picker and Drag-Drop ─────────────────
 
-    private async void OnComposerKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (sender is not TextBox) return;
-        if (e.Key == Key.V && e.KeyModifiers.HasFlag(KeyModifiers.Control))
-        {
-            e.Handled = true;
-            await PasteIntoComposerAsync();
-            return;
-        }
-        if (e.Key != Key.Enter || e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
-        if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Control)) return;
-
-        e.Handled = true;
-        _enterDebounce?.Cancel();
-        _enterDebounce?.Dispose();
-        _enterDebounce = new CancellationTokenSource();
-        var snapshot = Composer;
-        try
-        {
-            await Task.Delay(80, _enterDebounce.Token);
-            if (Composer != snapshot || string.IsNullOrWhiteSpace(snapshot)) return;
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (SendCommand.CanExecute(null)) SendCommand.Execute(null);
-            });
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    // ─── Attachments: File Picker, Drag-Drop, Paste ─────────────────
-
-    private async void OnAttachClicked(object? sender, RoutedEventArgs e)
+    private async Task AttachFilesAsync()
     {
         var top = TopLevel.GetTopLevel(this);
         if (top?.StorageProvider is null) return;
+        var conversation = ConversationId;
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Attach files",
             AllowMultiple = true,
             FileTypeFilter = [FilePickerFileTypes.All]
         });
-        await ImportAttachmentsAsync(files.Select(item => item.TryGetLocalPath()).OfType<string>());
+        try
+        {
+            if (conversation != ConversationId || IsSending || TopLevel.GetTopLevel(this) != top)
+                throw new InvalidOperationException("Reopen the file picker in the intended conversation.");
+            await ImportAttachmentsAsync(files.Select(item => item.TryGetLocalPath()).OfType<string>());
+        }
+        finally { foreach (var file in files) file.Dispose(); }
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)
@@ -623,47 +579,6 @@ public sealed partial class ChatPage : UserControl, INotifyPropertyChanged, ICha
         e.DragEffects = paths.Length == 0 ? DragDropEffects.None : DragDropEffects.Copy;
         e.Handled = true;
         if (paths.Length > 0) await ImportAttachmentsAsync(paths);
-    }
-
-    private async Task PasteIntoComposerAsync()
-    {
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is null) return;
-        var files = await clipboard.TryGetFilesAsync();
-        var paths = files?.OfType<IStorageFile>().Select(item => item.TryGetLocalPath()).OfType<string>().ToArray() ?? [];
-        if (paths.Length > 0)
-        {
-            await ImportAttachmentsAsync(paths);
-            return;
-        }
-
-        using var bitmap = await clipboard.TryGetBitmapAsync();
-        if (bitmap is not null && _paths is not null)
-        {
-            var pasteDirectory = Path.Combine(_paths.DataDirectory, "clipboard-imports");
-            Directory.CreateDirectory(pasteDirectory);
-            var path = Path.Combine(pasteDirectory, "clipboard-" + Guid.NewGuid().ToString("N") + ".png");
-            bitmap.Save(path);
-            var keepTemporaryCopy = IsTemporary;
-            try { await ImportAttachmentsAsync([path]); }
-            finally
-            {
-                if (!keepTemporaryCopy)
-                {
-                    try { File.Delete(path); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                }
-            }
-            return;
-        }
-
-        var text = await clipboard.TryGetTextAsync();
-        if (text is null || ComposerBox is null) return;
-        var current = Composer;
-        var start = Math.Clamp(Math.Min(ComposerBox.SelectionStart, ComposerBox.SelectionEnd), 0, current.Length);
-        var end = Math.Clamp(Math.Max(ComposerBox.SelectionStart, ComposerBox.SelectionEnd), start, current.Length);
-        Composer = current[..start] + text + current[end..];
-        ComposerBox.CaretIndex = start + text.Length;
     }
 
     private async Task ImportAttachmentsAsync(IEnumerable<string> sourcePaths)

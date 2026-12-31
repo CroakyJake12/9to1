@@ -122,7 +122,7 @@ public sealed partial class SpaceBuilderPage
                     lock (_gate) if (ReferenceEquals(_decision, decision)) _decision = null;
                     if (_live)
                         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
-                            original.RunAcceptedPublicationCallback(() => { Content = _contentGrid; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
+                            original.RunAcceptedPublicationCallback(() => { Content = _host; _bindings.Refresh(); })).GetTask()).ConfigureAwait(false);
                 }
             }
         }

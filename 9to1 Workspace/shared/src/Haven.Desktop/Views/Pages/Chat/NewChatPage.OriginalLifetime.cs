@@ -330,6 +330,9 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
                     FinishInterruptedResponses(actualCancellation?.IsCancellationRequested == true);
                     if (ReferenceEquals(_requestedResponseStop, actualCancellation)) _requestedResponseStop = null;
                     _sendCancellation = null;
+#if !ANDROID
+                    _blitzAttachments = [];
+#endif
                 }
                 try { actualCancellation?.Dispose(); } catch (Exception error) { failures.Add(error); }
                 _isSending = false;
@@ -443,6 +446,9 @@ public sealed partial class NewChatPage : Haven.Desktop.Services.IDesktopOrigina
         {
             try { _sendCancellation?.Dispose(); } catch (Exception cause) { AddOriginalGeneratedCause(failures, cause); }
             _sendCancellation = null;
+#if !ANDROID
+            _blitzAttachments = [];
+#endif
             // Failed child close retains physical scene/resolver/store ownership.
             // A reversible earlier visual detach was never treated as a close ACK.
             if (failures.Count == 0)

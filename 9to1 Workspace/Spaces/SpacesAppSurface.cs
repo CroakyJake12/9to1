@@ -17,7 +17,8 @@ public enum SpacesDestination
     Shopping,
     Research,
     Translate,
-    Experiences
+    Experiences,
+    StorySequences
 }
 
 public sealed record SpacesNavigationItem(
@@ -51,7 +52,8 @@ public sealed class SpacesAppSurface
         new(SpacesDestination.Shopping, "Shopping", "cart"),
         new(SpacesDestination.Research, "Research", "search"),
         new(SpacesDestination.Translate, "Translate", "translate"),
-        new(SpacesDestination.Experiences, "Experiences", "experiences")
+        new(SpacesDestination.Experiences, "Roleplay", "experiences"),
+        new(SpacesDestination.StorySequences, "Story Sequences", "book")
     ]);
 
     private readonly SpaceRegistry _spaces;
@@ -107,6 +109,9 @@ public sealed class SpacesAppSurface
                     break;
                 case SpacesDestination.Translate:
                     await NavigateToBuiltInSpaceAsync(SpaceRegistry.TranslateSpaceId, cancellationToken).ConfigureAwait(false);
+                    break;
+                case SpacesDestination.StorySequences:
+                    await NavigateToBuiltInSpaceAsync(SpaceRegistry.StorySequencesSpaceId, cancellationToken).ConfigureAwait(false);
                     break;
                 case SpacesDestination.Experiences:
                     await NavigateToBuiltInSpaceAsync(SpaceRegistry.ExperiencesSpaceId, cancellationToken).ConfigureAwait(false);

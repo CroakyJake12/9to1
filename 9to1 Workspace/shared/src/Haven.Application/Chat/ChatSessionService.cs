@@ -1385,13 +1385,25 @@ public sealed partial class ChatSessionService(
         // Intent classification may require a tool for preflight. It never
         // shrinks the live register to just the user's explicit attachments.
         // Block before resolving connector schemas, including for a direct request.
+        // A private Work attachment can use only the local, explicitly requested
+        // surface. No connectors, commands, network or private-memory tools share
+        // this offer. Cloud document reviews retain their one-use text-only grant.
+        var workSurface = appReferences != null && generationOptions is
+            { OriginalPrivateContext: ChatAppReferenceGuard guard, RequireOriginalPrivateContext: true,
+              ChatToolScope: ChatActionMode.AllowAllActions, SpecialistId: null,
+              RequestedRoutingConstraints: { AllowCloud: false, AllowFallback: false, AllowMesh: false } } &&
+            ReferenceEquals(guard, appReferences) && guard.RequestsBlitz(generationOptions.InlineInput) &&
+            turnModel.ProviderIdentity is { IsLocal: true } && duoMode == DuoMode.Solo && existingUserInput == null &&
+            !conversation.IsTemporary && !conversation.IsArchived && originalSpacePolicy?.CatalogueReader != null &&
+            ordinaryOriginal?.ConfiguredChatReads == null && capabilities.Any(item => item.Key == "blitz-surface") &&
+            branchAttachmentIds is not { Count: > 0 } && images is not { Count: > 0 } && selectedPersistentMemory.Count == 0;
         var eligibleChat = !translating && !canonicalIntent && chatMemory is null &&
             ordinaryOriginal?.ChatCapabilityRegistry is not null && !RuntimeSafetyState.IsSafeMode &&
             turnModel.Supports(ToolCapability.Tools) && generationOptions?.ActionLimit != 0 &&
             conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat } &&
             generationOptions?.ChatToolScope != ChatActionMode.JustChat &&
             (conversation.IsTemporary || originalBranch is IConversationPendingInput) &&
-            generationOptions?.OriginalPrivateContext is null && generationOptions?.RequireOriginalPrivateContext != true &&
+            (workSurface || generationOptions?.OriginalPrivateContext is null && generationOptions?.RequireOriginalPrivateContext != true) &&
             generationOptions?.OriginalPersistentMemoryInput is null && generationOptions?.OriginalAttachmentInput is null &&
             originalSpacePolicy?.Snapshot.CapturedContext is null;
         var blockActions = false;
@@ -1413,6 +1425,8 @@ public sealed partial class ChatSessionService(
                 var available = library is not null && generationOptions?.ChatToolScope is { } scope
                     ? ChatToolRegisterPreview.VisibleCapabilities(library.Definitions, scope)
                     : availableCapabilities ?? [];
+                if (workSurface)
+                    available = library == null ? [] : available.Where(item => item.Key == "blitz-surface").ToArray();
                 chatTools = await ordinaryOriginal.Read(() => ChatToolSelection.CaptureAsync(registry, available,
                     originalSpacePolicy?.Snapshot, cancellationToken, library,
                     ordinaryOriginal.ConfiguredChatReads?.RevalidateAsync, read), cancellationToken).ConfigureAwait(false);
@@ -1519,6 +1533,8 @@ public sealed partial class ChatSessionService(
                     ? IsToolSelectedForTurn(modelPlan, definition.Name, requiredCapabilities)
                     : chatTools is not null && modelPlan.TryGetRuntime(definition.Name, out var route) &&
                         chatTools.Offers(route, definition.Name))
+                .Where(definition => !workSurface || definition.Name is "blitz_start_session" or "blitz_status" or
+                    "blitz_action" or "annotate_surface" or "blitz_stop_session")
                 .Where(definition => !canonicalIntent || modelPlan.TryGetRuntime(definition.Name, out var runtime)
                     && taskToolOwner!.SupportsCanonicalInvocation(runtime, definition.Name))
                 .ToArray()
@@ -2147,6 +2163,7 @@ public sealed partial class ChatSessionService(
                     if (chatTools is not null)
                     {
                         await chatTools.ValidateAsync(conversation, userMessage, originalBranch, token).ConfigureAwait(false);
+                        if (workSurface) await appReferences!.RevalidateAsync(token).ConfigureAwait(false);
                         await safety.EnsureMayActAsync(conversation.Id, $"chat.tool.{call.Name}", token).ConfigureAwait(false);
                         await DemandCurrentModelAsync(token).ConfigureAwait(false);
                     }

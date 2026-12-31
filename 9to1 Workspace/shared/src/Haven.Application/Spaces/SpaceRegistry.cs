@@ -23,6 +23,7 @@ public sealed partial class SpaceRegistry
     public static Guid AgentSpaceId { get; } = Guid.Parse("b1000000-0000-0000-0000-000000000004");
     public static Guid TasksSpaceId { get; } = Guid.Parse("b1000000-0000-0000-0000-000000000006");
     public static Guid TranslateSpaceId { get; } = Guid.Parse("b1000000-0000-0000-0000-000000000007");
+    public static Guid StorySequencesSpaceId { get; } = Guid.Parse("b1000000-0000-0000-0000-000000000009");
     public static Guid ExperiencesSpaceId { get; } = Guid.Parse("b1000000-0000-0000-0000-000000000008");
 
     public SpaceRegistry(IVersionedSettingsStore settings) : this(settings, () => DateTimeOffset.UtcNow)
@@ -784,7 +785,7 @@ public sealed partial class SpaceRegistry
         var spaces = state.Spaces?.Select(NormalizeStoredSpace).ToList() ?? [];
         ValidateRegistry(spaces);
         var changed = state.Version != CurrentVersion;
-        foreach (var builtIn in BuiltIns())
+        foreach (var builtIn in BuiltIns(spaces))
         {
             if (spaces.Any(space => space.Id == builtIn.Id)) continue;
             spaces.Add(builtIn);
@@ -826,7 +827,7 @@ public sealed partial class SpaceRegistry
         var spaces = stored.Spaces?.Select(NormalizeStoredSpace).ToList() ?? [];
         ValidateRegistry(spaces);
         var changed = stored.Version != CurrentVersion;
-        foreach (var builtIn in BuiltIns())
+        foreach (var builtIn in BuiltIns(spaces))
         {
             if (spaces.Any(space => space.Id == builtIn.Id)) continue;
             spaces.Add(builtIn); changed = true;
@@ -893,7 +894,7 @@ public sealed partial class SpaceRegistry
         };
     }
 
-    private IReadOnlyList<SpaceDefinition> BuiltIns()
+    private IReadOnlyList<SpaceDefinition> BuiltIns(IReadOnlyList<SpaceDefinition> existing)
     {
         var epoch = DateTimeOffset.UnixEpoch;
         return
@@ -912,6 +913,9 @@ public sealed partial class SpaceRegistry
             BuiltIn(ShoppingSpaceId, "Shopping", "cart", SpaceKind.Shopping, "Help compare options and preserve the user's requirements and trade-offs.", SpaceThinkingMode.Balanced, epoch),
             BuiltIn(ResearchSpaceId, "Research", "search", SpaceKind.Research, "Separate sourced facts, inference and unresolved questions.", SpaceThinkingMode.Deep, epoch),
             BuiltIn(TranslateSpaceId, "Translate", "translate", SpaceKind.Translate, "Use the selected target languages and preserve one labelled response variant per language.", SpaceThinkingMode.Default, epoch),
+            BuiltIn(StorySequencesSpaceId, MakeUniqueName(existing, "Story Sequences", includeSavedDrafts: true), "book", SpaceKind.StorySequences,
+                "Help the author outline branching stories, label choices and check routes to outcomes. Keep reader choices separate from author notes. Never claim changes were published without confirmation.",
+                SpaceThinkingMode.Default, epoch),
             BuiltIn(ExperiencesSpaceId, "Experiences", "experiences", SpaceKind.Experiences, "Run stateful interactive experiences with canonical state and matching conversation branches.", SpaceThinkingMode.Default, epoch)
         ];
     }

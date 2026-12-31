@@ -34,7 +34,7 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         // dispatch the previously selected intent. Decisions still require Click.
         var registry = new CuiControlRegistry();
         if (questions is not null)
-            registry.BindAuthoredControl("question-option", _ => new Button { ClickMode = ClickMode.Press });
+            registry.ObserveAuthoredControl<Button>("question-option", option => option.ClickMode = ClickMode.Press);
         _host = new CuiSceneHost(registry);
         _bindings = new(bindings, questions);
         _dispatcher = questions is null ? bindings : _bindings;
@@ -49,11 +49,16 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
     // A CUI layout removes a hidden authored cell from the visual tree.
     // Keep the dock attached so the owner can verify a real question
     // surface before any request is admitted. Only the card collapses.
-    internal Control DockAbove(Control composer) => new StackPanel
+    private CuiContainerControl? _dock;
+
+    internal Control DockAbove(Control composer)
     {
-        Spacing = 8,
-        Children = { this, composer }
-    };
+        var dock = new CuiContainerControl("Vertical Stack");
+        dock.AddChild(new CuiMaterialBorder { Child = this });
+        dock.AddChild(composer);
+        _dock = dock;
+        return dock;
+    }
 
     internal Task<CuiSceneAvailability> InitializeAsync(CancellationToken token = default)
     {
@@ -72,6 +77,7 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         Dispatcher.UIThread.VerifyAccess();
         _bindings.Refresh();
         IsVisible = !_closing && _bindings.HasCurrent;
+        _dock?.SetCellGap(IsVisible ? 8 : 0);
     }
 
     /// <summary>Physical native scene observation only. The actual page/host source
@@ -142,5 +148,7 @@ internal sealed class ChatPermissionCardCuiView : ContentControl
         if (_close is not { IsCompletedSuccessfully: true })
             throw new InvalidOperationException("The original permission card has not acknowledged retirement.");
         Content = null;
+        _dock?.Dispose();
+        _dock = null;
     }
 }

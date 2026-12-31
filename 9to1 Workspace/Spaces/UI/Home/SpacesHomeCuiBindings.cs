@@ -45,7 +45,8 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         Haven.Application.SpaceRegistry.ResearchSpaceId,
         Haven.Application.SpaceRegistry.ShoppingSpaceId,
         Haven.Application.SpaceRegistry.TranslateSpaceId,
-        Haven.Application.SpaceRegistry.ExperiencesSpaceId
+        Haven.Application.SpaceRegistry.ExperiencesSpaceId,
+        Haven.Application.SpaceRegistry.StorySequencesSpaceId
     ];
     private IReadOnlyList<SpacesHomeItem> _orderedBuiltIns = [];
     private IReadOnlyList<SpacesHomeItem> _primaryRail = [];
@@ -113,6 +114,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         if (id == Haven.Application.SpaceRegistry.TranslateSpaceId) return "Translate text between languages.";
         if (id == Haven.Application.SpaceRegistry.ResearchSpaceId) return "Investigate topics and compare sources.";
         if (id == Haven.Application.SpaceRegistry.ShoppingSpaceId) return "Find and compare products.";
+        if (id == Haven.Application.SpaceRegistry.StorySequencesSpaceId) return "Write, preview and read branching stories.";
         if (id == Haven.Application.SpaceRegistry.ExperiencesSpaceId) return "Explore interactive stories.";
         return item.Summary;
     }
@@ -130,6 +132,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         var snapshot = _snapshot;
         value = path switch
         {
+            "story.selected" or "story.visible" => false,
             "spaces.canMutate" => true, // The native owner overrides this with its actual reversible admission gate.
             // The domain surface has no mounted Space workspace. The native Haven owner overrides
             // this with the real authored `space-app-content` state so the rail and a Space chat,
