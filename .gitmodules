@@ -7,6 +7,9 @@
 [submodule "9to1 Workspace/Boards/Source/AppFlowyBoard"]
 	path = 9to1 Workspace/Boards/Source/AppFlowyBoard
 	url = https://github.com/CroakyJake12/appflowy-board.git
+[submodule "9to1 Workspace/Boards/Source/AppFlowy-Client"]
+	path = 9to1 Workspace/Boards/Source/AppFlowy-Client
+	url = https://github.com/CroakyJake12/donor-appflowy.git
 [submodule "9to1 Workspace/Boards/Source/AppFlowy-Collab"]
 	path = 9to1 Workspace/Boards/Source/AppFlowy-Collab
 	url = https://github.com/AppFlowy-IO/AppFlowy-Collab.git
