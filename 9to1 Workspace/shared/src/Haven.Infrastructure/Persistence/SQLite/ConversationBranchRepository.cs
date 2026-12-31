@@ -617,8 +617,7 @@ public sealed partial class ConversationProductionRepository(
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(admit);
         if (string.IsNullOrWhiteSpace(content) && references is null ||
-            references is not null && (ChatDraftCatalogue.Read(references) is not { } saved ||
-                saved.Encode(content, [], saved.Inline ?? []) != references))
+            !ChatDraftCatalogue.MatchesDraft(references, content, []))
             throw new ArgumentException("A nonempty regular draft with valid references is required.");
         if (conversation.Id == Guid.Empty || conversation.Mode != HavenMode.Chat || conversation.Kind != ConversationKind.Chat ||
             conversation.IsTemporary || conversation.IsArchived || conversation.ParentConversationId is not null ||

@@ -29,9 +29,7 @@ public sealed partial class ConversationRepository
             history.Select(message => message.Id).Distinct().Count() != history.Length)
             throw new ArgumentException("The started chat must supply its original, uniquely identified history.", nameof(request));
         var compactions = SnapshotTemporaryCompactions(id, history, request.Compactions);
-        if (request.DraftCatalogueReferences is { } refs &&
-            (ChatDraftCatalogue.Read(refs) is not { } catalogue ||
-             catalogue.Encode(request.DraftText, attachments, catalogue.Inline ?? []) != refs))
+        if (!ChatDraftCatalogue.MatchesDraft(request.DraftCatalogueReferences, request.DraftText, attachments))
             throw new ArgumentException("The current draft references cannot be saved.", nameof(request));
         if (attachments.Any(attachment => attachment == Guid.Empty) || attachments.Distinct().Count() != attachments.Length)
             throw new ArgumentException("Pending attachments must supply their original, unique identities.", nameof(request));

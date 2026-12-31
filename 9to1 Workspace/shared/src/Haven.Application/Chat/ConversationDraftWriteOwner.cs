@@ -53,6 +53,9 @@ public sealed record ChatDraftCatalogue(Guid? Specialist, Guid[] Instructions, G
         return saved.Encode(after, files, changed.Concat(moved));
     }
 
+    public static bool MatchesDraft(string? json, string text, IReadOnlyCollection<Guid> files) =>
+        json is null || Read(json) is { } saved && saved.Encode(text, files, saved.Inline ?? []) == json;
+
     public static ChatDraftCatalogue? Read(string json)
     {
         if (json.Length > 65536) return null;

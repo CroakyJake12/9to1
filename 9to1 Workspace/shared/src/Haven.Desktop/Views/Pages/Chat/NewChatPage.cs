@@ -1600,7 +1600,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 }
                 var checkpoint = _temporaryCheckpoint;
                 var pending = CaptureOriginalDraftTransition().Outgoing;
-                request = new(_conversation, _messages.ToArray(), _composerInput.Text, [],
+                if (pending.Content != _composerInput.Text ||
+                    !ChatDraftCatalogue.MatchesDraft(pending.CatalogueReferences, pending.Content, []))
+                {
+                    SetProjectionStatus("Check the items in your draft before saving. This chat is still temporary.");
+                    return;
+                }
+                request = new(_conversation, _messages.ToArray(), pending.Content, [],
                     checkpoint?.Conversation, checkpoint?.Draft, checkpoint?.CurrentBranch.Id)
                 {
                     DraftCatalogueReferences = pending.CatalogueReferences,
@@ -2577,6 +2583,15 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     else
                     {
                         ApplyStreamEvent(actual);
+                        // A temporary message lives only in this page. Consume
+                        // its exact per-turn selection without claiming a write.
+                        if (originalConversation.IsTemporary && _conversation.IsTemporary &&
+                            _originalPresentationGeneration == originalGeneration &&
+                            actual.Kind == ChatStreamEventKind.UserMessage && acceptedSend is not null &&
+                            inlineForSend is not null && actual.Message is { Role: MessageRole.User } temporary &&
+                            temporary.ConversationId == originalConversation.Id && temporary.Content == instruction &&
+                            ChatInlineInput.Read(temporary).SequenceEqual(inlineForSend.Items))
+                            RetireTurnSelections(acceptedSend, inlineForSend);
                         if (actual.Kind == ChatStreamEventKind.AssistantCompleted &&
                             actual.Message is { Role: MessageRole.Assistant } reply && reply.ConversationId == originalConversation.Id)
                         {

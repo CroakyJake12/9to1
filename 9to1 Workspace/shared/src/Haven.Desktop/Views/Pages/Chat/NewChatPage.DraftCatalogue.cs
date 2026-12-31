@@ -74,9 +74,16 @@ public sealed partial class NewChatPage
             if (chip.Position.Kind == "tab" && WorkContext is null)
                 changed |= _appReferences.RemoveAll(item => item.TabId == chip.Position.Id) != 0;
         }
-        if (!changed) return;
-        RefreshAttachmentStatus();
-        RefreshResponseControls();
+        if (changed)
+        {
+            RefreshAttachmentStatus();
+            RefreshResponseControls();
+        }
+        // The temporary owner has no durable draft retirement callback.
+        // Freeze only the remaining selections against the new editor text.
+        if (send.Target.IsTemporary && _conversation.IsTemporary &&
+            Volatile.Read(ref _originalComposerRevision) == send.Revision)
+            RememberDraftCatalogue(enqueue: false);
     }
 
     private void ResetDraftCatalogue()
