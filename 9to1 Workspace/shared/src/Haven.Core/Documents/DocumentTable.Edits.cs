@@ -1,9 +1,19 @@
+using System.Text.Json;
+
 namespace Haven.Core;
 
 public enum DocumentTableAxis { Row, Column }
 
 public static partial class DocumentTable
 {
+    public static NotesTableData Draft(NotesTableData source)
+    {
+        var grid = JsonSerializer.SerializeToElement(Expand(source)).Deserialize<NotesTableData>()
+            ?? throw new InvalidDataException("The table could not be opened.");
+        _ = Anchors(grid);
+        return grid;
+    }
+
     /// <summary>Apply to a detached editor draft. Keep a merge intact when a row or
     /// column crosses it. Removing the first track moves the surviving anchor with it.</summary>
     public static bool EditAxis(NotesTableData grid, DocumentTableAxis axis, int index, bool remove)

@@ -334,9 +334,6 @@ public sealed partial class WriteDocumentEditor
         Mutate(() => NotesStructuredEditing.PatchListItem<Guid>(item, level: next), "Changed list nesting");
     }
 
-    private (int Row, int Column) TableCellPosition(NotesTableData table) =>
-        NotesStructuredEditing.TableCellPosition(table, SelectedTableCellId);
-
     public void UpdateTableCell(Guid cellId, string text)
     {
         var block = SelectedBlock;
@@ -346,85 +343,51 @@ public sealed partial class WriteDocumentEditor
         Mutate(() => NotesStructuredEditing.PatchTableCell<Guid>(cell, text), "Edited table cell");
     }
 
-    public void AddTableRow()
+    public void AddTableRow() => ChangeTableAxis(DocumentTableAxis.Row, remove: false);
+    public void AddTableColumn() => ChangeTableAxis(DocumentTableAxis.Column, remove: false);
+    public void RemoveTableRow() => ChangeTableAxis(DocumentTableAxis.Row, remove: true);
+    public void RemoveTableColumn() => ChangeTableAxis(DocumentTableAxis.Column, remove: true);
+
+    private void ChangeTableAxis(DocumentTableAxis axis, bool remove)
     {
-        if (SelectedBlock?.Table is not { } table || table.Rows.Count == 0) return;
-        var (rowIndex, _) = TableCellPosition(table);
+        if (!AllowsDirectEdit || SelectedBlock is not { Table: { Rows.Count: > 0 } original } block) return;
+        var grid = DocumentTable.Draft(original);
+        var (row, column) = NotesStructuredEditing.TableCellPosition(grid, SelectedTableCellId);
+        var cell = grid.Rows[row].Cells[column];
+        var index = axis == DocumentTableAxis.Row
+            ? row + (remove ? 0 : cell.RowSpan)
+            : column + (remove ? 0 : cell.ColumnSpan);
+        if (!DocumentTable.EditAxis(grid, axis, index, remove)) return;
+        if (axis == DocumentTableAxis.Row) row = Math.Min(index, grid.Rows.Count - 1);
+        else column = Math.Min(index, grid.Rows[0].Cells.Count - 1);
+        var anchor = DocumentTable.Anchors(grid)[row, column];
         Mutate(() =>
         {
-            var row = NotesStructuredEditing.InsertTableRow(table, rowIndex + 1, useFirstRowWidth: false);
-            SelectedTableCellId = row.Cells.FirstOrDefault()?.Id;
-        }, "Added table row");
+            block.Table = grid;
+            SelectedTableCellId = grid.Rows[anchor.Row].Cells[anchor.Column].Id;
+        }, axis == DocumentTableAxis.Row
+            ? (remove ? "Removed table row" : "Added table row")
+            : (remove ? "Removed table column" : "Added table column"));
     }
 
-    public void AddTableColumn()
-    {
-        if (SelectedBlock?.Table is not { } table || table.Rows.Count == 0) return;
-        var (_, columnIndex) = TableCellPosition(table);
-        Mutate(() =>
-        {
-            NotesStructuredEditing.InsertTableColumn(table, columnIndex + 1);
-            SelectedTableCellId = NotesStructuredEditing.TableCellAt(table, 0, columnIndex + 1);
-        }, "Added table column");
-    }
+    public bool MergeTableCellRight() => ChangeSpan(SelectedTableCellId, split: false);
+    public bool SplitTableCell() => ChangeSpan(SelectedTableCellId, split: true);
+    public bool MergeTableCellRight(Guid cellId) => ChangeSpan(cellId, split: false);
+    public bool SplitTableCell(Guid cellId) => ChangeSpan(cellId, split: true);
 
-    public void RemoveTableRow()
+    private bool ChangeSpan(Guid? cellId, bool split)
     {
-        if (SelectedBlock?.Table is not { } table || !NotesStructuredEditing.CanRemoveTableRow(table)) return;
-        var (rowIndex, columnIndex) = TableCellPosition(table);
+        if (!AllowsDirectEdit || SelectedBlock is not { Table: { Rows.Count: > 0 } original } block) return false;
+        var grid = DocumentTable.Draft(original);
+        var (row, column) = NotesStructuredEditing.TableCellPosition(grid, cellId);
+        var cell = grid.Rows[row].Cells[column];
+        if (cellId.HasValue && cell.Id != cellId) return false;
+        if (!(split ? DocumentTable.Split(grid, row, column) : DocumentTable.MergeRight(grid, row, column))) return false;
         Mutate(() =>
         {
-            NotesStructuredEditing.RemoveTableRow(table, rowIndex);
-            SelectedTableCellId = NotesStructuredEditing.TableCellAt(table, rowIndex, columnIndex);
-        }, "Removed table row");
-    }
-
-    public void RemoveTableColumn()
-    {
-        if (SelectedBlock?.Table is not { } table || table.Rows.Count == 0
-            || !NotesStructuredEditing.CanRemoveTableColumn(table)) return;
-        var (rowIndex, columnIndex) = TableCellPosition(table);
-        Mutate(() =>
-        {
-            NotesStructuredEditing.RemoveTableColumn(table, columnIndex);
-            SelectedTableCellId = NotesStructuredEditing.TableCellAt(table, rowIndex, columnIndex);
-        }, "Removed table column");
-    }
-
-    public bool MergeTableCellRight()
-    {
-        if (SelectedBlock?.Table is not { } table) return false;
-        var (rowIndex, columnIndex) = TableCellPosition(table);
-        if (rowIndex < 0 || rowIndex >= table.Rows.Count || columnIndex < 0 || columnIndex + 1 >= table.Rows[rowIndex].Cells.Count) return false;
-        var row = table.Rows[rowIndex];
-        var cell = row.Cells[columnIndex];
-        var next = row.Cells[columnIndex + 1];
-        Mutate(() =>
-        {
-            if (!string.IsNullOrWhiteSpace(next.Text))
-                cell.Text = string.IsNullOrWhiteSpace(cell.Text) ? next.Text : cell.Text + " " + next.Text;
-            cell.ColumnSpan = Math.Max(1, cell.ColumnSpan) + Math.Max(1, next.ColumnSpan);
-            row.Cells.RemoveAt(columnIndex + 1);
+            block.Table = grid;
             SelectedTableCellId = cell.Id;
-        }, "Merged table cells");
-        return true;
-    }
-
-    public bool SplitTableCell()
-    {
-        if (SelectedBlock?.Table is not { } table) return false;
-        var (rowIndex, columnIndex) = TableCellPosition(table);
-        if (rowIndex < 0 || rowIndex >= table.Rows.Count || columnIndex < 0 || columnIndex >= table.Rows[rowIndex].Cells.Count) return false;
-        var row = table.Rows[rowIndex];
-        var cell = row.Cells[columnIndex];
-        if (cell.ColumnSpan <= 1) return false;
-        var span = cell.ColumnSpan;
-        Mutate(() =>
-        {
-            cell.ColumnSpan = 1;
-            for (var i = 1; i < span; i++) row.Cells.Insert(columnIndex + i, new NotesTableCell());
-            SelectedTableCellId = cell.Id;
-        }, "Split table cell");
+        }, split ? "Split table cell" : "Merged table cells");
         return true;
     }
 
@@ -465,45 +428,6 @@ public sealed partial class WriteDocumentEditor
         if (Math.Abs(left - media.CropLeft) < .001 && Math.Abs(top - media.CropTop) < .001 && Math.Abs(right - media.CropRight) < .001 && Math.Abs(bottom - media.CropBottom) < .001) return false;
         Mutate(() => { media.CropLeft = left; media.CropTop = top; media.CropRight = right; media.CropBottom = bottom; }, "Cropped media");
         return true;
-    }
-
-    public bool MergeTableCellRight(Guid cellId)
-    {
-        if (SelectedBlock?.Table is not { } table) return false;
-        foreach (var row in table.Rows)
-        {
-            var index = row.Cells.FindIndex(cell => cell.Id == cellId);
-            if (index < 0 || index >= row.Cells.Count - 1) continue;
-            var cell = row.Cells[index];
-            var next = row.Cells[index + 1];
-            Mutate(() =>
-            {
-                cell.ColumnSpan = Math.Clamp(cell.ColumnSpan + Math.Max(1, next.ColumnSpan), 1, 50);
-                if (!string.IsNullOrWhiteSpace(next.Text)) cell.Text = string.IsNullOrWhiteSpace(cell.Text) ? next.Text : cell.Text + Environment.NewLine + next.Text;
-                row.Cells.RemoveAt(index + 1);
-            }, "Merged table cells");
-            return true;
-        }
-        return false;
-    }
-
-    public bool SplitTableCell(Guid cellId)
-    {
-        if (SelectedBlock?.Table is not { } table) return false;
-        foreach (var row in table.Rows)
-        {
-            var index = row.Cells.FindIndex(cell => cell.Id == cellId);
-            if (index < 0) continue;
-            var cell = row.Cells[index];
-            if (cell.ColumnSpan <= 1) return false;
-            Mutate(() =>
-            {
-                cell.ColumnSpan--;
-                row.Cells.Insert(index + 1, new NotesTableCell { Background = cell.Background, VerticalAlignment = cell.VerticalAlignment });
-            }, "Split table cell");
-            return true;
-        }
-        return false;
     }
 
     public bool SetTableCellBackground(Guid cellId, string colour)
