@@ -37,6 +37,8 @@ public sealed record SpaceScope
 
     public static SpaceScope Experiences { get; } = new("spaces.experiences", SpaceRegistry.ExperiencesSpaceId);
 
+    public static SpaceScope StorySequences { get; } = new("spaces.story-sequences", SpaceRegistry.StorySequencesSpaceId);
+
     public static SpaceScope ForCustom(Guid registeredSpaceId) =>
         new($"spaces.custom.{registeredSpaceId:N}", registeredSpaceId);
 }
@@ -51,7 +53,8 @@ public enum SpacesDestinationKind
     Research,
     Translate,
     Experiences,
-    Custom
+    Custom,
+    StorySequences
 }
 
 /// <summary>
@@ -153,7 +156,7 @@ public sealed class SpacesNavigationActionHost : ISpacesActionHost, ISpacesActio
         SpacesDestinationKind.Chat => _navigation.OpenModeAsync(HavenMode.Chat, cancellationToken),
         SpacesDestinationKind.Study or SpacesDestinationKind.Tasks or SpacesDestinationKind.Agent or
             SpacesDestinationKind.Shopping or SpacesDestinationKind.Research or
-            SpacesDestinationKind.Translate or SpacesDestinationKind.Experiences or SpacesDestinationKind.Custom =>
+            SpacesDestinationKind.Translate or SpacesDestinationKind.Experiences or SpacesDestinationKind.StorySequences or SpacesDestinationKind.Custom =>
                 _navigation.OpenSpaceAsync(
                     context.RegisteredSpace ?? throw new InvalidOperationException(
                         $"Spaces destination '{context.Definition.Label}' requires a registered Space."),
@@ -198,6 +201,7 @@ public sealed class SpacesModel
         new(SpaceScope.Shopping, SpacesDestinationKind.Shopping, "Shopping", "Compare products while preserving source provenance.", "space-shopping", true),
         new(SpaceScope.Research, SpacesDestinationKind.Research, "Research", "Manage source-backed research plans, findings and outputs.", "space-research", true),
         new(SpaceScope.Translate, SpacesDestinationKind.Translate, "Translate", "Translate through the normal Space conversation and context.", "space-translate", true),
+        new(SpaceScope.StorySequences, SpacesDestinationKind.StorySequences, "Story Sequences", "Write, preview and read branching stories.", "book", true),
         new(SpaceScope.Experiences, SpacesDestinationKind.Experiences, "Roleplay", "Run stateful interactive experiences.", "space-roleplay", true)
     ];
 
