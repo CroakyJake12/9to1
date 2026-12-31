@@ -207,7 +207,8 @@ public sealed partial class BrowseNativeWorkspace
             if (!current.Properties.IsLeftButtonPressed || pointer.Captured != region ||
                 !region.IsEffectivelyVisible || !IsOriginalPublicationCurrent || _windowControls?.IsAvailable != true)
             { Stop(); return; }
-            if ((current.Position - start).Length < 6) return;
+            var delta = current.Position - start;
+            if (delta.X * delta.X + delta.Y * delta.Y < 36) return;
             // Keep the original press for the platform's move contract, but
             // admit only a synchronous motion while that same pointer is held.
             move.Handled = true;
