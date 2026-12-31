@@ -29,6 +29,11 @@ public sealed partial class ChatSpacePage
         internal bool HasUnboundAttachments => owner._controller.State is { Conversation: null, Composer.Attachments.Count: > 0 };
         internal void Notify() => Changed?.Invoke(this);
 
+        internal bool DepartureStillCurrent(ChatSpaceViewState? prepared) =>
+            prepared is not null && IsCurrent && ReferenceEquals(prepared, owner._controller.State) &&
+            !owner._savingCoordination && !owner._draftDirty && !owner.EditingRosterEntry &&
+            !prepared.Composer.IsSending && !prepared.IsLoading;
+
         private void DemandSettledMembers()
         {
             Dispatcher.UIThread.VerifyAccess();
