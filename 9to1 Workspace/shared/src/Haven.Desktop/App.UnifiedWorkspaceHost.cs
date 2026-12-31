@@ -1196,6 +1196,15 @@ public sealed partial class App
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
                 throw new AggregateException("Onboarding mount/cleanup failed.", failures);
             }
+
+            // The retired first-run scene no longer renders. Keep real
+            // startup feedback and the window controls until Browse mounts.
+            if (completed && IsCurrent && !token.IsCancellationRequested && ReferenceEquals(Content, root))
+            {
+                Content = null;
+                ShowStartupLoading();
+                PublishStartupStage("Preparing your workspace…");
+            }
         }
 
         /// <summary>True ONLY for a genuinely CANCELED raw wait observation (raw-task status, not type/type)
