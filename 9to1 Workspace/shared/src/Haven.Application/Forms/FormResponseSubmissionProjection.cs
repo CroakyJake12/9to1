@@ -31,8 +31,11 @@ public static class FormResponseSubmissionProjection
             // Legacy display cells are secondary projections; typed JSON remains the authoritative answer.
             values.Add(key, answer.Value.ValueKind == JsonValueKind.String ? answer.Value.GetString()! : answer.Value.GetRawText());
         }
-        if (captured.Fields.Any(field => field.Required && !answers.ContainsKey(field.FieldID.ToString("D"))))
-            throw new InvalidDataException("Required canonical answers are missing.");
+        var typed = response.Answers.ToDictionary(answer => answer.FieldID, answer => answer.Value);
+        var eligible = FormResponseRuntime.EligibleQuestions(captured, typed).ToHashSet();
+        if (typed.Keys.Any(id => !eligible.Contains(id)) ||
+            eligible.Any(id => fields[id].Required && !typed.ContainsKey(id)))
+            throw new InvalidDataException("Answers do not match the eligible questions.");
         var writes = captured.DataBindings.Where(binding => binding.Kind != FormDataBindingKind.Lookup).ToArray();
         var single = writes.Length == 1 ? writes[0] : null;
         return FormsSubmissionLogic.Normalise(new FormsSubmission(response.ResponseID.ToString("D"), captured.FormID.ToString("D"), captured.Title, values, response.SubmittedAt.Value)

@@ -28,7 +28,9 @@ public sealed class FormResponseRuntime
     private readonly Guid _id;
     private readonly DateTimeOffset _started;
     private readonly TimeProvider _clock;
-    private readonly Guid[] _order;
+    private readonly bool _branching;
+    private readonly Dictionary<Guid, FormField> _fields;
+    private Guid[] _order;
     private readonly Dictionary<Guid, JsonElement> _answers = [];
     private readonly Dictionary<Guid, FormMarkingResult> _marks = [];
     private readonly object _gate = new();
@@ -45,12 +47,38 @@ public sealed class FormResponseRuntime
             || _project.RuntimeSettings.ShuffleChoices || _project.RuntimeSettings.ShuffleQuestions)
             throw new NotSupportedException("CapabilityUnavailable: configured graph or randomisation runtime is not registered.");
         _version = versionID; _id = Guid.NewGuid(); _clock = clock ?? TimeProvider.System; _started = _clock.GetUtcNow();
-        _order = _project.Pages.SelectMany(page => page.Children).SelectMany(child => child.Kind == FormChildKind.Field
-            ? new[] { child.ID } : _project.Components.Single(component => component.ComponentID == child.ID).ChildFieldIDs)
-            .Distinct().ToArray();
-        if (_order.Length != _project.Fields.Count)
-            throw new InvalidDataException("UnreachableFields: each field must be reachable from an authored page.");
+        _fields = _project.Fields.ToDictionary(field => field.FieldID);
+        _branching = _project.Fields.Any(field => field.Branch is not null);
+        _order = EligibleQuestions(_project, _answers);
         foreach (var field in _project.Fields) FormAnswerValidation.RequireSupported(field);
+    }
+
+    /// <summary>Resolve the ordered questions from a validated pinned project and its
+    /// typed answers. A checkpoint counts questions advanced along this route.</summary>
+    public static Guid[] EligibleQuestions(FormProject project, IReadOnlyDictionary<Guid, JsonElement> answers)
+    {
+        var order = project.Pages.SelectMany(page => page.Children).SelectMany(child => child.Kind == FormChildKind.Field
+            ? new[] { child.ID } : project.Components.Single(component => component.ComponentID == child.ID).ChildFieldIDs)
+            .Distinct().ToArray();
+        if (order.Length != project.Fields.Count)
+            throw new InvalidDataException("UnreachableFields: each field must be reachable from an authored page.");
+        if (!project.Fields.Any(field => field.Branch is not null)) return order;
+        var fields = project.Fields.ToDictionary(field => field.FieldID);
+        var path = new List<Guid>(order.Length);
+        Guid? jump = null;
+        foreach (var id in order)
+        {
+            if (jump is not null && jump != id) continue;
+            jump = null;
+            path.Add(id);
+            if (fields[id].Branch is not { } branch || !answers.TryGetValue(id, out var choice) ||
+                choice.ValueKind != JsonValueKind.String || !choice.TryGetGuid(out var selected) ||
+                branch.OptionID != selected) continue;
+            if (branch.DestinationFieldID is null) break;
+            jump = branch.DestinationFieldID;
+        }
+        if (jump is not null) throw new InvalidDataException("Missing quiz destination.");
+        return path.ToArray();
     }
 
     public FormResponse Read() { lock (_gate) return Snapshot(); }
@@ -79,20 +107,30 @@ public sealed class FormResponseRuntime
         {
             var field = answer is null ? null : _project.Fields.SingleOrDefault(field => field.FieldID == answer.FieldID);
             if (field is null || _answers.ContainsKey(field.FieldID) || answer!.Value.ValueKind == JsonValueKind.Undefined
-                || FormAnswerValidation.Validate(field, answer.Value) is not null
-                || _project.ModeDefinition.Kind == FormModeKind.Quiz && _submitted is null && Array.IndexOf(_order, field.FieldID) > _index)
+                || FormAnswerValidation.Validate(field, answer.Value) is not null)
                 throw new InvalidDataException("Invalid checkpoint answer or question progression.");
             _answers[field.FieldID] = answer.Value.Clone();
             if (field.Assessment is { } assessment)
                 _marks[field.FieldID] = FormMarking.Evaluate(answer.Value, assessment.Rules, assessment.MaximumPoints);
         }
-        if (_revision < 1L + _answers.Count + _index + (_submitted is null ? 0 : 1)
-            || _project.Fields.Any(field => field.Required && !_answers.ContainsKey(field.FieldID)
-                && (_submitted is not null || _project.ModeDefinition.Kind == FormModeKind.Quiz && Array.IndexOf(_order, field.FieldID) < _index)))
+        if (_branching) _order = EligibleQuestions(_project, _answers);
+        var quiz = _project.ModeDefinition.Kind == FormModeKind.Quiz;
+        var completed = _submitted is not null ? _order.Length : quiz ? _index : 0;
+        if (_index > _order.Length || _branching && _submitted is not null && _index != _order.Length ||
+            _revision < 1L + _answers.Count + _index + (_submitted is null ? 0 : 1) ||
+            quiz && _answers.Keys.Except(_submitted is null ? _order.Take(_index + 1) : _order).Any() ||
+            _order.Take(completed).Any(id => _fields[id].Required && !_answers.ContainsKey(id)))
             throw new InvalidDataException("Checkpoint cannot represent a valid completed transition.");
-        if (_submitted is not null)
-            foreach (var field in _project.Fields.Where(field => field.Assessment is not null && !_marks.ContainsKey(field.FieldID)))
-                _marks[field.FieldID] = new(FormMarkingOutcome.Incorrect, 0, field.Assessment!.MaximumPoints, []);
+        if (_submitted is not null) MarkUnanswered();
+    }
+
+    private void MarkUnanswered()
+    {
+        // Eligible, unanswered questions contribute zero. Skipped questions
+        // contribute neither points nor weight to the result.
+        foreach (var id in _order)
+            if (_fields[id].Assessment is { } assessment && !_marks.ContainsKey(id))
+                _marks[id] = new(FormMarkingOutcome.Incorrect, 0, assessment.MaximumPoints, []);
     }
 
     public FormResponseOperation Answer(long expectedRevision, Guid fieldID, JsonElement value)
@@ -113,6 +151,7 @@ public sealed class FormResponseRuntime
             var error = FormAnswerValidation.Validate(field, captured);
             if (error is not null) return new(false, error, Snapshot());
             _answers[fieldID] = captured;
+            if (field.Branch is not null) _order = EligibleQuestions(_project, _answers);
             if (field.Assessment is { } assessment)
                 _marks[fieldID] = FormMarking.Evaluate(captured, assessment.Rules, assessment.MaximumPoints);
             _revision = checked(_revision + 1);
@@ -141,11 +180,10 @@ public sealed class FormResponseRuntime
         {
             var rejected = Check(expectedRevision);
             if (rejected is not null) return new(false, rejected, Snapshot());
-            if (_project.Fields.Any(field => field.Required && !_answers.ContainsKey(field.FieldID)))
+            if (_branching && _index != _order.Length) return new(false, "InvalidState", Snapshot());
+            if (_order.Any(id => _fields[id].Required && !_answers.ContainsKey(id)))
                 return new(false, "ValidationFailed", Snapshot());
-            // Unanswered optional assessable questions contribute zero, preserving the configured denominator.
-            foreach (var field in _project.Fields.Where(field => field.Assessment is not null && !_marks.ContainsKey(field.FieldID)))
-                _marks[field.FieldID] = new(FormMarkingOutcome.Incorrect, 0, field.Assessment!.MaximumPoints, []);
+            MarkUnanswered();
             _submitted = _clock.GetUtcNow(); _revision = checked(_revision + 1);
             return new(true, null, Snapshot());
         }
@@ -162,14 +200,14 @@ public sealed class FormResponseRuntime
             || policy == FormResultRelease.AfterQuestion && (_submitted is not null
                 || _project.ModeDefinition.Kind == FormModeKind.Quiz && fieldID is { } id && Array.IndexOf(_order, id) < _index)
             || policy == FormResultRelease.AfterSubmission && _submitted is not null;
-        var released = _marks.Where(mark => Release(_project.Fields.Single(field => field.FieldID == mark.Key).Assessment!.Release, mark.Key))
+        var released = _marks.Where(mark => Release(_fields[mark.Key].Assessment!.Release, mark.Key))
             .ToDictionary(mark => mark.Key, mark => mark.Value with { MatchedRuleIDs = mark.Value.MatchedRuleIDs.ToArray() });
         var graded = _submitted is not null && _marks.Count > 0 && Release(_project.MarkingScheme.Release)
-            && _project.Fields.Where(field => field.Assessment is not null).All(field => Release(field.Assessment!.Release, field.FieldID))
+            && _order.Select(id => _fields[id]).Where(field => field.Assessment is not null).All(field => Release(field.Assessment!.Release, field.FieldID))
             && _marks.Values.All(mark => mark.Outcome != FormMarkingOutcome.NeedsReview);
-        decimal? points = graded ? _project.Fields.Where(field => field.Assessment is not null)
+        decimal? points = graded ? _order.Select(id => _fields[id]).Where(field => field.Assessment is not null)
             .Sum(field => _marks[field.FieldID].AwardedPoints * field.Assessment!.Weight) : null;
-        decimal? maximum = graded ? _project.Fields.Where(field => field.Assessment is not null)
+        decimal? maximum = graded ? _order.Select(id => _fields[id]).Where(field => field.Assessment is not null)
             .Sum(field => field.Assessment!.MaximumPoints * field.Assessment.Weight) : null;
         Guid? grade = maximum is > 0 ? _project.MarkingScheme.Grades.OrderByDescending(band => band.MinimumPercentage)
             .FirstOrDefault(band => points / maximum * 100 >= band.MinimumPercentage)?.GradeID : null;

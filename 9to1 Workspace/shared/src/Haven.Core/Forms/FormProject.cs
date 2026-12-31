@@ -25,13 +25,17 @@ public sealed record FormLayout(int Columns = 1, decimal Gap = 8, decimal? Minim
 public sealed record FormPage(Guid PageID, string Title, IReadOnlyList<FormChildReference> Children,
     FormLayout Layout, long Revision = 1, Guid? VisibilityNodeID = null);
 public sealed record FormChoiceOption(Guid OptionID, string Label);
+/// <summary>For a matching single choice, continue at the named later question or finish.
+/// Every other answer, including a missing optional choice, continues in authored order.</summary>
+public sealed record FormBranch(Guid RuleID, Guid OptionID, Guid? DestinationFieldID);
 public sealed record FormFieldAssessment(decimal MaximumPoints, decimal Weight,
     IReadOnlyList<FormMarkingRule> Rules, FormResultRelease Release = FormResultRelease.AfterSubmission);
 public sealed record FormField(Guid FieldID, FormFieldKind Kind, string Label, string? Help,
     JsonElement ResponseSchema, bool Required, FormLayout Layout, long Revision = 1,
     IReadOnlyList<FormChoiceOption>? Options = null, FormFieldAssessment? Assessment = null,
     FormTableInputDefinition? Table = null, IReadOnlyList<Guid>? RepeatedFieldIDs = null,
-    Guid? ValidationNodeID = null, Guid? DataBindingID = null);
+    Guid? ValidationNodeID = null, Guid? DataBindingID = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FormBranch? Branch = null);
 /// <summary>Content assets and reusable children retain canonical identity; configuration belongs to the registered CUI component schema.</summary>
 public sealed record FormComponent(Guid ComponentID, FormComponentKind Kind, FormLayout Layout,
     IReadOnlyList<Guid> ChildFieldIDs, JsonElement Configuration, long Revision = 1, Guid? AssetID = null);
@@ -136,6 +140,14 @@ public static class FormProjectCodec
                 FormTableInput.ValidateDefinition(field.Table!);
             }
             else Require(field.Table is null, "Table definition belongs only to table input fields.");
+            if (field.Branch is { } branch)
+            {
+                Identity(branch.RuleID);
+                Require(project.ModeDefinition.Kind == FormModeKind.Quiz &&
+                    field.Kind is FormFieldKind.SingleChoice or FormFieldKind.Dropdown &&
+                    field.Options!.Any(option => option.OptionID == branch.OptionID),
+                    "A quiz branch requires a choice on this question.");
+            }
             if (field.Assessment is { } marking)
             {
                 Require(marking.Weight is > 0 and <= 1000 && marking.MaximumPoints >= 0 && marking.MaximumPoints <= decimal.MaxValue / 4096 / 1000 && Enum.IsDefined(marking.Release), "Invalid field marking.");
@@ -157,6 +169,20 @@ public static class FormProjectCodec
             Require(page.Revision > 0 && page.Children is { Count: <= 4096 } && page.Children.Distinct().Count() == page.Children.Count
                 && page.Children.All(child => child is not null && (child.Kind == FormChildKind.Field ? fieldIDs.Contains(child.ID)
                     : child.Kind == FormChildKind.Component && componentIDs.Contains(child.ID))), "Invalid page children.");
+        }
+        if (project.Fields.Any(field => field.Branch is not null))
+        {
+            var placements = project.Pages.SelectMany(page => page.Children).ToArray();
+            Require(placements.Length == project.Fields.Count &&
+                placements.All(child => child.Kind == FormChildKind.Field) &&
+                placements.Select(child => child.ID).Distinct().Count() == placements.Length,
+                "A branching quiz needs one placement per question.");
+            var positions = placements.Select((child, index) => (child.ID, index))
+                .ToDictionary(item => item.ID, item => item.index);
+            foreach (var field in project.Fields)
+                if (field.Branch?.DestinationFieldID is { } next)
+                    Require(positions.TryGetValue(next, out var target) && target > positions[field.FieldID],
+                        "A quiz branch must lead to a later question or Finish.");
         }
         foreach (var field in project.Fields)
             Require(field.RepeatedFieldIDs is null || field.Kind == FormFieldKind.RepeatingGroup && field.RepeatedFieldIDs.Count is > 0 and <= 4096
