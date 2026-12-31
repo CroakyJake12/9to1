@@ -153,10 +153,14 @@ public sealed partial class NewChatPage
         };
         if (options.RequireOriginalPrivateContext && options.OriginalPrivateContext is null)
             throw new UnauthorizedAccessException("The original private context is unavailable.");
+        var guard = new ChatAppReferenceGuard(_appReferences, options.OriginalPrivateContext);
         return options with
         {
-            RequestedRoutingConstraints = new ModelRequestRoutingConstraints(AllowCloud: false, AllowFallback: false),
-            OriginalPrivateContext = new ChatAppReferenceGuard(_appReferences, options.OriginalPrivateContext),
+            RequestedRoutingConstraints = new ModelRequestRoutingConstraints(AllowCloud: false, AllowFallback: false)
+            {
+                AllowMesh = guard.RequestsBlitz(options.InlineInput) ? false : options.RequestedRoutingConstraints?.AllowMesh
+            },
+            OriginalPrivateContext = guard,
             RequireOriginalPrivateContext = true
         };
     }

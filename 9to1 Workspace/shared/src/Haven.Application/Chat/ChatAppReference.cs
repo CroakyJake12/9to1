@@ -24,6 +24,16 @@ public sealed class ChatAppReferenceGuard : IOriginalPrivateContextDispatchGuard
             throw new InvalidOperationException("Choose an available tab before asking.");
     }
 
+    // Chips express a request. The live catalogue, model rules, conversation
+    // policy, Space intersection and the surface owner still decide each call.
+    public bool RequestsBlitz(ChatInlineInput? input)
+    {
+        if (_prior != null || input == null) return false;
+        var blitz = CapabilityRegistryCatalog.BuiltIns.Single(row => row.Key == "blitz-surface");
+        return input.Items.Any(item => item.Position.Kind == "capability" && item.Position.Id == blitz.Id) &&
+            _items.All(reference => input.Items.Any(item => item.Position.Kind == "tab" && item.Position.Id == reference.TabId));
+    }
+
     internal async Task RevalidateAsync(CancellationToken token)
     {
         foreach (var item in _items)
