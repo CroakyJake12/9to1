@@ -3113,8 +3113,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 if (CurrentInlinePermission()?.OwnerReceipt is OrdinaryPermissionOwner permission &&
                     permission.AssistantMessageId == streamEvent.Message.Id)
                 {
-                    _inlinePermissionPresentation = null;
-                    _inlinePermissionCard.Refresh();
+                    DismissInlinePermission();
                 }
                 RefreshMessage(streamEvent.Message);
                 ScrollToEndIfFollowing(followLatest);
@@ -3197,6 +3196,13 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             assistantId is { } id && receipt.AssistantMessageId != id ||
             activity is not null && activity.InvocationEvidence?.Any(row => row.InvocationId == receipt.Request.ActionId) != true ||
             IsOriginalApprovalPending(receipt)) return;
+        DismissInlinePermission();
+    }
+
+    private void DismissInlinePermission()
+    {
+        // The card and its user-facing instruction have the same lifetime.
+        // A Debug receipt cannot clear this instruction or another request.
         _inlinePermissionPresentation = null;
         _inlinePermissionCard.Refresh();
         if (_inlinePermissionPresentation is null && _projectionStatus == WaitingForToolApproval)
@@ -3247,9 +3253,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     !receipt.Request.AllowedActions.Any(choice => choice.Equals(intent.Action, StringComparison.OrdinalIgnoreCase)) ||
                     !_submittedInlinePermissionRequests.Add(receipt.Request.Id))
                     throw new InvalidOperationException("The original Chat permission request changed or does not offer that action.");
-                _inlinePermissionPresentation = null;
-                _inlinePermissionCard.Refresh();
-                ShowComposerDiagnostic("Submitting permission response…");
+                DismissInlinePermission();
+                if (CurrentInlinePermission() is null)
+                    ShowComposerDiagnostic("Submitting permission response…");
             }));
             try
             {
