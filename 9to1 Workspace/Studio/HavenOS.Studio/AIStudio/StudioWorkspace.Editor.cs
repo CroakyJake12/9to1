@@ -101,7 +101,7 @@ public sealed partial class StudioCuiBindings
         "ToolDescription" => ReadDraft()?["description"]?.ToString() ?? "",
         "Structured" => ReadDraft() is not null,
         "Policy" => PolicyDetails(),
-        "SavedProject" => _project?.Version > 0 && !Dirty,
+        "SavedProject" => _project?.Version > 0 && !Dirty && _review == "",
         "RevisionRows" => Revisions().Select(rev => new StudioCuiRow(rev.Version.ToString(), "revision",
             $"Revision {rev.Version}", $"{rev.SavedAt.LocalDateTime:g} · {rev.Note}", rev)).ToArray(),
         "RevisionText" => _revision is null ? "Select a saved revision to inspect it." :
@@ -115,16 +115,18 @@ public sealed partial class StudioCuiBindings
         "NoAgents" => !_api.HasAgentBuilder && _destinations?.Assistants is null && _destinations?.Specialists is null,
         "ReviewAgent" => _reviewAgent,
         "AgentSummary" => $"{_name} · {_description}\n{_instructions}",
-        "CanTest" => _api.HasRuntime && !Dirty && _project is { Version: > 0, ProjectType: StudioProjectType.Harness },
-        "CanInstall" => _api.HasRuntime && !Dirty && _project is { Version: > 0, ProjectType: StudioProjectType.Tool },
+        "CanTest" => _review == "" && _api.HasRuntime && !Dirty && _project is { Version: > 0, ProjectType: StudioProjectType.Harness },
+        "CanInstall" => _review == "" && _api.HasRuntime && !Dirty && _project is { Version: > 0, ProjectType: StudioProjectType.Tool },
         "Resources" => _resourcesOpen,
+        "ChooseHarness" => _page is "Evaluations" or "Test Suites",
+        "CreateResourceFromSource" => _page is not ("Evaluations" or "Test Suites"),
         "HasRuns" => _observed.Count > 0,
         "RunRows" => _observed.Select(item => new StudioCuiRow(item.RunId.ToString(), "run",
             $"{item.Status} · {item.EffectiveModel} · Revision {item.DefinitionVersion?.ToString() ?? "unavailable"} · {item.RunId}",
             "", item)).ToArray(),
         "CanCreateAgent" => _api.HasAgentBuilder || _destinations?.Assistants is not null || _destinations?.Specialists is not null,
         "Running" => _run is not null,
-        _ => null
+        _ => ReviewValue(path)
     };
 
     private void PreviewTemplate(string id)

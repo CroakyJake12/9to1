@@ -88,7 +88,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             "Subtitle" => EditorSummary(),
             "Search" => _search, "Name" => _name, "Definition" => _definition, "Description" => _description,
             "Instructions" => _instructions, "Input" => _input, "Rows" => _rows, "RowsEmpty" => _rows.Count == 0,
-            "Busy" => _busy, "CanEdit" => !_busy && !_closed,
+            "Busy" => _busy, "CanEdit" => !_busy && !_closed && _review == "",
             "NoticeTitle" => _noticeTitle, "Notice" => _notice, "HasNotice" => _notice.Length != 0,
             "ShowHome" => _page == "Home", "ShowProjectEditor" => _project is not null,
             "ShowResourceEditor" => _resource is not null, "ShowResourceCreate" => _resource is null && ResourcePages.ContainsKey(_page),
@@ -113,11 +113,15 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     public bool TrySetValue(string path, object? value)
     {
         if (_closed || _busy || value is not string text || text.Length > (path == "Definition" ? 1024 * 1024 : 16384)) return false;
+        if (_review != "" && path is not ("CaseName" or "CaseInput" or "Expected")) return false;
         if (TryGetValue(path, out var previous) && previous is string old && old == text) return true;
         switch (path)
         {
             case "DraftInstructions": if (!EditField(InstructionKey, text)) return false; break;
             case "ToolDescription": if (!EditField("description", text)) return false; break;
+            case "CaseName": _caseName = text; break;
+            case "CaseInput": _caseInput = text; break;
+            case "Expected": _expected = text; break;
             case "SpeechText": _text = text; break;
             case "Search": _search = text; break; case "Name": _name = text; break;
             case "Definition": _definition = text; break; case "Description": _description = text; break;
@@ -139,6 +143,11 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         if (IsActionAvailable(command) != true) return;
         if (command == "DismissNotice") { _notice = ""; Notify(); return; }
         if (command == "StopRun") { _run?.Cancel(); return; }
+        if (CreatingSuite && command is not ("SaveSuite" or "CancelReview"))
+        {
+            Notice("Finish the case first", "Save or cancel the suite before leaving.");
+            return;
+        }
         if (Dirty && command is ("Navigate" or "OpenRow" or "Import" or "RecoverProject" or "RecoverResource" or "DuplicateProject"))
         {
             _confirmDiscard = true;
@@ -167,6 +176,19 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                     if (option.Kind == "voice") _voice = option.Id;
                     else _device = option.Id;
                     break;
+                case "CompareRun" when parameter is StudioCuiRow { Identity: StudioRun comparison } && _observed.Contains(comparison):
+                    await CompareRunAsync(comparison, cancellationToken);
+                    break;
+                case "RecordedRuns": await ShowRecordedRunsAsync(cancellationToken); break;
+                case "Evaluation" or "TestSuite" when !Dirty && _project?.ProjectType == StudioProjectType.Harness:
+                    _review = command;
+                    _caseInput = _input;
+                    break;
+                case "SaveSuite": await CreateSuiteAsync(cancellationToken); break;
+                case "CancelReview": _notice = _review = _caseName = _caseInput = _expected = ""; break;
+                case "ReviewInstall": _review = "Install"; break;
+                case "ReviewExport": _review = "Export"; break;
+                case "ConfirmPackage": await ConfirmPackageAsync(cancellationToken); break;
                 case "Resources": _resourcesOpen = !_resourcesOpen; break;
                 case "InspectRun" when parameter is StudioCuiRow { Identity: StudioRun run } && _observed.Contains(run):
                     Notice("Historical run · Read only", RunText(run));
@@ -206,6 +228,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                 case "Navigate":
                     if (parameter is not string page || !Pages.Contains(page, StringComparer.Ordinal)) throw new InvalidOperationException("Unknown Studio destination.");
                     if (page == "Engine self-check" && !_engineEnabled) return;
+                    _review = "";
                     _preview = null;
                     _reviewAgent = false;
                     _notice = _search = _definition = "";
@@ -227,10 +250,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                     break;
                 case "SaveProject": await SaveProjectAsync(cancellationToken); break;
                 case "ValidateProject": ValidateDefinition(); break;
-                case "InstallTool" when !Dirty && _api.HasRuntime: if (_project is { } tool) { var installed = await _api.InstallToolAsync(tool.ProjectId, tool.Version, cancellationToken); if (Success(installed)) Notice("Tool install", installed.Value!.Status); } break;
-                case "ProjectHistory": if (_project is { } historyProject) { var history = await _api.ProjectHistoryAsync(historyProject.ProjectId, cancellationToken); if (Success(history)) ShowHistory(history.Value!); } break;
                 case "DuplicateProject": if (_project is { } duplicate) { var copied = await _api.DuplicateProjectAsync(duplicate.ProjectId, duplicate.Name + " copy", cancellationToken); if (Success(copied)) OpenProject(copied.Value!); } break;
-                case "ExportProject": if (_project is { } export) { var result = await _api.ExportProjectAsync(export.ProjectId, cancellationToken: cancellationToken); if (Success(result) && await _files.ExportAsync(export.Name + ".json", result.Value!, cancellationToken)) Notice("Project exported", "The lossless project bundle was exported."); } break;
                 case "RecoverProject": if (_project is { } deleted) { var result = await _api.DeleteProjectAsync(deleted.ProjectId, deleted.Version, cancellationToken); if (Success(result)) { _project = null; _page = "Projects"; await LoadPageAsync(cancellationToken); } } break;
                 case "CreateAgent" when _reviewAgent && _api.HasAgentBuilder:
                     var agent = await _api.CreateAgentAsync(new(Guid.Empty, _name, _description, _instructions, "{}", 0, true), cancellationToken);
@@ -307,6 +327,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     {
         _definition = Format(project.DefinitionJson);
         if (_project?.ProjectId != project.ProjectId) _input = "";
+        _review = "";
         _project = project;
         _resource = null;
         _revision = null;
@@ -319,21 +340,25 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         Notify();
     }
     private void OpenResource(StudioResource resource)
-    { _resource = resource; _project = null; _name = resource.Name; _definition = Format(resource.DefinitionJson); MarkSaved(); Notify(); }
+    {
+        _definition = Format(resource.DefinitionJson);
+        _resource = resource;
+        _project = null;
+        _name = resource.Name;
+        _notice = _review = "";
+        MarkSaved();
+        Notify();
+    }
     private static string Format(string json) { using var document = JsonDocument.Parse(json); return JsonSerializer.Serialize(document.RootElement, StudioJson.Options); }
     private void ShowHistory(IReadOnlyList<ProjectRevision> revisions) => Notice("History", revisions.Count == 0 ? "No saved revisions yet."
         : string.Join("\n", revisions.Select(row => $"v{row.Version} · {row.SavedAt:g} · {row.Note}")));
 
     private static string NewResourceDefinition(StudioResourceKind kind)
     {
+        if (kind is StudioResourceKind.EvaluationSuite or StudioResourceKind.TestSuite) return "";
         var id = Guid.NewGuid();
         object definition = kind switch
         {
-            StudioResourceKind.EvaluationSuite => new EvaluationSuite(id, "New evaluation", "", "Harness", 1,
-                [new EvaluationCase(Guid.NewGuid(), "Case 1", "input", "{}", null, null, [], [], null, null, null, "Created in AI Studio", 1)],
-                [new EvaluationGrader(Guid.NewGuid(), EvaluationGraderType.ExactOutput, "{}", true)], null, null, DateTimeOffset.UtcNow, 1),
-            StudioResourceKind.TestSuite => new TestSuite(id, "New tests", "", "Harness", 1,
-                [new StudioTestCase(Guid.NewGuid(), "Case 1", "input", "{}", [new TestAssertion("output-contains", "outputContains", "output", "expected")], 1, "Created in AI Studio")], null, 1),
             StudioResourceKind.Schema => new { schemaId = id.ToString(), type = "object", properties = new { } },
             StudioResourceKind.ModelRouter => new { routes = Array.Empty<object>() },
             StudioResourceKind.GenerativeUi => new { components = Array.Empty<object>(), actions = Array.Empty<object>() },
