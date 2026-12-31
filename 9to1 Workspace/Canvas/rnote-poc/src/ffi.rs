@@ -373,6 +373,23 @@ pub extern "C" fn cake_canvas_engine_from_picture(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_add_export_block(
+    handle: *mut c_void, data: *const u8, len: usize, x: f64, y: f64, w: f64, h: f64,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if data.is_null() || len == 0 || len > 24 * 1024 * 1024 {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let input = unsafe { slice::from_raw_parts(data, len) };
+        match with_engine_mut(handle, |engine| engine.add_export_block(input, x, y, w, h)) {
+            None => CakeCanvasStatus::InvalidHandle,
+            Some(Err(_)) => CakeCanvasStatus::EngineError,
+            Some(Ok(())) => CakeCanvasStatus::Ok,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cake_canvas_export_pdf(
     handle: *const c_void, out_buffer: *mut CakeCanvasBuffer,
 ) -> CakeCanvasStatus {

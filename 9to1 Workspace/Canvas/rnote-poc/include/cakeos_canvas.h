@@ -94,6 +94,11 @@ CakeCanvasStatus cake_canvas_engine_from_xopp(
 CakeCanvasStatus cake_canvas_engine_from_picture(
     const uint8_t* data, size_t len, uint32_t kind, void** out_handle
 );
+/* Place a rendered Work object in an export-only copy. Dimensions and
+ * coordinates are logical drawing units. The input must be a bounded PNG. */
+CakeCanvasStatus cake_canvas_add_export_block(
+    void* handle, const uint8_t* data, size_t len, double x, double y, double w, double h
+);
 CakeCanvasStatus cake_canvas_export_pdf(const void* handle, CakeCanvasBuffer* out_buffer);
 
 /* PDF bitmap pages. Page numbers are inclusive, starting at one, or both

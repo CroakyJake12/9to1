@@ -393,6 +393,19 @@ public sealed class RnoteCanvasEngine : IDisposable
         }
     }
 
+    /// <summary>Use only on an isolated export instance.</summary>
+    public void AddExportBlock(byte[] png, double x, double y, double width, double height)
+    {
+        ArgumentNullException.ThrowIfNull(png);
+        if (png.Length is <= 0 or > 24 * 1024 * 1024) throw new InvalidDataException("The block image is too large.");
+        var owned = png.ToArray();
+        lock (_gate)
+        {
+            EnsureOpen();
+            Check(Native.AddExportBlock(_handle, owned, (nuint)owned.Length, x, y, width, height), "include this block in the export");
+        }
+    }
+
     public byte[] ExportPdf()
     {
         lock (_gate)
@@ -531,6 +544,9 @@ public sealed class RnoteCanvasEngine : IDisposable
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_rnote", CallingConvention = CallingConvention.Cdecl)] internal static extern int Open(byte[] bytes, nuint length, out IntPtr handle);
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_picture", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ImportPicture(byte[] bytes, nuint length, uint kind, out IntPtr handle);
+        [DllImport(Library, EntryPoint = "cake_canvas_add_export_block", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int AddExportBlock(EngineHandle handle, byte[] bytes, nuint length,
+            double x, double y, double width, double height);
         [DllImport(Library, EntryPoint = "cake_canvas_export_pdf", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ExportPdf(EngineHandle handle, out NativeBuffer buffer);
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_pdf", CallingConvention = CallingConvention.Cdecl)]

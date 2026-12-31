@@ -1104,8 +1104,13 @@ impl HeadlessCanvasEngine {
     /// Import a picture on the document layer. The input is owned by the
     /// caller. The native engine never receives a path or a resource resolver.
     fn from_picture(data: &[u8], kind: u32) -> Result<Self> {
-        let pos = Vector2::zeros();
-        let fit = ImageSizeOption::RespectOriginalSize;
+        let stroke = Self::picture(data, kind, Vector2::zeros(), ImageSizeOption::RespectOriginalSize)?;
+        let mut canvas = Self::new();
+        let _ = canvas.engine.import_generated_content(vec![(stroke, Some(StrokeLayer::Document))], true);
+        Ok(canvas)
+    }
+
+    fn picture(data: &[u8], kind: u32, pos: Vector2<f64>, fit: ImageSizeOption) -> Result<Stroke> {
         let stroke = match kind {
             1 | 2 => {
                 let format = if kind == 1 { image::ImageFormat::Png } else { image::ImageFormat::Jpeg };
@@ -1136,9 +1141,21 @@ impl HeadlessCanvasEngine {
         if size.min() < 1.0 || size.max() > 16384.0 {
             anyhow::bail!("Unsupported picture size");
         }
-        let mut canvas = Self::new();
-        let _ = canvas.engine.import_generated_content(vec![(stroke, Some(StrokeLayer::Document))], true);
-        Ok(canvas)
+        Ok(stroke)
+    }
+
+    // Callers use a detached export snapshot. Rendered Work content is never
+    // substituted for the editable objects in an owning Canvas document.
+    fn add_export_block(&mut self, data: &[u8], x: f64, y: f64, w: f64, h: f64) -> Result<()> {
+        if self.stroke_active || !x.is_finite() || !y.is_finite() || x.abs() > 100_000.0 ||
+            y.abs() > 100_000.0 || !(1.0..=16384.0).contains(&w) || !(1.0..=16384.0).contains(&h) {
+            anyhow::bail!("Block is outside the printable range");
+        }
+        let target = ImageSizeOption::ImposeSize(Vector2::new(w, h));
+        let stroke = Self::picture(data, 1, Vector2::new(x, y), target)?;
+        let _ = self.engine.import_generated_content(vec![(stroke, Some(StrokeLayer::UserLayer(1)))], false);
+        let _ = self.engine.change_pen_style(PenStyle::Brush);
+        Ok(())
     }
 
     async fn export_pdf(&self) -> Result<Vec<u8>> {
