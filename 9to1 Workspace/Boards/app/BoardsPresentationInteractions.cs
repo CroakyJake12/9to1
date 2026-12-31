@@ -103,13 +103,7 @@ public sealed class BoardInkInteractionController : IDisposable
                 _overlay.Background = canDraw ? Brushes.Transparent : null;
                 AutomationProperties.SetName(_overlay, "Page drawing layer");
 
-                // The grid stretches the annotation surface over the page.
-                var requiredHeight = strokes
-                    .Where(stroke => stroke.Points.Count > 0)
-                    .Select(stroke => stroke.Points.Max(point => point.Y * zoom + panY) + stroke.Width + 48)
-                    .DefaultIfEmpty(0d)
-                    .Max();
-                BoardInkOverlayRenderer.ApplyOverlayExtent(_overlay, requiredHeight, _viewport?.Bounds.Height ?? 0);
+                BoardInkOverlayRenderer.FitPage(_overlay, strokes, panX, panY, zoom, _viewport?.Bounds.Height ?? 0);
                 foreach (var stroke in strokes)
                 {
                     if (stroke.Points.Count == 0) continue;

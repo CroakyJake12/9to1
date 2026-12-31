@@ -289,7 +289,7 @@
           </If>
         </Container>
         <Container HorizontalAlignment="Stretch" Padding="6 8" Type="Overlay" ID="PageCard" Row="3" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
-          <Container verticalalignment="Stretch" horizontalalignment="Stretch" Type="Overlay" ID="EditorScroll" VerticalScrolling="True" HorizontalScrolling="False" ScrollBarThickness="6" Background="Transparent">
+          <Container verticalalignment="Stretch" horizontalalignment="Stretch" Type="Overlay" ID="EditorScroll" VerticalScrolling="True" HorizontalScrolling="True" ScrollBarThickness="6" Background="Transparent">
             <Container Type="Grid" ID="PageSurface">
               <Container Margin="{Binding BoardContentInsets, fallback=76 18 32 24}" MaxWidth="780" FollowContentWidth="True" HorizontalAlignment="Stretch" Type="Vertical Stack" ID="DocumentContentLayer">
                 <Text ID="EmbeddedPageBreadcrumb" Text="{Binding PageBreadcrumb}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" Active="{Binding ShowEditor}" AccessibleName="Current Board, section and page" />

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -23,12 +24,7 @@ public static class BoardInkOverlayRenderer
         overlay.Children.Clear();
         overlay.IsHitTestVisible = false;
         AutomationProperties.SetName(overlay, "Page drawing layer");
-        var requiredHeight = strokes
-            .Where(stroke => stroke.Points.Count > 0)
-            .Select(stroke => stroke.Points.Max(point => point.Y * zoom + panY) + stroke.Width + 48)
-            .DefaultIfEmpty(0d)
-            .Max();
-        ApplyOverlayExtent(overlay, requiredHeight);
+        FitPage(overlay, strokes, panX, panY, zoom, 0);
         foreach (var stroke in strokes)
         {
             if (stroke.Points.Count == 0) continue;
@@ -47,6 +43,23 @@ public static class BoardInkOverlayRenderer
     {
         ArgumentNullException.ThrowIfNull(overlay);
         overlay.MinHeight = Math.Max(0, Math.Max(viewportHeight, strokeExtentHeight));
+    }
+
+    // Keep page coordinates independent of window size. A smaller window
+    // needs access to the ink outside its initial horizontal viewport.
+    internal static void FitPage(Panel overlay, IReadOnlyList<InkStrokeView> strokes,
+        double panX, double panY, double zoom, double viewportHeight)
+    {
+        var right = 0d;
+        var bottom = 0d;
+        foreach (var stroke in strokes)
+        foreach (var point in stroke.Points)
+        {
+            right = Math.Max(right, point.X * zoom + panX + stroke.Width + 12);
+            bottom = Math.Max(bottom, point.Y * zoom + panY + stroke.Width + 48);
+        }
+        overlay.MinWidth = right;
+        ApplyOverlayExtent(overlay, bottom, viewportHeight);
     }
 
     public static void AddRenderedStroke(Panel overlay, InkStrokeView stroke, double panX, double panY, double zoom)
@@ -77,9 +90,26 @@ public static class BoardInkOverlayRenderer
     public static void AddLiveStroke(Panel overlay, IReadOnlyList<Point> points, IBrush brush,
         double width, double opacity) => AddPolyline(overlay, points, brush, width, opacity, "live-ink");
 
+    // An outline keeps dark ink legible on a dark page (and vice versa).
+    // Never rewrite the stroke, its clipboard payload or its exported colour.
+    private static IBrush? Outline(Panel overlay, IBrush ink)
+    {
+        if (ink is not ISolidColorBrush { Color.A: > 0 } pen ||
+            !overlay.TryFindResource("CuiBackgroundBrush", out var resource) ||
+            resource is not ISolidColorBrush background ||
+            CuiContrast.Ratio(pen.Color, background.Color) >= 3) return null;
+        return new SolidColorBrush(CuiContrast.EnsureForegroundContrast(pen.Color, background.Color, 4.5));
+    }
+
     private static void AddDot(Panel overlay, Point center, double diameter, IBrush fill,
         IBrush? stroke = null, double strokeThickness = 0, object? tag = null)
     {
+        if (stroke is null && Outline(overlay, fill) is { } edge)
+        {
+            stroke = edge;
+            strokeThickness = 1;
+            diameter += 2;
+        }
         var dot = new Ellipse
         {
             Tag = tag,
@@ -105,23 +135,30 @@ public static class BoardInkOverlayRenderer
         var maxY = points.Max(point => point.Y);
         var boundsWidth = Math.Max(1, maxX - minX);
         var boundsHeight = Math.Max(1, maxY - minY);
-        var polyline = new Polyline
+        var path = points.Select(point => new Point(point.X - minX, point.Y - minY)).ToList();
+        if (opacity == 1 && Outline(overlay, brush) is { } edge) Paint(edge, width + 2);
+        Paint(brush, width);
+
+        void Paint(IBrush pen, double thickness)
         {
-            Tag = tag,
-            Points = points.Select(point => new Point(point.X - minX, point.Y - minY)).ToList(),
-            Stroke = brush,
-            StrokeThickness = width,
-            StrokeLineCap = PenLineCap.Round,
-            StrokeJoin = PenLineJoin.Round,
-            Opacity = opacity,
-            Width = boundsWidth,
-            Height = boundsHeight,
-            Stretch = Stretch.None,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
-        };
-        PlaceAtCenter(overlay, polyline, new Point(minX + boundsWidth / 2, minY + boundsHeight / 2));
-        overlay.Children.Add(polyline);
+            var polyline = new Polyline
+            {
+                Tag = tag,
+                Points = path,
+                Stroke = pen,
+                StrokeThickness = thickness,
+                StrokeLineCap = PenLineCap.Round,
+                StrokeJoin = PenLineJoin.Round,
+                Opacity = opacity,
+                Width = boundsWidth,
+                Height = boundsHeight,
+                Stretch = Stretch.None,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+            };
+            PlaceAtCenter(overlay, polyline, new Point(minX + boundsWidth / 2, minY + boundsHeight / 2));
+            overlay.Children.Add(polyline);
+        }
     }
 
     private static void PlaceAtCenter(Panel overlay, Control element, Point center)
