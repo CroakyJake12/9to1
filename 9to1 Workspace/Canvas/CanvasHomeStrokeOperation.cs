@@ -35,7 +35,7 @@ public sealed class CanvasStrokeWriteIntent
     public CanvasRnoteInkStyle Style { get; }
     public IReadOnlyList<ResourceScope> Scopes { get; }
     public JsonElement Arguments => _arguments.Clone();
-    internal IReadOnlyList<RnotePointerSample> Samples => _samples;
+    public IReadOnlyList<RnotePointerSample> Samples => _samples;
 
     /// <summary>Explicit original-store-bound successor. Never infers the store from the current save provider.</summary>
     public static CanvasStrokeWriteIntent Capture(HostedItemId fileId,FilesRevisionId expectedFilesRevision,Guid artifactId,

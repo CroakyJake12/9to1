@@ -34,6 +34,9 @@ public partial class CanvasNativeViewport
             ClipToBounds = true;
         }
 
+        internal Action? StrokeAdded { get; set; }
+        internal IReadOnlyList<CanvasStrokeWriteIntent> Pending => _entries.Select(entry => entry.Intent).ToArray();
+        internal void DiscardRedo() => _redo.Clear();
         internal int Count => _entries.Count;
         internal bool CanRedo => _redo.Count > 0;
         internal bool Fits(int sampleCount) => Count < CanvasStructuredStrokeTransactionLimits.MaximumEntriesPerSet
@@ -107,6 +110,31 @@ public partial class CanvasNativeViewport
             _points += _drawing.SampleCount;
             _redo.Clear();
             ClearPreview();
+            QueuePaint();
+            StrokeAdded?.Invoke();
+        }
+
+        // Prepare the whole clipboard selection before staging any of it.
+        // The owner records a single undo step for its blocks and strokes.
+        internal void StageGroup(IReadOnlyList<CanvasStrokeWriteIntent> strokes)
+        {
+            if (strokes.Count == 0) return;
+            var entries = new List<Entry>();
+            var points = _points;
+            foreach (var stroke in strokes)
+            {
+                if (!_view.HasCurrentFrame() || _view._frameIdentity != (stroke.ArtifactId, stroke.ExpectedArtifactRevision) ||
+                    Count + entries.Count >= CanvasStructuredStrokeTransactionLimits.MaximumEntriesPerSet ||
+                    stroke.Samples.Count > CanvasStructuredStrokeTransactionLimits.MaximumAggregateSampleAndSegmentEntries - points)
+                    throw new InvalidOperationException("The drawing changed or the selection is too large.");
+                var path = CreatePreview(stroke.Samples, stroke.Style) ?? throw new InvalidDataException("This stroke cannot be displayed.");
+                points += stroke.Samples.Count;
+                entries.Add(new(stroke, path));
+            }
+            _entries.AddRange(entries);
+            _points = points;
+            _redo.Clear();
+            InvalidateVisual();
             QueuePaint();
         }
 

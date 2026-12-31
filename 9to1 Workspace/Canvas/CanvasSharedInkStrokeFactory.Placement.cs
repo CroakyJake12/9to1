@@ -12,7 +12,12 @@ public static partial class CanvasSharedInkStrokeFactory
     /// timing, tool settings, extension fields and already reminted stroke IDs.</summary>
     public static IReadOnlyDictionary<Guid, JsonElement> Place(HomeProductivityEngine engine,
         HomeProductivityContext context, Guid layer, IReadOnlyList<HomeProductivityObject> detached,
-        double width = LogicalWidth, double height = LogicalHeight)
+        double width = LogicalWidth, double height = LogicalHeight) =>
+        PlaceAt(engine, context, layer, detached, width, height, width / 2, height / 2);
+
+    public static IReadOnlyDictionary<Guid, JsonElement> PlaceAt(HomeProductivityEngine engine,
+        HomeProductivityContext context, Guid layer, IReadOnlyList<HomeProductivityObject> detached,
+        double width, double height, double centreX, double centreY)
     {
         DemandOwner(engine, context);
         DemandDimensions(width, height);
@@ -39,8 +44,10 @@ public static partial class CanvasSharedInkStrokeFactory
         }
         if (total == 0) throw new InvalidDataException("This drawing is empty.");
         var scale = Math.Min(1, .9 * Math.Min(width / Math.Max(1, maxX - minX), height / Math.Max(1, maxY - minY)));
-        var x = (width - (maxX - minX) * scale) / 2;
-        var y = (height - (maxY - minY) * scale) / 2;
+        var x = centreX - (maxX - minX) * scale / 2;
+        var y = centreY - (maxY - minY) * scale / 2;
+        if (!double.IsFinite(x) || !double.IsFinite(y))
+            throw new InvalidDataException("Choose a position on the drawing.");
         var output = new Dictionary<Guid, JsonElement>();
         foreach (var item in detached)
         {

@@ -92,6 +92,15 @@ public static class CanvasWorkContent
         _ => WorkTransfer.PlainText(WorkTransfer.ReadNotes(item))
     };
 
+    public static (RnotePointerSample[] Samples, CanvasRnoteInkStyle Style) Ink(HomeProductivityObject item)
+    {
+        var stroke = new CanvasInkObjectHandler().ReadStroke(item);
+        if (stroke.PathGeometry is not null || stroke.Transform != new CanvasTransform())
+            throw new InvalidDataException("This path needs the native Canvas format.");
+        return (stroke.Samples.Select(p => new RnotePointerSample(p.X, p.Y, p.Pressure, p.TiltX, p.TiltY)).ToArray(),
+            CanvasInkObjectHandler.ResolveStyle(stroke));
+    }
+
     public static HomeProductivityObject Stroke(HomeProductivityEngine engine, CanvasInkStroke stroke)
     {
         if (stroke.PathGeometry is not null || stroke.Transform != new CanvasTransform())
