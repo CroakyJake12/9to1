@@ -34,12 +34,14 @@ public sealed partial class BrowseChrome
             request = request with { RuntimeManifest = RuntimeManifest(request.Engine, profile) };
         }
         var id = request.TabId;
+        Guid? privateId = request.Privacy == BrowserTabPrivacy.Private ? id : null;
         bool IsSelected()
         {
             lock (_nativeSourceGate) return !_disposed && !_nativeRetiring && _selectedTabId == id;
         }
         request = request with
         {
+            BindPermissions = (owner, token) => BindPermissionsAsync(profile, privateId, owner, token),
             WebsitePolicy = new BrowseWebsitePolicy(_data, profile, request.Privacy == BrowserTabPrivacy.Private, IsSelected)
         };
         if (request.Privacy != BrowserTabPrivacy.Standard || !OperatingSystem.IsLinux() ||

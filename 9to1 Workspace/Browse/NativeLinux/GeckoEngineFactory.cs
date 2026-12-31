@@ -70,6 +70,8 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
         GeckoEngineTab? tab = null;
         try
         {
+            if (request.BindPermissions is { } bind && lease.Connection is IBrowsePermissionEndpoint endpoint)
+                await bind(endpoint, cancellationToken).ConfigureAwait(false);
             tab = await _uiMarshal(() => new GeckoEngineTab(request, lease)).ConfigureAwait(false);
             await tab.InitializeAsync(cancellationToken).ConfigureAwait(false);
             return tab;

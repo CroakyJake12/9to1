@@ -60,7 +60,7 @@ public sealed partial class BrowseChrome
         if (!Enum.IsDefined(kind) || !Enum.IsDefined(decision))
             throw new ArgumentException("Select a supported site permission and decision.");
         var uri = SiteOrigin(origin, false);
-        await PermissionStoreFor(_homeProfileId).SetDecisionAsync(uri, kind, decision, token).ConfigureAwait(false);
+        await CommitPermissionAsync(_homeProfileId, null, uri, kind, decision, token).ConfigureAwait(false);
         _status = "Site permission updated.";
         return Publish();
     }, token);

@@ -93,6 +93,8 @@ public sealed class ChromiumEngineFactory : IBrowseEngineHostFactory, IBrowseEng
         try
         {
             // Construct on the UI thread; the tab's surface is a Control.
+            if (request.BindPermissions is { } bind && lease.Connection is IBrowsePermissionEndpoint endpoint)
+                await bind(endpoint, cancellationToken).ConfigureAwait(false);
             tab = await _uiMarshal(() => new ChromiumEngineTab(request, lease,
                 downloadTransport: _downloadTransport, nativeDownloads: _nativeDownloads)).ConfigureAwait(false);
             await tab.InitializeAsync(cancellationToken).ConfigureAwait(false);

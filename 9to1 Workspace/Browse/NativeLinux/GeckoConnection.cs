@@ -240,7 +240,7 @@ internal sealed class GeckoProfilePool
     }
 }
 
-internal sealed class GeckoConnection : IGeckoEndpoint
+internal sealed partial class GeckoConnection : IGeckoEndpoint
 {
     private static readonly Regex EndpointPattern = new(@"WebDriver BiDi listening on (ws://\S+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);

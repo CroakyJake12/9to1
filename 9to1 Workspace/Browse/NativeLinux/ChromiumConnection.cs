@@ -15,7 +15,7 @@ namespace HavenOS.Apps.Browse;
 /// are drained; the child exit and every source task are joined on close. This
 /// process is terminated only after the last attached tab retires.
 /// </summary>
-internal sealed class ChromiumConnection : IChromiumEndpoint
+internal sealed partial class ChromiumConnection : IChromiumEndpoint
 {
     private static readonly Regex EndpointPattern = new(@"DevTools listening on (ws://\S+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(20);

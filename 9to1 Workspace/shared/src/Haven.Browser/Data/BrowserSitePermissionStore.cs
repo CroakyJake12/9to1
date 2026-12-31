@@ -71,7 +71,7 @@ public sealed class BrowserSitePermissionStore : IDisposable
     /// <summary>
     /// Stores maximum permissions locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
-    private const int MaximumPermissions = 500;
+    public const int MaximumPermissions = 500;
     /// <summary>
     /// Stores maximum audit entries locally so this component can preserve the dependency, cache, or state between member calls.
     /// </summary>
