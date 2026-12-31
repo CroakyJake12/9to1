@@ -63,6 +63,11 @@ public sealed record HavenTopBarModelInfo(
     int EffortLevelOrdinal = -1,
     bool? LocalityKnown = null)
 {
+    /// <summary>A Team or Swarm member can have its own selected model.
+    /// The host picker still displays and edits the real chat default.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsTeamDefault { get; init; }
+
     /// <summary>True when the provider locality is genuinely known from the real registry. Null
     /// preserves legacy construction where locality was carried by <see cref="IsLocal"/> alone; a
     /// producer that cannot resolve the provider sets this false so an absent/unknown provider is

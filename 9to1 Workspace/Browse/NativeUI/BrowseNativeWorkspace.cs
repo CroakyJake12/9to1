@@ -495,7 +495,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.IntegrationsOpen" => _integrationsOpen,
             "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
             "Haven.ModelName" => model?.Name ?? string.Empty,
-            "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" : model.Name,
+            "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" :
+                model.IsTeamDefault ? $"Default · {model.Name}" : model.Name,
             "Haven.EffortLabel" => ModelDisplayPercent(model),
             "Haven.EffortPercent" => ModelDisplayPercent(model),
             "Haven.EffortKnown" => !string.IsNullOrEmpty(ModelDisplayPercent(model)),
@@ -2185,7 +2186,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         if (model is null || string.IsNullOrWhiteSpace(model.Name)) return "Choose AI model";
         var percent = ModelDisplayPercent(model);
-        return string.IsNullOrEmpty(percent) ? $"Choose {model.Name}" : $"Choose {model.Name}, reasoning effort {percent}";
+        var label = model.IsTeamDefault ? $"Choose the chat default model, currently {model.Name}" : $"Choose {model.Name}";
+        return string.IsNullOrEmpty(percent) ? label : $"{label}, reasoning effort {percent}";
     }
 
     /// <summary>Tooltip for the model control mirrors the accessible name so the actual model
@@ -2193,6 +2195,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private static string ModelTooltip(HavenTopBarModelInfo? model)
     {
         if (model is null || string.IsNullOrWhiteSpace(model.Name)) return "Choose the active AI model";
+        if (model.IsTeamDefault)
+            return ModelAccessibleName(model) + ". Open Members to change individual models.";
         var percent = ModelDisplayPercent(model);
         return string.IsNullOrEmpty(percent)
             ? $"Choose the active AI model: {model.Name}"

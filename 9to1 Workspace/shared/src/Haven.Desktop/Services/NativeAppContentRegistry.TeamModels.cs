@@ -65,9 +65,10 @@ internal sealed partial class NativeAppContentRegistry
                 if (!Current(actor) || _original.Target.Model is not { } model) return null;
                 if (homeSnapshot is not null && IsHomeRoute(homeSnapshot, actor) &&
                     ChatSpacePage.MatchesPickerModel(model, homeSnapshot))
-                    return homeSnapshot.ToPresentation();
+                    return homeSnapshot.ToPresentation() with { IsTeamDefault = true };
                 return new(model.DisplayName, false, 0, "", model.ProviderIdentity?.IsLocal == true,
-                    false, null, null, false, null, LocalityKnown: model.ProviderIdentity is not null);
+                    false, null, null, false, null, LocalityKnown: model.ProviderIdentity is not null)
+                    { IsTeamDefault = true };
             }
 
             public void Apply(HavenModelProjectionSnapshot? snapshot, AuthenticatedResourceActor actor)

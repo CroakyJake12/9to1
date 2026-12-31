@@ -1152,6 +1152,10 @@ public sealed partial class ChatSpacePage
         return new(ids, false, $"Send to {shortName}", $"Send this message to {names[0]}");
     }
 
+    private bool MemberToolsOff => _mode != ChatConversationMode.SingleModel && !_draftDirty &&
+        IsModeAlignedWithSavedRoster && _coordination?.Roster is { } roster &&
+        roster.ModelInstances.Count == roster.ParticipantIds.Count && roster.ModelInstances.All(row => !row.ToolsEnabled);
+
     private (string Hint, string Label, string Tooltip) ComposerDestination()
     {
         if (_mode == ChatConversationMode.SingleModel) return ("Ask anything", "Send", "Send message");
@@ -1160,6 +1164,7 @@ public sealed partial class ChatSpacePage
             _mode == ChatConversationMode.Swarm && _leaderMember is { } lead
                 ? $"Message {lead.DisplayName} or @mention a worker"
                 : "Message everyone or @mention a member";
+        if (MemberToolsOff) hint += " · No tools";
         return (hint, target.Label, target.AccessibleName);
     }
 
@@ -1228,6 +1233,8 @@ public sealed partial class ChatSpacePage
                     : "The coordinator replies by default. Use @name to ask a worker directly."
                 : _draftParticipantIds.Count == 0 ? "Add at least two members. Each gets its own context in this chat."
                     : "Everyone replies unless you @mention someone.");
+        if (MemberToolsOff && !EditingRosterEntry && !_advancedEditorOpen && _modeNotice is null)
+            setupSummary += " Tools are off for all members. Changing chat permissions won’t turn them on.";
         var (showModel, hasBranches, compact, stacked) = MeasureModeHeader();
         var columns = stacked ? "1fr" : compact ? "1fr Auto" : "1fr Auto 1fr";
         var rows = stacked ? "Auto Auto" : "Auto";
