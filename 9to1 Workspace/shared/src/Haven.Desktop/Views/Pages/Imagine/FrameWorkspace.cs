@@ -27,7 +27,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
     private readonly HomeNativeWindowsComposition _home;
     private readonly AuthenticatedResourceActor _actor;
     private readonly WorkspaceAction _run;
-    private readonly OpenCreativeBrief _openBrief;
+    private readonly CreativeBriefHost _brief;
     private readonly IImagineProjectRepository _projects;
     private readonly IAppPaths _paths;
     private readonly HomeNativeApprovalWindowOwner _approvals;
@@ -56,10 +56,10 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
 
     internal FrameWorkspace(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor,
         WorkspaceAction run, CuiThemePreferenceContext theme,
-        OpenCreativeBrief openBrief)
+        CreativeBriefHost brief)
     {
         _home = home; _actor = actor; _run = run;
-        _openBrief = openBrief;
+        _brief = brief;
         _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
         _projects = services.GetRequiredService<IImagineProjectRepository>();
         _paths = services.GetRequiredService<IAppPaths>();
@@ -192,7 +192,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             });
             Console.Error.WriteLine("[Frame action] " + error.GetType().Name);
         }
-        finally { _busy = false; Present(); }
+        finally { _busy = false; Present(); _brief.ProjectChanged(this); }
     }
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken token = default)
@@ -204,7 +204,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             return ValueTask.CompletedTask;
         }
         if (_busy) return ValueTask.CompletedTask;
-        if (command == "frame.brief") return CreativeBrief.Open(this, _run, _openBrief, Status, token);
+        if (command == "frame.brief") return CreativeBrief.Open(this, _run, _brief, Status, token);
         return new(_run(() => ObserveAsync(async () =>
         {
             await DemandAsync(token);
@@ -338,7 +338,10 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         await DisplayAsync(project, token);
         _session = new ImagineProjectSession(project);
         _panel = generated ? "compose" : "edit"; _fit = true; _saved = project.UpdatedAt;
-        _origin = generated ? "Seed " + seed + " · Local" : asset.Name;
+        _origin = generated ? "Seed " + seed + " · Local" :
+            json.RootElement.TryGetProperty("container", out var container) &&
+            container.ValueKind == JsonValueKind.String && container.ValueEquals("ora")
+                ? project.Name + ".ora" : asset.Name;
         Set("prompt", prompt); Set("seed", seed); Set("caption", "");
     }
 

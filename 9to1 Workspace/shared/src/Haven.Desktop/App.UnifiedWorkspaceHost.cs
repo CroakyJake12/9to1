@@ -605,13 +605,16 @@ public sealed partial class App
                                 _services.GetRequiredService<PlannerCalendarConnections>(), actualTheme.Context, taskId)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "imagine", "Frame", HavenAppRouteKind.Imagine, (actor, run) =>
-                            new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run, actualTheme.Context, ToggleCreativeBriefAsync)))
+                            new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run, actualTheme.Context,
+                                new(ToggleCreativeBriefAsync, RefreshCreativeBrief))))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "wave", "Wave", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
-                            new Views.Pages.Wave.WaveGenerator(_services, _home, actor, run, actualTheme.Context, ToggleCreativeBriefAsync)))
+                            new Views.Pages.Wave.WaveGenerator(_services, _home, actor, run, actualTheme.Context,
+                                new(ToggleCreativeBriefAsync, RefreshCreativeBrief))))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "motion", "Motion", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
-                            new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run, actualTheme.Context, ToggleCreativeBriefAsync)))
+                            new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run, actualTheme.Context,
+                                new(ToggleCreativeBriefAsync, RefreshCreativeBrief))))
                     .Concat(TerminalRegistration(actualTheme.Context))
                     .Concat(ExperimentRegistrations(actualTheme.Context))
                     .Append(ModelWorkspaceAppContentFactory.Native(_services, _home, _appLifetime, _windowLifetime,
@@ -989,6 +992,13 @@ public sealed partial class App
             if (selected is null || _chrome is null || !Guid.TryParse(_actor?.ProfileId, out var profile) ||
                 profile == Guid.Empty) return null;
             return selected with { TabId = _chrome.State.SelectedTabId, ProfileId = profile };
+        }
+
+        private void RefreshCreativeBrief(Views.Pages.Create.ICreateBriefSource editor)
+        {
+            if (_workspace?.CreateView is Views.Pages.Create.CreateWorkspaceCuiView { IsVisible: true } drawer &&
+                ReferenceEquals(editor, ActiveCreateEditor()))
+                drawer.OnActiveContextChanged();
         }
 
         private async Task<bool> ToggleCreativeBriefAsync(Views.Pages.Create.ICreateBriefSource editor,

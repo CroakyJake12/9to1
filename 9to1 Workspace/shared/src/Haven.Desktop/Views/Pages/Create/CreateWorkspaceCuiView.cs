@@ -31,17 +31,19 @@ internal interface ICreateBriefSource
     CreateWorkspaceTarget? CaptureBriefTarget();
 }
 
-internal delegate Task<bool> OpenCreativeBrief(ICreateBriefSource editor, CancellationToken token);
+internal sealed record CreativeBriefHost(
+    Func<ICreateBriefSource, CancellationToken, Task<bool>> Open,
+    Action<ICreateBriefSource> ProjectChanged);
 
 internal static class CreativeBrief
 {
-    internal static ValueTask Open(ICreateBriefSource source, WorkspaceAction run, OpenCreativeBrief open,
+    internal static ValueTask Open(ICreateBriefSource source, WorkspaceAction run, CreativeBriefHost host,
         Action<string> status, CancellationToken token) => new(run(async () =>
     {
         try
         {
             token.ThrowIfCancellationRequested();
-            if (!await open(source, token)) status("Finish your changes and select a saved project to open its brief.");
+            if (!await host.Open(source, token)) status("Finish your changes and select a saved project to open its brief.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -113,7 +115,10 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
             current.Sources is not { Length: > 0 } || !Guid.TryParse(current.TargetId, out var id) || id == Guid.Empty)
             current = null;
         if (_target?.Matches(current) == true) return;
-        if (_target is { } prior)
+        var sameProject = current is not null && _target is { } old &&
+            current.ProfileId == old.ProfileId && current.TabId == old.TabId &&
+            current.App == old.App && current.TargetId == old.TargetId;
+        if (_target is { } prior && !sameProject)
         {
             var key = (prior.ProfileId, prior.TabId, prior.TargetId);
             if (_constraints.Length == 0 || _constraints.Trim() == _savedText) _drafts.Remove(key);
@@ -121,13 +126,20 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         }
         _workspaceId = null;
         _target = current;
-        _history = [];
-        _savedText = _comparisonMessage = string.Empty;
-        _constraints = current is null ? "" :
-            _drafts.GetValueOrDefault((current.ProfileId, current.TabId, current.TargetId), "");
+        _comparisonMessage = string.Empty;
+        // Keep the text and project history in view during an edit. Only an
+        // explicit save may associate the instructions with the new revision.
+        if (!sameProject)
+        {
+            _history = [];
+            _savedText = "";
+            _constraints = current is null ? "" :
+                _drafts.GetValueOrDefault((current.ProfileId, current.TabId, current.TargetId), "");
+        }
         _candidates.Clear();
         _status = _service is null ? "Creative briefs are unavailable." :
             current is null ? "Open a saved project in Frame, Wave or Motion to start a brief." :
+            sameProject && _constraints.Length > 0 ? "Project updated. Review the instructions before saving a new brief." :
             _constraints.Length > 0 ? "Unsaved instructions. Review them against the current revision." :
             "Save your instructions with this project revision. The project stays unchanged.";
         Notify();
@@ -159,7 +171,8 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         if (next == _constraints) return true;
         _constraints = next;
         _status = _constraints.Length > 4096 ? "Use up to 4,096 characters." :
-            _constraints.Trim() == _savedText ? HasBrief ? "Saved brief." : "" : "Unsaved instructions.";
+            _constraints.Trim().Length == 0 ? "" :
+            HasBrief && _constraints.Trim() == _savedText ? "Saved brief." : "Unsaved instructions.";
         Notify();
         return true;
     }
@@ -231,7 +244,7 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         "create.open" => !_busy && _service is not null && _target is not null && _history.Count > 0,
         "create.chat" => !_busy && _service is not null && _target is not null &&
             _constraints.Length <= 4096 && !string.IsNullOrWhiteSpace(_constraints),
-        "create.start-brief" => IsActionAvailable("create.chat") == true && _constraints.Trim() != _savedText,
+        "create.start-brief" => IsActionAvailable("create.chat") == true && (!HasBrief || _constraints.Trim() != _savedText),
         "create.refresh" => !_busy && _service is not null && HasBrief,
         "create.compare" => !_busy && _service is not null && _candidates.Count >= 2,
         "create.select" => !_busy && _service is not null && HasCandidate,

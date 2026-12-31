@@ -29,7 +29,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
     private const int Rate = WaveSoundDesign.SampleRate;
     private static readonly float[] Speeds = [.8f, .9f, 1, 1.1f, 1.25f];
     private readonly WorkspaceAction _run;
-    private readonly OpenCreativeBrief _openBrief;
+    private readonly CreativeBriefHost _brief;
     private readonly HomeNativeWindowsComposition _home;
     private readonly AuthenticatedResourceActor _actor;
     private readonly HomeNativeApprovalWindowOwner _approvals;
@@ -69,10 +69,10 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
             throw new ArgumentException($"{name} must be between {min} and {max}.");
 
     internal WaveGenerator(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor, WorkspaceAction run, CuiThemePreferenceContext theme,
-        OpenCreativeBrief openBrief)
+        CreativeBriefHost brief)
     {
         _home = home; _actor = actor; _run = run;
-        _openBrief = openBrief;
+        _brief = brief;
         _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
         _packages = services.GetRequiredService<DulcheMediaPackages>();
         _voice = services.GetRequiredService<DulcheKokoro>();
@@ -269,7 +269,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
             });
             Console.Error.WriteLine("[Wave action] " + error.GetType().Name);
         }
-        finally { _busy = false; Present(); }
+        finally { _busy = false; Present(); _brief.ProjectChanged(this); }
     }
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
@@ -281,7 +281,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
             return ValueTask.CompletedTask;
         }
         if (_busy) return ValueTask.CompletedTask;
-        if (command == "wave.Brief") return CreativeBrief.Open(this, _run, _openBrief, Status, cancellationToken);
+        if (command == "wave.Brief") return CreativeBrief.Open(this, _run, _brief, Status, cancellationToken);
         return new(_run(() => ObserveAsync(async () =>
         {
             using var source = CancellationTokenSource.CreateLinkedTokenSource(_life.Token, cancellationToken);
