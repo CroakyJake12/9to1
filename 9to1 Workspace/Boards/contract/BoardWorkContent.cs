@@ -127,7 +127,7 @@ public static class BoardWorkContent
             {
                 Text = run.Text, Bold = run.Bold, Italic = run.Italic, Underline = run.Underline,
                 StrikeThrough = run.StrikeThrough, FontFamily = run.FontFamily, FontSize = run.FontSize,
-                Foreground = run.Foreground == "#FFEEEEEE" ? "" : run.Foreground, Background = run.Background
+                Foreground = run.Foreground == NotesTextRun.AutomaticInk ? "" : run.Foreground, Background = run.Background
             });
         if (output.Runs.Count > 0) output.PlainText = string.Concat(output.Runs.Select(run => run.Text));
         return output;

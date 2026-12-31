@@ -35,6 +35,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private int _documentIndex;
     private int _saveRunning;
     private long _editGeneration;
+    private (Guid Document, long Generation)? _invalidForSave;
     private bool _closePreparing;
     private static readonly JsonSerializerOptions DocumentJson = new(JsonSerializerDefaults.Web);
     private bool _initialized;
@@ -309,6 +310,29 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         CancellationToken cancellationToken = default) =>
         RunOriginalAsync(() => SaveCoreAsync(reason, cancellationToken));
 
+    private bool ReadyToSave(NotesDocument snapshot, long generation)
+    {
+        // A correctable validation issue belongs to the live editor. Do not submit
+        // an invalid snapshot to persistent storage on every tick. Real write faults
+        // still go through the original operation and shutdown recovery path.
+        var result = new NotesDocumentValidator().Validate(snapshot);
+        if (result.IsValid)
+        {
+            _invalidForSave = null;
+            return true;
+        }
+        _invalidForSave = (snapshot.Id, generation);
+        var path = result.Issues.FirstOrDefault(issue => issue.IsError)?.Path ?? "";
+        var hint = path.Contains(".runs[", StringComparison.Ordinal)
+            ? "Check text size and colours, or undo the latest formatting."
+            : path.Contains(".table", StringComparison.Ordinal)
+                ? "Check the merged cells and row sizes in the table."
+                : "Check the latest edit or undo it and save again.";
+        Publish(() => _route.SetStatus("Changes are still unsaved. " + hint));
+        Publish(() => _route.SetSaveState("Unsaved changes. " + hint));
+        return false;
+    }
+
     private async Task<bool> SaveCoreAsync(string reason, CancellationToken cancellationToken)
     {
         if (_disposed) return false;
@@ -349,6 +373,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                     Publish(() => _route.SetStatus("Couldn't save this document: the native package service is not registered. Your draft is retained in recovery."));
                     return false;
                 }
+                if (!ReadyToSave(fileSnapshot, generation)) return false;
                 var packageResult = await ObserveOriginalAsync(() => _nativePackageStore.SaveAsync(fileSnapshot, filePath, cancellationToken));
                 if (!packageResult.IsSuccess)
                 {
@@ -375,6 +400,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             var snapshot = JsonSerializer.Deserialize<NotesDocument>(
                 JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
                 ?? throw new InvalidDataException("The Write document could not be snapshotted.");
+            if (!ReadyToSave(snapshot, generation)) return false;
             var result = await ObserveOriginalAsync(() => _repository.SaveAsync(snapshot, reason, cancellationToken));
             if (Document is { } current && current.Id == document.Id)
             {
@@ -530,8 +556,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         {
             _hasCanonicalSave = wasCanonical;
             _canonicalFilePath = previousPath;
+            if (Document is { } current && _invalidForSave == (current.Id, _editGeneration)) return;
             Publish(() => _route.SetSaveState("Save failed"));
-            Publish(() => _route.SetStatus("The save did not complete. Your draft is retained in recovery; try Save again."));
+            Publish(() => _route.SetStatus("Couldn’t save these changes. Try Save again."));
         }
     }
 
@@ -1015,7 +1042,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             return;
         }
 
-        await SaveAsync("Autosave");
+        if (_invalidForSave != (Document.Id, _editGeneration)) await SaveAsync("Autosave");
     }
 
     private void OnLibraryRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnLibraryRequestedCoreAsync(sender, e));

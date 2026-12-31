@@ -173,7 +173,7 @@ internal static class PresentTransfer
                         var style = new PresentTextStyle
                         {
                             FontFamily = run.FontFamily, FontSizePoints = run.FontSize,
-                            Color = run.Foreground == "#FFEEEEEE" ? "" : run.Foreground,
+                            Color = run.Foreground == NotesTextRun.AutomaticInk ? "" : run.Foreground,
                             Bold = run.Bold, Italic = run.Italic, Underline = run.Underline,
                             HorizontalAlignment = (PresentTextHorizontalAlignment)block.Paragraph.Alignment
                         };

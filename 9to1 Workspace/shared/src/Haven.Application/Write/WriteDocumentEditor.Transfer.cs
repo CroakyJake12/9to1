@@ -13,6 +13,21 @@ public sealed partial class WriteDocumentEditor
                 NotesBlockKind.List or NotesBlockKind.Canvas))) ||
             blocks.Select(b => b.Id).Distinct().Count() != blocks.Count ||
             blocks.Select(b => b.Id).Intersect(Blocks().Select(b => b.Id)).Any()) return false;
+        // Resolve automatic colours at the destination. Slides and boards inherit
+        // them from the surface. Write represents automatic ink and no fill explicitly.
+        var transfer = new NotesDocument();
+        var incoming = transfer.Sections[0].Pages[0];
+        incoming.Blocks = [.. blocks];
+        Renumber(incoming);
+        foreach (var run in blocks.SelectMany(block => block.Runs))
+        {
+            if (string.IsNullOrWhiteSpace(run.Foreground)) run.Foreground = NotesTextRun.AutomaticInk;
+            if (string.IsNullOrWhiteSpace(run.Background)) run.Background = NotesTextRun.NoFill;
+        }
+        // Never admit an unsaveable clipboard item to edit history. The same validator
+        // also checks the complete document at the repository boundary.
+        if (!new NotesDocumentValidator().Validate(transfer).IsValid)
+            throw new InvalidDataException("This selection contains unsupported formatting. Try pasting as plain text.");
         if (SelectedBlock is { } text && IsTextBlock(text) && blocks.All(IsTextBlock))
             return PasteParagraphs(blocks);
         var page = PageForSelection();

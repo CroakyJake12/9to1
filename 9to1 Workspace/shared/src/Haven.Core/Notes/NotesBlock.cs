@@ -134,6 +134,9 @@ public sealed class NotesBlock
 /// </summary>
 public sealed class NotesTextRun : IDocumentTextRun
 {
+    public const string AutomaticInk = "#FFEEEEEE";
+    public const string NoFill = "#00000000";
+
     /// <summary>
     /// Gets or sets the run id.
     /// </summary>
@@ -175,11 +178,11 @@ public sealed class NotesTextRun : IDocumentTextRun
     /// <summary>
     /// Gets or sets the foreground colour.
     /// </summary>
-    public string Foreground { get; set; } = "#FFEEEEEE";
+    public string Foreground { get; set; } = AutomaticInk;
     /// <summary>
     /// Gets or sets the background colour.
     /// </summary>
-    public string Background { get; set; } = "#00000000";
+    public string Background { get; set; } = NoFill;
     /// <summary>
     /// Gets or sets the link URL.
     /// </summary>
