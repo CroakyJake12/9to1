@@ -1,9 +1,13 @@
+using Haven.Browser;
+
 namespace HavenOS.Apps.Browse;
 
 /// <summary>Document-bound resource timing only. Never exposes a protocol endpoint,
 /// headers, request bodies, credentials, paths, fragments or query strings.</summary>
 public interface IBrowseNetworkInspector
 {
+    BrowserDeveloperToolsPreferences InspectorPreferences { get; }
+    Task SetCacheBypassAsync(long generation, bool bypass, CancellationToken token);
     Task<IReadOnlyList<BrowseNetworkEntry>> ReadNetworkAsync(long generation, CancellationToken token);
 }
 

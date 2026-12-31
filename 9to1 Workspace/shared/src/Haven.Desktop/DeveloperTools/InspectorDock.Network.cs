@@ -10,8 +10,10 @@ internal sealed partial class InspectorDock
     private bool _networkPaused, _networkFailures;
     private long _networkCleared;
 
-    private void StopNetwork()
+    private void StopNetwork(bool preserve = true)
     {
+        if (preserve && _networkLifetime != null) RememberNetwork();
+        _priorNetworkRows = [];
         var previous = _networkLifetime;
         _networkLifetime = null;
         previous?.Cancel();
@@ -33,6 +35,7 @@ internal sealed partial class InspectorDock
         }
         if (_networkLifetime == null)
         {
+            RestoreNetwork(source, document);
             var lifetime = _networkLifetime = new CancellationTokenSource();
             var generation = _generation;
             Observe(_work.RunAsync(async operation =>
@@ -88,19 +91,25 @@ internal sealed partial class InspectorDock
 
     private void PublishNetwork()
     {
-        var rows = _networkRows.Where(r => r.Sequence > _networkCleared &&
-            (!_networkFailures || r.Status >= 400)).Reverse().ToArray();
+        var live = _networkRows.Where(r => r.Sequence > _networkCleared).ToArray();
+        var prior = _priorNetworkRows.TakeLast(Math.Max(0, 200 - live.Length));
+        var rows = live.Reverse().Select(row => (Entry: row, Earlier: false))
+            .Concat(prior.Reverse().Select(row => (Entry: row, Earlier: true)))
+            .Where(item => !_networkFailures || item.Entry.Status >= 400).ToArray();
         var state = _networkPaused ? "Paused" : "Live";
         _view.Set("LiveNetwork", true);
         _view.Set("NetworkToggle", _networkPaused ? "Resume" : "Pause");
         _view.Set("NetworkFilter", _networkFailures ? "Show all" : "HTTP errors");
-        _view.Set("Timings", $"{state}  ·  {rows.Length} completed  ·  {rows.Count(r => r.Status >= 400)} HTTP errors");
+        _view.Set("Timings", $"{state}  ·  {rows.Length} completed  ·  {rows.Count(r => r.Entry.Status >= 400)} HTTP errors");
         _view.Set("Resources", rows.Length == 0
             ? (_networkFailures ? "No HTTP errors reported." : "Waiting for completed requests…")
-            : string.Join("\n\n", rows.Select(r =>
-                $"{r.Status?.ToString() ?? "—"}  {r.Kind}  {r.Protocol}  {r.Origin}\n" +
+            : string.Join("\n\n", rows.Select(item =>
+            {
+                var r = item.Entry;
+                return (item.Earlier ? "Earlier page  ·  " : "") + $"{r.Status?.ToString() ?? "—"}  {r.Kind}  {r.Protocol}  {r.Origin}\n" +
                 $"+{r.StartedMs:0} ms  ·  {r.DurationMs:0} ms  ·  " +
-                (r.TransferredBytes is long bytes ? $"{bytes:N0} B" : "Size unavailable"))));
+                (r.TransferredBytes is long bytes ? $"{bytes:N0} B" : "Size unavailable");
+            })));
     }
 }
 #endif

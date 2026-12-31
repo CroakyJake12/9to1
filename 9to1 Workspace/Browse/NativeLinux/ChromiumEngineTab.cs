@@ -148,6 +148,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if ((downloadTransport is null) != (nativeDownloads is null)) throw new ArgumentException("The same transport and approval owner are required together.");
         _downloadTransport = downloadTransport; _nativeDownloads = nativeDownloads;
         _websites = request.WebsitePolicy;
+        _inspectorPreferences = request.InspectorPreferences;
         _private = request.Privacy == BrowserTabPrivacy.Private;
         _state = new BrowserSnapshot(request.InitialAddress, request.InitialAddress.Host, false, false, false, "Chromium is connecting.");
         if (_view is ChromiumEngineSurface surface)

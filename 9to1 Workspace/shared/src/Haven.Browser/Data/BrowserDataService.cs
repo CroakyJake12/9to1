@@ -553,6 +553,7 @@ public sealed partial class BrowserDataService : IDisposable
             Logins = data.Logins ?? [],
             Extensions = data.Extensions ?? [],
             ContentPackages = data.ContentPackages ?? [],
+            DeveloperTools = data.DeveloperTools ?? new Dictionary<string, BrowserDeveloperToolsPreferences>(),
             RuntimeLinks = (data.RuntimeLinks ?? []).Where(link => link != null && link.Profile != null &&
                 !string.IsNullOrEmpty(link.Manifest) && Path.IsPathFullyQualified(link.Manifest)).ToArray(),
             WebsiteRules = (data.WebsiteRules ?? []).Where(rule => rule != null &&
@@ -748,6 +749,8 @@ public sealed partial class BrowserDataService : IDisposable
         BrowserSettings Settings, BrowserResearchSessionState? Research = null, int SchemaVersion = CurrentSchemaVersion)
     {
         public IReadOnlyList<BrowserClosedTabState> ClosedTabs { get; init; } = [];
+        public IReadOnlyDictionary<string, BrowserDeveloperToolsPreferences> DeveloperTools { get; init; } =
+            new Dictionary<string, BrowserDeveloperToolsPreferences>();
         public IReadOnlyList<BrowserRuntimeLink> RuntimeLinks { get; init; } = [];
         public IReadOnlyList<BrowserContentPackage> ContentPackages { get; init; } = [];
         public IReadOnlyList<BrowserWebsiteRule> WebsiteRules { get; init; } = [];

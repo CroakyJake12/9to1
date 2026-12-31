@@ -52,6 +52,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         ArgumentNullException.ThrowIfNull(request);
         _initialAddress = request.InitialAddress;
         _websites = request.WebsitePolicy;
+        _inspectorPreferences = request.InspectorPreferences;
         _lease = lease ?? throw new ArgumentNullException(nameof(lease));
         _connection = _lease.Connection;
         _surface = new ChromiumEngineSurface();

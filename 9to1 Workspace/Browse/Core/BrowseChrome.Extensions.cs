@@ -41,6 +41,7 @@ public sealed partial class BrowseChrome
         }
         request = request with
         {
+            InspectorPreferences = () => _data.DeveloperToolsFor(profile),
             BindPermissions = (owner, token) => BindPermissionsAsync(profile, privateId, owner, token),
             WebsitePolicy = new BrowseWebsitePolicy(_data, profile, request.Privacy == BrowserTabPrivacy.Private, IsSelected)
         };

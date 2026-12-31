@@ -229,6 +229,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             Update();
             Mount();
             _layout = _layout.Show(DevToolsPanel.Elements);
+            if (!wasVisible) OpenBrowserDefaults(target, pick || point != null);
             _frameChanged();
             await Dispatcher.UIThread.InvokeAsync(() => _window.UpdateLayout(), DispatcherPriority.Loaded);
             if (!Current(generation)) return;
@@ -248,7 +249,8 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
                 PickAt(new Point(ratio.X * target.Root.Bounds.Width, ratio.Y * target.Root.Bounds.Height), true);
             if (pick) StartPicking(false, false);
             Update();
-            if (!pick) _filter.Focus();
+            if (!pick && _tab == "Inspector") _filter.Focus();
+            else if (!pick && _tab == "Console") _query.Focus();
         }, token);
     }
 
@@ -290,7 +292,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     internal void Hide()
     {
         if (!Visible) return;
-        StopNetwork();
+        CloseBrowserDefaults(preserve: false);
         _layout = _layout.Close();
         RestoreDock();
         CancelPicking();
@@ -324,7 +326,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private void ClearTarget(bool preserveEdits = false)
     {
         _generation++;
-        StopNetwork();
+        CloseBrowserDefaults(preserve: preserveEdits);
         _layout = _layout.Close();
         RestoreDock();
         CancelPicking();
@@ -394,6 +396,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
                     _networkFailures = !_networkFailures;
                     break;
                 case "inspect.network.clear" when _networkLifetime != null:
+                    _priorNetworkRows = [];
                     _networkCleared = _networkRows.LastOrDefault()?.Sequence ?? 0;
                     break;
                 case "inspect.position": OpenPositionMenu(); return;

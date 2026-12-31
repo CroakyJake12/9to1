@@ -1,3 +1,4 @@
+using Haven.Browser;
 using System.Text.Json;
 
 namespace HavenOS.Apps.Browse;
@@ -67,6 +68,17 @@ internal static class BrowseNetworkTiming
 
 internal sealed partial class ChromiumEngineTab : IBrowseNetworkInspector
 {
+    private readonly Func<BrowserDeveloperToolsPreferences>? _inspectorPreferences;
+    public BrowserDeveloperToolsPreferences InspectorPreferences => _inspectorPreferences?.Invoke() ?? new();
+
+    public async Task SetCacheBypassAsync(long generation, bool bypass, CancellationToken token)
+    {
+        if (_retiring || _disposed || bypass && !InspectorCurrent(generation)) return;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        await SendVoidAsync("Network.setCacheDisabled", new { cacheDisabled = bypass }, timeout.Token).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<BrowseNetworkEntry>> ReadNetworkAsync(long generation, CancellationToken token)
     {
         await _inspectorGate.WaitAsync(token).ConfigureAwait(false);
@@ -83,6 +95,20 @@ internal sealed partial class ChromiumEngineTab : IBrowseNetworkInspector
 
 internal sealed partial class GeckoEngineTab : IBrowseNetworkInspector
 {
+    private readonly Func<BrowserDeveloperToolsPreferences>? _inspectorPreferences;
+    public BrowserDeveloperToolsPreferences InspectorPreferences => _inspectorPreferences?.Invoke() ?? new();
+
+    public async Task SetCacheBypassAsync(long generation, bool bypass, CancellationToken token)
+    {
+        if (_retiring || _disposed || bypass && !InspectorCurrent(generation)) return;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        await SendVoidAsync("network.setCacheBehavior", new
+        {
+            cacheBehavior = bypass ? "bypass" : "default", contexts = new[] { RequireContext() }
+        }, timeout.Token).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<BrowseNetworkEntry>> ReadNetworkAsync(long generation, CancellationToken token)
     {
         await _inspectorGate.WaitAsync(token).ConfigureAwait(false);
