@@ -35,6 +35,7 @@ public sealed partial class BoardsViewModel
         Set("ContextCellVerticalIndex", IndexOf(ContextVerticalOptions, cellStyle?.AlignV));
         Set("ContextCellSurfaceIndex", Math.Max(0, Array.FindIndex(ContextSurfaces, surface => surface.Hex == cellStyle?.Background)));
         Set("ContextHasCell", cellKey is not null);
+        Set("ContextCanCopyTable", block is { Kind: "table" } && CanCopyBlock(block.Id));
         var cellSpan = cellKey is not null && block!.CellSpans.TryGetValue(cellKey, out var projectedSpan)
             ? projectedSpan : null;
         Set("ContextCanMoveRowUp", cellKey is not null && !block!.HasMergedCells && row > 0);
@@ -409,6 +410,8 @@ public sealed partial class BoardsViewModel
         if (block is null) return true;
         switch (command)
         {
+            case "ContextCopyTable" when block.Kind == "table" && CanCopyBlock(block.Id):
+                await TransferBlockAsync(block.Id, copy: true); return true;
             case "ContextAddRow" when block.Kind == "table": TableAddRow(block.Id); break;
             case "ContextDeleteRow" when block.Kind == "table": TableDelRow(block.Id); break;
             case "ContextMoveRowUp" when TryGetContextCell(block, out var moveUpRow, out var moveUpColumn):

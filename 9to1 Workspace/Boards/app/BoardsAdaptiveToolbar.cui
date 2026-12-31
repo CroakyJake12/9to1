@@ -150,6 +150,7 @@
         <Container ID="AdaptiveTableSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding TableMode}">
           <Container Type="Menu" ID="AdaptiveTableSection_Menu">
             <Button Type="Menu Item" Content="Table" Height="32" Padding="7 0" AccessibleName="Table structure" ID="AdaptiveTableSection_Menu_Table_structure">
+              <Button Content="Copy table" Action="ContextCopyTable" Type="Menu Item" AccessibleName="Copy table" Active="{Binding ContextCanCopyTable}" ID="AdaptiveTableSection_Menu_Table_structure_ContextCopyTable" />
               <Button Content="+ Row" Action="ContextAddRow" Type="Menu Item" AccessibleName="+ Row" Interactive="{Binding ContextCanAddTableRow}" ID="AdaptiveTableSection_Menu_Table_structure_ContextAddRow" />
               <Button Content="− Row" Action="ContextDeleteRow" Type="Menu Item" AccessibleName="− Row" Interactive="{Binding ContextCanDeleteTableRow}" ID="AdaptiveTableSection_Menu_Table_structure_ContextDeleteRow" />
               <Button Content="+ Column" Action="ContextAddColumn" Type="Menu Item" AccessibleName="+ Column" Interactive="{Binding ContextCanAddTableColumn}" ID="AdaptiveTableSection_Menu_Table_structure_ContextAddColumn" />
@@ -163,8 +164,8 @@
               <Button Content="Split" Action="ContextSplitCell" Type="Menu Item" AccessibleName="Split" Interactive="{Binding ContextCanSplitCell}" ID="AdaptiveTableSection_Menu_2_Selected_cell_ContextSplitCell" />
             </Button>
           </Container>
-          <Text Text="{Binding ContextColumnWidthLabel}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextColumnWidthLabel" />
-          <Text Text="{Binding ContextRowHeightLabel}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextRowHeightLabel" />
+          <Text Text="{Binding ContextColumnWidthLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextColumnWidthLabel" />
+          <Text Text="{Binding ContextRowHeightLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="AdaptiveTableSection_Binding_ContextRowHeightLabel" />
         </Container>
         <Container ID="AdaptiveImageSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding ImageMode}">
           <Container Type="Menu" ID="AdaptiveImageSection_Menu">
@@ -329,6 +330,7 @@
             <Button Type="Menu Item" Content="Table" Active="{Binding TableMode}" ID="OverflowAdaptiveOverflow_Table">
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Table_Menu">
                 <Button Type="Menu Item" Content="Table" Height="32" Padding="7 0" AccessibleName="Table structure" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure">
+                  <Button Content="Copy table" Action="ContextCopyTable" Type="Menu Item" AccessibleName="Copy table" Active="{Binding ContextCanCopyTable}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextCopyTable" />
                   <Button Content="+ Row" Action="ContextAddRow" Type="Menu Item" AccessibleName="+ Row" Interactive="{Binding ContextCanAddTableRow}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextAddRow" />
                   <Button Content="− Row" Action="ContextDeleteRow" Type="Menu Item" AccessibleName="− Row" Interactive="{Binding ContextCanDeleteTableRow}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextDeleteRow" />
                   <Button Content="+ Column" Action="ContextAddColumn" Type="Menu Item" AccessibleName="+ Column" Interactive="{Binding ContextCanAddTableColumn}" ID="OverflowAdaptiveOverflow_Table_Menu_Table_structure_ContextAddColumn" />
@@ -342,8 +344,8 @@
                   <Button Content="Split" Action="ContextSplitCell" Type="Menu Item" AccessibleName="Split" Interactive="{Binding ContextCanSplitCell}" ID="OverflowAdaptiveOverflow_Table_Menu_2_Selected_cell_ContextSplitCell" />
                 </Button>
               </Container>
-              <Text Text="{Binding ContextColumnWidthLabel}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextColumnWidthLabel" />
-              <Text Text="{Binding ContextRowHeightLabel}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextRowHeightLabel" />
+              <Text Text="{Binding ContextColumnWidthLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextColumnWidthLabel" />
+              <Text Text="{Binding ContextRowHeightLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextRowHeightLabel" />
             </Button>
             <Button Type="Menu Item" Content="Image" Active="{Binding ImageMode}" ID="OverflowAdaptiveOverflow_Image">
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Image_Menu">
