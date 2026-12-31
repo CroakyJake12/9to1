@@ -1,0 +1,7 @@
+# Blitz command fork
+
+Maintained C# source fork of the [Freefall command module](https://github.com/walidboulanouar/freefall/blob/fa158a33c32015ba89e0bc81e23e38678ca09824/src/freefall/commands.py), revision `fa158a33c32015ba89e0bc81e23e38678ca09824`. The upstream file has SHA-256 `9d4b43b14d8d2f511f0618df62c0bd278e518197e4cfe1dc5a46bb2bdc1f95b8`. Preserve the [MIT notice](LICENSE) with source and binaries. The licence permits modification and redistribution with the notice.
+
+The desktop project compiles Command.cs directly. No Python runtime, model router, telemetry, storage or desktop input driver ships with this module. This fork ports point labels, clear, drag, scroll, bounded text and grid_to_px. 9UI logical pixels form the frame. Scroll deltas stay unscaled. Named zoom and reset operate through Canvas. Dulche supplies one complete typed command after tool admission. Reject malformed and extra arguments. Never execute text from a model stream.
+
+To update, inspect the pinned source against the proposed upstream commit, recheck the licence and command limits, update the maintained port, commit and digests together, then use the guarded desktop build. In a disposable Chat and Canvas split, check point placement at both edges, clear and detach, view-only refusal, zoom and reset, and denial and approval of an exact stroke through Home. Confirm cancellation leaves no overlay and no unapproved changes.
