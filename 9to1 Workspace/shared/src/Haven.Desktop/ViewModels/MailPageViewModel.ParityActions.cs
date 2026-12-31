@@ -150,9 +150,8 @@ public sealed partial class MailPageViewModel
     {
         if (SelectedMessage is null) return;
         var target = !SelectedMessage.IsImportant;
-        await MutateSelectedAsync((account, id) => _mail.SetImportantAsync(account, id, target, CancellationToken.None), reload: false);
-        if (SelectedMessage is not null) SelectedMessage = SelectedMessage with { IsImportant = target };
-        NotifyMessageSelectionChanged();
+        if (await MutateSelectedAsync((account, id) => _mail.SetImportantAsync(account, id, target, CancellationToken.None), reload: false)
+            && SelectedMessage is not null) PublishFlags(SelectedMessage with { IsImportant = target });
     }
 
     private async Task ExecuteBulkAsync(MailBulkActionKind action)
@@ -162,8 +161,8 @@ public sealed partial class MailPageViewModel
         {
             IsBusy = true;
             var result = await _mail.ExecuteBulkAsync(SelectedAccount.AccountId, _selectedMessageIds.ToArray(), action, CancellationToken.None);
-            Status = result.Message;
             await LoadMessagesAsync();
+            if (result.Failed > 0) Status = $"{result.Failed} of {result.Requested} changes failed. Check the refreshed folder.";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -190,8 +189,8 @@ public sealed partial class MailPageViewModel
         {
             IsBusy = true;
             var result = await _mail.MoveMessagesToFolderAsync(SelectedAccount.AccountId, ids, SelectedMoveTarget.Id, CancellationToken.None);
-            Status = result.Message;
             await LoadMessagesAsync();
+            if (result.Failed > 0) Status = $"{result.Failed} of {result.Requested} changes failed. Check the refreshed folder.";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

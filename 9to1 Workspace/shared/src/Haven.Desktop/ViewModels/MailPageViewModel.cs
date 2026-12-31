@@ -20,6 +20,12 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
     private readonly IMailService _mail;
     private readonly IProviderModelClient _models;
     private CancellationTokenSource? _loadCancellation;
+    private readonly CancellationTokenSource _lifetime = new();
+    private long _readerGeneration;
+    private MailQuery? _nextPage;
+
+    internal bool HasNextPage => _nextPage is not null;
+    internal bool IsMarked(string id) => _selectedMessageIds.Contains(id);
     private MailAccount? _selectedAccount;
     private MailFolder? _selectedFolder;
     private MailMessageSummary? _selectedSummary;
@@ -88,12 +94,22 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         get => _selectedAccount;
         set
         {
-            if (!CanEditCompose) return;
-            if (!SetProperty(ref _selectedAccount, value)) return;
+            if (!CanEditCompose || IsComposeOpen || !SetProperty(ref _selectedAccount, value)) return;
+            _loadCancellation?.Cancel();
+            Folders.Clear();
+            _selectedFolder = null;
+            RefreshMoveTargets();
+            LastLoadedAt = null;
+            IsStale = false;
+            SearchText = string.Empty;
+            ClearMessageScope();
+            CloseFolderEditor();
+            IsFolderDeleteConfirmationOpen = false;
             InvalidateComposeCallbacks();
             RaisePropertyChanged(nameof(AccountLabel));
             RaiseCapabilityProperties();
             _ = LoadAccountAsync();
+            _ = RestoreAccountDraftAsync();
         }
     }
 
@@ -103,6 +119,8 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _selectedFolder, value)) return;
+            ClearMessageScope();
+            NotifyFolderSelectionChanged();
             RaisePropertyChanged(nameof(FolderLabel));
             _ = LoadMessagesAsync();
         }
@@ -207,6 +225,9 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        InvalidateComposeCallbacks();
+        _readerGeneration++;
+        _lifetime.Cancel();
         CancelDraftAutosave();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
@@ -219,7 +240,8 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         Status = "Loading connected mail accounts…";
         try
         {
-            var accounts = await _mail.GetAccountsAsync(CancellationToken.None);
+            var accounts = await _mail.GetAccountsAsync(_lifetime.Token);
+            if (_lifetime.IsCancellationRequested) return;
             Accounts.Clear();
             foreach (var account in accounts) Accounts.Add(account);
             RaisePropertyChanged(nameof(HasAccounts));
@@ -230,15 +252,25 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
                 return;
             }
             SelectedAccount = Accounts[0];
-            await RestoreLatestDraftAsync();
         }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             ApplyFailure(ex);
         }
         finally
         {
-            IsBusy = false;
+            if (SelectedAccount is null) IsBusy = false;
+        }
+    }
+
+    private async Task RestoreAccountDraftAsync()
+    {
+        var generation = ComposeGeneration;
+        try { await RestoreLatestDraftAsync(); }
+        catch (Exception)
+        {
+            if (CanPublishCompose(generation)) Status = "Could not open your saved drafts. Try again from Drafts.";
         }
     }
 
@@ -263,28 +295,31 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             State = MailUiState.Loading;
             Status = "Checking mailbox access…";
             var access = await _mail.CheckAccessAsync(account.AccountId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             if (!access.Succeeded)
             {
-                ApplyFailure(access);
+                ApplyFailure(access, preserveMessages: access.FailureKind == MailFailureKind.Offline);
                 return;
             }
 
             var folders = await _mail.GetFoldersAsync(account.AccountId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             Folders.Clear();
             foreach (var folder in folders) Folders.Add(folder);
             RefreshMoveTargets();
-            var inbox = Folders.FirstOrDefault(folder => folder.Kind == MailFolderKind.Inbox) ?? Folders.FirstOrDefault();
+            var inbox = Folders.FirstOrDefault(folder => folder.Id == SelectedFolder?.Id)
+                ?? Folders.FirstOrDefault(folder => folder.Kind == MailFolderKind.Inbox) ?? Folders.FirstOrDefault();
             if (!Equals(SelectedFolder, inbox)) SelectedFolder = inbox;
             else await LoadMessagesCoreAsync(cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            ApplyFailure(ex);
+            if (!cancellationToken.IsCancellationRequested) ApplyFailure(ex, preserveMessages: true);
         }
         finally
         {
-            IsBusy = false;
+            if (!cancellationToken.IsCancellationRequested) IsBusy = false;
         }
     }
 
@@ -300,27 +335,55 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            ApplyFailure(ex);
+            if (!cancellationToken.IsCancellationRequested) ApplyFailure(ex, preserveMessages: true);
         }
         finally
         {
-            IsBusy = false;
+            if (!cancellationToken.IsCancellationRequested) IsBusy = false;
         }
     }
 
-    private async Task LoadMessagesCoreAsync(CancellationToken cancellationToken)
+    internal async Task LoadMoreAsync()
+    {
+        if (_nextPage is not { } next || IsBusy) return;
+        var token = BeginLoad();
+        IsBusy = true;
+        try { await LoadMessagesCoreAsync(token, next); }
+        catch (Exception ex) { if (!token.IsCancellationRequested) ApplyFailure(ex, preserveMessages: true); }
+        finally { if (!token.IsCancellationRequested) IsBusy = false; }
+    }
+
+    private void ClearMessageScope()
+    {
+        _nextPage = null;
+        SetMessageSelection([]);
+        IsBulkDeleteConfirmationOpen = false;
+        Messages.Clear();
+        SelectedSummary = null;
+        IsAiPanelVisible = false;
+        AiText = string.Empty;
+    }
+
+    private async Task LoadMessagesCoreAsync(CancellationToken cancellationToken, MailQuery? next = null)
     {
         var account = SelectedAccount ?? throw new InvalidOperationException("No Mail account is selected.");
         Status = "Loading messages…";
-        var page = await _mail.GetMessagesAsync(new MailQuery(
-            account.AccountId, SelectedFolder?.Id, SearchText, UnreadOnly, FlaggedOnly), cancellationToken);
-        Messages.Clear();
-        foreach (var message in page.Messages) Messages.Add(message);
-        SelectedSummary = Messages.FirstOrDefault();
+        var query = next ?? new MailQuery(account.AccountId, SelectedFolder?.Id, SearchText, UnreadOnly, FlaggedOnly);
+        var page = await _mail.GetMessagesAsync(query, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var selected = SelectedSummary?.Id;
+        if (next is null) ClearMessageScope();
+        _nextPage = string.IsNullOrEmpty(page.ContinuationToken) ? null : query with { ContinuationToken = page.ContinuationToken };
+        var ids = Messages.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var message in page.Messages)
+            if (ids.Add(message.Id)) Messages.Add(message);
+        // Listing mail alone must never mark the first unread item as read.
+        if (next is null) SelectedSummary = Messages.FirstOrDefault(item => item.Id == selected);
         LastLoadedAt = page.FetchedAt;
         IsStale = false;
         State = Messages.Count == 0 ? MailUiState.Empty : MailUiState.Ready;
         Status = Messages.Count == 0 ? "No messages match this view." : $"{Messages.Count} message{(Messages.Count == 1 ? string.Empty : "s")} loaded.";
+        if (page.IsPartial) Status = "Some results are unavailable. Refresh to try again.";
         RaiseStateProperties();
     }
 
@@ -328,45 +391,54 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
     {
         var account = SelectedAccount;
         var summary = SelectedSummary;
-        if (account is null || summary is null)
-        {
-            SelectedMessage = null;
-            ThreadMessages.Clear();
-            return;
-        }
+        var generation = ++_readerGeneration;
+        SelectedMessage = null;
+        ThreadMessages.Clear();
+        IsAiPanelVisible = false;
+        AiText = string.Empty;
+        if (account is null || summary is null) return;
+
+        var token = _lifetime.Token;
         try
         {
-            var thread = await _mail.GetThreadAsync(account.AccountId, summary.ThreadId, CancellationToken.None);
-            ThreadMessages.Clear();
-            foreach (var message in thread.OrderBy(message => message.ReceivedAt)) ThreadMessages.Add(message);
-
-            SelectedMessage = ThreadMessages.FirstOrDefault(message => message.Id == summary.Id);
-            if (SelectedMessage is null)
+            var thread = await _mail.GetThreadAsync(account.AccountId, summary.ThreadId, token);
+            if (generation != _readerGeneration) return;
+            var selected = thread.FirstOrDefault(item => item.Id == summary.Id)
+                ?? await _mail.GetMessageAsync(account.AccountId, summary.Id, token);
+            if (generation != _readerGeneration) return;
+            foreach (var item in thread.Append(selected).DistinctBy(item => item.Id).OrderBy(item => item.ReceivedAt))
+                ThreadMessages.Add(item);
+            SelectedMessage = selected;
+            if (!selected.IsRead && CanChangeReadState)
             {
-                SelectedMessage = await _mail.GetMessageAsync(account.AccountId, summary.Id, CancellationToken.None);
-                ThreadMessages.Add(SelectedMessage);
-            }
-
-            if (SelectedMessage is { IsRead: false })
-            {
-                var result = await _mail.SetReadAsync(account.AccountId, summary.Id, true, CancellationToken.None);
-                if (result.Succeeded)
-                {
-                    SelectedMessage = SelectedMessage with { IsRead = true };
-                    var index = ThreadMessages.ToList().FindIndex(message => message.Id == summary.Id);
-                    if (index >= 0) ThreadMessages[index] = SelectedMessage;
-                }
+                var result = await _mail.SetReadAsync(account.AccountId, summary.Id, true, token);
+                if (generation != _readerGeneration) return;
+                if (result.Succeeded) PublishFlags(selected with { IsRead = true });
+                else Status = SafeFailureMessage(result);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            ApplyFailure(ex, preserveMessages: true);
+            if (generation == _readerGeneration) ApplyFailure(ex, preserveMessages: true);
         }
+    }
+
+    private void PublishFlags(MailMessage message)
+    {
+        var row = Messages.ToList().FindIndex(item => item.Id == message.Id);
+        if (row >= 0) Messages[row] = Messages[row] with
+        {
+            IsRead = message.IsRead, IsFlagged = message.IsFlagged, IsImportant = message.IsImportant
+        };
+        var index = ThreadMessages.ToList().FindIndex(item => item.Id == message.Id);
+        if (index >= 0) ThreadMessages[index] = message;
+        SelectedMessage = message;
+        NotifyMessageSelectionChanged();
     }
 
     private void OpenNewCompose()
     {
-        if (!CanEditCompose) return;
+        if (!CanEditCompose || IsComposeOpen) return;
         ResetCompose();
         IsComposeOpen = true;
         ComposeStatus = "New message";
@@ -374,7 +446,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private void OpenResponse(MailResponseKind kind)
     {
-        if (!CanEditCompose || SelectedMessage is null || SelectedAccount is null) return;
+        if (!CanEditCompose || IsComposeOpen || SelectedMessage is null || SelectedAccount is null) return;
         ResetCompose();
         _composeResponseKind = kind;
         _composeSourceMessageId = SelectedMessage.Id;
@@ -406,6 +478,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             MailResponseKind.ReplyAll => "Reply all",
             _ => "Forward"
         };
+        NotifyComposeChanged();
     }
 
     private void CloseCompose()
@@ -417,40 +490,26 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private async Task SaveDraftAsync()
     {
-        if (!CanEditCompose) return;
-        var draft = BuildDraft();
-        if (draft is null) return;
-        var generation = ComposeGeneration;
-        try
-        {
-            ComposeStatus = "Saving draft…";
-            var result = await _mail.SaveDraftAsync(draft, CancellationToken.None);
-            if (!CanPublishCompose(generation)) return;
-            if (result.Succeeded)
-            {
-                _composeLocalDraftId = result.LocalDraftId ?? _composeLocalDraftId;
-                _composeDraftId = result.ProviderId ?? _composeDraftId;
-                ComposeStatus = SafeFailureMessage(result);
-            }
-            else ApplyComposeFailure(result);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            if (CanPublishCompose(generation)) ApplyComposeFailure(ex);
-        }
+        CancelPendingDraftAutosave();
+        await SaveCurrentDraftAsync();
     }
 
     private void RequestSend()
     {
         if (!CanEditCompose) return;
-        if (BuildDraft() is null) return;
+        if (SendUnconfirmed || !CanSend || BuildDraft() is null) return;
         IsSendConfirmationOpen = true;
         ComposeStatus = "Review recipients before sending.";
     }
 
     private async Task ConfirmSendAsync()
     {
-        if (!CanEditCompose) return;
+        if (SendUnconfirmed || !CanEditCompose || !IsSendConfirmationOpen || !IsComposeOpen || !CanSend) return;
+        CancelPendingDraftAutosave();
+        var reviewed = ComposeGeneration;
+        await _draftAutosaveGate.WaitAsync();
+        _draftAutosaveGate.Release();
+        if (!CanPublishCompose(reviewed) || !IsSendConfirmationOpen || !IsComposeOpen || SendUnconfirmed) return;
         var draft = BuildDraft();
         if (draft is null) return;
         InvalidateComposeCallbacks();
@@ -465,6 +524,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             if (generation != ComposeGeneration) return;
             if (!result.Succeeded)
             {
+                SendUnconfirmed = result.FailureKind == MailFailureKind.SendUnconfirmed;
                 ApplyComposeFailure(result);
                 return;
             }
@@ -473,11 +533,16 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             IsComposeOpen = false;
             ResetCompose();
             await LoadMessagesAsync();
+            Status = result.Message;
         }
         catch (OperationCanceledException)
         {
             var status = await ReadInterruptedSendStatusAsync(draft.LocalId);
-            if (generation == ComposeGeneration) ComposeStatus = status;
+            if (generation == ComposeGeneration)
+            {
+                SendUnconfirmed = true;
+                ComposeStatus = status;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -493,35 +558,39 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
     {
         if (SelectedMessage is null) return;
         var target = !SelectedMessage.IsRead;
-        await MutateSelectedAsync((account, id) => _mail.SetReadAsync(account, id, target, CancellationToken.None), reload: false);
-        if (SelectedMessage is not null) SelectedMessage = SelectedMessage with { IsRead = target };
+        if (await MutateSelectedAsync((account, id) => _mail.SetReadAsync(account, id, target, CancellationToken.None), reload: false)
+            && SelectedMessage is not null) PublishFlags(SelectedMessage with { IsRead = target });
     }
 
     private async Task ToggleFlagAsync()
     {
         if (SelectedMessage is null) return;
         var target = !SelectedMessage.IsFlagged;
-        await MutateSelectedAsync((account, id) => _mail.SetFlaggedAsync(account, id, target, CancellationToken.None), reload: false);
-        if (SelectedMessage is not null) SelectedMessage = SelectedMessage with { IsFlagged = target };
+        if (await MutateSelectedAsync((account, id) => _mail.SetFlaggedAsync(account, id, target, CancellationToken.None), reload: false)
+            && SelectedMessage is not null) PublishFlags(SelectedMessage with { IsFlagged = target });
     }
 
-    private async Task MutateSelectedAsync(Func<Guid, string, Task<MailOperationResult>> action, bool reload = true)
+    private async Task<bool> MutateSelectedAsync(Func<Guid, string, Task<MailOperationResult>> action, bool reload = true)
     {
-        if (SelectedAccount is null || SelectedMessage is null) return;
+        if (SelectedAccount is null || SelectedMessage is null) return false;
+        var generation = _readerGeneration;
         try
         {
             var result = await action(SelectedAccount.AccountId, SelectedMessage.Id);
+            if (generation != _readerGeneration) return false;
             Status = result.Message;
             if (!result.Succeeded)
             {
                 ApplyFailure(result, preserveMessages: true);
-                return;
+                return false;
             }
             if (reload) await LoadMessagesAsync();
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ApplyFailure(ex, preserveMessages: true);
+            if (generation == _readerGeneration) ApplyFailure(ex, preserveMessages: true);
+            return false;
         }
     }
 
@@ -540,12 +609,14 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
     private async Task RunAiAsync(string title, string prompt, bool applyToCompose)
     {
         var generation = ComposeGeneration;
+        var reader = _readerGeneration;
         try
         {
             IsAiPanelVisible = true;
             AiTitle = title;
             AiText = "Working…";
             var models = await _models.GetModelsAsync(CancellationToken.None);
+            if (reader != _readerGeneration || !IsAiPanelVisible) return;
             var model = models.FirstOrDefault();
             if (model is null)
             {
@@ -555,11 +626,13 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             var text = await _models.CompleteAsync(new OllamaChatRequest(
                 model.Name, [new OllamaMessage("user", prompt)], EffortLevel.Low,
                 "You are 9to1 Mail's contextual writing assistant. Work only from the supplied email content."), CancellationToken.None);
+            if (reader != _readerGeneration || !IsAiPanelVisible) return;
             AiText = text.Trim();
-            if (applyToCompose && CanPublishCompose(generation))
+            if (applyToCompose && !IsComposeOpen && CanPublishCompose(generation))
             {
                 OpenResponse(MailResponseKind.Reply);
                 ComposeBody = AiText;
+                NotifyComposeChanged();
                 ComposeStatus = "AI draft inserted. Review it before sending.";
             }
         }
@@ -602,7 +675,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             SelectedAccount.AccountId, _composeDraftId, _composeResponseKind, _composeSourceMessageId, _composeThreadId,
             to, cc, bcc, ComposeSubject.Trim(), hasHtml ? ComposeHtmlBody : ComposeBody, hasHtml,
             ComposeAttachments.Select(item => new MailDraftAttachment(item.FileName, item.ContentType, item.Content)).ToArray(),
-            LocalId: _composeLocalDraftId.Value, Provider: SelectedAccount.Provider);
+            LocalId: _composeLocalDraftId.Value, Provider: SelectedAccount.Provider, UpdatedAt: _draftRevision);
     }
 
     private static IReadOnlyList<string> SplitAddresses(string value) => value
@@ -638,6 +711,8 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         ComposeAttachments.Clear();
         _composeDraftId = null;
         _composeLocalDraftId = null;
+        _draftRevision = null;
+        SendUnconfirmed = false;
         _composeResponseKind = MailResponseKind.New;
         _composeSourceMessageId = null;
         _composeThreadId = null;
@@ -648,7 +723,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
     {
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
-        _loadCancellation = new CancellationTokenSource();
+        _loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         return _loadCancellation.Token;
     }
 
@@ -669,12 +744,11 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             MailFailureKind.Offline => MailUiState.Offline,
             _ => MailUiState.Error
         };
-        Status = result.Message;
+        Status = SafeFailureMessage(result);
         IsStale = preserveMessages && Messages.Count > 0;
         if (!preserveMessages)
         {
-            Messages.Clear();
-            SelectedSummary = null;
+            ClearMessageScope();
         }
         RaiseStateProperties();
     }
@@ -694,6 +768,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         MailFailureKind.ReconnectRequired => "Your Mail session needs to be reconnected in Settings.",
         MailFailureKind.PermissionDenied => "9to1 does not currently have permission for that Mail action.",
         MailFailureKind.Offline => "9to1 cannot reach the Mail provider right now.",
+        MailFailureKind.InvalidRequest when result.Message == "Draft changed elsewhere. Save a copy and review before sending." => result.Message,
         MailFailureKind.InvalidRequest => "The Mail provider could not complete that request.",
         _ => "The Mail provider could not complete this operation."
     };

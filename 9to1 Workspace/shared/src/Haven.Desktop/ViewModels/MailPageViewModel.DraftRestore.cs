@@ -4,14 +4,25 @@ namespace Haven.Desktop.ViewModels;
 
 public sealed partial class MailPageViewModel
 {
-    internal async Task RestoreLatestDraftAsync()
+    internal Task RestoreLatestDraftAsync() => RestoreDraftAsync(null);
+
+    internal async Task<IReadOnlyList<MailDraft>> LocalDraftsAsync()
+    {
+        var account = SelectedAccount;
+        var drafts = await _mail.GetDraftsAsync(_lifetime.Token);
+        return drafts.Where(item => item.AccountId == account?.AccountId)
+            .OrderByDescending(item => item.UpdatedAt).ToArray();
+    }
+
+    internal async Task RestoreDraftAsync(Guid? id)
     {
         var account = SelectedAccount;
         if (account is null || IsComposeOpen || !CanEditCompose) return;
         var generation = ComposeGeneration;
 
-        var draft = SelectLatestDraftForAccount(
-            await _mail.GetDraftsAsync(CancellationToken.None), account.AccountId);
+        var drafts = await LocalDraftsAsync();
+        var draft = id is null ? SelectLatestDraftForAccount(drafts, account.AccountId)
+            : drafts.FirstOrDefault(item => item.LocalId == id);
         if (draft is null || !CanPublishCompose(generation) || IsComposeOpen || SelectedAccount != account) return;
 
         InvalidateComposeCallbacks();
@@ -33,6 +44,8 @@ public sealed partial class MailPageViewModel
             ComposeAttachments.Add(new MailComposeAttachmentItem(
                 attachment.FileName, attachment.ContentType, attachment.Content));
 
+        _draftRevision = draft.UpdatedAt;
+        SendUnconfirmed = draft.PersistenceState is MailDraftPersistenceState.Sending or MailDraftPersistenceState.SendUnconfirmed;
         IsComposeOpen = true;
         ComposeStatus = DescribeRecoveredDraft(draft);
     }
@@ -43,6 +56,8 @@ public sealed partial class MailPageViewModel
             "Recovered draft - send status is unconfirmed. Check Sent; another submission is blocked until the previous send is reconciled.",
         MailDraftPersistenceState.SaveFailed or MailDraftPersistenceState.SendFailed =>
             "Recovered draft - previous provider action did not complete",
+        MailDraftPersistenceState.Saving or MailDraftPersistenceState.Unsaved =>
+            "Recovered on this device. Mailbox sync has not been confirmed.",
         _ => "Recovered saved draft"
     };
 
