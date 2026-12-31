@@ -24,6 +24,11 @@
     <Action name="Grid" command="wave.Grid"/>
     <Action name="Import" command="wave.Import"/>
     <Action name="Deliver" command="wave.Deliver"/>
+    <Action name="Part" command="wave.Part" parameter="{Binding part.id}"/>
+    <Action name="Split" command="wave.Split"/>
+    <Action name="TrimStart" command="wave.TrimStart"/>
+    <Action name="TrimEnd" command="wave.TrimEnd"/>
+    <Action name="RemovePart" command="wave.RemovePart"/>
   </Actions>
   <Theme Name="user_preference">
     <Page Role="main" id="wave-page" AccessibleName="Wave" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -73,7 +78,7 @@
                 <Input Type="Text" Value="{Binding tempo, mode=TwoWay}" AccessibleName="Beats per minute" IsEnabled="{Binding tempoIdle}" Width="64" MinHeight="33" Padding="9 6"/>
                 <Button Action="Grid" Content="BPM · 4/4" Selected="{Binding beatActive}" Tooltip="Show beat grid" Padding="12 7" CornerRadius="16"/>
               </Container>
-              <Text Text="Select a clip to move the playhead or change its mix." IsVisible="{Binding hasProject}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Text Text="Pause and select a point inside a clip to split or trim it." IsVisible="{Binding hasProject}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
             </Container>
             <Container Type="Vertical Stack" IsVisible="{Binding hasProject}" CellGap="10" IsEnabled="{Binding idle}">
               <Text Text="Mixer" FontRole="SectionTitle" FontSize="17"/>
@@ -90,6 +95,18 @@
                 </Container>
               </Repeat>
               <Text Text="{Binding selected}" TextWrapping="Wrap" FontSize="14" FontWeight="650" Margin="3 9 0 0"/>
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding hasParts}">
+                <Repeat Source="{Binding parts}" As="part" Key="{Binding part.id}">
+                  <Button Action="Part" Content="{Binding part.title}" Selected="{Binding part.active}" CornerRadius="14" Padding="12 6" HorizontalContentAlignment="Left"/>
+                </Repeat>
+              </Container>
+              <Text Text="{Binding clipInfo}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Container Type="Wrap" CellGap="7">
+                <Button Action="Split" Content="Split at playhead" IsVisible="{Binding canSplit}" Padding="12 7" CornerRadius="16"/>
+                <Button Action="TrimStart" Content="Trim start to playhead" IsVisible="{Binding canTrimStart}" Padding="12 7" CornerRadius="16"/>
+                <Button Action="TrimEnd" Content="Trim end to playhead" IsVisible="{Binding canTrimEnd}" Padding="12 7" CornerRadius="16"/>
+                <Button Action="RemovePart" Content="Remove clip" IsVisible="{Binding hasParts}" Padding="12 7" CornerRadius="16"/>
+              </Container>
               <Container Type="Wrap" CellGap="10">
                 <Container Type="Vertical Stack" CellGap="6">
                   <Text Text="Track gain (%)" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}"/>

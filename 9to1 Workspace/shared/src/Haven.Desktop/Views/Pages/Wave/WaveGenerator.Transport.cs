@@ -53,7 +53,7 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
     public long Duration => _shown?.Tracks.SelectMany(x => x.Clips)
         .Select(c => c.TimelineStartFrame + c.FrameCount).DefaultIfEmpty().Max() ?? 0;
     public long Playhead => _playhead;
-    public Guid? SelectedClipId => Selected?.Clips.Single().ClipId;
+    public Guid? SelectedClipId => _clipId;
     void IWaveTimelineSource.SynchronizeOriginalWaveforms() => InvalidateTimeline();
     PcmWaveformRange? IWaveTimelineSource.ObserveOriginalWaveform(WaveClip clip) => _peaks.GetValueOrDefault(clip.ClipId);
     string IWaveTimelineSource.ObserveOriginalWaveformStatus(WaveClip clip) => "Waiting for audio data";
@@ -62,6 +62,13 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
         TimeSpan.FromSeconds(frame / (double)Rate).ToString(@"mm\:ss\.ff");
     private void InvalidateTimeline()
     {
+        var clip = CurrentClip;
+        var offset = _playhead - (clip?.TimelineStartFrame ?? 0);
+        var inside = !_playing && clip is not null && offset > 0 && offset < clip.FrameCount;
+        Set("canSplit", inside && clip is not null && offset >= clip.FadeInFrames &&
+            clip.FrameCount - offset >= clip.FadeOutFrames && _shown?.Tracks.Sum(t => t.Clips.Count) < 96);
+        Set("canTrimStart", inside && clip is not null && clip.FrameCount - offset >= clip.FadeInFrames + clip.FadeOutFrames);
+        Set("canTrimEnd", inside && clip is not null && offset >= clip.FadeInFrames + clip.FadeOutFrames);
         Set("time", $"{Time(_playhead)}  /  {Time(Duration)}");
         TimelineChanged?.Invoke(this, new(null));
     }
@@ -74,6 +81,7 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
             if (before != _shown || !before.Tracks.Any(x => x.TrackId == trackId)) return;
             if (_mixChanged) { Status("Apply or discard the mixer edits first."); return; }
             _selected = trackId;
+            if (clipId.HasValue) _clipId = clipId;
             Mixer();
             await SeekAsync(Math.Clamp(frame, 0, Duration), _life.Token);
         }));

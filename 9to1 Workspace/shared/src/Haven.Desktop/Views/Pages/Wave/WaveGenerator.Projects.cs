@@ -98,6 +98,8 @@ internal sealed partial class WaveGenerator
     private async Task EditAsync(string action, object? parameter, CancellationToken token)
     {
         if (_session is not { } session || _shown is null || Selected is null) return;
+        var position = _playhead;
+        var target = CurrentClip ?? throw new InvalidOperationException("Select a clip.");
         if (action == "Undo") session.Undo();
         else if (action == "Redo") session.Redo();
         else if (action is "Mute" or "Solo" && parameter is Guid id)
@@ -106,10 +108,31 @@ internal sealed partial class WaveGenerator
             session.Apply(action, p => WaveProjectEdits.SetTrackMixer(p, p.Revision, id, track.Gain, track.Pan,
                 action == "Mute" ? !track.Mute : track.Mute, action == "Solo" ? !track.Solo : track.Solo));
         }
+        else if (action is "Split" or "TrimStart" or "TrimEnd")
+        {
+            var offset = position - target.TimelineStartFrame;
+            if (offset <= 0 || offset >= target.FrameCount)
+                throw new ArgumentException("Place the playhead inside this clip.");
+            if (action == "Split")
+            {
+                if (_shown.Tracks.Sum(t => t.Clips.Count) >= 96) throw new ArgumentException("This project has 96 clips.");
+                session.Apply("Split clip", p => WaveProjectEdits.Split(p, p.Revision, target.ClipId, position));
+            }
+            else
+            {
+                var start = action == "TrimStart" ? offset : 0;
+                var end = action == "TrimEnd" ? target.FrameCount - offset : 0;
+                if (target.FrameCount - start - end < target.FadeInFrames + target.FadeOutFrames)
+                    throw new ArgumentException("Shorten the fades before trimming.");
+                session.Apply("Trim clip", p => WaveProjectEdits.Trim(p, p.Revision, target.ClipId, start, end));
+            }
+        }
+        else if (action == "RemovePart" && Selected.Clips.Count > 1)
+            session.Apply("Remove clip", p => WaveProjectEdits.Delete(p, p.Revision, target.ClipId, ripple: false));
         else if (action == "Apply")
         {
             var selected = Selected;
-            var clip = selected.Clips.Single();
+            var clip = target;
             var offset = (long)Math.Round(Number("offset", "Start", 0, 1800) * Rate);
             var leading = (long)Math.Round(Number("fadein", "Fade in", 0, 180) * Rate);
             var trailing = (long)Math.Round(Number("fadeout", "Fade out", 0, 180) * Rate);
@@ -130,6 +153,7 @@ internal sealed partial class WaveGenerator
         await DemandAsync(token);
         await session.SaveAsync(token);
         await ShowAsync(session, _selected, token);
+        _playhead = Math.Min(position, Duration);
         Status("Mix saved.");
     }
 }

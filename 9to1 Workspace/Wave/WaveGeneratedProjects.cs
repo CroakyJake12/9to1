@@ -33,7 +33,8 @@ public sealed class WaveGeneratedProjects
         var folder = Folder(project.ProjectId);
         CheckFolder(folder);
         if (project.Channels != 1 || project.SampleRate != WaveSoundDesign.SampleRate ||
-            project.Tracks.Count is < 1 or > 32 || project.Tracks.Any(t => t.Clips.Count != 1))
+            project.Tracks.Count is < 1 or > 32 || project.Tracks.Any(t => t.Clips.Count == 0) ||
+            project.Tracks.Sum(t => t.Clips.Count) > 96)
             throw new InvalidDataException("Use the original Wave workspace to open this type of project.");
         foreach (var clip in project.Tracks.SelectMany(t => t.Clips))
         {
@@ -83,6 +84,7 @@ public sealed class WaveGeneratedProjects
     private Task PublishAsync(WaveProject value, long expected, CancellationToken token) => Task.Run(() =>
     {
         ValidateLocal(value);
+        WaveProjectStore.CheckManifestSize(value, 1048576);
         token.ThrowIfCancellationRequested();
         WaveProjectStore.Save(PathFor(value.ProjectId), value, expected);
     }, token);
@@ -92,6 +94,8 @@ public sealed class WaveGeneratedProjects
     {
         var original = current?.Project ?? WaveProjectStore.Create(name, WaveSoundDesign.SampleRate, 1);
         if (original.Tracks.Count >= 32) throw new InvalidOperationException("Start another project after 32 tracks.");
+        if (original.Tracks.Sum(track => track.Clips.Count) >= 96)
+            throw new InvalidOperationException("Start another project after 96 clips.");
         var folder = Folder(original.ProjectId);
         var file = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".wav");
         CheckFolder(folder);
@@ -161,7 +165,7 @@ public sealed class WaveGeneratedProjects
     {
         ValidateLocal(project);
         if (count is null) { WaveProjectExporter.ExportPcm16(project, destination, token); return; }
-        var end = project.Tracks.Max(t => checked(t.Clips[0].TimelineStartFrame + t.Clips[0].FrameCount));
+        var end = project.Tracks.SelectMany(track => track.Clips).Max(clip => checked(clip.TimelineStartFrame + clip.FrameCount));
         if (start < 0 || count.Value < 1 || start > end - count.Value)
             throw new ArgumentException("Choose a range inside the mix.");
         var ranged = WaveTimelineAnnotations.AddRegion(project, project.Revision, start, count.Value, "Playback range");

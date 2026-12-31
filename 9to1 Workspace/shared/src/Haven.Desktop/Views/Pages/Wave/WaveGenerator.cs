@@ -44,6 +44,9 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
     private IReadOnlyList<WaveProject> _projects = [];
     private string _panel = "effects";
     private Guid _selected;
+    private Guid? _clipId;
+    private WaveClip? CurrentClip => Selected is { } track
+        ? track.Clips.FirstOrDefault(clip => clip.ClipId == _clipId) ?? track.Clips[0] : null;
     private bool _busy, _ready, _active, _disposed;
     private bool _mixChanged;
     private string[] _baseline = [];
@@ -134,7 +137,15 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
     {
         static string Seconds(long frames) => (frames / (double)Rate).ToString("0.#####", CultureInfo.InvariantCulture);
         var track = Selected;
-        var clip = track?.Clips.Single();
+        var clip = CurrentClip;
+        _clipId = clip?.ClipId;
+        Set("hasParts", track?.Clips.Count > 1);
+        Set("parts", track?.Clips.OrderBy(c => c.TimelineStartFrame).Select((c, i) => new Row
+        {
+            ["id"] = c.ClipId, ["active"] = _clipId == c.ClipId,
+            ["title"] = $"{i + 1} · {Time(c.TimelineStartFrame)} – {Time(c.TimelineStartFrame + c.FrameCount)}"
+        }).ToArray() ?? []);
+        Set("clipInfo", clip is null ? "" : $"Source in {Time(clip.SourceStartFrame)} · Duration {Time(clip.FrameCount)}");
         Set("gain", ((track?.Gain ?? 1) * 100).ToString("0.##", CultureInfo.InvariantCulture));
         Set("clipGain", ((clip?.Gain ?? 1) * 100).ToString("0.####", CultureInfo.InvariantCulture));
         Set("offset", Seconds(clip?.TimelineStartFrame ?? 0));
@@ -184,11 +195,12 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         Set("timelineHeight", Math.Max(60, (_shown?.Tracks.Count ?? 0) * 46 + 6));
         Set("tracks", _shown?.Tracks.Select(track =>
         {
-            var clip = track.Clips.Single();
+            var start = track.Clips.Min(c => c.TimelineStartFrame);
+            var end = track.Clips.Max(c => c.TimelineStartFrame + c.FrameCount);
             return new Row
             {
                 ["id"] = track.TrackId, ["selected"] = _selected == track.TrackId, ["title"] = track.Name,
-                ["meta"] = $"{Time(clip.TimelineStartFrame)} – {Time(clip.TimelineStartFrame + clip.FrameCount)}  ·  {track.Gain:P0}",
+                ["meta"] = $"{Time(start)} – {Time(end)} · {track.Clips.Count} clip{(track.Clips.Count == 1 ? "" : "s")} · {track.Gain:P0}",
                 ["muted"] = track.Mute, ["solo"] = track.Solo,
                 ["muteLabel"] = (track.Mute ? "Unmute " : "Mute ") + track.Name,
                 ["soloLabel"] = (track.Solo ? "Stop solo " : "Solo ") + track.Name
@@ -303,8 +315,13 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
                 case "Choose" when parameter is Guid track:
                     if (_shown?.Tracks.Any(x => x.TrackId == track) == true) { _selected = track; Mixer(); }
                     break;
-                case "Mute" or "Solo" or "Apply" or "Undo" or "Redo":
-                    await StopAsync();
+                case "Part" when parameter is Guid part && Selected?.Clips.FirstOrDefault(c => c.ClipId == part) is { } clip:
+                    _clipId = part;
+                    Mixer();
+                    await SeekAsync(clip.TimelineStartFrame, token);
+                    break;
+                case "Mute" or "Solo" or "Apply" or "Undo" or "Redo" or "Split" or "TrimStart" or "TrimEnd" or "RemovePart":
+                    await StopAsync(false);
                     await EditAsync(action, parameter, token); break;
                 case "Loop" when _shown is not null: await ToggleLoopAsync(token); break;
                 case "Grid":
