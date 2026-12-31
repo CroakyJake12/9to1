@@ -15,13 +15,13 @@ internal sealed partial class HomeSettingsDestinationPage
     private static readonly string[] LearningModeNames = Enum.GetNames<BackgroundLearningMode>();
     private static readonly string[] ExtensionUpdateModeNames = Enum.GetNames<ExtensionUpdateMode>();
 
-    private readonly TextBox _extSearch = new();
-    private readonly TextBox _extSourceName = new();
-    private readonly TextBox _extSourceUri = new();
-    private readonly TextBox _extConnectedAccount = new();
-    private readonly TextBox _customMcpUrl = new();
-    private readonly TextBox _customMcpName = new();
-    private readonly TextBox _learnMeCorrection = new();
+    private readonly TextBox _extSearch;
+    private readonly TextBox _extSourceName;
+    private readonly TextBox _extSourceUri;
+    private readonly TextBox _extConnectedAccount;
+    private readonly TextBox _customMcpUrl;
+    private readonly TextBox _customMcpName;
+    private readonly TextBox _learnMeCorrection;
     private bool _customModalOpen;
     private bool _customIsRepo;
     private bool _customAdvancedOpen;
@@ -48,6 +48,9 @@ internal sealed partial class HomeSettingsDestinationPage
     private IReadOnlyList<KnowledgeRecord> _learnMeRecords = [];
     private IReadOnlyList<ApiBankRecord> _apiBankRecords = [];
     private IReadOnlyList<BackgroundLearningTask> _learningTasks = [];
+    private Guid? _correctionTarget;
+    private bool LearningAvailable => _learningScheduler != null && _knowledgeLibrary != null &&
+        _apiBank != null && _knowledgeMaintenance != null;
     private bool _nativeSectionsBusy;
     private bool _nativeSectionsBound;
 
@@ -55,14 +58,6 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         if (_nativeSectionsBound) return;
         _nativeSectionsBound = true;
-        _loader.BindAuthoredControl("home-settings-ext-search", _ => _extSearch);
-        _loader.BindAuthoredControl("home-settings-ext-source-name", _ => _extSourceName);
-        _loader.BindAuthoredControl("home-settings-ext-source-uri", _ => _extSourceUri);
-        _loader.BindAuthoredControl("home-settings-ext-connected-account", _ => _extConnectedAccount);
-        _loader.BindAuthoredControl("home-settings-custom-mcp-url", _ => _customMcpUrl);
-        _loader.BindAuthoredControl("home-settings-custom-mcp-name", _ => _customMcpName);
-        _loader.BindAuthoredControl("home-settings-learnme-correction", _ => _learnMeCorrection);
-        _extSearch.TextChanged += (_, _) => { ClearInstallReview(); PublishVisualConnectors(); };
 
         _bindings.Set("NativePermissionModeLabels", PermissionModeNames);
         _bindings.Set("NativeLearningModeLabels", LearningModeNames);
@@ -192,9 +187,12 @@ internal sealed partial class HomeSettingsDestinationPage
         ClearInstallReview();
         var showApps = _category == "apps-shared" && LocalPreferences is not null;
         var showPerms = (_category == "security-general" || (_category == "security-permissions" && V10Guardian is null)) && LocalPreferences is not null;
-        var showPrivacy = _category == "security-privacy";
+        var showPrivacy = _category == "security-privacy" && (_privacyStore != null || LearningAvailable);
+        _bindings.Set("NativePrivacyAvailable", showPrivacy && _privacyStore != null);
+        _bindings.Set("NativeLearningAvailable", showPrivacy && LearningAvailable);
+        _bindings.Set("NativeLearningConfigurable", showPrivacy && LearningAvailable && _privacyStore != null);
         var showExtensions = _category is "ai-plugins" or "ai-skills";
-        var showServiceConnections = _category == "ai-providers";
+        var showServiceConnections = _category == "ai-providers" && _serviceConnections != null;
 
         _bindings.Set("NativeAppsVisible", showApps);
         _bindings.Set("NativePermissionsVisible", showPerms);
@@ -405,7 +403,14 @@ internal sealed partial class HomeSettingsDestinationPage
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                if (IsAlive) SetNativeSectionFeedback(ex.Message);
+                if (original.IsAcceptedPublicationCurrent)
+                    SetNativeSectionFeedback(ex switch
+                    {
+                        UnauthorizedAccessException => "Check access to this profile and try again.",
+                        HttpRequestException => "Could not reach the service. Check your connection and try again.",
+                        ArgumentException => "Check the settings you entered and try again.",
+                        _ => "Could not finish the change. Refresh to check the current settings."
+                    });
             }
             finally
             {
@@ -473,11 +478,12 @@ internal sealed partial class HomeSettingsDestinationPage
         var updated = _privacyStore.Current with
         {
             LocalOnlyMode = ReadBool("NativePrivacyLocalOnly"),
-            BackgroundLearningEnabled = ReadBool("NativePrivacyBackgroundLearning"),
+            BackgroundLearningEnabled = LearningAvailable ? ReadBool("NativePrivacyBackgroundLearning") :
+                _privacyStore.Current.BackgroundLearningEnabled,
             ModelImprovementSharingEnabled = ReadBool("NativePrivacyModelSharing")
         };
         await _privacyStore.UpdateAsync(updated, token);
-        if (_learningScheduler is not null)
+        if (LearningAvailable && _learningScheduler is not null)
         {
             var modeIdx = ReadInt("NativeLearningModeIndex", 1);
             var mode = modeIdx >= 0 && modeIdx < LearningModeNames.Length &&
@@ -538,9 +544,14 @@ internal sealed partial class HomeSettingsDestinationPage
             return;
         }
         var task = _learningTasks[idx];
+        var active = task.Status is BackgroundLearningTaskStatus.Queued or BackgroundLearningTaskStatus.Running;
+        var paused = task.Status == BackgroundLearningTaskStatus.Paused;
+        _bindings.Set("NativeTaskCanPause", active);
+        _bindings.Set("NativeTaskCanResume", paused);
+        _bindings.Set("NativeTaskCanCancel", active || paused);
+        var outcome = string.IsNullOrWhiteSpace(task.Error) ? "" : " · Could not complete the task.";
         _bindings.Set("NativeLearningTaskDetails",
-            $"Source: {task.Source} · Category: {task.Category} · Priority: {task.Priority} · Status: {task.Status}\n" +
-            $"Created: {task.CreatedAt.LocalDateTime:g} · Result: {task.Result ?? "none"}{(string.IsNullOrWhiteSpace(task.Error) ? string.Empty : " · Error: " + task.Error)}");
+            $"{task.Source} · {task.Category} · {task.Status} · {task.CreatedAt.LocalDateTime:g}{outcome}");
     }
 
     private void UpdateSelectedLearnMe()
@@ -552,6 +563,12 @@ internal sealed partial class HomeSettingsDestinationPage
             return;
         }
         var record = _learnMeRecords[idx];
+        if (_correctionTarget != record.Id)
+        {
+            _learnMeCorrection.Text = "";
+            _correctionTarget = record.Id;
+        }
+        _bindings.Set("LearnMePinLabel", record.IsPinned ? "Unpin" : "Pin");
         _bindings.Set("NativeLearnMeDetails",
             $"{record.Summary}\nOrigin: {record.Origin} · Confidence: {record.Confidence:P0} · Freshness: {record.Freshness} · Status: {record.Status} · Pinned: {record.IsPinned}\n" +
             $"Why 9to1 learned this: {record.LearnedBecause}");
@@ -566,6 +583,7 @@ internal sealed partial class HomeSettingsDestinationPage
             return;
         }
         var record = _apiBankRecords[idx];
+        _bindings.Set("ApiPinLabel", record.IsPinned ? "Unpin" : "Pin");
         _bindings.Set("NativeApiBankDetails",
             $"{record.Application} — {record.ApiName} {record.Version}\n" +
             $"Auth: {record.Authentication} · Internet: {record.RequiresInternet} · Pricing: {record.Pricing} · Pinned: {record.IsPinned}\n" +
@@ -585,10 +603,16 @@ internal sealed partial class HomeSettingsDestinationPage
         var idx = ReadInt("NativeLearningTaskIndex", -1);
         if (_learningScheduler is null || idx < 0 || idx >= _learningTasks.Count) return;
         var task = _learningTasks[idx];
-        if (action == "pause") await _learningScheduler.PauseAsync(task.Id, token);
-        else if (action == "resume") await _learningScheduler.ResumeAsync(task.Id, token);
-        else if (action == "cancel") await _learningScheduler.CancelAsync(task.Id, token);
-        _bindings.Set("NativePrivacyStatus", $"Updated task {task.Title} ({action}).");
+        var active = task.Status is BackgroundLearningTaskStatus.Queued or BackgroundLearningTaskStatus.Running;
+        var paused = task.Status == BackgroundLearningTaskStatus.Paused;
+        var changed = action switch
+        {
+            "pause" when active => await _learningScheduler.PauseAsync(task.Id, token),
+            "resume" when paused => await _learningScheduler.ResumeAsync(task.Id, token),
+            "cancel" when active || paused => await _learningScheduler.CancelAsync(task.Id, token),
+            _ => false
+        };
+        _bindings.Set("NativePrivacyStatus", changed ? "Task updated." : "The task changed. Check its current status.");
         await RefreshPrivacyLearningAsync(token);
     }
 
@@ -596,7 +620,13 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var idx = ReadInt("NativeLearnMeIndex", -1);
         var text = _learnMeCorrection.Text?.Trim();
-        if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count || string.IsNullOrWhiteSpace(text)) return;
+        if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count || _learnMeRecords[idx].Id != _correctionTarget) return;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            _bindings.Set("NativePrivacyStatus", "Enter a correction first.");
+            _learnMeCorrection.Focus();
+            return;
+        }
         await _knowledgeLibrary.CorrectAsync(_learnMeRecords[idx].Id, text, "Corrected from Privacy & Memory", token);
         _learnMeCorrection.Text = string.Empty;
         _bindings.Set("NativePrivacyStatus", "Saved explicit correction.");
@@ -608,8 +638,8 @@ internal sealed partial class HomeSettingsDestinationPage
         var idx = ReadInt("NativeLearnMeIndex", -1);
         if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count) return;
         var record = _learnMeRecords[idx];
-        await _knowledgeLibrary.SetPinnedAsync(record.Id, !record.IsPinned, token);
-        _bindings.Set("NativePrivacyStatus", record.IsPinned ? "Unpinned Learn Me record." : "Pinned Learn Me record.");
+        var changed = await _knowledgeLibrary.SetPinnedAsync(record.Id, !record.IsPinned, token);
+        _bindings.Set("NativePrivacyStatus", changed ? (record.IsPinned ? "Unpinned Learn Me record." : "Pinned Learn Me record.") : "The record changed. Check its current state.");
         await RefreshPrivacyLearningAsync(token);
     }
 
@@ -617,8 +647,8 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var idx = ReadInt("NativeLearnMeIndex", -1);
         if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count) return;
-        await _knowledgeLibrary.RejectAsync(_learnMeRecords[idx].Id, "Rejected from Privacy & Memory", token);
-        _bindings.Set("NativePrivacyStatus", "Rejected inference.");
+        var changed = await _knowledgeLibrary.RejectAsync(_learnMeRecords[idx].Id, "Rejected from Privacy & Memory", token);
+        _bindings.Set("NativePrivacyStatus", changed ? "Rejected inference." : "The record changed. Check its current state.");
         await RefreshPrivacyLearningAsync(token);
     }
 
@@ -626,8 +656,8 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var idx = ReadInt("NativeLearnMeIndex", -1);
         if (_knowledgeLibrary is null || idx < 0 || idx >= _learnMeRecords.Count) return;
-        await _knowledgeLibrary.ForgetAsync(_learnMeRecords[idx].Id, token);
-        _bindings.Set("NativePrivacyStatus", "Forgot Learn Me record.");
+        var changed = await _knowledgeLibrary.ForgetAsync(_learnMeRecords[idx].Id, token);
+        _bindings.Set("NativePrivacyStatus", changed ? "Forgot Learn Me record." : "The record changed. Check its current state.");
         await RefreshPrivacyLearningAsync(token);
     }
 
@@ -636,8 +666,8 @@ internal sealed partial class HomeSettingsDestinationPage
         var idx = ReadInt("NativeApiBankIndex", -1);
         if (_apiBank is null || idx < 0 || idx >= _apiBankRecords.Count) return;
         var record = _apiBankRecords[idx];
-        await _apiBank.SetPinnedAsync(record.Id, !record.IsPinned, token);
-        _bindings.Set("NativePrivacyStatus", record.IsPinned ? "Unpinned API record." : "Pinned API record.");
+        var changed = await _apiBank.SetPinnedAsync(record.Id, !record.IsPinned, token);
+        _bindings.Set("NativePrivacyStatus", changed ? (record.IsPinned ? "Unpinned API record." : "Pinned API record.") : "The record changed. Check its current state.");
         await RefreshPrivacyLearningAsync(token);
     }
 
@@ -645,8 +675,8 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var idx = ReadInt("NativeApiBankIndex", -1);
         if (_apiBank is null || idx < 0 || idx >= _apiBankRecords.Count) return;
-        await _apiBank.RemoveAsync(_apiBankRecords[idx].Id, token);
-        _bindings.Set("NativePrivacyStatus", "Removed API Bank record.");
+        var changed = await _apiBank.RemoveAsync(_apiBankRecords[idx].Id, token);
+        _bindings.Set("NativePrivacyStatus", changed ? "Removed API Bank record." : "The record changed. Check its current state.");
         await RefreshPrivacyLearningAsync(token);
     }
 

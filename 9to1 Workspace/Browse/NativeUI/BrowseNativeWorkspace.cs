@@ -21,6 +21,11 @@ namespace HavenOS.Apps.Browse;
 public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged, IAsyncDisposable
 {
+    internal bool CanDoubleClickClose(TabRow row) => _toolbarLayout.DoubleClickClosesTab &&
+        row.CanClose && IsCurrentTabTarget(row.Target) && row.Target is TabSelection { IsPinned: false };
+    private double TabControlHeight => _toolbarLayout.TabHeight switch { "Compact" => 30, "Tall" => 40, _ => 34 };
+    internal bool SnapSplitDivider => _toolbarLayout.SnapSplitDivider;
+
     public enum TabDropZone { None, SwapBefore, SplitBefore, Group, SplitAfter, SwapAfter, Invalid }
     private static readonly AsyncLocal<CommandInvocation?> LogicalDriver = new();
     internal bool ShowPreviewCard => IsEmbeddedHost && _snapshot.SelectedTab.IsPausedPreview &&
@@ -199,40 +204,40 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (_integrationsOpen && _integrationsView is IBrowseCompanionDrawer i) i.OnActiveContextChanged();
     }
 
-    public Control ContextualAgentView => _contextualAgent is { } agent ? agent.View : new Border();
+    public Control ContextualAgentView => _contextualAgent is { } agent ? agent.View : new CuiMaterialBorder();
     private readonly Control? _organiseConversationView;
     private bool _organiseConversationOpen;
     private readonly Control? _taskEffectsView;
     private bool _taskEffectsOpen;
-    public Control TaskEffectsView => _taskEffectsView ?? new Border();
+    public Control TaskEffectsView => _taskEffectsView ?? new CuiMaterialBorder();
     private readonly Control? _blitzView;
     private bool _blitzOpen;
-    public Control BlitzView => _blitzView ?? new Border();
+    public Control BlitzView => _blitzView ?? new CuiMaterialBorder();
     private readonly Control? _createView;
     private bool _createOpen;
-    public Control CreateView => _createView ?? new Border();
+    public Control CreateView => _createView ?? new CuiMaterialBorder();
     private readonly Control? _workView;
     private bool _workOpen;
-    public Control WorkView => _workView ?? new Border();
+    public Control WorkView => _workView ?? new CuiMaterialBorder();
     private readonly Control? _outputsView;
     private bool _outputsOpen;
-    public Control OutputsView => _outputsView ?? new Border();
+    public Control OutputsView => _outputsView ?? new CuiMaterialBorder();
     private readonly Control? _experimentsView;
     private bool _experimentsOpen;
-    public Control ExperimentsView => _experimentsView ?? new Border();
+    public Control ExperimentsView => _experimentsView ?? new CuiMaterialBorder();
     private readonly Control? _manageView;
     private bool _manageOpen;
-    public Control ManageView => _manageView ?? new Border();
+    public Control ManageView => _manageView ?? new CuiMaterialBorder();
     private readonly Control? _devAgentView;
     private bool _devAgentOpen;
-    public Control DevAgentView => _devAgentView ?? new Border();
+    public Control DevAgentView => _devAgentView ?? new CuiMaterialBorder();
     private readonly Control? _actionsView;
     private bool _actionsOpen;
-    public Control ActionsView => _actionsView ?? new Border();
+    public Control ActionsView => _actionsView ?? new CuiMaterialBorder();
     private readonly Control? _integrationsView;
     private bool _integrationsOpen;
-    public Control IntegrationsView => _integrationsView ?? new Border();
-    public Control OrganiseConversationView => _organiseConversationView ?? new Border();
+    public Control IntegrationsView => _integrationsView ?? new CuiMaterialBorder();
+    public Control OrganiseConversationView => _organiseConversationView ?? new CuiMaterialBorder();
 
     private void OnContextualAgentChanged()
     {
@@ -259,6 +264,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         if (path.StartsWith("Can.", StringComparison.Ordinal))
         { value = IsActionAvailable("9to1.Browse." + path[4..]) == true; return true; }
+        if (PageMenuValue(path, out value)) return true;
         if (TryGetToolbarValue(path, out value)) return true;
         if (TryGetCaptionSearchBinding(path, out value)) return true;
         if (TryGetAskBinding(path, out value) || TryGetLocationBinding(path, out value)) return true;
@@ -290,8 +296,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.TabContextRenameGroup" => "Rename tab group",
                 _ => "Rename tab"
             },
-            "Browse.TabStripMinimumHeight" => 42d,
-            "Browse.TabControlHeight" => 34d,
+            "Browse.TabStripMinimumHeight" => TabControlHeight + 8,
+            "Browse.TabControlHeight" => TabControlHeight,
+            "Browse.CaptionHeight" => _toolbarLayout.TabHeight == "Compact" ? 30d : 36d,
+            "Browse.PopupMargin" => new Thickness(12, TabControlHeight + 55, 12, 0),
             "Browse.NavigationMinimumHeight" => 47d,
             "Browse.TabStripPadding" => CompactStrip ? "6 4" : _wideHostChrome ? "12 4" : "8 4",
             "Browse.NavigationPadding" => _wideHostChrome ? "12 5 12 6" : "8 5 8 6",
@@ -339,8 +347,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "SiteUsesFirefox" => selected.SiteEnginePreference == BrowseEngineKind.Gecko,
             "SiteUsesChromium" => selected.SiteEnginePreference == BrowseEngineKind.Chromium,
             "SiteUsesDefault" => selected.SiteEnginePreference == null,
-            "DiagnosticsOpen" => _diagnosticsOpen,
+            "DiagnosticsAvailable" => MonitorDebug,
+            "DiagnosticsOpen" => MonitorDebug && _diagnosticsOpen,
+            "SiteRules" => SiteRules(),
             "FindPageOpen" => _findPageOpen,
+            "FindTabs" => _findPageOpen && SearchDraft() is { IsReadOnly: false },
+            "FindMode" => !_replaceMode,
+            "ReplaceMode" => _replaceMode && SearchDraft() is { IsReadOnly: false },
+            "ReplaceText" => _replacement,
+            "FindFeedback" => _findFeedback,
+            "ShowFindFeedback" => _findFeedback.Length > 0,
             "TabLayoutOpen" => _tabLayoutOpen,
             "SplitOptionsOpen" => _splitOptionsOpen,
             "TabActionsOpen" => _tabActionsOpen,
@@ -409,7 +425,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "IsSearchFilesMode" => _omniboxMode == OmniboxMode.Files,
             "AddressHint" => _omniboxMode switch
             {
-                OmniboxMode.Ask => "Ask a question or type @ to add context",
+                OmniboxMode.Ask => "Use @ to open the attach menu.",
                 OmniboxMode.Home => "Search 9to1 or enter a web address",
                 OmniboxMode.Files => "Search files",
                 _ => "Search the web or enter an address"
@@ -429,6 +445,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 _ => selected.IsLoading ? "Loading…" : selected.Status
             },
             "ShowEngineChoice" => NeedsEngineCard(selected),
+            "ShowEngineOptions" => !WebsiteRestricted(selected),
             "ShowPreviewCard" => ShowPreviewCard,
             "Preview.Title" => selected.NeedsPreviewOptIn ? "Preview apps are off" : "Ready to reopen",
             "Preview.Detail" => selected.NeedsPreviewOptIn
@@ -450,8 +467,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Bookmarks" => _bookmarkRows,
             "IsBookmarked" => SelectedPageIsBookmarked(_snapshot),
             "BookmarkIcon" => ChromeIcon(SelectedPageIsBookmarked(_snapshot) ? "favourite" : "heart"),
-            "BookmarkLabel" => !selected.CanSaveLocation ? "Open a saved location to add a favourite" :
-                SelectedPageIsBookmarked(_snapshot) ? "Remove from favourites" : "Add to favourites",
+            "BookmarkLabel" => !CanShareLocation(selected) ? "Choose a page that can be bookmarked" :
+                SelectedPageIsBookmarked(_snapshot) ? "Edit bookmark" : "Add bookmark",
             "History" => _historyRows,
             "HistoryQuery" => _historyQuery,
             "HasHistoryQuery" => _historyQuery.Length > 0,
@@ -493,7 +510,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.ActionsOpen" => _actionsOpen,
             "Haven.IntegrationsAvailable" => _integrationsView is not null,
             "Haven.IntegrationsOpen" => _integrationsOpen,
-            "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
+            "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true && CanSearchLocal,
+            "ProfileSettingsAvailable" => CanSearchLocal,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" :
                 model.IsTeamDefault ? $"Default · {model.Name}" : model.Name,
@@ -509,7 +527,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "ProfileMenuOpen" => _profileMenuOpen,
             "ProfileMenuWidth" => Math.Clamp(_searchViewportWidth - 24, 0, 328),
             "ProfileMenuMaxHeight" => Math.Clamp(_searchViewportHeight - 112, 0, 720),
-            "MonitorAvailable" => _hostContext is IHavenResourceMonitorContext,
+            "MonitorAvailable" => _toolbarLayout.ShowResourceMonitor && _hostContext is IHavenResourceMonitorContext,
             "MonitorOpen" => _monitorOpen,
             "MonitorChevron" => _monitorOpen ? "icon:chevron-down" : "icon:chevron-right",
             "MonitorModel" => MonitorModel(),
@@ -530,16 +548,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "MonitorCanRetry" => _monitorError is not null,
             "ProfilePrincipalLabel" => profileData?.Profile is { } principal && !string.IsNullOrWhiteSpace(principal.DisplayName)
                 ? principal.DisplayName
-                : (_hostContext?.ProfileSupported == true ? "Local profile" : "Sign-in unavailable"),
+                : "Local profile",
             "ProfileInitial" => profileData?.Profile is { } initialPrincipal && !string.IsNullOrWhiteSpace(initialPrincipal.DisplayName)
-                ? initialPrincipal.DisplayName.Trim()[..1].ToUpperInvariant()
-                : "A",
+                ? StringInfo.GetNextTextElement(initialPrincipal.DisplayName.Trim()).ToUpperInvariant()
+                : "L",
             "ProfileAccountHint" => _hostContext?.ProfileSupported == true
-                ? "Click to open account and user settings."
-                : "The native account owner is unavailable in this session.",
+                ? "Open your account and sessions"
+                : "Local profile",
             "ManageUsersOpen" => _manageUsersOpen,
-            "ManageUsersOtherProfilesStatus" => "Other profiles are not manageable: the user-management service is unavailable for this session.",
-            "ShowManageUsersOtherProfilesStatus" => true,
             "ShowStorage" => profileData?.Storage is { } storage && storage.IsRenderable,
             "StorageLabel" => profileData?.Storage is { } storage && storage.IsRenderable
                 ? $"{storage.Label}: {FormatBytes(storage.UsedBytes)} of {FormatBytes(storage.QuotaBytes)}"
@@ -605,11 +621,24 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             case "FindQuery":
                 if (value is not string findText || findText.Length > 8192) return false;
                 _find = findText;
+                _findFeedback = "";
+                break;
+            case "ReplaceText":
+                if (!_replaceMode || value is not string replacement || replacement.Length > 8192) return false;
+                _replacement = replacement;
+                _findFeedback = "";
                 break;
             case "TabSearchQuery":
                 if (value is not string searchText || searchText.Length > 2048) return false;
                 _tabSearchQuery = searchText;
                 IssueTabSearchRows();
+                break;
+            case "BookmarkName":
+            case "BookmarkFolder":
+                if (_bookmarkEdit == null || value is not string field || field.Any(char.IsControl)) return false;
+                if (path == "BookmarkName") _bookmarkName = field;
+                else _bookmarkFolder = field;
+                _bookmarkProblem = "";
                 break;
             case "BookmarkQuery":
                 if (value is not string bookmarkText || bookmarkText.Length > 2048) return false;
@@ -743,11 +772,24 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.Navigate" when IsAsking => CanAsk && !_askChoosingFile && !_submittingQuestion,
             "9to1.Browse.Navigate" or "9to1.Browse.OpenBookmark" or "9to1.Browse.OpenHistory" => tab.EngineState != BrowseEngineState.Crashed,
             "9to1.Browse.Reload" => !tab.Address.IsWeb || interactive,
-            "9to1.Browse.OpenFind" or "9to1.Browse.FindNext" or "9to1.Browse.FindPrevious" or
+            "9to1.Browse.OpenFind" => interactive || SearchDraft() != null,
+            "9to1.Browse.OpenReplace" => SearchDraft() is { IsReadOnly: false },
+            "9to1.Browse.ReplaceMatch" => _findPageOpen && _replaceMode && _find.Length > 0 &&
+                SearchDraft() is { IsReadOnly: false },
+            "9to1.Browse.FindNext" or "9to1.Browse.FindPrevious" =>
+                interactive || _findPageOpen && _find.Length > 0 && SearchDraft() != null,
                 "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" => interactive,
             "9to1.Browse.DevTools" => _mayInspect?.Invoke(tab) ?? interactive,
             "9to1.Browse.Stop" => interactive && tab.IsLoading,
-            "9to1.Browse.Bookmark" => tab.CanSaveLocation,
+            "9to1.Browse.BackHistory" => _toolbarLayout.ShowNavigationHistory && interactive && tab.CanGoBack,
+            "9to1.Browse.ForwardHistory" => _toolbarLayout.ShowNavigationHistory && interactive && tab.CanGoForward,
+            "9to1.Browse.JumpHistory" => _navigationMenu != null && _navigationSteps.Count > 0,
+            "9to1.Browse.HardReload" => interactive && _chrome.CanHardReload(tab.Id),
+            "9to1.Browse.SaveBookmark" => _bookmarkEdit != null && !string.IsNullOrWhiteSpace(_bookmarkName) &&
+                !string.IsNullOrWhiteSpace(_bookmarkFolder) && !_bookmarkName.Any(char.IsControl) && !_bookmarkFolder.Any(char.IsControl),
+            "9to1.Browse.DeleteBookmark" => _bookmarkEdit?.Saved != null,
+            "9to1.Browse.CloseBesideSelected" => HasClosableBeside(tab.Id, 0),
+            "9to1.Browse.Bookmark" => CanShareLocation(tab),
             "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" => tab.Address.IsWeb,
             "9to1.Browse.FirefoxSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Gecko),
             "9to1.Browse.ChromiumSite" => tab.Address.IsWeb && tab.Privacy == BrowserTabPrivacy.Standard && _chrome.QueryEngineCapability(BrowseEngineKind.Chromium),
@@ -786,8 +828,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.JoinSelectedTabToGroup" => _chrome.CanManageTabGroups,
             "9to1.Browse.RenameTabGroup" or "9to1.Browse.ToggleTabGroupCollapsed" or "9to1.Browse.DissolveTabGroup" =>
                 _chrome.CanManageTabGroups && _tabGroupRows.Length > 0,
-            "9to1.Browse.ToggleSplitView" => _chrome.HasSplitView || _chrome.CanSplitSelectedTab,
-            "9to1.Browse.ToggleSplitOrientation" => _chrome.HasSplitView,
+            "9to1.Browse.ToggleSplitView" => _chrome.HasSplitView || _toolbarLayout.AllowSplitTabs && _chrome.CanSplitSelectedTab,
+            "9to1.Browse.ResizeSplit" or "9to1.Browse.ToggleSplitOrientation" => _chrome.HasSplitView,
             "9to1.Browse.WidenPrimaryPane" => _chrome.CanWidenPrimaryPane,
             "9to1.Browse.NarrowPrimaryPane" => _chrome.CanNarrowPrimaryPane,
             "9to1.Browse.SaveSplitViewLayout" => _chrome.HasUnsavedSplitViewLayout,
@@ -811,7 +853,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.Home" => IsEmbeddedHost,
             "9to1.Browse.PreviewAction" => ShowPreviewCard,
             "9to1.Browse.OpenLayout" => CanSearchLocal,
-            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleEngineOptions" or "9to1.Browse.ToggleDiagnostics" or "9to1.Browse.ToggleFindPage" or "9to1.Browse.ToggleTabLayout" or "9to1.Browse.ToggleSplitOptions" or "9to1.Browse.ToggleTabActions" or "9to1.Browse.ToggleTabSearch" => true,
+            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleEngineOptions" or "9to1.Browse.ToggleTabLayout" or "9to1.Browse.ToggleSplitOptions" or "9to1.Browse.ToggleTabActions" or "9to1.Browse.ToggleTabSearch" => true,
             "9to1.Browse.CloseTabSearch" => _tabSearchOpen,
             "9to1.Browse.RunPageCommand" => CanRunPageCommand(_pageCommand),
             "9to1.Browse.CloseTools" => _toolsOpen,
@@ -821,9 +863,13 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.ToggleProfileMenu" => true,
             "9to1.Browse.ToggleResourceMonitor" => _profileMenuOpen && _hostContext is IHavenResourceMonitorContext,
             "9to1.Browse.RefreshResourceMonitor" => _monitorOpen && _monitorError is not null,
+            "9to1.Browse.ToggleDiagnostics" => MonitorDebug,
+            "9to1.Browse.SiteAsk" or "9to1.Browse.SiteAllow" or "9to1.Browse.SiteBlock" =>
+                _profileMenuOpen && _toolsOpen && _engineOptionsOpen && tab.Address.IsWeb,
+            "9to1.Browse.OpenModels" or "9to1.Browse.OpenSecurity" or
             "9to1.Browse.OpenAppearance" or "9to1.Browse.OpenAllSettings" => CanSearchLocal,
             "9to1.Browse.CloseProfileMenu" => HasOpenTransientMenu,
-            "9to1.Browse.OpenManageUsers" => true,
+            "9to1.Browse.OpenManageUsers" or "9to1.Browse.OpenAccountDetails" or "9to1.Browse.OpenMeshSettings" => CanSearchLocal,
             "9to1.Browse.CloseManageUsers" => _manageUsersOpen,
             "9to1.Browse.OpenWebAutomations" => (_hostContext as IHavenProfileDataContext)?.Automations is not null,
             "9to1.Haven.RefreshHostMenus" => _hostContext is IHavenHostMenusContext,
@@ -838,12 +884,20 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == OpenSavedBoardLocationCommand &&
             (parameter is not SavedBoardLocationAction savedLocation || !CanOpenSavedBoardLocationAction(savedLocation)))
             return ValueTask.CompletedTask;
+        if (_windowMenuOpen) DismissTransientMenus();
+        if (HandleDraftFind(command)) return ValueTask.CompletedTask;
+        if (command == "9to1.Browse.Bookmark")
+        {
+            EditBookmark(_snapshot.SelectedTab);
+            return ValueTask.CompletedTask;
+        }
         if (command == "9to1.Browse.ToolbarItem") return RunToolbarItem(parameter, token);
         if (command == "9to1.Browse.ToggleToolbarOverflow")
         {
             ArrangeToolbar();
-            var open = !_toolbarOpen && _toolbarOverflow.Length > 0;
+            var open = (!_toolbarOpen || _activeMenu != null) && _toolbarOverflow.Length > 0;
             DismissTransientMenus();
+            _activeMenu = null;
             _toolbarOpen = open;
             Changed();
             return ValueTask.CompletedTask;
@@ -877,6 +931,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (IsTabContextCommand(command))
         {
             if (!CanRunTabContext(command, parameter)) return ValueTask.CompletedTask;
+            if (command == "9to1.Browse.TabContextBookmark" && parameter is TabSelection target)
+            {
+                EditBookmark(_snapshot.Tabs.Single(item => item.Id == target.TabId));
+                return ValueTask.CompletedTask;
+            }
             if (command == "9to1.Browse.TabContextMoveGroup")
             {
                 DismissTransientMenus(); _tabGroupMoveTabId = ((TabSelection)parameter!).TabId;
@@ -907,7 +966,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             {
                 case "9to1.Browse.AskReferences":
                     if (_showAskChoices) EndReferencePicker();
-                    else OfferAskReferences(askHost);
+                    else
+                    {
+                        _askNotice = null;
+                        _mention = askHost.MentionQuery(_address);
+                        OfferAskReferences(askHost);
+                    }
                     Changed();
                     AddressEditRequested?.Invoke();
                     return ValueTask.CompletedTask;
@@ -1138,8 +1202,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     if (AtNewTab)
                     {
                         _addressDraft = false;
-                        _omniboxMode = privateTab ? OmniboxMode.Web : OmniboxMode.Home;
+                        _omniboxMode = DefaultAddressMode;
                         EndReferencePicker();
+                        if (IsAsking) BeginAsk();
                         AddressEditRequested?.Invoke();
                         break;
                     }
@@ -1154,12 +1219,22 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     break;
                 }
                 case "9to1.Browse.OpenLayout":
+                case "9to1.Browse.OpenAccountDetails":
+                case "9to1.Browse.OpenMeshSettings":
+                case "9to1.Browse.OpenSettingsPage" when CanSearchLocal:
+                case "9to1.Browse.OpenModels":
+                case "9to1.Browse.OpenSecurity":
                 case "9to1.Browse.OpenAppearance":
                 case "9to1.Browse.OpenAllSettings":
                     DismissTransientMenus();
                     var settings = command switch
                     {
                         "9to1.Browse.OpenLayout" => "browse://home/settings/settings-layout",
+                        "9to1.Browse.OpenAccountDetails" => "browse://home/settings/settings-profile",
+                        "9to1.Browse.OpenMeshSettings" => "browse://home/settings/settings-mesh",
+                        "9to1.Browse.OpenSettingsPage" => "browse://home/settings/settings-haven-general",
+                        "9to1.Browse.OpenModels" => "browse://home/settings/settings-ai",
+                        "9to1.Browse.OpenSecurity" => "browse://home/settings/settings-security",
                         "9to1.Browse.OpenAppearance" => "browse://home/settings/appearance",
                         _ => "browse://home/settings/settings-general"
                     };
@@ -1240,6 +1315,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ToggleSplitView": await Operation(() => _chrome.ToggleSplitViewAsync(token)); break;
                 case "9to1.Browse.ToggleSplitOrientation": await Operation(() => _chrome.ToggleSplitOrientationAsync(token)); break;
                 case "9to1.Browse.WidenPrimaryPane": await Operation(() => _chrome.AdjustPrimaryPaneAsync(1, token)); break;
+                case "9to1.Browse.ResizeSplit":
+                    if (parameter is double ratio && double.IsFinite(ratio) &&
+                        ratio is >= WorkspaceLayoutSnapshot.MinimumPaneRatio and <= WorkspaceLayoutSnapshot.MaximumPaneRatio)
+                        await Operation(() => _chrome.SetPrimaryPaneRatioAsync(ratio, token));
+                    break;
                 case "9to1.Browse.NarrowPrimaryPane": await Operation(() => _chrome.AdjustPrimaryPaneAsync(-1, token)); break;
                 case "9to1.Browse.SaveSplitViewLayout": await Operation(() => _chrome.SaveSplitViewLayoutAsync(token)); break;
                 case "9to1.Browse.FocusSplitPrimary":
@@ -1331,7 +1411,27 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ResetHistoryQuery": _reviewHistoryTab = null; _historyQuery = string.Empty; break;
                 case "9to1.Browse.ResetBookmarkQuery": _bookmarkQuery = string.Empty; break;
                 case "9to1.Browse.ResetSiteEngine": await Operation(() => _chrome.ResetSiteEngineAsync(token)); break;
-                case "9to1.Browse.Bookmark": await Operation(() => _chrome.ToggleBookmarkAsync(token)); break;
+                case "9to1.Browse.CloseBesideSelected":
+                    await Operation(() => _chrome.CloseOtherTabsAsync(tabId, 0, token));
+                    break;
+                case "9to1.Browse.SaveBookmark":
+                case "9to1.Browse.DeleteBookmark":
+                    await CommitBookmarkAsync(command == "9to1.Browse.DeleteBookmark", token);
+                    break;
+                case "9to1.Browse.HardReload": await Operation(() => _chrome.HardReloadAsync(tabId, token)); break;
+                case "9to1.Browse.BackHistory":
+                case "9to1.Browse.ForwardHistory":
+                    await ShowNavigationMenuAsync(command == "9to1.Browse.ForwardHistory", token);
+                    break;
+                case "9to1.Browse.JumpHistory":
+                    if (_navigationMenu is { } menu && menu.TabId == tabId && menu.Address == _snapshot.SelectedTab.Address.Value &&
+                        parameter is BrowseHistoryStep step && _navigationSteps.Any(item => ReferenceEquals(item, step)))
+                    {
+                        DismissTransientMenus();
+                        await Operation(() => _chrome.JumpToHistoryAsync(tabId, step, token));
+                        _addressDraft = false;
+                    }
+                    break;
                 case "9to1.Browse.ClearHistory": _reviewHistoryTab = tabId; break;
                 case "9to1.Browse.CancelClearHistory": _reviewHistoryTab = null; break;
                 case "9to1.Browse.ConfirmClearHistory":
@@ -1348,9 +1448,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.RejectPendingDownload":
                     await DecideOriginalPendingDownloadAsync(parameter!, command == "9to1.Browse.ApprovePendingDownload", token); break;
                 case "9to1.Browse.OpenFind":
-                    CloseResourceMonitor();
-                    _profileMenuOpen = _managePageOpen = _findPageOpen = true;
-                    _manageUsersOpen = _toolsOpen = _workspaceToolsOpen = _storagePanelOpen = false;
+                    DismissTransientMenus();
+                    _findPageOpen = true;
                     break;
                 case "9to1.Browse.FindNext": await Operation(() => _chrome.FindAsync(_find, false, token)); break;
                 case "9to1.Browse.FindPrevious": await Operation(() => _chrome.FindAsync(_find, true, token)); break;
@@ -1420,7 +1519,23 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     break;
                 case "9to1.Browse.ToggleEngineOptions": _engineOptionsOpen = !_engineOptionsOpen; break;
                 case "9to1.Browse.ToggleDiagnostics": _diagnosticsOpen = !_diagnosticsOpen; break;
-                case "9to1.Browse.ToggleFindPage": _findPageOpen = !_findPageOpen; break;
+                case "9to1.Browse.SiteAsk":
+                case "9to1.Browse.SiteAllow":
+                case "9to1.Browse.SiteBlock":
+                    if (parameter is SiteRule rule && _chrome.State.SelectedTabId == rule.Tab &&
+                        _chrome.State.SelectedTab.Address.Value == rule.Address &&
+                        _chrome.CanSetSitePermission(rule.Kind, _chrome.State.SelectedTab.Engine) &&
+                        _chrome.SelectedPermission(rule.Kind) == rule.Decision)
+                    {
+                        var decision = command switch
+                        {
+                            "9to1.Browse.SiteAllow" => BrowserSitePermissionDecision.Allow,
+                            "9to1.Browse.SiteBlock" => BrowserSitePermissionDecision.Deny,
+                            _ => BrowserSitePermissionDecision.Ask
+                        };
+                        await Operation(() => _chrome.SetPermissionAsync(rule.Kind, decision, token));
+                    }
+                    break;
                 case "9to1.Browse.ToggleTabLayout": _tabLayoutOpen = !_tabLayoutOpen; break;
                 case "9to1.Browse.ToggleSplitOptions": _splitOptionsOpen = !_splitOptionsOpen; break;
                 case "9to1.Browse.ToggleTabActions": _tabActionsOpen = !_tabActionsOpen; break;
@@ -1429,6 +1544,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     if (_profileMenuOpen || _manageUsersOpen) DismissTransientMenus();
                     else
                     {
+                        DismissTransientMenus();
                         CloseTabSearch(restoreFocus: false);
                         _windowMenuOpen = false;
                         _profileMenuOpen = true;
@@ -1553,7 +1669,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
             _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage)
         {
-            if (_profileMenuOpen || _manageUsersOpen || _toolbarOpen) DismissTransientMenus();
+            ResetDraftFind();
+            if (_findPageOpen || _profileMenuOpen || _manageUsersOpen || _toolbarOpen || _bookmarkEdit != null || _navigationMenu != null) DismissTransientMenus();
         }
         if (snapshot.SelectedTabId != _reviewHistoryTab || snapshot.SelectedTab.NativePage != BrowserNativePage.History ||
             snapshot.History.Count == 0) _reviewHistoryTab = null;
@@ -1594,7 +1711,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return original;
     }
 
-    internal bool HasOpenTransientMenu => _toolbarOpen || _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
+    internal bool HasOpenTransientMenu => _findPageOpen || _bookmarkEdit != null || _navigationMenu != null || _toolbarOpen || _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
 
     // Presentation-only dismissal is also available while an original command is busy.
     // It neither cancels that command nor acquires/discards document or account authority.
@@ -1602,7 +1719,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!HasOpenTransientMenu) return;
+        _replaceMode = false;
+        _replacement = _findFeedback = "";
+        _bookmarkEdit = null;
+        _navigationMenu = null;
+        _navigationSteps = [];
         _toolbarOpen = false;
+        _activeMenu = null;
+        _groupActions = [];
         _siteInformation = false;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
         _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;
@@ -1841,8 +1965,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return zone switch
         {
             TabDropZone.SwapBefore or TabDropZone.SwapAfter => _chrome.CanSwapTabs(sourceTarget.TabId, targetTarget.TabId),
-            TabDropZone.SplitBefore => _chrome.CanOpenSplitViewForTabs(sourceTarget.TabId, targetTarget.TabId),
-            TabDropZone.SplitAfter => _chrome.CanOpenSplitViewForTabs(targetTarget.TabId, sourceTarget.TabId),
+            TabDropZone.SplitBefore => _toolbarLayout.AllowSplitTabs && _chrome.CanOpenSplitViewForTabs(sourceTarget.TabId, targetTarget.TabId),
+            TabDropZone.SplitAfter => _toolbarLayout.AllowSplitTabs && _chrome.CanOpenSplitViewForTabs(targetTarget.TabId, sourceTarget.TabId),
             TabDropZone.Group => _chrome.CanGroupTabs(sourceTarget.TabId, targetTarget.TabId),
             _ => false
         };
@@ -1882,7 +2006,23 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;
         value = null;
-        if (item is MemoryRow memory)
+        if (item is SiteRule rule)
+            value = path switch
+            {
+                "Key" => rule.Kind.ToString(), "Target" => rule, "Name" => rule.Name,
+                "Ask" => rule.Decision == BrowserSitePermissionDecision.Ask,
+                "Allow" => rule.Decision == BrowserSitePermissionDecision.Allow,
+                "Block" => rule.Decision == BrowserSitePermissionDecision.Deny,
+                _ => null
+            };
+        else if (item is BrowseHistoryStep step)
+            value = path switch
+            {
+                "Key" => step.EntryId.ToString(CultureInfo.InvariantCulture),
+                "Title" => string.IsNullOrWhiteSpace(step.Title) ? step.Address : step.Title,
+                "Address" => step.Address, "Target" => step, _ => null
+            };
+        else if (item is MemoryRow memory)
             value = path switch
             {
                 "Key" => memory.Key, "Name" => memory.Name, "Label" => memory.Label,
@@ -2171,9 +2311,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
 
     /// <summary>Uses the same canonical URL comparison as the owning bookmark store.</summary>
     private static bool SelectedPageIsBookmarked(BrowseChromeSnapshot snapshot) =>
-        snapshot.Bookmarks.Any(bookmark => snapshot.SelectedTab.Address.WebUri is { } address
-            ? bookmark.AppProfileId is null && string.Equals(bookmark.Address, address.ToString(), StringComparison.OrdinalIgnoreCase)
-            : bookmark.AppProfileId == snapshot.SelectedTab.ProfileId && bookmark.Address == snapshot.SelectedTab.Address.Value);
+        SavedBookmark(snapshot.SelectedTab, snapshot) != null;
 
     /// <summary>The only percentage shown on the top-bar model control is the real selected
     /// reasoning-effort tier (<see cref="HavenTopBarModelInfo.EffortPercent"/>), never usage,

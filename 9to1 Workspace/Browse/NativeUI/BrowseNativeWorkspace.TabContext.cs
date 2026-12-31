@@ -1,9 +1,23 @@
+using Avalonia.Input.Platform;
 using Haven.Core;
 
 namespace HavenOS.Apps.Browse;
 
 public sealed partial class BrowseNativeWorkspace
 {
+    internal Avalonia.Input.Platform.IClipboard? TabClipboard { get; set; }
+
+    private Avalonia.CornerRadius TabCorners(TabRow row)
+    {
+        foreach (var pair in _tabStripGroups)
+        {
+            if (!pair.IsSplit) continue;
+            if (ReferenceEquals(pair.Tabs[0], row)) return new(9, 0, 0, 9);
+            if (ReferenceEquals(pair.Tabs[1], row)) return new(0, 9, 9, 0);
+        }
+        return new(9);
+    }
+
     private sealed record TabNameEdit(Guid TabId, Guid? GroupId, string Operation);
     private TabNameEdit? _tabNameEdit;
     private Guid? _tabGroupMoveTabId;
@@ -12,6 +26,7 @@ public sealed partial class BrowseNativeWorkspace
     internal bool TabNameOpen => _tabNameEdit is not null;
 
     private static bool IsTabContextCommand(string command) => command is
+        "9to1.Browse.TabContextCopy" or "9to1.Browse.TabContextBookmark" or
         "9to1.Browse.TabContextRename" or "9to1.Browse.TabContextDuplicate" or "9to1.Browse.TabContextReload" or
         "9to1.Browse.TabContextPin" or "9to1.Browse.TabContextMoveLeft" or "9to1.Browse.TabContextMoveRight" or
         "9to1.Browse.TabContextSplit" or "9to1.Browse.TabContextUnsplit" or
@@ -28,6 +43,8 @@ public sealed partial class BrowseNativeWorkspace
         return command switch
         {
             "9to1.Browse.TabContextRename" or "9to1.Browse.TabContextDuplicate" or "9to1.Browse.TabContextPin" => !tab.IsHome,
+            "9to1.Browse.TabContextBookmark" => CanShareLocation(tab),
+            "9to1.Browse.TabContextCopy" => TabClipboard != null && CanShareLocation(tab),
             "9to1.Browse.TabContextReload" => !tab.IsHome && (!tab.Address.IsWeb ||
                 tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null),
             "9to1.Browse.TabContextMoveLeft" => _chrome.CanMoveTab(tab.Id, -1),
@@ -47,6 +64,7 @@ public sealed partial class BrowseNativeWorkspace
 
     private Guid? SplitCompanion(Guid tabId)
     {
+        if (!_toolbarLayout.AllowSplitTabs) return null;
         var actual = _chrome.State;
         if (actual.SelectedTabId != tabId && _chrome.CanOpenSplitViewForTabs(tabId, actual.SelectedTabId))
             return actual.SelectedTabId;
@@ -67,6 +85,8 @@ public sealed partial class BrowseNativeWorkspace
         var tab = _snapshot.Tabs.FirstOrDefault(item => item.Id.ToString("D") == row.Key);
         return path switch
         {
+            "Corners" => TabCorners(row),
+            "ContextMove" => tab != null && (_chrome.CanMoveTab(tab.Id, -1) || _chrome.CanMoveTab(tab.Id, 1)),
             "ContextPinLabel" => tab?.IsPinned == true ? "Unpin tab" : "Pin tab",
             "ContextGroupLabel" => tab?.IsGroupCollapsed == true ? "Expand group" : "Collapse group",
             "ContextCanClose" => IsReady && !_busy && tab?.IsCloseable == true,
@@ -126,6 +146,11 @@ public sealed partial class BrowseNativeWorkspace
         }
         if (!CanRunTabContext(command, parameter) || parameter is not TabSelection target) return;
         var tab = _chrome.State.Tabs.Single(item => item.Id == target.TabId);
+        if (command == "9to1.Browse.TabContextCopy")
+        {
+            if (TabClipboard is { } clipboard && CanShareLocation(tab)) await clipboard.SetTextAsync(tab.Address.Value);
+            return;
+        }
         var groupId = tab.GroupId ?? Guid.Empty;
         var selectedBefore = _chrome.State.SelectedTabId;
         var result = await Operation(() => command switch

@@ -7,11 +7,38 @@ namespace Haven.Desktop.Views.Pages.Home;
 internal sealed partial class HomeSettingsDestinationPage
 {
     internal OriginalSpaceRequestPolicySource? MemoryOwner { get; init; }
-    private readonly TextBox _memoryEditor = new() { IsUndoEnabled = false, MaxLength = 160 };
+    private readonly TextBox _memoryEditor;
     private ChatMemoryView? _memoryView;
     private ChatMemoryRow? _editingMemory;
     private bool _confirmForget, _readingMemory, _memoryRequested;
-    private string _memoryStatus = "";
+    private string _memoryStatus = "", _memorySearch = "";
+
+    private void RegisterMemorySearch()
+    {
+        _bindings.Set("MemorySearch", "");
+        _bindings.OnInput("MemorySearch", value =>
+        {
+            if (!MemoryPage || value is not string query || _memorySearch == query) return;
+            _memorySearch = query;
+            _bindings.Set("MemorySearch", query);
+            PublishMemoryRows();
+        });
+    }
+
+    private void PublishMemoryRows()
+    {
+        var query = _memorySearch.Trim();
+        var rows = _memoryView?.Rows.Where(row =>
+            row.Fact.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+            Source(row).Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            .Select(row => new Dictionary<string, object?>
+            {
+                ["Key"] = RowKey(row), ["Text"] = row.Fact.Text, ["Detail"] = Source(row)
+            }).ToArray() ?? [];
+        _bindings.Set("MemoryRows", rows);
+        _bindings.Set("MemoryHasEntries", _memoryView?.Rows.Count > 0);
+        _bindings.Set("MemoryNoResults", query.Length != 0 && _memoryView?.Rows.Count > 0 && rows.Length == 0);
+    }
     private bool MemoryPage => _category == "ai-personalisation" && MemoryOwner is not null;
 
     private void LeaveChatMemory()
@@ -19,7 +46,8 @@ internal sealed partial class HomeSettingsDestinationPage
         _memoryRequested = _confirmForget = false;
         _editingMemory = null;
         _memoryView = null;
-        _memoryEditor.Text = _memoryStatus = "";
+        _memoryEditor.Text = _memoryStatus = _memorySearch = "";
+        _bindings.Set("MemorySearch", "");
         _bindings.Set("MemoryRows", Array.Empty<object>());
         _bindings.Set("MemoryOrigin", "");
     }
@@ -75,8 +103,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("MemoryEditActions", editing && !_confirmForget);
         _bindings.Set("MemoryForgetLabel", _confirmForget ? "Yes, forget" : "Forget");
         _memoryEditor.IsReadOnly = _confirmForget;
-        _bindings.Set("MemoryRows", _memoryView?.Rows.Select(r => new Dictionary<string, object?>
-            { ["Key"] = RowKey(r), ["Text"] = r.Fact.Text, ["Detail"] = Source(r) }).ToArray() ?? []);
+        PublishMemoryRows();
     }
 
     private static string RowKey(ChatMemoryRow row) => row.Reference.Id + "-" + row.Reference.Revision;

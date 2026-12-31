@@ -8,7 +8,7 @@ namespace HavenOS.Apps.Browse;
 public enum BrowseEngineState { Ready, Unsupported, Crashed, NativePage, NativeApp, AwaitingChoice }
 public enum BrowseTransportSecurity { NoPage, SecureTransport, InsecureTransport }
 
-public sealed record BrowseEngineTabRequest(
+public sealed partial record BrowseEngineTabRequest(
     Guid TabId,
     BrowserTabPrivacy Privacy,
     string ProfileDirectory,

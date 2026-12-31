@@ -17,6 +17,13 @@ internal sealed partial class BrowseEngineViewport
         if (args.Handled || args.Source is not Control source || _findKeyScope is not { } scope) return;
         var ancestors = source.GetSelfAndVisualAncestors().OfType<Control>()
             .TakeWhile(control => !ReferenceEquals(control, scope)).ToArray();
+        if (args.GetCurrentPoint(null).Properties.IsRightButtonPressed &&
+            ancestors.Any(control => control.Name is "BrowseWindowMinimizeButton" or
+                "BrowseWindowMaximizeButton" or "BrowseWindowCloseButton"))
+        {
+            args.Handled = _workspace.HandleCaptionPointer(args);
+            return;
+        }
         // The authored strip includes padding above the caption buttons and the
         // unused space beside the tabs. All of that is title-bar chrome, not just
         // the small central spacer. Keep every actual control and tab hit region

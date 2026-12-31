@@ -7,15 +7,13 @@ namespace Haven.Desktop.Views.Pages.Home;
 
 internal sealed partial class HomeSettingsDestinationPage
 {
-    private readonly ToggleSwitch _highContrastSwitch = new();
-    private readonly ToggleSwitch _reducedMotionSwitch = new();
+    private readonly ToggleSwitch _highContrastSwitch;
+    private readonly ToggleSwitch _reducedMotionSwitch;
     private bool _projectingAccessibilitySwitches;
     private Task _accessibilitySwitchWrite = Task.CompletedTask;
 
     private void RegisterAccessibilitySwitches()
     {
-        _loader.BindAuthoredControl("home-settings-high-contrast", _ => _highContrastSwitch);
-        _loader.BindAuthoredControl("home-settings-reduced-motion", _ => _reducedMotionSwitch);
         _highContrastSwitch.IsCheckedChanged += OnAccessibilitySwitchChanged;
         _reducedMotionSwitch.IsCheckedChanged += OnAccessibilitySwitchChanged;
     }
@@ -33,6 +31,7 @@ internal sealed partial class HomeSettingsDestinationPage
         }
         finally { _projectingAccessibilitySwitches = false; }
         // Keep keyboard focus while the save settles. The original appearance action gates additional writes.
+        _bindings.Set("ShowAccessibilitySwitches", available || DebugPreferences?.Current?.Value.Enabled == true);
         _bindings.Set("SettingsAccessibilitySwitchesAvailable", available);
         _bindings.Set("SettingsAccessibilitySwitchesUnavailable", !available);
     }

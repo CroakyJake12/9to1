@@ -12,7 +12,7 @@ internal sealed partial class HomeSettingsDestinationPage
     internal IModelPermissionStore? ModelPermissions { get; init; }
     internal Func<long, CancellationToken, Task<string?>>? ReadRuleModelAsync { get; init; }
 
-    private readonly TextBox _modelRuleMatch = new() { Name = "model-rule-match" };
+    private readonly TextBox _modelRuleMatch;
     private readonly HashSet<RestrictedModelCapability> _modelDenied = [];
     private ModelPermissionTargetKind _modelTarget;
     private ModelPermissionScope _modelScope;
@@ -26,11 +26,6 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void RegisterModelRules()
     {
-        _loader.BindAuthoredControl("model-rule-match", _ => _modelRuleMatch);
-        _modelRuleMatch.TextChanged += (_, _) =>
-        {
-            if (_modelRemoval.HasValue && CanEditModelRules) ResetModelDecision();
-        };
         HomeSettingsInputs.BindSelect(_bindings, "ModelRuleTargets", item =>
         {
             if (item is not ModelPermissionTargetKind target || !CanEditModelRules || target == _modelTarget) return;
@@ -44,6 +39,14 @@ internal sealed partial class HomeSettingsDestinationPage
             _modelScope = scope;
             ResetModelDecision();
         });
+    }
+
+    private void ObserveModelRuleInput()
+    {
+        _modelRuleMatch.TextChanged += (_, _) =>
+        {
+            if (_modelRemoval.HasValue && CanEditModelRules) ResetModelDecision();
+        };
     }
 
     private bool CanEditModelRules => SettingsTabSelected && ShowingModelRules && _category == "security-permissions" &&

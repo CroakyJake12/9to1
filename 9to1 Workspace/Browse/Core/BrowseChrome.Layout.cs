@@ -8,6 +8,7 @@ public sealed partial class BrowseChrome
     private readonly List<BrowseSplitViewProjection> _splitViews = [];
     private Guid? _activeSplitViewId;
     private const double PaneRatioStep = 0.05;
+    public bool RememberSplitRatio { get; set; }
     public bool HasSplitView => _paneTabIds.Count == 2;
     public bool HasUnsavedSplitViewLayout => !_disposed && !_nativeRetiring && _paneLayoutNeedsSave;
     public bool CanWidenPrimaryPane => HasSplitView && _primaryPaneRatio < Haven.Core.WorkspaceLayoutSnapshot.MaximumPaneRatio;
@@ -63,6 +64,7 @@ public sealed partial class BrowseChrome
         await EnsureRestoredTabInitializedAsync(other, token).ConfigureAwait(false);
         _paneTabIds.Clear(); _paneTabIds.Add(receiving.Id); _paneTabIds.Add(other.Id);
         _activeSplitViewId = Guid.NewGuid();
+        if (!RememberSplitRatio) _primaryPaneRatio = 0.5;
         if (!_paneTabIds.Contains(_selectedTabId)) _selectedTabId = receiving.Id;
         _splitOrientation = Haven.Core.SplitOrientation.Vertical;
         return await SavePaneLayoutCoreAsync("Split view opened. Both panes keep their original tabs and sessions.", token).ConfigureAwait(false);
@@ -82,6 +84,20 @@ public sealed partial class BrowseChrome
 
     public Task<BrowseChromeSnapshot> ToggleSplitOrientationAsync(CancellationToken token = default) =>
         RetainContentTransition(() => ToggleSplitOrientationCoreAsync(token), token);
+
+    public Task<BrowseChromeSnapshot> SetPrimaryPaneRatioAsync(double ratio, CancellationToken token = default)
+    {
+        if (!IsValidPaneRatio(ratio)) throw new ArgumentOutOfRangeException(nameof(ratio));
+        var split = _activeSplitViewId;
+        return RetainContentTransition(() =>
+        {
+            ThrowIfCannotAccept(); token.ThrowIfCancellationRequested();
+            if (!HasSplitView || split != _activeSplitViewId || _primaryPaneRatio == ratio)
+                return Task.FromResult(Publish());
+            _primaryPaneRatio = ratio;
+            return SavePaneLayoutCoreAsync("Split pane size saved.", token);
+        }, token);
+    }
 
     public Task<BrowseChromeSnapshot> AdjustPrimaryPaneAsync(int direction, CancellationToken token = default)
     {
@@ -105,6 +121,7 @@ public sealed partial class BrowseChrome
         await EnsureRestoredTabInitializedAsync(second, token).ConfigureAwait(false);
         _paneTabIds.Clear(); _paneTabIds.Add(selected.Id); _paneTabIds.Add(second.Id);
         _activeSplitViewId = Guid.NewGuid();
+        if (!RememberSplitRatio) _primaryPaneRatio = 0.5;
         return await SavePaneLayoutCoreAsync("Split view opened. Both panes keep their original tabs and sessions.", token).ConfigureAwait(false);
     }
 

@@ -1,5 +1,17 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="DetachEnginePackage" command="Browser.DetachRuntime" parameter="{Binding runtime.Target}" />
+    <Action name="EditWebsiteRule" command="Browser.EditRule" parameter="{Binding website.Target}" />
+    <Action name="DeleteWebsiteRule" command="Browser.DeleteRule" parameter="{Binding website.Target}" />
+    <Action name="BrowserSiteFirefox" command="Browser.SiteFirefox" parameter="{Binding engineRule.Target}" />
+    <Action name="BrowserSiteChromium" command="Browser.SiteChromium" parameter="{Binding engineRule.Target}" />
+    <Action name="BrowserRemoveSite" command="Browser.RemoveSite" parameter="{Binding engineRule.Target}" />
+    <Action name="BrowserAllow" command="Browser.Allow" parameter="{Binding permission.Target}" />
+    <Action name="BrowserBlock" command="Browser.Block" parameter="{Binding permission.Target}" />
+    <Action name="BrowserAsk" command="Browser.Ask" parameter="{Binding permission.Target}" />
+    <Action name="BrowserReview" command="Browser.Review" parameter="{Binding package.Target}" />
+    <Action name="BrowserRemove" command="Browser.Remove" parameter="{Binding package.Target}" />
+    <Action name="BrowserDisable" command="Browser.Disable" parameter="{Binding package.Target}" />
     <Action name="OpenMemory" command="Memory.Open" parameter="{Binding remembered.Key}" />
     <Action name="PersonalRow" command="Personal.Row" parameter="{Binding cloudRow.Target}" />
     <Action name="FontChooseRole" command="Fonts.Role" parameter="{Binding slot.Key}" />
@@ -7,7 +19,16 @@
     <Action name="SideEditItem" command="Sidebar.Select" parameter="{Binding item.Key}" />
     <Action name="SideAddChoice" command="Sidebar.Choose" parameter="{Binding item.Key}" />
     <Action name="SideChangeIcon" command="Sidebar.Icon" parameter="{Binding symbol.Key}" />
+    <Action name="ChooseShortcutRow" command="Shortcut.Choose" parameter="{Binding mapping.Key}" />
+    <Action name="ChooseToolbarPreset" command="Toolbar.GroupPreset" parameter="{Binding preset.Key}" />
+    <Action name="MoveShortcutUp" command="Toolbar.GroupShortcutUp" parameter="{Binding pin.Key}" />
+    <Action name="MoveShortcutDown" command="Toolbar.GroupShortcutDown" parameter="{Binding pin.Key}" />
+    <Action name="ToggleShortcutPin" command="Toolbar.GroupShortcutPin" parameter="{Binding pin.Key}" />
+    <Action name="ChooseDropdown" command="Toolbar.GroupChoose" parameter="{Binding menu.Key}" />
+    <Action name="ChooseDropdownIcon" command="Toolbar.GroupIcon" parameter="{Binding symbol.Key}" />
+    <Action name="ChooseDropdownSection" command="Toolbar.GroupSection" parameter="{Binding part.Index}" />
     <Action name="ChooseToolbarItem" command="Toolbar.Select" parameter="{Binding tool.Key}" />
+    <Action name="ToggleSettingsSection" command="SettingsToggleSection" parameter="{Binding entry.Key}" />
     <Action name="SelectSettingsDirectoryItem" command="SettingsDirectory" parameter="{Binding entry.Key}" />
     <Action name="OpenSettingsDirectoryLink" command="SettingsDirectoryLink" parameter="{Binding link.Target}" />
     <Action name="SettingsV10GuardianTabGranted" command="SettingsV10GuardianTab" parameter="granted" />
@@ -43,21 +64,24 @@
                    Padding="{Binding SettingsNavPadding, fallback=12 10}" CellGap="{Binding SettingsNavGap, fallback=10}">
           <Container id="home-settings-nav-header" Type="Grid" ColumnSizes="{Binding SettingsNavHeaderColumns, fallback=1fr}"
                      RowSizes="{Binding SettingsNavHeaderRows, fallback=Auto Auto}" CellGap="{Binding SettingsNavGap, fallback=10}">
-            <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto Auto 1fr Auto" CellGap="8" Padding="4 0 8 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
-              <Button id="home-settings-back" Column="0" Action="SettingsBack" AccessibleName="Back to Home" Tooltip="Back to Home"
-                      Width="32" Height="32" MinWidth="32" MinHeight="32" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="6" VerticalAlignment="Center">
-                <Image id="home-settings-back-icon" Source="icon:chevron-left" Width="16" Height="16" />
-              </Button>
-              <Image Column="1" Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
-              <Text id="home-settings-nav-title" Column="2" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center"
-                    IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
-              <Container id="home-settings-narrow-actions" Column="3" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+            <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="4 0 8 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
+              <Container Type="Horizontal Stack" CellGap="8" IsVisible="{Binding SettingsDirectoryExpanded, fallback=true}">
+                <Image Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text id="home-settings-nav-title" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center"
+                      IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
+              </Container>
+              <Container id="home-settings-narrow-actions" Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+                <Button id="home-settings-collapse" Action="SettingsToggleNavigation" IsVisible="{Binding SettingsDirectoryDesktop, fallback=false}"
+                        AccessibleName="{Binding SettingsDirectoryHint}" Tooltip="{Binding SettingsDirectoryHint}"
+                        Width="32" Height="32" MinWidth="32" MinHeight="32" Background="Transparent" BorderWidth="0" Padding="6">
+                  <Image Source="{Binding SettingsDirectoryIcon}" Width="16" Height="16" />
+                </Button>
                 <Button id="home-settings-narrow-navigation" Action="SettingsNarrowNavigation" Content="Navigation"
                         IsVisible="{Binding SettingsNarrowLayout, fallback=false}" AccessibleName="Open settings navigation"
                         MinHeight="36" Padding="12 6" />
               </Container>
             </Container>
-            <Container id="home-settings-nav-search-row" Type="Grid" CompoundFocus="True" Class="cui-tint-focus" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"
+            <Container id="home-settings-nav-search-row" IsVisible="{Binding SettingsDirectoryExpanded, fallback=true}" Type="Grid" CompoundFocus="True" Class="cui-tint-focus" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"
                        Background="{Resource CuiInputSurfaceBrush}" Row="{Binding SettingsNavSearchRow, fallback=1}"
                        Column="{Binding SettingsNavSearchColumn, fallback=0}" VerticalAlignment="Center">
               <Image Source="icon:search" Width="16" Height="16" VerticalAlignment="Center" />
@@ -86,6 +110,10 @@
                     <Image Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                   </Container>
                 </Button>
+                <Button Action="ToggleSettingsSection" IsVisible="{Binding entry.Branch}" AccessibleName="{Binding entry.BranchName}" Tooltip="{Binding entry.BranchName}"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Width="32" Height="32" MinHeight="32" MinWidth="32" Padding="7" Background="Transparent" BorderWidth="0" CornerRadius="16">
+                  <Image Source="{Binding entry.Chevron}" Width="14" Height="14" IsHitTestVisible="False" />
+                </Button>
                 <Container id="home-settings-tree-stem" Type="Overlay" Width="1.5" Margin="18 0 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Resource CuiLineStrongBrush}"
                            Opacity="{Binding entry.TreeOpacity, fallback=0.42}" IsHitTestVisible="False" IsVisible="{Binding entry.HasTreeContinue, fallback=false}" />
@@ -101,9 +129,11 @@
           </Container>
           <Container Row="2" Type="Grid" ColumnSizes="1fr" HorizontalAlignment="Stretch"
                      IsVisible="{Binding SettingsAssistantDocked, fallback=false}">
-            <Container id="home-settings-assistant-dock" Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Container id="home-settings-assistant-dock" IsVisible="{Binding SettingsDirectoryExpanded, fallback=true}" Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Container>
         </Container>
+        <Container id="settings-resize-edge" Type="Overlay" Width="7" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="Transparent"
+                   IsVisible="{Binding SettingsResizeVisible, fallback=false}" AccessibleName="Resize settings sidebar" Tooltip="Drag to resize. Double-click to reset." />
         <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}" Background="{Resource CuiPageCanvasBrush}">
           <Container id="home-settings-catalog-page" Type="Vertical Stack" IsVisible="{Binding SettingsCatalogSelected}"
                      MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="20">
@@ -112,6 +142,216 @@
               <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="{Binding SettingsCatalogDescription}" IsVisible="{Binding SettingsShowCatalogDescription}"
                     FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Container id="home-browser-settings" Type="Vertical Stack" CellGap="16" IsVisible="{Binding BrowserPanelVisible, fallback=false}">
+              <Text Text="{Binding BrowserNotice}" IsVisible="{Binding BrowserHasNotice, fallback=false}" Role="status" FontSize="13" TextWrapping="Wrap" />
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserHistoryVisible, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="4">
+                  <Text Text="Record browsing history" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Text Text="Turning this off keeps existing history. Private tabs never record browsing history." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Input Type="Switch" Column="1" IsChecked="{Binding BrowserRecordsHistory, Mode=TwoWay, type=bool}" AccessibleName="Record browsing history" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserStartupVisible, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="4">
+                  <Text Text="Restore tabs on startup" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Text Text="Applies the next time Haven starts. Your current tabs stay open." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Input Type="Switch" Column="1" IsChecked="{Binding BrowserRestoresTabs, Mode=TwoWay, type=bool}" AccessibleName="Restore tabs on startup" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding InspectorVisible, fallback=false}">
+                <Text Text="Developer Tools defaults" FontSize="16" FontRole="SectionTitle" />
+                <Container Type="Vertical Stack" CellGap="16" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Text Text="Default panel" FontWeight="SemiBold" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Button Action="Browser.Elements" Selected="{Binding InspectorElements}" SelectionRole="Navigation" Content="Elements" CornerRadius="18" />
+                    <Button Action="Browser.Console" Selected="{Binding InspectorConsole}" SelectionRole="Navigation" Content="Console" CornerRadius="18" />
+                    <Button Action="Browser.Network" Selected="{Binding InspectorNetwork}" SelectionRole="Navigation" Content="Network" CornerRadius="18" />
+                  </Container>
+                  <Text Text="Dock position" FontWeight="SemiBold" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Button Action="Browser.Right" Selected="{Binding InspectorRight}" SelectionRole="Navigation" Content="Right" CornerRadius="18" />
+                    <Button Action="Browser.Bottom" Selected="{Binding InspectorBottom}" SelectionRole="Navigation" Content="Bottom" CornerRadius="18" />
+                    <Button Action="Browser.Detached" Selected="{Binding InspectorDetached}" SelectionRole="Navigation" Content="Detached" CornerRadius="18" />
+                  </Container>
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                    <Container Type="Vertical Stack" CellGap="4">
+                      <Text Text="Preserve network log on navigation" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Text Text="Keeps requests in memory for the same site and standard tab." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                    <Input Type="Switch" Column="1" AccessibleName="Preserve network log" IsChecked="{Binding PreserveNetworkLog, Mode=TwoWay, type=bool}" VerticalAlignment="Center" />
+                  </Container>
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" IsVisible="{Binding InspectorCacheVisible, fallback=false}">
+                    <Text Text="Disable cache while Developer Tools are open" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Input Type="Switch" Column="1" AccessibleName="Disable cache while Developer Tools are open" IsChecked="{Binding DisableInspectorCache, Mode=TwoWay, type=bool}" />
+                  </Container>
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserEnginesVisible, fallback=false}">
+                <Text Text="Default web engine" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Wrap" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Button Action="Browser.DefaultChromium" Content="Chromium" IsVisible="{Binding BrowserChromium, fallback=false}" Selected="{Binding BrowserDefaultChromium, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
+                  <Button Action="Browser.DefaultFirefox" Content="Firefox" IsVisible="{Binding BrowserFirefox, fallback=false}" Selected="{Binding BrowserDefaultFirefox, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsVisible="{Binding BrowserRenderingVisible, fallback=false}">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Force system DPI scaling" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Text Text="Use the system display scale for new web tabs." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                  <Input Type="Switch" Column="1" IsChecked="{Binding BrowserSystemDpi, Mode=TwoWay, type=bool}" AccessibleName="Force system DPI scaling" VerticalAlignment="Center" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding CanAttachRuntime, fallback=false}">
+                  <Text Text="Custom engine packages" FontRole="SectionTitle" FontSize="16" />
+                  <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding RuntimeListOpen, fallback=false}">
+                      <Text Text="Choose a verified runtime-manifest.json or ZIP. Close the engine’s web tabs before changing packages." TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="Browser.AttachChromium" Content="Attach Chromium…" />
+                        <Button Action="Browser.AttachFirefox" Content="Attach Firefox…" />
+                      </Container>
+                      <Repeat Source="{Binding AttachedRuntimes}" As="runtime" Key="{Binding runtime.Key}">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Padding="0 6">
+                          <Text Text="{Binding runtime.Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <Button Action="DetachEnginePackage" Content="Detach…" Column="1" />
+                        </Container>
+                      </Repeat>
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding RuntimeReviewOpen, fallback=false}">
+                      <Text Text="{Binding RuntimeName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Text Text="{Binding RuntimePrompt}" TextWrapping="Wrap" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="Browser.CancelRuntime" Content="Cancel" />
+                        <Button Action="Browser.ConfirmRuntime" Content="{Binding RuntimeAction}" AccentRole="Primary" />
+                      </Container>
+                    </Container>
+                  </Container>
+                </Container>
+                <Text Text="Per-site engine rules" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Input Type="Text" Value="{Binding BrowserDomain, Mode=TwoWay}" AccessibleName="New engine rule domain" PlaceholderText="example.com" />
+                  <Container Type="Wrap" CellGap="8" IsEnabled="{Binding BrowserCanAdd, fallback=false}">
+                    <Button Action="Browser.SiteChromium" Content="Use Chromium" IsVisible="{Binding BrowserChromium, fallback=false}" />
+                    <Button Action="Browser.SiteFirefox" Content="Use Firefox" IsVisible="{Binding BrowserFirefox, fallback=false}" />
+                  </Container>
+                  <Repeat Source="{Binding BrowserEngineRows}" As="engineRule" Key="{Binding engineRule.Key}">
+                    <Container Type="Vertical Stack" CellGap="8" Padding="0 10">
+                      <Text Text="{Binding engineRule.Key}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button Action="BrowserSiteChromium" Content="Chromium" IsVisible="{Binding BrowserChromium}" Selected="{Binding engineRule.Chromium}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserSiteFirefox" Content="Firefox" IsVisible="{Binding BrowserFirefox}" Selected="{Binding engineRule.Firefox}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserRemoveSite" Content="Use default" />
+                      </Container>
+                    </Container>
+                  </Repeat>
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserPermissionsVisible, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding BrowserRenderingVisible, fallback=false}">
+                  <Text Text="Tracking and cookies" FontRole="SectionTitle" FontSize="16" />
+                  <Container Type="Vertical Stack" CellGap="14" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                      <Container Type="Vertical Stack" CellGap="4">
+                        <Text Text="Send Do Not Track" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <Text Text="New web tabs ask sites not to track you. Sites may ignore the request." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                      </Container>
+                      <Input Type="Switch" Column="1" IsChecked="{Binding BrowserDoNotTrack, Mode=TwoWay, type=bool}" AccessibleName="Send Do Not Track" VerticalAlignment="Center" />
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding BrowserChromium, fallback=false}">
+                      <Text Text="Block third-party cookies in new Chromium tabs" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Input Type="Switch" Column="1" IsChecked="{Binding BrowserThirdParty, Mode=TwoWay, type=bool}" AccessibleName="Block third-party cookies in new Chromium tabs" VerticalAlignment="Center" />
+                    </Container>
+                  </Container>
+                </Container>
+                <Text Text="Website safety" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Text Text="Each rule covers a parent domain and its subdomains." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding WebsiteList, fallback=false}">
+                    <Button Action="Browser.NewRule" Content="+ Add website rule" HorizontalAlignment="Left" />
+                    <Repeat Source="{Binding WebsiteRules}" As="website" Key="{Binding website.Key}">
+                      <Container Type="Vertical Stack" Padding="0 8" CellGap="6">
+                        <Text Text="{Binding website.Key}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                        <Text Text="{Binding website.Detail}" TextWrapping="Wrap" FontSize="13" />
+                        <Container Type="Wrap" CellGap="8">
+                          <Button Action="EditWebsiteRule" Content="Edit" />
+                          <Button Action="DeleteWebsiteRule" Content="Remove…" />
+                        </Container>
+                      </Container>
+                    </Repeat>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding WebsiteEditor, fallback=false}">
+                    <Text Text="Remove this website rule?" IsVisible="{Binding WebsiteRemoving, fallback=false}" FontWeight="SemiBold" />
+                    <Input Type="Text" Value="{Binding WebsiteDomain, Mode=TwoWay}" AccessibleName="Parent domain" PlaceholderText="example.com" IsEnabled="{Binding WebsiteCanName, fallback=false}" />
+                    <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding WebsiteOptions, fallback=false}">
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="Browser.RuleBlock" Content="Block" SelectionRole="Navigation" Selected="{Binding WebsiteBlock}" />
+                        <Button Action="Browser.RuleRedirect" Content="Redirect" SelectionRole="Navigation" Selected="{Binding WebsiteRedirect}" />
+                        <Button Action="Browser.RuleLimit" Content="Daily limit" SelectionRole="Navigation" Selected="{Binding WebsiteLimit}" />
+                      </Container>
+                      <Input Type="Text" Value="{Binding WebsiteDestination, Mode=TwoWay}" IsVisible="{Binding WebsiteRedirect, fallback=false}" AccessibleName="Redirect destination" PlaceholderText="HTTPS destination domain" />
+                      <Input Type="Text" Value="{Binding WebsiteMinutes, Mode=TwoWay}" IsVisible="{Binding WebsiteLimit, fallback=false}" AccessibleName="Daily minutes" PlaceholderText="Minutes per day (1–1440)" />
+                    </Container>
+                    <Container Type="Wrap" CellGap="8">
+                      <Button Action="Browser.CancelRule" Content="Cancel" />
+                      <Button Action="Browser.SaveRule" Content="{Binding WebsiteCommit}" AccentRole="Primary" />
+                    </Container>
+                  </Container>
+                </Container>
+                <Text Text="Per-site permissions" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Vertical Stack" CellGap="12" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Input Type="Text" Value="{Binding BrowserSiteFilter, Mode=TwoWay}" AccessibleName="Search sites" PlaceholderText="Search domains" />
+                  <Text Text="No matching exceptions. To change a site’s permissions, open its profile menu and choose Engine &amp; site settings." IsVisible="{Binding BrowserNoRules, fallback=false}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding BrowserPermissionRows}" As="permission" Key="{Binding permission.Key}">
+                    <Container Type="Vertical Stack" CellGap="6" Padding="0 10">
+                      <Text Text="{Binding permission.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Text Text="{Binding permission.Permission}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Text Text="{Binding permission.Existing}" IsVisible="{Binding permission.StoredOnly}" FontSize="13" VerticalAlignment="Center" />
+                        <Button Action="BrowserAsk" Content="Ask each time" CornerRadius="18" />
+                        <Button Action="BrowserAllow" IsVisible="{Binding permission.Supported}" Content="Allow" Selected="{Binding permission.Allowed}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserBlock" IsVisible="{Binding permission.Supported}" Content="Block" Selected="{Binding permission.Blocked}" SelectionRole="Navigation" CornerRadius="18" />
+                      </Container>
+                    </Container>
+                  </Repeat>
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserPackagesVisible, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding BrowserShowPackages, fallback=false}">
+                  <Text Text="Extensions are switched off for this profile." IsVisible="{Binding BrowserPackagesDisabled, fallback=false}" TextWrapping="Wrap" />
+                  <Text Text="Import an extension" FontRole="SectionTitle" FontSize="16" />
+                  <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Text Text="Select a ZIP, XPI or manifest.json. Only site-specific scripts and styles are supported. Privileged APIs, global matches and background workers are unavailable. Imports stay off until you approve site access." TextWrapping="Wrap" FontSize="13" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button Action="Browser.ImportChromium" Content="Chromium · Manifest V3" IsVisible="{Binding BrowserChromium, fallback=false}" />
+                      <Button Action="Browser.ImportFirefox" Content="Firefox · WebExtensions" IsVisible="{Binding BrowserFirefox, fallback=false}" />
+                    </Container>
+                  </Container>
+                  <Text Text="Installed extensions" FontRole="SectionTitle" FontSize="16" />
+                  <Text Text="No extensions installed." IsVisible="{Binding BrowserNoPackages, fallback=false}" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Repeat Source="{Binding BrowserPackageRows}" As="package" Key="{Binding package.Key}">
+                    <Container Type="Vertical Stack" CellGap="8" Padding="16" Margin="0 0 0 8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                      <Text Text="{Binding package.Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                      <Text Text="{Binding package.Detail}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text Text="Site access" FontSize="13" FontWeight="SemiBold" />
+                      <Text Text="{Binding package.Sites}" TextWrapping="Wrap" FontSize="13" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="BrowserReview" Content="Review and enable" IsVisible="{Binding package.CanEnable}" />
+                        <Button Action="BrowserDisable" Content="Turn off" IsVisible="{Binding package.Enabled}" />
+                        <Button Action="BrowserRemove" Content="Remove…" />
+                      </Container>
+                    </Container>
+                  </Repeat>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="12" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding BrowserReviewVisible, fallback=false}">
+                  <Text Text="{Binding BrowserReviewTitle}" FontRole="SectionTitle" FontSize="16" TextWrapping="Wrap" />
+                  <Text Text="{Binding BrowserReviewNotice}" TextWrapping="Wrap" />
+                  <Text Text="{Binding BrowserReviewSites}" FontSize="13" TextWrapping="Wrap" />
+                  <Text Text="Close this engine’s web tabs before applying the change." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="13" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button Action="Browser.Cancel" Content="Cancel" />
+                    <Button Action="Browser.Confirm" Content="{Binding BrowserReviewAction}" />
+                  </Container>
+                </Container>
+              </Container>
             </Container>
             <Container id="memory-panel" Type="Vertical Stack" CellGap="15" IsVisible="{Binding MemoryVisible, fallback=false}" IsEnabled="{Binding MemoryReady, fallback=false}">
               <Container Type="Vertical Stack" Padding="18" CellGap="14" Background="{Resource CuiPanelBrush}" CornerRadius="20">
@@ -149,6 +389,8 @@
                 </Container>
               </Container>
               <Container id="memory-entries" Type="Vertical Stack" CellGap="9" IsVisible="{Binding MemoryListVisible, fallback=false}">
+                <Input Type="Text" Value="{Binding MemorySearch, Mode=TwoWay}" IsVisible="{Binding MemoryHasEntries, fallback=false}" AccessibleName="Search saved memories" PlaceholderText="Search memories by topic, detail or source" />
+                <Text Text="No memories match your search." IsVisible="{Binding MemoryNoResults, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Repeat id="memory-rows" Source="{Binding MemoryRows}" As="remembered" Key="{Binding remembered.Key}">
                   <Button id="memory-entry" Action="OpenMemory" HorizontalContentAlignment="Stretch" Padding="18 13" Background="{Resource CuiPanelBrush}" CornerRadius="18" BorderWidth="0">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
@@ -870,7 +1112,7 @@
                 </Container>
                 <Input Column="1" Type="Switch" AccessibleName="Automatic context compaction" Checked="{Binding NativeAppsAutoCompact, Mode=TwoWay}" VerticalAlignment="Center" />
               </Container>
-              <Container Type="Vertical Stack" CellGap="4">
+              <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding NativeAppsAutoCompact, fallback=false}">
                 <Text id="home-settings-native-compact-label" Text="{Binding NativeAppsCompactLabel}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" />
                 <Input id="home-settings-native-compact-slider" Type="Slider" AccessibleName="Context compaction threshold" Minimum="50" Maximum="95" Increment="1" Value="{Binding NativeAppsCompactPercent, Mode=TwoWay}" />
               </Container>
@@ -903,8 +1145,8 @@
 
             <Container id="home-settings-native-permissions" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
                        CornerRadius="14" Padding="18" CellGap="12" IsVisible="{Binding NativePermissionsVisible, fallback=false}">
-              <Text Text="Tool permission defaults" FontSize="16" FontRole="SectionTitle" />
-              <Text Text="Ask requires approval, AutoSafe approves low-risk actions automatically, and FullAccess permits actions without prompting within scope." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text Text="Resource permissions" FontSize="16" FontRole="SectionTitle" />
+              <Text Text="These limits apply to individual tools. Choose the approval level for each conversation in its composer." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
                 <Text Text="Files" FontWeight="650" VerticalAlignment="Center" />
                 <Input id="home-settings-perm-files" Column="1" Type="Select" AccessibleName="Files permission" ItemsSource="{Binding NativePermissionModeLabels}" SelectedIndex="{Binding NativePermFilesIndex, Mode=TwoWay, type=int}" />
@@ -930,78 +1172,103 @@
             <Container id="home-settings-native-privacy" Type="Vertical Stack" CellGap="14" IsVisible="{Binding NativePrivacyVisible, fallback=false}">
               <Container id="home-settings-native-privacy-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="12">
                 <Text Text="Privacy &amp; Background Learning" FontSize="16" FontRole="SectionTitle" />
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativePrivacyAvailable, fallback=false}" ColumnSizes="1fr Auto" CellGap="10">
                   <Container Type="Vertical Stack" CellGap="2">
                     <Text Text="Local-only mode" FontWeight="650" />
                     <Text Text="Restrict model discovery and generation to local providers." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Input Column="1" Type="Switch" AccessibleName="Local-only mode" Checked="{Binding NativePrivacyLocalOnly, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Container>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativeLearningConfigurable, fallback=false}" ColumnSizes="1fr Auto" CellGap="10">
                   <Container Type="Vertical Stack" CellGap="2">
                     <Text Text="Background Learning" FontWeight="650" />
                     <Text Text="Turn all background learning on or off." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Input Column="1" Type="Switch" AccessibleName="Background Learning" Checked="{Binding NativePrivacyBackgroundLearning, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Container>
-                <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativeLearningConfigurable, fallback=false}" ColumnSizes="1fr 180" CellGap="10">
                   <Text Text="Learning mode" FontWeight="650" VerticalAlignment="Center" />
                   <Input id="home-settings-learning-mode" Column="1" Type="Select" AccessibleName="Learning mode" ItemsSource="{Binding NativeLearningModeLabels}" SelectedIndex="{Binding NativeLearningModeIndex, Mode=TwoWay, type=int}" />
                 </Container>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativePrivacyAvailable, fallback=false}" ColumnSizes="1fr Auto" CellGap="10">
                   <Container Type="Vertical Stack" CellGap="2">
                     <Text Text="Share for model improvement" FontWeight="650" />
                     <Text Text="Allow explicitly eligible data to be considered for model-improvement sharing. Stays off by default." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Input Column="1" Type="Switch" AccessibleName="Share for model improvement" Checked="{Binding NativePrivacyModelSharing, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Container>
-                <Text id="home-settings-learning-status" Text="{Binding NativeLearningStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="home-settings-learning-status" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Text="{Binding NativeLearningStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container Type="Horizontal Stack" CellGap="8">
-                  <Button id="home-settings-privacy-save" Action="NativeSettings.SavePrivacy" Content="Save privacy choices" AccentRole="Primary" />
-                  <Button id="home-settings-learning-refresh" Action="NativeSettings.RefreshLearning" Content="Refresh status" />
+                  <Button id="home-settings-privacy-save" IsVisible="{Binding NativePrivacyAvailable, fallback=false}" Action="NativeSettings.SavePrivacy" Content="Save privacy choices" AccentRole="Primary" />
+                  <Button id="home-settings-learning-refresh" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Action="NativeSettings.RefreshLearning" Content="Refresh status" />
                 </Container>
                 <Text id="home-settings-privacy-status" Text="{Binding NativePrivacyStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
               </Container>
 
-              <Container id="home-settings-native-storage-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-storage-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Storage &amp; cleanup" FontSize="16" FontRole="SectionTitle" />
                 <Text Text="Background knowledge is capped at 512 MB. API Bank has a separate 1 GB budget. Pinned records are protected." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text id="home-settings-learning-storage" Text="{Binding NativeLearningStorage}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Button id="home-settings-cleanup-btn" Action="NativeSettings.CleanupKnowledge" Content="Clean up stale knowledge" HorizontalAlignment="Left" />
               </Container>
 
-              <Container id="home-settings-native-tasks-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-tasks-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Background activity" FontSize="16" FontRole="SectionTitle" />
                 <Input id="home-settings-learning-task-select" Type="Select" AccessibleName="Background learning task" ItemsSource="{Binding NativeLearningTaskLabels}" SelectedIndex="{Binding NativeLearningTaskIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeLearningTasks, fallback=false}" />
                 <Text id="home-settings-learning-task-details" Text="{Binding NativeLearningTaskDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container id="home-settings-learning-task-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeLearningTasks, fallback=false}">
-                  <Button Action="NativeSettings.PauseTask" Content="Pause" />
-                  <Button Action="NativeSettings.ResumeTask" Content="Resume" />
-                  <Button Action="NativeSettings.CancelTask" Content="Cancel task" AccentRole="Negative" />
+                  <Button Action="NativeSettings.PauseTask" IsVisible="{Binding NativeTaskCanPause, fallback=false}" Content="Pause" />
+                  <Button Action="NativeSettings.ResumeTask" IsVisible="{Binding NativeTaskCanResume, fallback=false}" Content="Resume" />
+                  <Button Action="NativeSettings.CancelTask" IsVisible="{Binding NativeTaskCanCancel, fallback=false}" Content="Cancel task" AccentRole="Negative" />
                 </Container>
               </Container>
 
-              <Container id="home-settings-native-learnme-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-learnme-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Learn Me" FontSize="16" FontRole="SectionTitle" />
                 <Input id="home-settings-learnme-select" Type="Select" AccessibleName="Learn Me record" ItemsSource="{Binding NativeLearnMeLabels}" SelectedIndex="{Binding NativeLearnMeIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeLearnMe, fallback=false}" />
                 <Text id="home-settings-learnme-details" Text="{Binding NativeLearnMeDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Input id="home-settings-learnme-correction" Type="Text" AccessibleName="Correction" PlaceholderText="Enter corrected information" IsVisible="{Binding HasNativeLearnMe, fallback=false}" />
                 <Container id="home-settings-learnme-actions" Type="Wrap" CellGap="8" IsVisible="{Binding HasNativeLearnMe, fallback=false}">
                   <Button Action="NativeSettings.SaveCorrection" Content="Save correction" AccentRole="Primary" />
-                  <Button Action="NativeSettings.PinLearnMe" Content="Pin / unpin" />
+                  <Button Action="NativeSettings.PinLearnMe" Content="{Binding LearnMePinLabel}" />
                   <Button Action="NativeSettings.RejectLearnMe" Content="Reject inference" />
                   <Button Action="NativeSettings.ForgetLearnMe" Content="Forget item" AccentRole="Negative" />
                 </Container>
               </Container>
 
-              <Container id="home-settings-native-apibank-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-apibank-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="API Bank" FontSize="16" FontRole="SectionTitle" />
                 <Input id="home-settings-apibank-select" Type="Select" AccessibleName="API Bank record" ItemsSource="{Binding NativeApiBankLabels}" SelectedIndex="{Binding NativeApiBankIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeApiBank, fallback=false}" />
                 <Text id="home-settings-apibank-details" Text="{Binding NativeApiBankDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container id="home-settings-apibank-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeApiBank, fallback=false}">
-                  <Button Action="NativeSettings.PinApi" Content="Pin / unpin" />
+                  <Button Action="NativeSettings.PinApi" Content="{Binding ApiPinLabel}" />
                   <Button Action="NativeSettings.RemoveApi" Content="Remove API record" AccentRole="Negative" />
                 </Container>
+              </Container>
+            </Container>
+
+            <Container id="home-settings-blitz" Type="Vertical Stack" CellGap="10" IsVisible="{Binding BlitzControlsVisible, fallback=false}">
+              <Text Text="Blitz &amp; MIP" FontSize="16" FontRole="SectionTitle" />
+              <Container Type="Vertical Stack" Padding="18" CellGap="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Enable Blitz" FontWeight="SemiBold" />
+                    <Text Text="View Only lets the model see the screen. On also lets it interact with apps during a session." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Input Type="Select" Column="1" AccessibleName="Enable Blitz" ItemsSource="{Binding BlitzModes.Labels}" SelectedIndex="{Binding BlitzModes.SelectedIndex, Mode=TwoWay, type=int}" IsEnabled="{Binding BlitzControlsEnabled, fallback=false}" MinWidth="135" VerticalAlignment="Center" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding BlitzInputsVisible, fallback=false}">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Temporary screen annotations" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Text Text="Annotations disappear when the session ends." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Input Type="Select" Column="1" AccessibleName="Temporary screen annotations" ItemsSource="{Binding BlitzAnnotations.Labels}" SelectedIndex="{Binding BlitzAnnotations.SelectedIndex, Mode=TwoWay, type=int}" IsEnabled="{Binding BlitzControlsEnabled, fallback=false}" MinWidth="135" VerticalAlignment="Center" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding BlitzInputsVisible, fallback=false}">
+                  <Text Text="Allow virtual keyboard input for models" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Allow virtual keyboard input for models" IsChecked="{Binding BlitzKeyboardEnabled, Mode=TwoWay, type=bool}" IsEnabled="{Binding BlitzControlsEnabled, fallback=false}" />
+                </Container>
+                <Text IsVisible="{Binding BlitzNoticeVisible, fallback=false}" Text="{Binding BlitzNotice}" FontSize="13" TextWrapping="Wrap" Role="status" />
               </Container>
             </Container>
 
@@ -1175,9 +1442,26 @@
             <Container id="home-settings-local-general" Type="Vertical Stack" CellGap="8" Padding="18"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="14"
                        IsVisible="{Binding SettingsLocalGeneralVisible, fallback=false}">
-              <Text id="home-settings-local-general-title" Text="Device storage &amp; runtime" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-              <Text id="home-settings-local-general-storage" Text="{Binding SettingsLocalGeneralStorage}" FontSize="13" TextWrapping="Wrap" />
-              <Text id="home-settings-local-general-runtime" Text="{Binding SettingsLocalGeneralRuntime}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-title" Text="{Binding SettingsDeviceHeading}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-storage" IsVisible="{Binding SettingsDeviceStorage, fallback=false}" Text="{Binding SettingsLocalGeneralStorage}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-runtime" IsVisible="{Binding SettingsDeviceRuntime, fallback=false}" Text="{Binding SettingsLocalGeneralRuntime}" FontSize="13" TextWrapping="Wrap" />
+              <Container Type="Vertical Stack" IsVisible="{Binding DeviceHasGpus, fallback=false}" CellGap="10">
+                <Text Text="Detected GPUs" FontSize="15" FontRole="SectionTitle" />
+                <Repeat Source="{Binding DeviceGpuRows}" As="gpu" Key="{Binding gpu.Key}">
+                  <Container Type="Vertical Stack" CellGap="5" Padding="16" Margin="0 0 0 8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Text Text="{Binding gpu.Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <Text Text="{Binding gpu.Detail}" IsVisible="{Binding gpu.HasDetail}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Repeat>
+              </Container>
+              <Container Type="Vertical Stack" IsVisible="{Binding DeviceHasModels, fallback=false}" CellGap="8">
+                <Repeat Source="{Binding DeviceModelRows}" As="deviceModel" Key="{Binding deviceModel.Key}">
+                  <Container Type="Vertical Stack" Padding="16" Margin="0 0 0 8" CellGap="5" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Text Text="{Binding deviceModel.Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <Text Text="{Binding deviceModel.Detail}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Repeat>
+              </Container>
               <Text id="home-settings-local-general-diagnostics" IsVisible="{Binding SettingsDebugEnabled, fallback=false}" Text="{Binding SettingsLocalGeneralDiagnostics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container id="home-settings-local-general-actions" Type="Wrap" CellGap="8">
                 <Button id="home-settings-local-general-refresh" Action="SettingsLocalGeneralRefresh" Content="Refresh device status"
@@ -1195,7 +1479,7 @@
               <Text id="home-settings-local-general-status" Text="{Binding SettingsLocalGeneralStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="10" IsVisible="{Binding SettingsHasCatalogLinks, fallback=false}">
-              <Text id="home-settings-catalog-links-heading" Text="You May Be Looking For" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" Margin="2 4 0 2" />
+              <Text id="home-settings-catalog-links-heading" Text="Related settings" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" Margin="2 4 0 2" />
               <Repeat id="home-settings-catalog-links" Source="{Binding SettingsCatalogLinks}" As="link" Key="{Binding link.Key}">
                 <Button id="home-settings-catalog-link" Action="OpenSettingsDirectoryLink" AccessibleName="{Binding link.AccessibleName}"
                         Interactive="{Binding link.Available}" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}"
@@ -1282,7 +1566,7 @@
             <Container Type="Vertical Stack" CellGap="9">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                 <Text Text="Fonts" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
-                <Button id="font-import" Column="1" Action="Fonts.Import" Interactive="{Binding FontCanImport, fallback=false}" AccessibleName="Add a font to 9to1"
+                <Button id="font-import" IsVisible="{Binding FontShowImport, fallback=false}" Column="1" Action="Fonts.Import" Interactive="{Binding FontCanImport, fallback=false}" AccessibleName="Add a font to 9to1"
                         AccentRole="Primary" CornerRadius="20" MinHeight="38" Padding="16 8" HorizontalAlignment="Right">
                   <Container Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">
                     <Image Source="icon:plus" Width="16" Height="16" VerticalAlignment="Center" />
@@ -1290,9 +1574,13 @@
                   </Container>
                 </Button>
               </Container>
+              <Container Type="Wrap" Background="{Resource CuiChromeInsetBrush}" CornerRadius="20" Padding="4" CellGap="6" HorizontalAlignment="Left">
+                <Button Action="Fonts.Settings" Content="Font Settings" SelectionRole="Navigation" Selected="{Binding FontSettingsTab, fallback=true}" CornerRadius="18" Padding="14 7" Background="Transparent" BorderWidth="0" />
+                <Button Action="Fonts.Manage" Content="Manage Fonts" SelectionRole="Navigation" Selected="{Binding ManageFontsTab, fallback=false}" CornerRadius="18" Padding="14 7" Background="Transparent" BorderWidth="0" />
+              </Container>
               <Text Text="{Binding FontsNotice}" FontSize="13" TextWrapping="Wrap" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="5" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+            <Container Type="Vertical Stack" IsVisible="{Binding FontSettingsTab, fallback=true}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="5" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="16">
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}" CellGap="8" Margin="6 0 0 8">
                 <Text Text="Interface" FontRole="SectionTitle" FontSize="17" VerticalAlignment="Center" />
                 <Container Type="Wrap" Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" CellGap="8" HorizontalAlignment="Right">
@@ -1314,7 +1602,7 @@
                 </Button>
               </Repeat>
             </Container>
-            <Container Type="Vertical Stack" CellGap="14">
+            <Container Type="Vertical Stack" IsVisible="{Binding ManageFontsTab, fallback=false}" CellGap="14" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                 <Text Text="{Binding FontSelectLabel}" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Button id="font-reload" Column="1" Action="Fonts.Refresh" ToolTip="Refresh font list" AccessibleName="Refresh font list"
@@ -1473,7 +1761,7 @@
                           AccessibleName="Apply interface scale" IsVisible="{Binding SettingsInterfaceScaleCanApply, fallback=false}" />
                 </Container>
               </Container>
-              <Container id="home-accessibility-contrast-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
+              <Container id="home-accessibility-contrast-row" IsVisible="{Binding ShowAccessibilitySwitches, fallback=false}" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Container id="home-accessibility-contrast-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
                   <Text id="home-accessibility-contrast-label" Text="High contrast" FontSize="14" FontWeight="700" />
@@ -1496,7 +1784,7 @@
                       HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="700" />
               </Container>
             </Container>
-            <Container id="home-accessibility-motion" Type="Vertical Stack" CellGap="0" Padding="0">
+            <Container id="home-accessibility-motion" IsVisible="{Binding ShowAccessibilitySwitches, fallback=false}" Type="Vertical Stack" CellGap="0" Padding="0">
               <Text id="home-accessibility-motion-heading" Text="Motion and focus" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-accessibility-motion-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
@@ -1678,7 +1966,7 @@
             </Container>
             <Container ID="settings-toolbar-editor" Type="Vertical Stack" CellGap="16" IsVisible="{Binding ToolbarPresent}" AccessibleName="Customise toolbar">
               <Container ID="settings-toolbar-top" Type="Grid" ColumnSizes="1fr Auto Auto Auto Auto" CellGap="6">
-                <Text ID="settings-toolbar-title" Text="Navigation toolbar" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Text ID="settings-toolbar-title" Text="Customise Toolbar" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Button ID="settings-toolbar-undo" Column="1" Action="Toolbar.Undo" AccessibleName="Undo toolbar change" ToolTip="Undo · Ctrl+Z" Interactive="{Binding ToolbarCanUndo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
                   <Image ID="settings-toolbar-undo-icon" Source="icon:undo" Width="17" Height="17" />
                 </Button>
@@ -1712,20 +2000,54 @@
                     <Image Source="icon:arrow-right" Width="17" Height="17" />
                   </Button>
                   <Button ID="settings-tool-pin" Action="Toolbar.Pin" Content="Add to toolbar" Interactive="{Binding ToolbarCanPin}" IsVisible="{Binding ToolbarCanPin}" MinHeight="34" Padding="12 5" />
-                  <Button ID="settings-tool-add-overflow" Action="Toolbar.Overflow" Content="Move to overflow" Interactive="{Binding ToolbarCanOverflow}" IsVisible="{Binding ToolbarCanOverflow}" MinHeight="34" Padding="12 5" />
+                  <Button ID="settings-tool-add-overflow" Action="Toolbar.Overflow" Content="Move to selected section" Interactive="{Binding ToolbarCanOverflow}" IsVisible="{Binding ToolbarCanOverflow}" MinHeight="34" Padding="12 5" />
                   <Button ID="settings-tool-remove" Action="Toolbar.Remove" Content="Remove" Interactive="{Binding ToolbarCanRemove}" IsVisible="{Binding ToolbarCanRemove}" MinHeight="34" Padding="12 5" />
                 </Container>
                 <Button ID="settings-toolbar-cancel" Column="1" Action="Toolbar.Cancel" Content="Cancel" Interactive="{Binding ToolbarCanCancel}" IsVisible="{Binding ToolbarCanCancel}" MinHeight="32" Padding="12 4" />
                 <Button ID="settings-toolbar-reload" Column="2" Action="Toolbar.Reload" Content="Reload saved layout" Interactive="{Binding ToolbarCanReload}" IsVisible="{Binding ToolbarNeedsReload}" MinHeight="32" Padding="12 4" />
               </Container>
               <Container ID="settings-overflow-header" Type="Grid" ColumnSizes="Auto 1fr" MinHeight="22" CellGap="14" Margin="0 6 0 0">
-                <Text ID="settings-overflow-heading" Text="Overflow menu" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                <Text ID="settings-overflow-heading" Text="Dropdown groups" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
                 <Text ID="settings-toolbar-status" Column="1" Text="{Binding ToolbarSaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Container ID="settings-overflow-strip" Type="Wrap" HorizontalAlignment="Stretch" MinHeight="62" CornerRadius="14" Padding="12 8" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Overflow menu">
+              <Container Type="Wrap" CellGap="8">
+                <Repeat Source="{Binding DropdownGroups}" As="menu" Key="{Binding menu.Key}" Panel="Wrap">
+                  <Button Action="ChooseDropdown" AccessibleName="{Binding menu.Name}" Selected="{Binding menu.Selected}" SelectionRole="Navigation" Padding="12 6" CornerRadius="18">
+                    <Container Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                      <Image Source="{Binding menu.Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Text Text="{Binding menu.Name}" TextTrimming="CharacterEllipsis" MaxWidth="165" VerticalAlignment="Center" />
+                    </Container>
+                  </Button>
+                </Repeat>
+                <Button Action="Toolbar.GroupAdd" Content="+ Add dropdown" IsVisible="{Binding GroupCanAdd, fallback=false}" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding DropdownPresent, fallback=false}" IsEnabled="{Binding ToolbarCanSelect, fallback=false}" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                <Text Text="Menu name and icon" FontWeight="SemiBold" />
+                <Input Type="Text" Value="{Binding DropdownName, Mode=TwoWay}" AccessibleName="Dropdown name" />
+                <Repeat Source="{Binding DropdownIcons}" As="symbol" Key="{Binding symbol.Key}" Panel="Wrap">
+                  <Button Action="ChooseDropdownIcon" AccessibleName="{Binding symbol.Key}" Tooltip="{Binding symbol.Key}" Selected="{Binding symbol.Selected}" SelectionRole="Navigation" Width="38" Height="38" Padding="8" CornerRadius="18">
+                    <Image Source="{Binding symbol.Source}" Width="18" Height="18" />
+                  </Button>
+                </Repeat>
+                <Container Type="Wrap" CellGap="8">
+                  <Repeat Source="{Binding DropdownSections}" As="part" Key="{Binding part.Key}" Panel="Wrap">
+                    <Button Action="ChooseDropdownSection" Content="{Binding part.Name}" Selected="{Binding part.Selected}" SelectionRole="Navigation" Padding="12 6" CornerRadius="18" />
+                  </Repeat>
+                  <Button Action="Toolbar.GroupNewSection" Content="+ Add section" IsVisible="{Binding GroupCanNewSection, fallback=false}" />
+                </Container>
+                <Input Type="Text" Value="{Binding DropdownSectionName, Mode=TwoWay}" AccessibleName="Section name" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button Action="Toolbar.GroupEarlier" Content="Move section up" IsVisible="{Binding GroupCanEarlier, fallback=false}" />
+                  <Button Action="Toolbar.GroupLater" Content="Move section down" IsVisible="{Binding GroupCanLater, fallback=false}" />
+                  <Button Action="Toolbar.GroupDeleteSection" Content="Remove section" IsVisible="{Binding GroupCanDeleteSection, fallback=false}" />
+                  <Button Action="Toolbar.GroupDelete" Content="Remove dropdown" />
+                </Container>
+                <Text Text="Add at least one action to each section before saving." IsVisible="{Binding DropdownEmptySection, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Container ID="settings-overflow-strip" IsVisible="{Binding DropdownPresent, fallback=false}" Type="Wrap" HorizontalAlignment="Stretch" MinHeight="62" CornerRadius="14" Padding="12 8" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Selected dropdown section">
                 <Container Type="Horizontal Stack" CellGap="9" IsVisible="{Binding ToolbarEmpty}" VerticalAlignment="Center" Margin="6 12">
                   <Image Source="icon:toolbar-overflow" Width="19" Height="19" VerticalAlignment="Center" />
-                  <Text Text="Drop controls here to keep them one click away." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  <Text Text="Drag controls here or select one and choose Move to selected section." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                 </Container>
                 <Repeat ID="settings-overflow-items" Source="{Binding ToolbarExtra}" As="tool" Key="{Binding tool.Key}">
                   <Button ID="settings-overflow-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" SelectionRole="Navigation" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="69" MinHeight="69" Padding="5" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
@@ -1747,6 +2069,68 @@
                   </Button>
                 </Repeat>
               </Container>
+              <Text Text="Toolbar, tabs and profile menu" FontRole="SectionTitle" FontSize="16" />
+              <Container Type="Vertical Stack" CellGap="14" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsEnabled="{Binding ToolbarCanSelect, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Default address bar mode for new tabs" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding AddressBarModes}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
+                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                  </Repeat>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Tab bar height" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding TabBarHeights}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
+                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                  </Repeat>
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Double-click an unpinned tab to close it" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Double-click an unpinned tab to close it" IsChecked="{Binding DoubleClickClosesTab, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Show navigation history on right-click" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Show navigation history on right-click" IsChecked="{Binding ShowNavigationHistory, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Show bookmark button" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Show bookmark button" IsChecked="{Binding ShowBookmarkButton, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Allow new split tabs" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Allow new split tabs" IsChecked="{Binding AllowSplitTabs, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" IsVisible="{Binding AllowSplitTabs, fallback=true}" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Snap the split divider to equal panes" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Snap the split divider to equal panes" IsChecked="{Binding SnapSplitDivider, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" IsVisible="{Binding AllowSplitTabs, fallback=true}" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Remember the last split ratio for new splits" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Remember the last split ratio for new splits" IsChecked="{Binding RememberSplitRatio, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Show resource monitor in the profile menu" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Show resource monitor in the profile menu" IsChecked="{Binding ShowResourceMonitor, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowResourceMonitor, fallback=true}">
+                  <Text Text="Resource monitor refresh interval" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding MonitorIntervals}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
+                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                  </Repeat>
+                </Container>
+              </Container>
+              <Text Text="Pinned Settings shortcuts" FontRole="SectionTitle" FontSize="16" />
+              <Container Type="Vertical Stack" CellGap="8" Padding="14" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsEnabled="{Binding ToolbarCanSelect, fallback=false}">
+                <Repeat Source="{Binding PinnedSettingsRows}" As="pin" Key="{Binding pin.Key}">
+                  <Container Type="Wrap" CellGap="8" Padding="0 6">
+                    <Image Source="{Binding pin.Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+                    <Text Text="{Binding pin.Label}" FontSize="13" FontWeight="SemiBold" MinWidth="178" VerticalAlignment="Center" />
+                    <Button Action="MoveShortcutUp" Content="Up" IsVisible="{Binding pin.Earlier}" />
+                    <Button Action="MoveShortcutDown" Content="Down" IsVisible="{Binding pin.Later}" />
+                    <Button Action="ToggleShortcutPin" Content="{Binding pin.Pin}" />
+                  </Container>
+                </Repeat>
+              </Container>
+              <Button Action="Toolbar.Save" Content="Save layout" IsVisible="{Binding ToolbarCanSave, fallback=false}" AccentRole="Primary" HorizontalAlignment="Right" />
             </Container>
             <Container id="home-settings-layout-workspace" Type="Vertical Stack" IsVisible="{Binding SideOther, fallback=true}" CellGap="0" Padding="0 4">
               <Text id="home-settings-layout-workspace-title" Text="Workspace" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
@@ -1854,6 +2238,10 @@
                         </Container>
                         <Image id="home-settings-narrow-entry-chevron" Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                       </Container>
+                    </Button>
+                    <Button Action="ToggleSettingsSection" IsVisible="{Binding entry.Branch}" AccessibleName="{Binding entry.BranchName}" Tooltip="{Binding entry.BranchName}"
+                            HorizontalAlignment="Right" VerticalAlignment="Center" Width="32" Height="32" MinHeight="32" MinWidth="32" Padding="7" Background="Transparent" BorderWidth="0" CornerRadius="16">
+                      <Image Source="{Binding entry.Chevron}" Width="14" Height="14" IsHitTestVisible="False" />
                     </Button>
                   </Container>
                 </Repeat>

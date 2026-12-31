@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Home;
@@ -7,35 +6,70 @@ internal sealed partial class HomeSettingsDestinationPage
 {
     internal HavenLayoutPreferences<HavenKeyboardLayout>? KeyboardPreferences { get; init; }
     internal Func<CancellationToken, Task<IReadOnlyList<HavenShortcutChoice>>>? ReadKeyboardAutomations { get; init; }
-    private readonly ComboBox _shortcutAction = new();
-    private readonly TextBox _shortcutGesture = new() { MaxLength = 40 };
+    private string _shortcutQuery = "";
+    private HavenShortcutChoice? _chosenShortcut;
     private HavenLayoutPreferences<HavenKeyboardLayout>.Snapshot? _shortcutSnapshot;
     private HavenShortcutChoice[] _choices = [];
     private IReadOnlyList<HavenShortcutChoice> _automations = [];
-    private bool _choosingShortcut, _shortcutBusy;
+    private bool _shortcutBusy;
     private bool CanEditShortcuts => _category == "haven-shortcuts" && KeyboardPreferences != null &&
         !_unavailable && !_shortcutBusy && !IsBusy;
 
     private void RegisterShortcuts()
     {
-        _loader.BindAuthoredControl("home-shortcut-action", _ => _shortcutAction);
-        _loader.BindAuthoredControl("home-shortcut-gesture", _ => _shortcutGesture);
         _bindings.Set("ShortcutEnabled", false);
-        _shortcutAction.SelectionChanged += (_, _) =>
+        _bindings.Set("ShortcutGesture", "");
+        _bindings.Set("ShortcutQuery", "");
+        _bindings.Set("ShortcutRows", Array.Empty<Dictionary<string, object?>>());
+        _bindings.Set("ShortcutReviewRows", Array.Empty<Dictionary<string, object?>>());
+        _bindings.OnInput("ShortcutQuery", input =>
         {
-            if (_choosingShortcut) return;
-            ReadSelectedShortcut();
+            if (input is not string query || _shortcutQuery == query) return;
+            _shortcutQuery = query;
+            _bindings.Set("ShortcutQuery", query);
+            ShowShortcutRows();
+        });
+        _bindings.OnInput("ShortcutGesture", input =>
+        {
+            if (input is not string text) return;
+            _bindings.Set("ShortcutGesture", text);
             ShortcutFeedback("");
-        };
+        });
+        HomeSettingsInputs.BindSwitch(_bindings, "ShortcutEnabled", () =>
+            _bindings.Set("ShortcutEnabled", _bindings.Get("ShortcutEnabled") is not true));
     }
 
-    private HavenShortcutChoice? SelectedShortcut
+    private HavenShortcutChoice? SelectedShortcut => _chosenShortcut;
+
+    private void ShowShortcutRows()
     {
-        get
+        if (_shortcutSnapshot == null) return;
+        var rows = new List<Dictionary<string, object?>>();
+        var entries = _shortcutSnapshot.Value.Bindings.ToDictionary(entry => entry.Command);
+        foreach (var choice in _choices)
         {
-            var index = _shortcutAction.SelectedIndex;
-            return index >= 0 && index < _choices.Length ? _choices[index] : null;
+            var saved = entries.GetValueOrDefault(choice.Command);
+            var label = HavenKeyboardLayout.TryAutomation(choice.Command, out _)
+                ? "Automation · " + choice.Label : choice.Label;
+            var chord = saved == null ? "Unassigned" : saved.Gesture + (saved.Enabled ? "" : " (off)");
+            if (!(label + " " + chord).Contains(_shortcutQuery.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+            rows.Add(new()
+            {
+                ["Key"] = choice.Command, ["Label"] = label, ["Chord"] = chord,
+                ["Selected"] = choice.Command == SelectedShortcut?.Command
+            });
         }
+        _bindings.Set("ShortcutRows", rows.ToArray());
+        _bindings.Set("ShortcutNoResults", rows.Count == 0);
+    }
+
+    private void ChooseShortcut(object? parameter)
+    {
+        if (parameter is not string key || _choices.FirstOrDefault(item => item.Command == key) is not { } choice) return;
+        _chosenShortcut = choice;
+        ShowShortcutRows();
+        ReadSelectedShortcut();
+        ShortcutFeedback("");
     }
 
     private void PublishShortcutEditor()
@@ -64,19 +98,9 @@ internal sealed partial class HomeSettingsDestinationPage
             if (choices.All(choice => choice.Command != item.Command))
                 choices.Add(new(item.Command, "Saved automation · load names"));
         _choices = choices.ToArray();
-        _choosingShortcut = true;
-        try
-        {
-            _shortcutAction.ItemsSource = _choices.Select(choice =>
-            {
-                var saved = entries.FirstOrDefault(item => item.Command == choice.Command);
-                var label = HavenKeyboardLayout.TryAutomation(choice.Command, out _)
-                    ? "Automation · " + choice.Label : choice.Label;
-                return saved == null ? label : label + "   ·   " + saved.Gesture + (saved.Enabled ? "" : " (off)");
-            }).ToArray();
-            _shortcutAction.SelectedIndex = Math.Max(0, choices.FindIndex(choice => choice.Command == requested));
-        }
-        finally { _choosingShortcut = false; }
+        _chosenShortcut = choices.FirstOrDefault(item => item.Command == requested) ?? choices.FirstOrDefault();
+        CancelKeymapReview();
+        ShowShortcutRows();
         ReadSelectedShortcut();
     }
 
@@ -84,8 +108,8 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         if (SelectedShortcut is not { } choice || _shortcutSnapshot == null) return;
         var item = _shortcutSnapshot.Value.Bindings.FirstOrDefault(row => row.Command == choice.Command);
-        _shortcutGesture.Text = item?.Gesture ?? "";
-        _shortcutGesture.ClearSelection();
+        _bindings.Set("ShortcutLabel", choice.Label);
+        _bindings.Set("ShortcutGesture", item?.Gesture ?? "");
         _bindings.Set("ShortcutEnabled", item?.Enabled ?? true);
         _bindings.Set("ShortcutOpensAutomation", HavenKeyboardLayout.TryAutomation(choice.Command, out _));
     }
@@ -131,8 +155,14 @@ internal sealed partial class HomeSettingsDestinationPage
                     return;
                 }
                 if (_shortcutSnapshot is not { } before || SelectedShortcut is not { } choice) return;
+                if (command is "Shortcut.ResetAll" or "Shortcut.Import" or "Shortcut.Export" or "Shortcut.Accept")
+                {
+                    await TransferKeymapAsync(command, store, before, Current, ct);
+                    return;
+                }
+                if (command is not ("Shortcut.Save" or "Shortcut.Reset") || _keymapReview != null) return;
                 var reset = command == "Shortcut.Reset";
-                var text = reset ? choice.Default : _shortcutGesture.Text?.Trim() ?? "";
+                var text = reset ? choice.Default : (_bindings.Get("ShortcutGesture") as string)?.Trim() ?? "";
                 var enabled = reset || _bindings.Get("ShortcutEnabled") is true;
                 var gesture = "";
                 if (text.Length > 0 && !HavenKeyboardLayout.TryGesture(text, out gesture))

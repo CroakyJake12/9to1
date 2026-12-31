@@ -4,8 +4,12 @@ namespace HavenOS.Apps.Browse;
 
 public sealed partial class BrowseNativeWorkspace
 {
+    private static bool WebsiteRestricted(BrowseTabSnapshot tab) =>
+        tab.Address.IsWeb && Haven.Browser.BrowserWebsiteDecision.IsRefusal(tab.Status);
+
     internal static bool NeedsEngineCard(BrowseTabSnapshot tab) =>
-        tab.Address.IsWeb && tab.EngineState is BrowseEngineState.AwaitingChoice or BrowseEngineState.Unsupported;
+        WebsiteRestricted(tab) || tab.Address.IsWeb &&
+        tab.EngineState is BrowseEngineState.AwaitingChoice or BrowseEngineState.Unsupported;
 
     private bool ChoosingDefault(BrowseTabSnapshot tab) =>
         tab.EngineState == BrowseEngineState.AwaitingChoice && tab.Privacy == BrowserTabPrivacy.Standard &&
@@ -13,6 +17,7 @@ public sealed partial class BrowseNativeWorkspace
 
     private string EngineCardTitle(BrowseTabSnapshot tab)
     {
+        if (WebsiteRestricted(tab)) return "Website unavailable";
         if (ChoosingDefault(tab)) return "Choose your default browser engine";
         if (tab.EngineState == BrowseEngineState.AwaitingChoice)
             return tab.Privacy == BrowserTabPrivacy.Private ? "Choose an engine for this private tab" : "Open this page";
@@ -22,6 +27,7 @@ public sealed partial class BrowseNativeWorkspace
     private string EngineCardMessage(BrowseTabSnapshot tab)
     {
         if (!NeedsEngineCard(tab)) return string.Empty;
+        if (WebsiteRestricted(tab)) return tab.Status + " Review website rules in Browser settings or open a different address.";
         if (tab.EngineState == BrowseEngineState.Unsupported && !string.IsNullOrWhiteSpace(tab.Status))
             return tab.Status;
         if (!_chrome.QueryEngineCapability(BrowseEngineKind.Gecko) && !_chrome.QueryEngineCapability(BrowseEngineKind.Chromium))
@@ -45,7 +51,7 @@ public sealed partial class BrowseNativeWorkspace
     private async Task ChooseEngineAsync(BrowseEngineKind engine, CancellationToken token)
     {
         var tab = _snapshot.SelectedTab;
-        if (!NeedsEngineCard(tab) || !_chrome.QueryEngineCapability(engine)) return;
+        if (WebsiteRestricted(tab) || !NeedsEngineCard(tab) || !_chrome.QueryEngineCapability(engine)) return;
         if (ChoosingDefault(tab))
         {
             await Operation(() => _chrome.SetDefaultEngineAsync(engine, token));

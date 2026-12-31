@@ -12,7 +12,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private enum SideView { Destinations, Apps, Locations, Bookmarks, Link, Details }
     private readonly LayoutDraftHistory<HomeSidebarLayout> _sideHistory = new();
-    private readonly TextBox _sideName = new(), _sideUrl = new(), _sideFilter = new();
+    private readonly TextBox _sideName, _sideUrl, _sideFilter;
     private readonly Dictionary<string, string> _sideChoiceIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HomeSidebarItem> _sideChoices = new(StringComparer.Ordinal);
     private HavenLayoutPreferences<HomeSidebarLayout>.Snapshot? _sideSaved;
@@ -35,20 +35,21 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             RenderTransform = _sideLineOffset
         });
-        _loader.BindAuthoredControl("side-name", _ => _sideName);
-        _loader.BindAuthoredControl("side-url", _ => _sideUrl);
-        _loader.BindAuthoredControl("side-filter", _ => _sideFilter);
+        AddHandler(PointerPressedEvent, PressSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, DragSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, ReleaseSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, SidebarKey, RoutingStrategies.Tunnel);
+        PublishSidebar();
+    }
+
+    private void ObserveSidebarInputs()
+    {
         _sideName.TextChanged += OnSideText;
         _sideUrl.TextChanged += OnSideText;
         _sideFilter.TextChanged += (_, _) =>
         {
             if (CanEditSide && _sideView is SideView.Apps or SideView.Locations or SideView.Bookmarks) PublishSideChoices();
         };
-        AddHandler(PointerPressedEvent, PressSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerMovedEvent, DragSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerReleasedEvent, ReleaseSidebar, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(KeyDownEvent, SidebarKey, RoutingStrategies.Tunnel);
-        PublishSidebar();
     }
 
     private void RefreshLayoutEditors()

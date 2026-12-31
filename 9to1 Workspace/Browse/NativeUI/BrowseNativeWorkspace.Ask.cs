@@ -39,6 +39,10 @@ public sealed partial class BrowseNativeWorkspace
         {
             "CanAsk" => CanAsk,
             "Asking" => IsAsking,
+            "AskPanelOpen" => IsAsking && (HasAskPicker || _askChoosingFile || _askNotice != null || _addressError != null),
+            "AskAttachLabel" => _askReferences.Count == 0 ? "@" : $"@ {_askReferences.Count}",
+            "AskAttachHint" => _askReferences.Count == 0 ? "Attach files, tabs, actions or connectors" :
+                "Manage attachments: " + string.Join(", ", _askReferences.Select(reference => reference.Label)),
             "AskPanelWidth" => Math.Clamp(_searchViewportWidth - 48, 0, 660),
             "AskPanelHeight" => Math.Clamp(_searchViewportHeight - 136, 0, 410),
             "AskReferences" => _askReferences.ToArray(),
@@ -106,7 +110,7 @@ public sealed partial class BrowseNativeWorkspace
         _addressDraft = true;
         _askNotice = null;
         RememberAskDraft();
-        UpdateMention();
+        EndReferencePicker();
     }
 
     private void RememberAskDraft()
@@ -224,6 +228,14 @@ public sealed partial class BrowseNativeWorkspace
         RememberAskDraft();
         Changed();
         AddressEditRequested?.Invoke();
+    }
+
+    internal void DismissAskPicker()
+    {
+        if (!HasAskPicker || _askChoosingFile || _busy) return;
+        EndReferencePicker();
+        _askNotice = null;
+        Changed();
     }
 
     internal bool HandleAskPickerKey(Avalonia.Input.Key key)

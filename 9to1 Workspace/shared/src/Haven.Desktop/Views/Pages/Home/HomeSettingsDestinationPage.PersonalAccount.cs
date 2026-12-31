@@ -11,12 +11,12 @@ namespace Haven.Desktop.Views.Pages.Home;
 
 internal sealed partial class HomeSettingsDestinationPage
 {
-    private readonly TextBox _cloudEmail = new() { IsUndoEnabled = false, MaxLength = 254 };
-    private readonly TextBox _cloudName = new() { IsUndoEnabled = false, MaxLength = 64 };
-    private readonly TextBox _cloudPassword = SecretField(256);
-    private readonly TextBox _cloudCode = SecretField(6);
-    private readonly TextBox _cloudEnrol = SecretField(6);
-    private readonly Image _cloudQr = new();
+    private readonly TextBox _cloudEmail;
+    private readonly TextBox _cloudName;
+    private readonly TextBox _cloudPassword;
+    private readonly TextBox _cloudCode;
+    private readonly TextBox _cloudEnrol;
+    private readonly Image _cloudQr;
     private Bitmap? _qrBitmap;
     private PersonalInvitation? _invitation;
     private PersonalSession? _cloudSession;
@@ -33,19 +33,18 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool PersonalPage => (_category is "account-profile" or "account-storage") &&
         (_cloudSession != null || PersonalCloudClient.Enabled);
 
-    private static TextBox SecretField(int maxLength) => new()
-    {
-        IsUndoEnabled = false, PasswordChar = '●', RevealPassword = false, MaxLength = maxLength
-    };
-
     private void MountPersonalFields()
     {
-        _loader.BindAuthoredControl("personal-email", _ => _cloudEmail);
-        _loader.BindAuthoredControl("personal-name", _ => _cloudName);
-        _loader.BindAuthoredControl("personal-password", _ => _cloudPassword);
-        _loader.BindAuthoredControl("personal-code", _ => _cloudCode);
-        _loader.BindAuthoredControl("personal-enrol-code", _ => _cloudEnrol);
-        _loader.BindAuthoredControl("personal-code-image", _ => _cloudQr);
+        _cloudEmail.IsUndoEnabled = _cloudName.IsUndoEnabled = false;
+        _cloudEmail.MaxLength = 254;
+        _cloudName.MaxLength = 64;
+        foreach (var field in new[] { _cloudPassword, _cloudCode, _cloudEnrol })
+        {
+            field.IsUndoEnabled = false;
+            field.PasswordChar = '●';
+            field.RevealPassword = false;
+            field.MaxLength = field == _cloudPassword ? 256 : 6;
+        }
     }
 
     private void ForgetInvitation()

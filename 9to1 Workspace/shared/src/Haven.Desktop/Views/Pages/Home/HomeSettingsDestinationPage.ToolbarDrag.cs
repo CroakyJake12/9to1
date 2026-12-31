@@ -78,6 +78,8 @@ internal sealed partial class HomeSettingsDestinationPage
             "settings-overflow-strip" => ToolbarArea.Overflow,
             _ => ToolbarArea.Available
         };
+        if (destination == ToolbarArea.Overflow && (SelectedSection == null ||
+            _toolbarDraft.Groups.Any(group => group.Key == gesture.Key))) return null;
         if (gesture.Key == BrowseToolbarLayout.Address && destination != ToolbarArea.Bar)
         { if (paint) ClearLayoutMarker(); return null; }
         int? slot = null;
@@ -131,7 +133,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("ToolbarSaveStatus", drop?.Area switch
         {
             ToolbarArea.Bar => "Place on toolbar",
-            ToolbarArea.Overflow => "Place in overflow",
+            ToolbarArea.Overflow => "Place in selected section",
             ToolbarArea.Available => "Remove from toolbar",
             _ => gesture.Key == BrowseToolbarLayout.Address ? "The address stays on the toolbar" : "Release outside a group to cancel"
         });
@@ -147,7 +149,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (!CanArrange) return;
         if (!moving)
         {
-            _toolbarSelected = gesture.Key;
+            SelectToolbarControl(gesture.Key);
             _toolbarMessage = "";
         }
         else if (drop is { } place) PlaceToolbar(gesture.Key, place.Area, place.Slot);

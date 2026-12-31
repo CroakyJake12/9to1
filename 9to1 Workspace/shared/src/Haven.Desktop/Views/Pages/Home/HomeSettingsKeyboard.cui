@@ -1,6 +1,6 @@
 <Cui id="home.settings.keyboard" version="1">
   <Page>
-    <Container id="home-settings-keyboard-map" Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="17 12" AccessibleName="Keyboard shortcut reference">
+    <Container id="home-settings-keyboard-map" Type="Vertical Stack" CellGap="0" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" Padding="17 12" AccessibleName="Keyboard shortcut reference">
       <Container id="home-shortcut-editor" Type="Vertical Stack" CellGap="11" IsVisible="{Binding ShowShortcutEditor, fallback=false}"
                  IsEnabled="{Binding ShortcutAvailable, fallback=false}" Margin="0 0 0 19">
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -11,21 +11,53 @@
           </Button>
         </Container>
         <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding HasShortcutSnapshot, fallback=false}">
-          <Text Text="Action" FontSize="13" FontWeight="650" />
-          <Input id="home-shortcut-action" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Choose a Haven action or saved automation" />
+          <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding ShortcutReview, fallback=false}">
+            <Text Text="Review changes" FontRole="SectionTitle" FontSize="16" />
+            <Text Text="These changes apply to Haven shortcuts. Automation shortcuts stay in this profile." TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+            <Repeat Source="{Binding ShortcutReviewRows}" As="change" Key="{Binding change.Key}">
+              <Container Type="Wrap" CellGap="10" Padding="0 6">
+                <Text Text="{Binding change.Label}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                <Text Text="{Binding change.Change}" TextWrapping="Wrap" />
+              </Container>
+            </Repeat>
+            <Container Type="Wrap" CellGap="8">
+              <Button Action="Shortcut.Cancel" Content="Cancel" />
+              <Button Action="Shortcut.Accept" Content="Apply changes" AccentRole="Primary" />
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding ShortcutEditing, fallback=true}">
+          <Input Type="Text" Value="{Binding ShortcutQuery, Mode=TwoWay}" AccessibleName="Search keybind mappings" PlaceholderText="Search actions or shortcuts" />
+          <Container Type="Vertical Stack" MaxHeight="260" VerticalScrolling="True" HorizontalScrolling="False" CellGap="2">
+            <Repeat Source="{Binding ShortcutRows}" As="mapping" Key="{Binding mapping.Key}">
+              <Button Action="ChooseShortcutRow" Selected="{Binding mapping.Selected}" SelectionRole="Navigation" HorizontalContentAlignment="Stretch" AccessibleName="{Binding mapping.Label}" BorderWidth="0" Background="Transparent" CornerRadius="8" Padding="10 7">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" IsHitTestVisible="False">
+                  <Text Text="{Binding mapping.Label}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="13" />
+                  <Text Column="1" Text="{Binding mapping.Chord}" FontSize="13" />
+                </Container>
+              </Button>
+            </Repeat>
+            <Text Text="No shortcuts match your search." IsVisible="{Binding ShortcutNoResults, fallback=false}" FontSize="13" TextWrapping="Wrap" />
+          </Container>
+          <Text Text="{Binding ShortcutLabel}" FontSize="15" FontRole="SectionTitle" TextWrapping="Wrap" />
           <Button Action="Shortcut.Automations" Content="Load saved automations" IsVisible="{Binding ShowShortcutAutomations}"
                   HorizontalAlignment="Left" Background="Transparent" BorderWidth="0" Padding="0 4" />
           <Text Text="Opens this automation for review. Running it still needs its usual approval." FontSize="13" TextWrapping="Wrap"
                 Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding ShortcutOpensAutomation, fallback=false}" />
           <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
-            <Input id="home-shortcut-gesture" Type="Text" AccessibleName="Shortcut keys" PlaceholderText="Ctrl+Shift+M" />
+            <Input id="home-shortcut-gesture" Type="Text" Value="{Binding ShortcutGesture, Mode=TwoWay}" AccessibleName="Shortcut keys" PlaceholderText="Ctrl+Shift+M" />
             <Text Text="Enabled" Column="1" VerticalAlignment="Center" FontSize="13" FontWeight="600" />
-            <Input Type="Switch" Column="2" AccessibleName="Enable shortcut" Checked="{Binding ShortcutEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
+            <Input Type="Switch" Column="2" AccessibleName="Enable shortcut" IsChecked="{Binding ShortcutEnabled, Mode=TwoWay, type=bool}" VerticalAlignment="Center" />
           </Container>
           <Text Text="Type keys such as Ctrl+Shift+M. Clear the field to remove the shortcut." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Container Type="Wrap" CellGap="8">
             <Button Action="Shortcut.Save" Content="Save shortcut" AccentRole="Primary" />
             <Button Action="Shortcut.Reset" Content="Reset to default" />
+          </Container>
+          <Container Type="Wrap" CellGap="8" Margin="0 8 0 0">
+            <Button Action="Shortcut.Import" Content="Import keymap…" />
+            <Button Action="Shortcut.Export" Content="Export keymap…" />
+            <Button Action="Shortcut.ResetAll" Content="Reset all Haven shortcuts…" />
+          </Container>
           </Container>
         </Container>
         <Text Text="{Binding ShortcutNote}" Role="status" TextWrapping="Wrap" FontSize="13" FontWeight="600" IsVisible="{Binding HasShortcutNote, fallback=false}" />

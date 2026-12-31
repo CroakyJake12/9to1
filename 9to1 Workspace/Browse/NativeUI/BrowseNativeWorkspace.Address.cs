@@ -61,7 +61,7 @@ public sealed partial class BrowseNativeWorkspace
         value = path switch
         {
             "ShowModeSwitcher" => ShowModeSwitcher,
-            "ShowPageLocation" => !ShowModeSwitcher,
+            "ShowPageLocation" => !ShowModeSwitcher && _toolbarLayout.ShowBookmarkButton && CanShareLocation(tab),
             "ShowSiteControl" => !ShowModeSwitcher && (tab.Address.IsWeb || IsUtility),
             "ShowAppMark" => !ShowModeSwitcher && !tab.Address.IsWeb && !IsUtility,
             "LocationIcon" => LocationIcon(tab),
@@ -195,6 +195,14 @@ public sealed partial class BrowseNativeWorkspace
             openInNewTab: false, cancellationToken: token);
     }
 
+    private OmniboxMode DefaultAddressMode => !CanSearchLocal ? OmniboxMode.Web : _toolbarLayout.AddressMode switch
+    {
+        "Web" => OmniboxMode.Web,
+        "Files" => OmniboxMode.Files,
+        "Ask" when CanAsk => OmniboxMode.Ask,
+        _ => OmniboxMode.Home
+    };
+
     private void ApplyOmniboxLocation(BrowseTabSnapshot tab)
     {
         var changedTab = _addressTab != tab.Id;
@@ -214,6 +222,11 @@ public sealed partial class BrowseNativeWorkspace
             _omniboxMode = OmniboxMode.Web;
         else if (BrowseOmniboxSearchRoute.TryParse(tab.Address, out _, out var filesOnly))
             _omniboxMode = filesOnly ? OmniboxMode.Files : OmniboxMode.Home;
+        else if (AtNewTab)
+        {
+            _omniboxMode = DefaultAddressMode;
+            if (IsAsking) BeginAsk();
+        }
         else if (changedTab)
             _omniboxMode = OmniboxMode.Home;
     }

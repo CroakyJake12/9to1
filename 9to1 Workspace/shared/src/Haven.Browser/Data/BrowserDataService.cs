@@ -33,6 +33,14 @@ public sealed record BrowserHistoryEntry(Guid Id, string Title, string Address, 
 /// </summary>
 public sealed record BrowserTabState(Guid Id, string Title, string Address, BrowserTabPrivacy Privacy, string Group, DateTimeOffset UpdatedAt)
 {
+    public BrowserTabState ForPersistence()
+    {
+        if (!Uri.TryCreate(Address, UriKind.Absolute, out var address) ||
+            !BrowserNativeRequestPolicy.RequiresEphemeralAddress(address)) return this;
+        var site = new UriBuilder(address.Scheme, address.IdnHost, address.IsDefaultPort ? -1 : address.Port);
+        return this with { Address = site.Uri.AbsoluteUri, Title = address.IdnHost, RestoreOnRequest = true };
+    }
+
     /// <summary>Presentation metadata, never authentication. The actual app owner
     /// revalidates its original Home profile on every launch and restore.</summary>
     public string ProfileId { get; init; } = string.Empty;
@@ -88,7 +96,7 @@ public sealed record BrowserSettings(string HomePage, string SearchTemplate, boo
 /// <summary>
 /// Represents browser data service and keeps its related state and behavior together.
 /// </summary>
-public sealed class BrowserDataService : IDisposable
+public sealed partial class BrowserDataService : IDisposable
 {
     /// <summary>
     /// Stores current schema version locally so this component can preserve the dependency, cache, or state between member calls.
@@ -140,6 +148,23 @@ public sealed class BrowserDataService : IDisposable
         address.Namespace == AppContentNamespace.NativeApp ||
         address.Namespace == AppContentNamespace.Browse && address.Authority != "newtab";
 
+    public Task SaveAppBookmarkAsync(string title, AppContentAddress address, string profileId,
+        string folder, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        if (!IsAppBookmark(address)) throw new ArgumentException("Choose a saved app location.", nameof(address));
+        return MutateAndSaveAsync(data =>
+        {
+            var existing = data.Bookmarks.FirstOrDefault(bookmark =>
+                bookmark.AppProfileId == profileId && bookmark.Address == address.Value);
+            var entry = new BrowserBookmark(existing?.Id ?? Guid.NewGuid(), title.Trim(), address.Value,
+                string.IsNullOrWhiteSpace(folder) ? "Apps" : folder.Trim(), existing?.CreatedAt ?? DateTimeOffset.UtcNow)
+                { AppProfileId = profileId };
+            return data with { Bookmarks = data.Bookmarks.Where(item => item.Id != entry.Id).Append(entry).ToArray() };
+        }, cancellationToken);
+    }
+
     public async Task<bool> ToggleAppBookmarkAsync(string title, AppContentAddress address, string profileId,
         CancellationToken cancellationToken)
     {
@@ -182,6 +207,24 @@ public sealed class BrowserDataService : IDisposable
     /// Gets or updates settings, the bindable or domain state represented by this property.
     /// </summary>
     public BrowserSettings Settings => _data.Settings;
+
+    private sealed record BrowserRuntimeLink(string Profile, bool Firefox, string Manifest);
+
+    public string? BrowserRuntimeFor(string profile, bool firefox) =>
+        _data.RuntimeLinks.FirstOrDefault(link => link.Profile == profile && link.Firefox == firefox)?.Manifest;
+
+    public Task SetBrowserRuntimeAsync(string profile, bool firefox, string? manifest, CancellationToken token) =>
+        MutateAndSaveAsync(data =>
+        {
+            var other = data.RuntimeLinks.Where(link => link.Profile != profile || link.Firefox != firefox);
+            if (manifest != null)
+            {
+                if (!Path.IsPathFullyQualified(manifest) || Path.GetFileName(manifest) != "runtime-manifest.json")
+                    throw new InvalidOperationException("Choose a browser runtime manifest.");
+                other = other.Append(new BrowserRuntimeLink(profile, firefox, manifest));
+            }
+            return data with { RuntimeLinks = other.ToArray() };
+        }, token);
     /// <summary>
     /// Gets the last durable non-private Research checkpoint.
     /// </summary>
@@ -194,6 +237,8 @@ public sealed class BrowserDataService : IDisposable
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new ArgumentException("Bookmark address must be an HTTP or HTTPS URL.", nameof(address));
+        if (BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri))
+            throw new InvalidOperationException("Open a permanent page before bookmarking. This link contains sign-in or temporary access information.");
 
         return MutateAndSaveAsync(data =>
         {
@@ -211,6 +256,8 @@ public sealed class BrowserDataService : IDisposable
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new ArgumentException("Bookmark address must be an HTTP or HTTPS URL.", nameof(address));
+        if (BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri))
+            throw new InvalidOperationException("Open a permanent page before bookmarking. This link contains sign-in or temporary access information.");
         var canonical = uri.ToString();
         var added = false;
         await MutateAndSaveAsync(data =>
@@ -243,7 +290,8 @@ public sealed class BrowserDataService : IDisposable
     /// </summary>
     public Task RecordVisitAsync(string title, string address, bool isPrivate, CancellationToken cancellationToken)
     {
-        if (isPrivate || !_data.Settings.SaveHistory || !Uri.TryCreate(address, UriKind.Absolute, out _)) return Task.CompletedTask;
+        if (isPrivate || !_data.Settings.SaveHistory || !Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+            BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri)) return Task.CompletedTask;
         // Recheck under the same gate as the settings write: a visit queued before
         // recording was disabled must not be appended after that change commits.
         return MutateAndSaveAsync(data => !data.Settings.SaveHistory ? data : data with
@@ -271,6 +319,7 @@ public sealed class BrowserDataService : IDisposable
         ArgumentNullException.ThrowIfNull(tabs);
         var safeTabs = tabs.Where(item => item.Privacy != BrowserTabPrivacy.Private)
             .Where(item => BrowserNativePages.IsStoredTabAddress(item.Address))
+            .Select(item => item.ForPersistence())
             .GroupBy(item => item.Id)
             .Select(group => group.OrderByDescending(item => item.UpdatedAt).First())
             .OrderByDescending(item => item.UpdatedAt)
@@ -286,6 +335,7 @@ public sealed class BrowserDataService : IDisposable
         ArgumentNullException.ThrowIfNull(recentlyClosedTabs);
         var safeTabs = tabs.Where(item => item.Privacy != BrowserTabPrivacy.Private)
             .Where(item => BrowserNativePages.IsStoredTabAddress(item.Address))
+            .Select(item => item.ForPersistence())
             .GroupBy(item => item.Id)
             .Select(group => group.OrderByDescending(item => item.UpdatedAt).First())
             .OrderByDescending(item => item.UpdatedAt)
@@ -300,6 +350,7 @@ public sealed class BrowserDataService : IDisposable
                 (item.Tab.ProfileId.Length == 0 || !string.IsNullOrWhiteSpace(item.Tab.ProfileId)) &&
                 BrowserNativePages.IsStoredTabAddress(item.Tab.Address))
             .Where(item => seen.Add(item.Tab.Id))
+            .Select(item => item with { Tab = item.Tab.ForPersistence() })
             .Take(25)
             .Reverse()
             .ToArray();
@@ -517,6 +568,13 @@ public sealed class BrowserDataService : IDisposable
             ClosedTabs = NormalizeClosedTabs(data.ClosedTabs ?? []).Where(item => !openIds.Contains(item.Tab.Id)).ToArray(),
             Logins = data.Logins ?? [],
             Extensions = data.Extensions ?? [],
+            ContentPackages = data.ContentPackages ?? [],
+            DeveloperTools = data.DeveloperTools ?? new Dictionary<string, BrowserDeveloperToolsPreferences>(),
+            Rendering = data.Rendering ?? new Dictionary<string, BrowserRenderingPreferences>(),
+            RuntimeLinks = (data.RuntimeLinks ?? []).Where(link => link != null && link.Profile != null &&
+                !string.IsNullOrEmpty(link.Manifest) && Path.IsPathFullyQualified(link.Manifest)).ToArray(),
+            WebsiteRules = (data.WebsiteRules ?? []).Where(rule => rule != null &&
+                rule.Profile != null && !string.IsNullOrWhiteSpace(rule.Domain)).Take(512).ToArray(),
             Settings = data.Settings ?? BrowserSettings.Default,
             Research = NormalizeResearch(data.Research ?? BrowserResearchSessionState.Empty)
         };
@@ -563,7 +621,10 @@ public sealed class BrowserDataService : IDisposable
         if (!File.Exists(path)) return false;
         var parsed = JsonSerializer.Deserialize<BrowserData>(File.ReadAllText(path), JsonOptions);
         if (parsed is null) return false;
-        data = Normalize(parsed);
+        // Never launch malformed or ambiguously identified stored packages.
+        var packages = (parsed.ContentPackages ?? []).Take(32).Where(p => p != null && p.WellFormed())
+            .GroupBy(p => p.Id).Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
+        data = Normalize(parsed with { ContentPackages = packages });
         return true;
     }
 
@@ -693,6 +754,7 @@ public sealed class BrowserDataService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _usageWriter.Dispose();
         _gate.Dispose();
     }
 
@@ -704,6 +766,13 @@ public sealed class BrowserDataService : IDisposable
         BrowserSettings Settings, BrowserResearchSessionState? Research = null, int SchemaVersion = CurrentSchemaVersion)
     {
         public IReadOnlyList<BrowserClosedTabState> ClosedTabs { get; init; } = [];
+        public IReadOnlyDictionary<string, BrowserRenderingPreferences> Rendering { get; init; } =
+            new Dictionary<string, BrowserRenderingPreferences>();
+        public IReadOnlyDictionary<string, BrowserDeveloperToolsPreferences> DeveloperTools { get; init; } =
+            new Dictionary<string, BrowserDeveloperToolsPreferences>();
+        public IReadOnlyList<BrowserRuntimeLink> RuntimeLinks { get; init; } = [];
+        public IReadOnlyList<BrowserContentPackage> ContentPackages { get; init; } = [];
+        public IReadOnlyList<BrowserWebsiteRule> WebsiteRules { get; init; } = [];
         /// <summary>
         /// Gets or updates empty, the bindable or domain state represented by this property.
         /// </summary>

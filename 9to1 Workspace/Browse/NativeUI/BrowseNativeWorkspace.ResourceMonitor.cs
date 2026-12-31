@@ -51,7 +51,7 @@ public sealed partial class BrowseNativeWorkspace
                     _monitorError = snapshot is null ? "Local measurements unavailable." : snapshot.UnavailableReason;
                     Changed();
                     if (_monitorError is not null) break;
-                    await Task.Delay(TimeSpan.FromSeconds(2), session.Token);
+                    await Task.Delay(TimeSpan.FromSeconds(_toolbarLayout.MonitorIntervalSeconds), session.Token);
                 }
             }
             catch (OperationCanceledException) when (session.IsCancellationRequested) { }
