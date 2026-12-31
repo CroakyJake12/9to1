@@ -261,6 +261,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         if (path.StartsWith("Can.", StringComparison.Ordinal))
         { value = IsActionAvailable("9to1.Browse." + path[4..]) == true; return true; }
+        if (PageMenuValue(path, out value)) return true;
         if (TryGetToolbarValue(path, out value)) return true;
         if (TryGetCaptionSearchBinding(path, out value)) return true;
         if (TryGetAskBinding(path, out value) || TryGetLocationBinding(path, out value)) return true;
@@ -453,7 +454,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "IsBookmarked" => SelectedPageIsBookmarked(_snapshot),
             "BookmarkIcon" => ChromeIcon(SelectedPageIsBookmarked(_snapshot) ? "favourite" : "heart"),
             "BookmarkLabel" => !selected.CanSaveLocation ? "Open a saved location to add a favourite" :
-                SelectedPageIsBookmarked(_snapshot) ? "Remove from favourites" : "Add to favourites",
+                SelectedPageIsBookmarked(_snapshot) ? "Edit bookmark" : "Add bookmark",
             "History" => _historyRows,
             "HistoryQuery" => _historyQuery,
             "HasHistoryQuery" => _historyQuery.Length > 0,
@@ -613,6 +614,13 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 _tabSearchQuery = searchText;
                 IssueTabSearchRows();
                 break;
+            case "BookmarkName":
+            case "BookmarkFolder":
+                if (_bookmarkEdit == null || value is not string field || field.Any(char.IsControl)) return false;
+                if (path == "BookmarkName") _bookmarkName = field;
+                else _bookmarkFolder = field;
+                _bookmarkProblem = "";
+                break;
             case "BookmarkQuery":
                 if (value is not string bookmarkText || bookmarkText.Length > 2048) return false;
                 _bookmarkQuery = bookmarkText;
@@ -749,6 +757,13 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" => interactive,
             "9to1.Browse.DevTools" => _mayInspect?.Invoke(tab) ?? interactive,
             "9to1.Browse.Stop" => interactive && tab.IsLoading,
+            "9to1.Browse.BackHistory" => _toolbarLayout.ShowNavigationHistory && interactive && tab.CanGoBack,
+            "9to1.Browse.ForwardHistory" => _toolbarLayout.ShowNavigationHistory && interactive && tab.CanGoForward,
+            "9to1.Browse.JumpHistory" => _navigationMenu != null && _navigationSteps.Count > 0,
+            "9to1.Browse.HardReload" => interactive && _chrome.CanHardReload(tab.Id),
+            "9to1.Browse.SaveBookmark" => _bookmarkEdit != null && !string.IsNullOrWhiteSpace(_bookmarkName) &&
+                !string.IsNullOrWhiteSpace(_bookmarkFolder) && !_bookmarkName.Any(char.IsControl) && !_bookmarkFolder.Any(char.IsControl),
+            "9to1.Browse.DeleteBookmark" => _bookmarkEdit?.Saved != null,
             "9to1.Browse.CloseBesideSelected" => HasClosableBeside(tab.Id, 0),
             "9to1.Browse.Bookmark" => tab.CanSaveLocation,
             "9to1.Browse.AllowPopups" or "9to1.Browse.DenyPopups" => tab.Address.IsWeb,
@@ -842,6 +857,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             (parameter is not SavedBoardLocationAction savedLocation || !CanOpenSavedBoardLocationAction(savedLocation)))
             return ValueTask.CompletedTask;
         if (_windowMenuOpen) DismissTransientMenus();
+        if (command == "9to1.Browse.Bookmark")
+        {
+            EditBookmark(_snapshot.SelectedTab);
+            return ValueTask.CompletedTask;
+        }
         if (command == "9to1.Browse.ToolbarItem") return RunToolbarItem(parameter, token);
         if (command == "9to1.Browse.ToggleToolbarOverflow")
         {
@@ -881,6 +901,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (IsTabContextCommand(command))
         {
             if (!CanRunTabContext(command, parameter)) return ValueTask.CompletedTask;
+            if (command == "9to1.Browse.TabContextBookmark" && parameter is TabSelection target)
+            {
+                EditBookmark(_snapshot.Tabs.Single(item => item.Id == target.TabId));
+                return ValueTask.CompletedTask;
+            }
             if (command == "9to1.Browse.TabContextMoveGroup")
             {
                 DismissTransientMenus(); _tabGroupMoveTabId = ((TabSelection)parameter!).TabId;
@@ -1348,7 +1373,24 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.CloseBesideSelected":
                     await Operation(() => _chrome.CloseOtherTabsAsync(tabId, 0, token));
                     break;
-                case "9to1.Browse.Bookmark": await Operation(() => _chrome.ToggleBookmarkAsync(token)); break;
+                case "9to1.Browse.SaveBookmark":
+                case "9to1.Browse.DeleteBookmark":
+                    await CommitBookmarkAsync(command == "9to1.Browse.DeleteBookmark", token);
+                    break;
+                case "9to1.Browse.HardReload": await Operation(() => _chrome.HardReloadAsync(tabId, token)); break;
+                case "9to1.Browse.BackHistory":
+                case "9to1.Browse.ForwardHistory":
+                    await ShowNavigationMenuAsync(command == "9to1.Browse.ForwardHistory", token);
+                    break;
+                case "9to1.Browse.JumpHistory":
+                    if (_navigationMenu is { } menu && menu.TabId == tabId && menu.Address == _snapshot.SelectedTab.Address.Value &&
+                        parameter is BrowseHistoryStep step && _navigationSteps.Any(item => ReferenceEquals(item, step)))
+                    {
+                        DismissTransientMenus();
+                        await Operation(() => _chrome.JumpToHistoryAsync(tabId, step, token));
+                        _addressDraft = false;
+                    }
+                    break;
                 case "9to1.Browse.ClearHistory": _reviewHistoryTab = tabId; break;
                 case "9to1.Browse.CancelClearHistory": _reviewHistoryTab = null; break;
                 case "9to1.Browse.ConfirmClearHistory":
@@ -1570,7 +1612,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
             _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage)
         {
-            if (_profileMenuOpen || _manageUsersOpen || _toolbarOpen) DismissTransientMenus();
+            if (_profileMenuOpen || _manageUsersOpen || _toolbarOpen || _bookmarkEdit != null || _navigationMenu != null) DismissTransientMenus();
         }
         if (snapshot.SelectedTabId != _reviewHistoryTab || snapshot.SelectedTab.NativePage != BrowserNativePage.History ||
             snapshot.History.Count == 0) _reviewHistoryTab = null;
@@ -1611,7 +1653,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return original;
     }
 
-    internal bool HasOpenTransientMenu => _toolbarOpen || _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
+    internal bool HasOpenTransientMenu => _bookmarkEdit != null || _navigationMenu != null || _toolbarOpen || _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
 
     // Presentation-only dismissal is also available while an original command is busy.
     // It neither cancels that command nor acquires/discards document or account authority.
@@ -1619,6 +1661,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!HasOpenTransientMenu) return;
+        _bookmarkEdit = null;
+        _navigationMenu = null;
+        _navigationSteps = [];
         _toolbarOpen = false;
         _siteInformation = false;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
@@ -1899,7 +1944,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;
         value = null;
-        if (item is MemoryRow memory)
+        if (item is BrowseHistoryStep step)
+            value = path switch
+            {
+                "Key" => step.EntryId.ToString(CultureInfo.InvariantCulture),
+                "Title" => string.IsNullOrWhiteSpace(step.Title) ? step.Address : step.Title,
+                "Address" => step.Address, "Target" => step, _ => null
+            };
+        else if (item is MemoryRow memory)
             value = path switch
             {
                 "Key" => memory.Key, "Name" => memory.Name, "Label" => memory.Label,
@@ -2182,9 +2234,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
 
     /// <summary>Uses the same canonical URL comparison as the owning bookmark store.</summary>
     private static bool SelectedPageIsBookmarked(BrowseChromeSnapshot snapshot) =>
-        snapshot.Bookmarks.Any(bookmark => snapshot.SelectedTab.Address.WebUri is { } address
-            ? bookmark.AppProfileId is null && string.Equals(bookmark.Address, address.ToString(), StringComparison.OrdinalIgnoreCase)
-            : bookmark.AppProfileId == snapshot.SelectedTab.ProfileId && bookmark.Address == snapshot.SelectedTab.Address.Value);
+        SavedBookmark(snapshot.SelectedTab, snapshot) != null;
 
     /// <summary>The only percentage shown on the top-bar model control is the real selected
     /// reasoning-effort tier (<see cref="HavenTopBarModelInfo.EffortPercent"/>), never usage,

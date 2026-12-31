@@ -61,7 +61,7 @@ public sealed partial class BrowseNativeWorkspace
         value = path switch
         {
             "ShowModeSwitcher" => ShowModeSwitcher,
-            "ShowPageLocation" => !ShowModeSwitcher,
+            "ShowPageLocation" => !ShowModeSwitcher && _toolbarLayout.ShowBookmarkButton && tab.CanSaveLocation,
             "ShowSiteControl" => !ShowModeSwitcher && (tab.Address.IsWeb || IsUtility),
             "ShowAppMark" => !ShowModeSwitcher && !tab.Address.IsWeb && !IsUtility,
             "LocationIcon" => LocationIcon(tab),

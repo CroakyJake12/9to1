@@ -219,6 +219,7 @@ public sealed class BrowseNativeWindow : Window
             Key.W when args.KeyModifiers.HasFlag(KeyModifiers.Control) => "9to1.Browse.CloseTab",
             Key.Tab when args.KeyModifiers.HasFlag(KeyModifiers.Control) =>
                 args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.PreviousTab" : "9to1.Browse.NextTab",
+            Key.R when args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) => "9to1.Browse.HardReload",
             Key.R when args.KeyModifiers.HasFlag(KeyModifiers.Control) => "9to1.Browse.Reload",
             Key.Right when args.KeyModifiers == (KeyModifiers.Alt | KeyModifiers.Shift) &&
                 _workspace.State.SplitOrientation == Haven.Core.SplitOrientation.Vertical => "9to1.Browse.WidenPrimaryPane",
@@ -362,6 +363,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     }
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
     {
+        _workspace.ToolbarAnchor = ToolbarAnchor;
         _workspace.TabClipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         _workspace.PropertyChanged += OnChanged; RefreshOriginalViews();
         // The same CUI scene owns standalone Browse and embedded Haven. Scope the
@@ -376,6 +378,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 CuiToolTips.KeepClear(rows[0], rows[1]);
                 CuiToolTips.KeepClear(rows[1], rows[0]);
             }
+            foreach (var button in HistoryButtons(_findKeyScope)) button.ContextRequested += OnHistoryRequested;
             _findKeyScope.SizeChanged += OnSceneSizeChanged;
             UpdateHostChromeWidth(_findKeyScope.Bounds.Width);
             if (_workspace.IsEmbeddedHost)
@@ -415,6 +418,9 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         foreach (var original in _originalViews.Keys.OfType<IBrowseNativeSelectedEnginePresentation>())
             original.SetBrowsePagePresentation(false, false);
         CancelResize();
+        if (_findKeyScope != null)
+            foreach (var button in HistoryButtons(_findKeyScope)) button.ContextRequested -= OnHistoryRequested;
+        _workspace.ToolbarAnchor = null;
         _workspace.TabClipboard = null;
         _workspace.SetHostChromeWidth(0);
         foreach (var source in _originalAppViews.Keys.OfType<IBrowseNativePageCommandSource>()) source.PageCommandSlot.SetHosted(false);
@@ -735,7 +741,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         // the visual tree. Check both; never treat an inside submenu press as outside.
         var controls = source is null ? Enumerable.Empty<Control>() :
             source.GetVisualAncestors().OfType<Control>().Concat(source.GetLogicalAncestors().OfType<Control>()).Prepend(source);
-        if (controls.Any(control => control.Name is "BrowseToolbarOverflow" or "BrowseToolbarOverflowButton" or "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
+        if (controls.Any(control => control.Name is "BrowseBookmarkEditor" or "BrowseNavigationMenu" or "BrowseToolbarOverflow" or "BrowseToolbarOverflowButton" or "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
             or "BrowseTabSearchOverlay" or "BrowseTabSearchButton" or "BrowseWindowMenu" or "BrowseCaptionDragRegion" or "BrowseTabNameOverlay" or "BrowseTabGroupMoveOverlay")) return;
         _workspace.DismissTransientMenus();
         // Preserve the original pointer target/default action and its focus/caret.
@@ -745,6 +751,26 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     {
         if (args.Property == Window.WindowStateProperty && _menuWindow?.WindowState == WindowState.Minimized)
             _workspace.DismissTransientMenus();
+    }
+
+    private Point? ToolbarAnchor(string name)
+    {
+        if (_findKeyScope is not { } scope) return null;
+        var button = scope.GetVisualDescendants().OfType<Control>().FirstOrDefault(control =>
+            control.Name == name && control.IsEffectivelyVisible);
+        return button?.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height), scope);
+    }
+
+    private static IEnumerable<Control> HistoryButtons(CuiSceneHost scope) =>
+        scope.GetVisualDescendants().OfType<Control>().Where(button => button.Name is "BrowseBackButton" or "BrowseForwardButton");
+
+    private async void OnHistoryRequested(object? sender, ContextRequestedEventArgs args)
+    {
+        var command = sender is Control { Name: "BrowseBackButton" } ? "9to1.Browse.BackHistory" : "9to1.Browse.ForwardHistory";
+        if (_workspace.IsActionAvailable(command) != true) return;
+        args.Handled = true;
+        try { await _workspace.DispatchAsync(command, null); }
+        catch (Exception error) { System.Diagnostics.Trace.TraceError("History unavailable: {0}", error.GetType().Name); }
     }
 
     private void OnTabPointerPressed(object? sender, PointerPressedEventArgs args)

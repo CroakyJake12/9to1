@@ -28,6 +28,8 @@
     <Action name="RejectPendingDownload" command="9to1.Browse.RejectPendingDownload" parameter="{Binding pending.Target}" />
     <Action name="ShowDownloadInFiles" command="9to1.Browse.ShowDownloadInFiles" parameter="{Binding download.Target}" />
     <Action name="RegisterDownloadDestination" command="9to1.Browse.RegisterDownloadDestination" parameter="{Binding folder.Target}" />
+    <Action name="TabContextBookmark" command="9to1.Browse.TabContextBookmark" parameter="{Binding tab.Target}" />
+    <Action name="JumpToStep" command="9to1.Browse.JumpHistory" parameter="{Binding step.Target}" />
     <Action name="TabContextCopy" command="9to1.Browse.TabContextCopy" parameter="{Binding tab.Target}" />
     <Action name="TabContextRename" command="9to1.Browse.TabContextRename" parameter="{Binding tab.Target}" />
     <Action name="TabContextDuplicate" command="9to1.Browse.TabContextDuplicate" parameter="{Binding tab.Target}" />
@@ -75,6 +77,7 @@
                     <Button Type="Menu Item" Content="Reload" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" IconSize="16" IsVisible="{Binding tab.CanContextReload}" action="TabContextReload" Interactive="{Binding tab.CanContextReload}" />
                     <Button Type="Menu Item" Content="Rename Tab…" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-edit.svg" IconSize="16" IsVisible="{Binding tab.CanContextRename}" action="TabContextRename" Interactive="{Binding tab.CanContextRename}" />
                     <Button Type="Menu Item" Content="Duplicate Tab" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-page.svg" IconSize="16" IsVisible="{Binding tab.CanContextDuplicate}" action="TabContextDuplicate" Interactive="{Binding tab.CanContextDuplicate}" />
+                    <Button Type="Menu Item" Content="Bookmark" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-heart.svg" IconSize="16" IsVisible="{Binding tab.CanContextBookmark}" action="TabContextBookmark" Interactive="{Binding tab.CanContextBookmark}" />
                     <Button Type="Menu Item" Content="Copy Link" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-copy.svg" IconSize="16" IsVisible="{Binding tab.CanContextCopy}" action="TabContextCopy" Interactive="{Binding tab.CanContextCopy}" />
                     <Button Type="Menu Item" Content="Move Tab" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" IconSize="16" IsVisible="{Binding tab.ContextMove}">
                       <Button Type="Menu Item" Content="Move Left" IconSource="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" IconSize="16" IsVisible="{Binding tab.CanContextMoveLeft}" action="TabContextMoveLeft" Interactive="{Binding tab.CanContextMoveLeft}" />
@@ -135,6 +138,10 @@
           <Button id="BrowseBackButton" Column="{Binding Toolbar.Column.back}" IsVisible="{Binding Toolbar.Visible.back}" action="9to1.Browse.Back" AccessibleName="Go back" Tooltip="{Binding BackShortcutHint}" Interactive="{Binding CanBack}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-back.svg" Width="20" Height="20" /></Button>
           <Button id="BrowseForwardButton" action="9to1.Browse.Forward" Column="{Binding Toolbar.Column.forward}" IsVisible="{Binding Toolbar.Visible.forward}" AccessibleName="Go forward" Tooltip="{Binding ForwardShortcutHint}" Interactive="{Binding CanForward}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-forward.svg" Width="20" Height="20" /></Button>
           <Container Type="Overlay" Column="{Binding Toolbar.Column.reload}" IsVisible="{Binding Toolbar.Visible.reload}">
+            <Container Type="Context Menu" AccessibleName="Reload options">
+              <Button Type="Menu Item" Content="Reload Page" IconSource="icon:refresh" Action="9to1.Browse.Reload" IsVisible="{Binding Can.Reload}" Interactive="{Binding Can.Reload}" />
+              <Button Type="Menu Item" Content="{Binding HardReloadHint}" IconSource="icon:refresh" Action="9to1.Browse.HardReload" IsVisible="{Binding Can.HardReload}" Interactive="{Binding Can.HardReload}" />
+            </Container>
             <Button id="BrowseReloadButton" action="9to1.Browse.Reload" IsVisible="{Binding Browse.ReloadVisible}" AccessibleName="Reload page" Tooltip="Reload page · pending edits are checked first" Interactive="{Binding Can.Reload}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-reload.svg" Width="16" Height="16" /></Button>
             <Button id="BrowseStopButton" action="9to1.Browse.Stop" IsVisible="{Binding Browse.StopVisible}" AccessibleName="Stop loading" Tooltip="Stop loading" Interactive="{Binding Can.Stop}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="17"><Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/nav-stop.svg" Width="20" Height="20" /></Button>
           </Container>
@@ -483,6 +490,32 @@
       </Container>
     </Container>
 
+    <Container id="BrowseBookmarkEditor" Type="Vertical Stack" IsVisible="{Binding BookmarkEditorOpen}" AccessibleName="{Binding BookmarkHeading}" Width="{Binding PageMenuWidth}" MaxHeight="{Binding PageMenuHeight}" Margin="{Binding PageMenuMargin}" HorizontalAlignment="Left" VerticalAlignment="Top" VerticalScrolling="True" HorizontalScrolling="False" CellGap="10" Padding="16" CornerRadius="16" Background="{Resource CuiPopupSurfaceBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
+      <Text Text="{Binding BookmarkHeading}" FontRole="SectionTitle" FontSize="16" />
+      <Text Text="{Binding BookmarkLocation}" ToolTip="{Binding BookmarkLocation}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+      <Text Text="Name" FontWeight="SemiBold" FontSize="13" />
+      <Input id="BrowseBookmarkName" Type="Text" AccessibleName="Bookmark name" Value="{Binding BookmarkName, mode=TwoWay}" Interactive="{Binding CanEdit}" />
+      <Text Text="Folder" FontWeight="SemiBold" FontSize="13" />
+      <Input id="BrowseBookmarkFolder" Type="Text" AccessibleName="Bookmark folder" Value="{Binding BookmarkFolder, mode=TwoWay}" Interactive="{Binding CanEdit}" />
+      <Text IsVisible="{Binding HasBookmarkProblem}" Text="{Binding BookmarkProblem}" TextWrapping="Wrap" Role="status" FontSize="13" />
+      <Container Type="Wrap" CellGap="8">
+        <Button Action="9to1.Browse.SaveBookmark" Interactive="{Binding Can.SaveBookmark}" Content="Save" AccentRole="Primary" />
+        <Button Action="9to1.Browse.CloseProfileMenu" Interactive="{Binding Can.CloseProfileMenu}" Content="Cancel" />
+        <Button Action="9to1.Browse.DeleteBookmark" IsVisible="{Binding BookmarkExists}" Interactive="{Binding Can.DeleteBookmark}" Content="Remove" AccentRole="Negative" />
+      </Container>
+    </Container>
+    <Container id="BrowseNavigationMenu" Type="Vertical Stack" IsVisible="{Binding NavigationMenuOpen}" AccessibleName="{Binding NavigationHeading}" Width="{Binding PageMenuWidth}" MaxHeight="{Binding PageMenuHeight}" Margin="{Binding PageMenuMargin}" HorizontalAlignment="Left" VerticalAlignment="Top" VerticalScrolling="True" HorizontalScrolling="False" CellGap="4" Padding="10" CornerRadius="16" Background="{Resource CuiPopupSurfaceBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
+      <Text Text="{Binding NavigationHeading}" FontRole="SectionTitle" FontSize="15" Margin="8 4" />
+      <Text IsVisible="{Binding HasNavigationMessage}" Text="{Binding NavigationMessage}" FontSize="13" Margin="8 4" TextWrapping="Wrap" Role="status" />
+      <Repeat Source="{Binding NavigationSteps}" As="step" Key="{Binding step.Key}">
+        <Button Action="JumpToStep" Interactive="{Binding Can.JumpHistory}" AccessibleName="{Binding step.Title}" Tooltip="{Binding step.Address}" HorizontalContentAlignment="Stretch" Padding="10 7" CornerRadius="9" Background="Transparent" BorderWidth="0">
+          <Container Type="Vertical Stack" CellGap="3" IsHitTestVisible="False">
+            <Text Text="{Binding step.Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            <Text Text="{Binding step.Address}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+        </Button>
+      </Repeat>
+    </Container>
     <Container id="BrowseSiteDetails" IsVisible="{Binding SiteDetailsOpen}" Type="Vertical Stack" HorizontalAlignment="Left" VerticalAlignment="Top" MaxWidth="354" Margin="84 84 12 12" Padding="18" CellGap="9" CornerRadius="16" Background="{Resource CuiPopupSurfaceBrush}" AccessibleName="{Binding SiteControlHint}">
       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
         <Text Text="{Binding SiteHeading}" FontWeight="700" FontSize="15" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

@@ -26,7 +26,7 @@ public sealed partial class BrowseNativeWorkspace
     internal bool TabNameOpen => _tabNameEdit is not null;
 
     private static bool IsTabContextCommand(string command) => command is
-        "9to1.Browse.TabContextCopy" or
+        "9to1.Browse.TabContextCopy" or "9to1.Browse.TabContextBookmark" or
         "9to1.Browse.TabContextRename" or "9to1.Browse.TabContextDuplicate" or "9to1.Browse.TabContextReload" or
         "9to1.Browse.TabContextPin" or "9to1.Browse.TabContextMoveLeft" or "9to1.Browse.TabContextMoveRight" or
         "9to1.Browse.TabContextSplit" or "9to1.Browse.TabContextUnsplit" or
@@ -43,6 +43,7 @@ public sealed partial class BrowseNativeWorkspace
         return command switch
         {
             "9to1.Browse.TabContextRename" or "9to1.Browse.TabContextDuplicate" or "9to1.Browse.TabContextPin" => !tab.IsHome,
+            "9to1.Browse.TabContextBookmark" => tab.CanSaveLocation,
             "9to1.Browse.TabContextCopy" => TabClipboard != null && tab.CanSaveLocation,
             "9to1.Browse.TabContextReload" => !tab.IsHome && (!tab.Address.IsWeb ||
                 tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null),
