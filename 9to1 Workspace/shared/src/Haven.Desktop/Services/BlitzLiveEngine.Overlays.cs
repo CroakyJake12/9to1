@@ -1,0 +1,158 @@
+#if !ANDROID
+using Avalonia;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using CakeOS.Cui;
+using CakeOS.Cui.Language;
+using CakeOS.Cui.Runtime;
+using Haven.Application;
+using Haven.Desktop.Views.Pages.Chat;
+using Command = Haven.Desktop.Services.Freefall.Command;
+
+namespace Haven.Desktop.Services;
+
+internal sealed partial class BlitzLiveEngine
+{
+    private Overlay? _banner;
+    private Overlay? _annotation;
+
+    private void ClearAnnotation()
+    {
+        _annotation?.Dispose();
+        _annotation = null;
+    }
+
+    private async Task ShowBannerAsync(Session session, CancellationToken token)
+    {
+        var title = session.Name == "canvas" ? "Canvas" : "Chat";
+        _banner = await MountAsync(session, session.Target, Banner, new($"Blitz · {title} · {session.Policy.Mode}", action =>
+        {
+            if (action == "blitz.stop" && _current == session) Dispatcher.UIThread.Post(() =>
+            {
+                if (_current == session) Retire();
+            });
+        }), null, token);
+    }
+
+    private async Task<bool> AskAsync(Session session, CancellationToken token)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var prompt = await MountAsync(session, session.Target, Ask,
+            new("Allow one temporary Blitz annotation?", action => answer.TrySetResult(action == "blitz.allow")), null, token);
+        return await answer.Task.WaitAsync(token);
+    }
+
+    private async Task ShowAnnotationAsync(Session session, string target, Command.PointAt point, CancellationToken token)
+    {
+        var note = new Binding(SensitiveTextRedactor.Redact(point.Label, 320), null);
+        var annotation = await MountAsync(session, target, Feedback, note, point.At, token);
+        ClearAnnotation();
+        _annotation = annotation;
+    }
+
+    private async Task<Overlay> MountAsync(Session session, string target, string markup, Binding binding,
+        Point? at, CancellationToken token)
+    {
+        var surface = session.Surface;
+        var layer = AdornerLayer.GetAdornerLayer(surface) ?? throw new InvalidOperationException("No overlay layer.");
+        var host = new CuiSceneHost
+        {
+            IsHitTestVisible = binding.Interactive,
+            HorizontalAlignment = at is null ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            VerticalAlignment = markup == Ask ? VerticalAlignment.Center : VerticalAlignment.Top,
+            MaxWidth = Math.Min(360, Math.Max(1, surface.Bounds.Width - 16)),
+            Margin = markup == Feedback ? new Thickness(8, 64, 8, 8) : new Thickness(8)
+        };
+        var overlay = new Overlay(layer, host);
+        try
+        {
+            var scene = new CuiNativeScene("blitz.feedback", "Blitz", "Chat",
+                new CuiRichParser().Parse(markup, "BlitzFeedback.cui"), binding, binding, ChatSpacePage.ImmediateReadinessInstance);
+            var state = await host.ShowAsync(scene, token);
+            if (state.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException("Cannot display Blitz controls.");
+            DemandFrame(session, target, token);
+            if (at is Point position)
+            {
+                host.Margin = default;
+                host.Measure(surface.Bounds.Size);
+                host.Margin = new Thickness(
+                    Math.Clamp(position.X, 0, Math.Max(0, surface.Bounds.Width - host.DesiredSize.Width)),
+                    Math.Clamp(position.Y, 0, Math.Max(0, surface.Bounds.Height - host.DesiredSize.Height)), 0, 0);
+            }
+            AdornerLayer.SetAdornedElement(host, surface);
+            layer.Children.Add(host);
+            return overlay;
+        }
+        catch { overlay.Dispose(); throw; }
+    }
+
+    private sealed class Overlay(AdornerLayer layer, CuiSceneHost host) : IDisposable
+    {
+        public void Dispose()
+        {
+            layer.Children.Remove(host);
+            AdornerLayer.SetAdornedElement(host, null);
+            host.Dispose();
+        }
+    }
+
+    private sealed class Binding(string text, Action<string>? onAction) : ICuiBindingContext, ICuiActionDispatcher
+    {
+        internal bool Interactive => onAction is not null;
+        public bool TryGetValue(string path, out object? value)
+        {
+            value = path == "Feedback" ? text : null;
+            return value is not null;
+        }
+
+        public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            onAction?.Invoke(command);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private const string Banner = """
+        <Cui id="blitz.banner" version="1">
+          <Actions><Action name="Stop" command="blitz.stop" /></Actions>
+          <Page id="blitz-status" AccessibleName="Active Blitz session">
+            <Container Type="Wrap" Background="{Resource CuiPanelBrush}" Padding="10 6" CornerRadius="12" CellGap="8">
+              <Text Text="{Binding Feedback}" VerticalAlignment="Center" FontWeight="650" />
+              <Button Content="Stop" action="Stop" MinHeight="34" Padding="10 4" />
+            </Container>
+          </Page>
+        </Cui>
+        """;
+
+    private const string Ask = """
+        <Cui id="blitz.ask" version="1">
+          <Actions>
+            <Action name="Allow" command="blitz.allow" />
+            <Action name="Decline" command="blitz.decline" />
+          </Actions>
+          <Page id="blitz-annotation-review" AccessibleName="Temporary annotation request">
+            <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="14" CornerRadius="12" CellGap="10">
+              <Text Text="{Binding Feedback}" FontWeight="650" TextWrapping="Wrap" />
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="Decline" action="Decline" MinHeight="38" Padding="12 6" />
+                <Button Content="Allow once" action="Allow" AccentRole="Primary" MinHeight="38" Padding="12 6" />
+              </Container>
+            </Container>
+          </Page>
+        </Cui>
+        """;
+
+    private const string Feedback = """
+        <Cui id="blitz.feedback" version="1">
+          <Page id="blitz-feedback-root" AccessibleName="Blitz feedback">
+            <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="14" CornerRadius="12" CellGap="4">
+              <Text Text="Blitz" FontWeight="650" />
+              <Text Text="{Binding Feedback}" TextWrapping="Wrap" />
+            </Container>
+          </Page>
+        </Cui>
+        """;
+}
+#endif

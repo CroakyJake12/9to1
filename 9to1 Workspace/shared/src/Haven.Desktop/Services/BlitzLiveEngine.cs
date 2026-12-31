@@ -4,39 +4,74 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using CakeOS.Cui;
-using CakeOS.Cui.Language;
-using CakeOS.Cui.Runtime;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Chat;
 using HavenOS.Apps.Canvas;
+using Command = Haven.Desktop.Services.Freefall.Command;
 using static Haven.Application.PlatformToolRuntime;
 
 namespace Haven.Desktop.Services;
 
-/// <summary>Blitz InAppSurface sessions are bound to a visible 9to1 control and branch.
-/// No desktop capture, synthesised mouse events, audio or document changes are implied.</summary>
-internal sealed class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolProvider, IDisposable
+/// <summary>A lease covers one visible branch and one surface in the same active
+/// window. It never grants global input, desktop capture or document authority.</summary>
+internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolProvider, IDisposable
 {
-    private sealed record Session(Guid Conversation, Guid Branch, Control Surface, string Name);
+    private sealed record Session(Guid Conversation, Guid Branch, Control Owner, Control Surface, Window Window,
+        string Name, BlitzPreferences Policy, CancellationTokenSource Lifetime)
+    {
+        public string Target { get; private set; } = Guid.NewGuid().ToString("N");
+        private Size _frame = Surface.Bounds.Size;
+        private double? _zoom = (Surface as CanvasNativeViewport)?.ViewZoom;
+        private Vector? _pan = (Surface as CanvasNativeViewport)?.ViewPan;
+
+        public void UpdateFrame()
+        {
+            var canvas = Surface as CanvasNativeViewport;
+            if (_frame == Surface.Bounds.Size && _zoom == canvas?.ViewZoom && _pan == canvas?.ViewPan) return;
+            _frame = Surface.Bounds.Size;
+            _zoom = canvas?.ViewZoom;
+            _pan = canvas?.ViewPan;
+            Target = Guid.NewGuid().ToString("N");
+        }
+    }
+
     private Session? _current;
-    private CuiSceneHost? _annotation;
-    private AdornerLayer? _layer;
+    private HavenLayoutPreferences<BlitzPreferences>? _settings;
     private long _sequence;
+    private bool _busy;
     public string Domain => "blitz-surface";
+
+    internal void Attach(HavenLayoutPreferences<BlitzPreferences> settings)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_settings is not null) _settings.Committed -= OnPolicyChanged;
+        Retire();
+        _settings = settings;
+        settings.Committed += OnPolicyChanged;
+    }
+
+    private void OnPolicyChanged(HavenLayoutPreferences<BlitzPreferences>.Snapshot snapshot)
+    {
+        if (_current is { } session && session.Policy != snapshot.Value) Retire();
+    }
+
     public IReadOnlyList<PlatformToolDescriptor> Tools { get; } =
     [
-        new(Def("blitz_start_session", "Open a visible in-app surface for this turn. The goal may begin with surface:chat or surface:canvas.",
-            new() { ["goal"] = Str("Short goal for the current surface.") }, "goal"), true, RestrictedModelCapability.ComputerUse),
-        new(Def("blitz_status", "Check the selected 9to1 surface and current dimensions.", new()), false, RestrictedModelCapability.ComputerUse),
-        new(Def("blitz_action", "Observe or annotate the current in-app surface.",
-            new() { ["action"] = Str("observe or annotate_surface"), ["target"] = Str("Current surface name"),
-                ["value"] = Str("Annotation text") }, "action"), true, RestrictedModelCapability.ComputerUse),
-        new(Def("annotate_surface", "Show temporary feedback on the active surface. Does not edit the user's document.",
+        new(Def("blitz_start_session", "Start on this Chat or its visible split Canvas tab. Use surface:canvas or surface:chat followed by a goal.",
+            new() { ["goal"] = Str("Surface and goal.") }, "goal"), true, RestrictedModelCapability.ComputerUse),
+        new(Def("blitz_status", "Observe the current surface and obtain its latest target token.", new()), false, RestrictedModelCapability.ComputerUse),
+        new(Def("blitz_action", "Send one action on the latest target. Coordinates use 0 to 1000 across each axis. Drag requests a permanent Canvas line for Home review. Type only fills an empty Chat draft.",
+            new() { ["action"] = Str("observe, point, annotate_surface, clear, drag, scroll, zoom, reset_view or type"),
+                ["target"] = Str("Latest target token from Blitz. Required for changes."),
+                ["value"] = Str("Annotation label or draft text."),
+                ["x"] = Int("Horizontal position."), ["y"] = Int("Vertical position."),
+                ["x2"] = Int("Line end X."), ["y2"] = Int("Line end Y."),
+                ["dx"] = Int("Horizontal pan in pixels."), ["dy"] = Int("Vertical pan in pixels."),
+                ["factor"] = Num("Zoom multiplier 0.25 to 4.") }, "action"), true, RestrictedModelCapability.ComputerUse),
+        new(Def("annotate_surface", "Show a temporary note on the current surface. Does not edit the document.",
             new() { ["text"] = Str("Short feedback to display.") }, "text"), true, RestrictedModelCapability.ComputerUse),
         new(Def("blitz_invoke_ritz", "Run an approved Ritz command while keeping the current Blitz session open.",
             new() { ["command"] = Str("Device command to review."), ["session_id"] = Str("Optional Ritz session.") },
@@ -46,17 +81,7 @@ internal sealed class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolPr
 
     public async Task<WorkspaceToolResult> ExecuteAsync(OllamaToolCall call, PlatformToolInvocation context, CancellationToken token)
     {
-        var start = Stopwatch.GetTimestamp();
-        if (call.Name == "blitz_invoke_ritz")
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => DemandLive(context), DispatcherPriority.Normal, token);
-            if (!context.Register.Contains("ritz_exec"))
-                throw new UnauthorizedAccessException("Ritz is unavailable in this turn.");
-            // The caller admitted these exact arguments as a Ritz command. The model
-            // must also have Computer Use, and the same branch must still be visible.
-            return await ritz.ExecuteAsync(call with { Name = "ritz_exec" }, context, token).ConfigureAwait(false);
-        }
-        var operation = await Dispatcher.UIThread.InvokeAsync(() => ExecuteHereAsync(call, context, start, token),
+        var operation = await Dispatcher.UIThread.InvokeAsync(() => ExecuteHereAsync(call, context, Stopwatch.GetTimestamp(), token),
             DispatcherPriority.Normal, token);
         return await operation.ConfigureAwait(false);
     }
@@ -65,64 +90,146 @@ internal sealed class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolPr
         long start, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (call.Name == "blitz_start_session")
-        {
-            var goal = RequiredTextArg(call, "goal").Trim();
-            var canvas = goal.StartsWith("surface:canvas", StringComparison.OrdinalIgnoreCase);
-            if (!canvas && (goal.StartsWith("vm:", StringComparison.OrdinalIgnoreCase) ||
-                goal.StartsWith("surface:", StringComparison.OrdinalIgnoreCase) && !goal.StartsWith("surface:chat", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Choose the visible Chat or Canvas surface.");
-            var window = (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
-                .Windows.FirstOrDefault(w => w.IsActive && w.IsVisible) ?? throw new InvalidOperationException("No active 9to1 window.");
-            var candidates = window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible &&
-                (canvas ? c is CanvasNativeViewport : MatchesChat(c, context.ConversationId, context.BranchId))).Take(2).ToArray();
-            if (candidates.Length != 1)
-                throw new InvalidOperationException("Show exactly one matching Chat or Canvas surface to start Blitz.");
-            var target = candidates[0];
-            if (_current is { } prior && !StillVisible(prior)) Retire();
-            if (_current is not null && (_current.Branch != context.BranchId || _current.Conversation != context.ConversationId))
-                throw new InvalidOperationException("Another conversation owns the visible surface.");
-            Retire();
-            _current = new(context.ConversationId, context.BranchId, target, canvas ? "canvas" : "chat");
-            target.DetachedFromVisualTree += OnDetached;
-        }
+        if (_current is { } previous && !StillVisible(previous)) Retire();
         if (call.Name == "blitz_status" && _current is null) return Ok(call.Name, "Blitz idle", "No active session.", start);
-        var current = DemandLive(context);
         if (call.Name == "blitz_stop_session")
         {
+            DemandLive(context);
             Retire();
             return Ok(call.Name, "Blitz session closed", "The annotation was cleared.", start);
         }
-        var action = call.Name == "blitz_action" ? RequiredTextArg(call, "action") :
-            call.Name == "annotate_surface" ? call.Name : "observe";
-        if (action == "annotate_surface")
+        if (_busy) throw new InvalidOperationException("Finish the current Blitz action first.");
+        _busy = true;
+        try
         {
-            var text = RequiredTextArg(call, call.Name == "blitz_action" ? "value" : "text");
-            if (text.Length > 320) throw new ArgumentException("Keep feedback to 320 characters.");
-            var layer = AdornerLayer.GetAdornerLayer(current.Surface) ?? throw new InvalidOperationException("No annotation layer.");
-            ClearAnnotation();
-            var note = new Note(SensitiveTextRedactor.Redact(text, 320));
-            var host = new CuiSceneHost { IsHitTestVisible = false };
-            var scene = new CuiNativeScene("blitz.feedback", "Blitz", "Chat", new CuiRichParser().Parse(
-                Feedback, "BlitzFeedback.cui"), note, note, ChatSpacePage.ImmediateReadinessInstance);
-            try
+            var store = _settings ?? throw new InvalidOperationException("Blitz is unavailable for this profile.");
+            var policy = (await store.ReadAsync(token)).Value;
+            if (store != _settings || policy != store.Current?.Value || policy.Mode == "Off")
             {
-                var state = await host.ShowAsync(scene, token);
-                token.ThrowIfCancellationRequested();
-                if (state.State != CuiSceneAvailabilityState.Ready || !ReferenceEquals(DemandLive(context), current))
-                    throw new InvalidOperationException("The surface is no longer available.");
-                AdornerLayer.SetAdornedElement(host, current.Surface);
-                layer.Children.Add(host);
-                _layer = layer;
-                _annotation = host;
+                Retire();
+                throw new UnauthorizedAccessException("Blitz is off or the active profile changed.");
             }
-            catch { host.Dispose(); throw; }
+            if (call.Name == "blitz_start_session")
+            {
+                Start(context, policy, RequiredTextArg(call, "goal").Trim());
+                try { await ShowBannerAsync(DemandLive(context), token); }
+                catch { Retire(); throw; }
+            }
+
+            var session = DemandLive(context);
+            if (policy != session.Policy) throw new UnauthorizedAccessException("Start Blitz again after changing permissions.");
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, session.Lifetime.Token);
+            token = linked.Token;
+            using var cancel = token.Register(() => Dispatcher.UIThread.Post(() =>
+            {
+                if (_current == session) Retire();
+            }));
+            token.ThrowIfCancellationRequested();
+            session.UpdateFrame();
+            if (call.Name == "blitz_invoke_ritz")
+            {
+                if (policy.Mode != "On" || !context.Register.Contains("ritz_exec"))
+                    throw new UnauthorizedAccessException("Ritz is unavailable in this turn.");
+                return await ritz.ExecuteAsync(call with { Name = "ritz_exec" }, context, token);
+            }
+
+            var action = call.Name == "blitz_start_session" ? new Command.Observe() : Command.Parse(call, session.Surface.Bounds.Size);
+            var target = session.Target;
+            if (call.Name == "blitz_action" && (action is not Command.Observe || call.Arguments.ContainsKey("target")) &&
+                TextArg(call, "target") != target)
+                throw new InvalidOperationException("Observe the current target again before acting.");
+            if (policy.Mode != "On" && action is not Command.Observe)
+                throw new UnauthorizedAccessException("Blitz is in View Only mode.");
+
+            var canvas = session.Surface as CanvasNativeViewport;
+            var outcome = "Visible surface";
+            switch (action)
+            {
+                case Command.Observe:
+                    break;
+                case Command.Clear:
+                    ClearAnnotation();
+                    outcome = "Annotation cleared";
+                    break;
+                case Command.PointAt point:
+                    if (policy.Annotations == "Block") throw new UnauthorizedAccessException("Annotations are blocked.");
+                    if (policy.Annotations == "Ask" && !await AskAsync(session, token))
+                        throw new UnauthorizedAccessException("Annotation declined.");
+                    if (store != _settings || (await store.ReadAsync(token)).Value != policy)
+                        throw new UnauthorizedAccessException("Blitz permissions changed.");
+                    DemandFrame(session, target, token);
+                    await ShowAnnotationAsync(session, target, point, token);
+                    outcome = "Feedback displayed";
+                    break;
+                case Command.TypeText text when policy.VirtualKeyboard && session.Surface is NewChatPage page:
+                    var input = page.ComposerInput;
+                    if (input.Text.Length != 0 || input.InlineItems.Count != 0 || input.IsFocused)
+                        throw new InvalidOperationException("Leave the empty composer unfocused to accept a draft.");
+                    input.Text = text.Text;
+                    if (input.Text != text.Text) throw new InvalidOperationException("The composer did not accept the draft.");
+                    input.PlaceCaretAtEnd();
+                    outcome = "Draft inserted for review. No message sent.";
+                    break;
+                case Command.Drag line when canvas is not null:
+                    var editor = canvas.FindAncestorOfType<CanvasNativeCuiSurface>();
+                    if (editor is null || canvas.ToDocumentPoint(line.Start) is not Point a || canvas.ToDocumentPoint(line.End) is not Point b)
+                        throw new InvalidOperationException("Choose two points inside the active drawing.");
+                    await editor.RequestBlitzStrokeAsync(canvas, [new(a.X, a.Y, 0.5), new(b.X, b.Y, 0.5)], token);
+                    return Ok(call.Name, "Canvas stroke requested", "Review the requested stroke in Home. No save confirmed.", start);
+                case Command.Zoom zoom when canvas is not null:
+                    if (!canvas.ZoomAt(zoom.Factor, zoom.Anchor)) throw new InvalidOperationException("Zoom unavailable.");
+                    outcome = "Canvas zoom applied";
+                    break;
+                case Command.Scroll scroll when canvas is not null:
+                    if (!canvas.PanBy(scroll.Delta)) throw new InvalidOperationException("Pan unavailable.");
+                    outcome = "Canvas panned";
+                    break;
+                case Command.Reset when canvas is not null:
+                    canvas.ResetView();
+                    outcome = "Canvas view reset";
+                    break;
+                default:
+                    throw new UnauthorizedAccessException("This input is unavailable on the current surface.");
+            }
+            session.UpdateFrame();
+            return Ok(call.Name, outcome, JsonSerializer.Serialize(new
+            {
+                kind = "InAppSurface", target = session.Target, surface = session.Name, active = true, mode = policy.Mode,
+                session.Surface.Bounds.Width, session.Surface.Bounds.Height, zoom = canvas?.ViewZoom,
+                panX = canvas?.ViewPan.X, panY = canvas?.ViewPan.Y, annotationVisible = _annotation is not null,
+                keyboard = policy.Mode == "On" && policy.VirtualKeyboard && session.Surface is NewChatPage,
+                annotations = policy.Mode == "On" ? policy.Annotations : "Block", sequence = ++_sequence
+            }), start);
         }
-        else if (action != "observe") throw new ArgumentException("Choose observe or annotate_surface.");
-        return Ok(call.Name, action == "observe" ? "Visible surface" : "Feedback displayed",
-            JsonSerializer.Serialize(new { target = "InAppSurface", surface = current.Name, active = true,
-                current.Surface.Bounds.Width, current.Surface.Bounds.Height, annotationVisible = _annotation is not null,
-                sequence = ++_sequence }), start);
+        finally { _busy = false; }
+    }
+
+    private void Start(PlatformToolInvocation context, BlitzPreferences policy, string goal)
+    {
+        var prefix = goal.Split(' ', 2)[0].ToLowerInvariant();
+        if (prefix.StartsWith("vm:", StringComparison.Ordinal) ||
+            prefix.StartsWith("surface:", StringComparison.Ordinal) && prefix is not ("surface:canvas" or "surface:chat"))
+            throw new InvalidOperationException("Choose the visible Chat or Canvas surface.");
+        var window = (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
+            .Windows.FirstOrDefault(w => w.IsActive && w.IsVisible) ?? throw new InvalidOperationException("No active 9to1 window.");
+        Control Unique(Func<Control, bool> matches)
+        {
+            var candidates = window.GetVisualDescendants().OfType<Control>()
+                .Where(c => c.IsEffectivelyVisible && matches(c)).Take(2).ToArray();
+            return candidates.Length == 1 ? candidates[0] :
+                throw new InvalidOperationException("Keep this Chat open and show one Canvas in a split tab for Canvas work.");
+        }
+        var owner = Unique(c => MatchesChat(c, context.ConversationId, context.BranchId));
+        var canvas = prefix == "surface:canvas";
+        var surface = canvas ? Unique(c => c is CanvasNativeViewport && c.FindAncestorOfType<CanvasNativeCuiSurface>() is not null) : owner;
+        if (_current is not null) DemandLive(context);
+        Retire();
+        _current = new(context.ConversationId, context.BranchId, owner, surface, window, canvas ? "canvas" : "chat", policy, new());
+        window.Deactivated += OnDeactivated;
+        surface.DetachedFromVisualTree += OnDetached;
+        if (owner != surface) owner.DetachedFromVisualTree += OnDetached;
+        surface.LayoutUpdated += OnLayout;
+        if (surface is CanvasNativeViewport viewport) viewport.ViewChanged += OnView;
     }
 
     private static bool MatchesChat(Control surface, Guid conversation, Guid branch) => surface switch
@@ -132,10 +239,10 @@ internal sealed class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolPr
         _ => false
     };
 
-    private static bool StillVisible(Session session) => session.Surface.IsAttachedToVisualTree() &&
-        session.Surface.IsEffectivelyVisible && TopLevel.GetTopLevel(session.Surface) is Window { IsVisible: true, IsActive: true } &&
-        (session.Name == "canvas" ? session.Surface is CanvasNativeViewport :
-            MatchesChat(session.Surface, session.Conversation, session.Branch));
+    private static bool StillVisible(Session session) => session.Window is { IsVisible: true, IsActive: true } &&
+        session.Surface.IsEffectivelyVisible && TopLevel.GetTopLevel(session.Surface) == session.Window &&
+        session.Owner.IsEffectivelyVisible && TopLevel.GetTopLevel(session.Owner) == session.Window &&
+        MatchesChat(session.Owner, session.Conversation, session.Branch);
 
     private Session DemandLive(PlatformToolInvocation context)
     {
@@ -145,53 +252,48 @@ internal sealed class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolPr
         return session;
     }
 
-    private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => Retire();
-
-    private void ClearAnnotation()
+    private void DemandFrame(Session session, string target, CancellationToken token)
     {
-        if (_annotation is null) return;
-        _layer?.Children.Remove(_annotation);
-        AdornerLayer.SetAdornedElement(_annotation, null);
-        _annotation.Dispose();
-        _annotation = null;
-        _layer = null;
+        token.ThrowIfCancellationRequested();
+        session.UpdateFrame();
+        if (_current != session || !StillVisible(session) || session.Target != target)
+            throw new InvalidOperationException("The visible surface changed. Observe it again.");
+    }
+
+    private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => Retire();
+    private void OnDeactivated(object? sender, EventArgs e) => Retire();
+    private void OnView(object? sender, EventArgs e) => OnLayout(sender, e);
+    private void OnLayout(object? sender, EventArgs e)
+    {
+        if (_current is not { } session) return;
+        if (!StillVisible(session)) { Retire(); return; }
+        var target = session.Target;
+        session.UpdateFrame();
+        if (session.Target != target) ClearAnnotation();
     }
 
     private void Retire()
     {
-        if (_current is { } session) session.Surface.DetachedFromVisualTree -= OnDetached;
-        ClearAnnotation();
+        if (_current is not { } session) return;
         _current = null;
+        session.Window.Deactivated -= OnDeactivated;
+        session.Surface.DetachedFromVisualTree -= OnDetached;
+        session.Owner.DetachedFromVisualTree -= OnDetached;
+        session.Surface.LayoutUpdated -= OnLayout;
+        if (session.Surface is CanvasNativeViewport viewport) viewport.ViewChanged -= OnView;
+        ClearAnnotation();
+        _banner?.Dispose();
+        _banner = null;
+        session.Lifetime.Cancel();
+        session.Lifetime.Dispose();
     }
 
     public void Dispose()
     {
-        if (Dispatcher.UIThread.CheckAccess()) Retire();
-        else Dispatcher.UIThread.Post(Retire);
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(Dispose); return; }
+        if (_settings is not null) _settings.Committed -= OnPolicyChanged;
+        _settings = null;
+        Retire();
     }
-
-    private sealed class Note(string text) : ICuiBindingContext, ICuiActionDispatcher
-    {
-        public bool TryGetValue(string path, out object? value)
-        {
-            value = path == "Feedback" ? text : null;
-            return value is not null;
-        }
-
-        public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) =>
-            ValueTask.FromException(new InvalidOperationException("The annotation is read-only."));
-    }
-
-    private const string Feedback = """
-        <Cui id="blitz.feedback" version="1">
-          <Page id="blitz-feedback-root" AccessibleName="Blitz feedback">
-            <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="14" Margin="16 56 16 16"
-                       CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Top" MaxWidth="360" CellGap="4">
-              <Text Text="Blitz" FontWeight="650" />
-              <Text Text="{Binding Feedback}" TextWrapping="Wrap" />
-            </Container>
-          </Page>
-        </Cui>
-        """;
 }
 #endif
