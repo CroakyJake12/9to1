@@ -933,49 +933,39 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
             [(x, y), (x + 60, y + 20), (x + 120, y - 10)], cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Selects the nearest stroke within radius of a point (Select tool).</summary>
-    public async ValueTask<bool> SelectInkAtPageAsync(
-        string pageId, double x, double y, double radius = 14, CancellationToken cancellationToken = default)
+    /// <summary>Selection belongs to the current view. A focus change cannot
+    /// create a document revision or consume an undo step.</summary>
+    public ValueTask<bool> SelectInkAtPageAsync(
+        string pageId, double x, double y, double radius = 14, CancellationToken cancellationToken = default) =>
+        SelectInkAtPageAsync(pageId, x, y, radius, extend: false, cancellationToken);
+
+    internal async ValueTask<bool> SelectInkAtPageAsync(
+        string pageId, double x, double y, double radius, bool extend, CancellationToken cancellationToken = default)
     {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(radius) || radius < 0)
+            throw new ArgumentException("Choose a point on the page.");
         ThrowIfDisposed();
         await _mergeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await MergeCoreAsync(cancellationToken).ConfigureAwait(false);
             var page = ContractPage(pageId);
-            var selected = false;
-            await _real.MutateAsync(rich =>
+            var view = _view.Sections.SelectMany(s => s.Pages).Single(p => p.Id == pageId);
+            var best = -1;
+            var nearest = radius;
+            for (var i = 0; i < page.Ink.Count; i++)
             {
-                var target = rich.Sections.SelectMany(s => s.Pages).First(p => p.Id == page.Id);
-                var best = -1;
-                var bestDistance = radius;
-                for (var i = 0; i < target.Ink.Count; i++)
-                {
-                    foreach (var point in target.Ink[i].Points)
-                    {
-                        var distance = Math.Sqrt(
-                            (point.X - x) * (point.X - x) + (point.Y - y) * (point.Y - y));
-                        if (distance <= bestDistance)
-                        {
-                            bestDistance = distance;
-                            best = i;
-                        }
-                    }
-                }
-                if (best >= 0)
-                {
-                    for (var i = 0; i < target.Ink.Count; i++)
-                        HavenRichNotesOps.SetInkStrokeSelection(rich, target.Id, i, i == best);
-                    selected = true;
-                }
-            }, cancellationToken).ConfigureAwait(false);
-            RefreshView();
-            return selected;
+                var distance = HavenRichNotesOps.DistanceToInk(page.Ink[i], x, y);
+                if (distance > nearest) continue;
+                nearest = distance;
+                best = i;
+            }
+            var selected = extend ? view.SelectedInk.ToHashSet() : new HashSet<int>();
+            if (best >= 0 && !selected.Add(best)) selected.Remove(best);
+            view.SelectedInk = selected.Order().ToArray();
+            return selected.Count != 0;
         }
-        finally
-        {
-            _mergeGate.Release();
-        }
+        finally { _mergeGate.Release(); }
     }
 
     public Task<HavenRichAttachmentRef> ImportAttachmentAsync(
@@ -2129,7 +2119,8 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
     {
         ThrowIfDisposed();
         var page = ContractPage(pageId);
-        IReadOnlyList<InkStrokeView> strokes = page.Ink.Select(stroke => new InkStrokeView
+        var selected = _view.Sections.SelectMany(s => s.Pages).Single(p => p.Id == pageId).SelectedInk.ToHashSet();
+        IReadOnlyList<InkStrokeView> strokes = page.Ink.Select((stroke, index) => new InkStrokeView
         {
             Points = stroke.Points.Select(point => new InkPointView
             {
@@ -2140,7 +2131,7 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
             Width = stroke.Width,
             Color = stroke.Color,
             Tool = stroke.Tool.ToString(),
-            Selected = stroke.Selected,
+            Selected = selected.Contains(index),
         }).ToArray();
         return Task.FromResult(strokes);
     }

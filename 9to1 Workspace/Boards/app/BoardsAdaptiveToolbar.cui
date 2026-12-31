@@ -185,6 +185,7 @@
               <Button Content="Highlighter" Action="InkHighlighter" Type="Menu Item" AccessibleName="Highlighter drawing tool" IconSource="icon:highlighter" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkHighlighter" />
               <Button Content="Eraser" Action="InkEraser" Type="Menu Item" AccessibleName="Eraser drawing tool" IconSource="icon:eraser" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkEraser" />
               <Button Content="Select" Action="InkSelect" Type="Menu Item" AccessibleName="Select drawing tool" IconSource="icon:select" IconSize="18" ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkSelect" />
+              <Button ID="AdaptiveDrawingSection_Menu_Drawing_tool_InkSelect_Copy" Content="{Binding InkCopyLabel}" Action="CopyPageInk" Type="Menu Item" AccessibleName="{Binding InkCopyLabel}" IconSource="icon:copy" Active="{Binding CanCopyPageInk}" />
             </Button>
           </Container>
           <Container Type="Menu" ID="AdaptiveDrawingSection_Menu_2">
@@ -365,6 +366,7 @@
                   <Button Content="Highlighter" Action="InkHighlighter" Type="Menu Item" AccessibleName="Highlighter drawing tool" IconSource="icon:highlighter" IconSize="18" ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkHighlighter" />
                   <Button Content="Eraser" Action="InkEraser" Type="Menu Item" AccessibleName="Eraser drawing tool" IconSource="icon:eraser" IconSize="18" ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkEraser" />
                   <Button Content="Select" Action="InkSelect" Type="Menu Item" AccessibleName="Select drawing tool" IconSource="icon:select" IconSize="18" ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkSelect" />
+                  <Button ID="OverflowAdaptiveOverflow_Drawing_Menu_Drawing_tool_InkSelect_Copy" Content="{Binding InkCopyLabel}" Action="CopyPageInk" Type="Menu Item" AccessibleName="{Binding InkCopyLabel}" IconSource="icon:copy" Active="{Binding CanCopyPageInk}" />
                 </Button>
               </Container>
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Drawing_Menu_2">

@@ -147,7 +147,7 @@ public sealed class BoardInkInteractionController : IDisposable
         }
         if (string.Equals(_viewModel.InkTool, "Select", StringComparison.OrdinalIgnoreCase))
         {
-            Track(SelectInkAtAsync(pageId, location.X, location.Y));
+            Track(SelectInkAtAsync(pageId, location.X, location.Y, e.KeyModifiers.HasFlag(KeyModifiers.Shift)));
             e.Handled = true;
             return;
         }
@@ -310,12 +310,12 @@ public sealed class BoardInkInteractionController : IDisposable
         catch (Exception error) { _viewModel.ReportInkCommitFailure(error.Message); }
     }
 
-    private async Task SelectInkAtAsync(string pageId, double x, double y)
+    private async Task SelectInkAtAsync(string pageId, double x, double y, bool extend)
     {
         try
         {
             if (_viewModel.Session is ContractSessionAdapter adapter)
-                await adapter.SelectInkAtPageAsync(pageId, x, y).ConfigureAwait(true);
+                await adapter.SelectInkAtPageAsync(pageId, x, y, 14 / _viewModel.InkZoom, extend: extend).ConfigureAwait(true);
             _viewModel.RefreshAfterEdit();
             await RenderAsync().ConfigureAwait(true);
         }

@@ -1464,22 +1464,18 @@ public static partial class HavenRichNotesOps
 
     /// <summary>True when <paramref name="radius"/> around the point touches the stroke path.
     /// A single-point stroke is treated as a dot of its own width.</summary>
-    private static bool StrokeHitsPoint(HavenRichInkStroke stroke, double x, double y, double radius)
+    private static bool StrokeHitsPoint(HavenRichInkStroke stroke, double x, double y, double radius) =>
+        DistanceToInk(stroke, x, y) <= radius;
+
+    public static double DistanceToInk(HavenRichInkStroke stroke, double x, double y)
     {
         var points = stroke.Points;
-        if (points.Count == 0) return false;
         if (points.Count == 1)
-        {
-            var reach = radius + Math.Max(0, stroke.Width) / 2;
-            return Distance(points[0].X, points[0].Y, x, y) <= reach;
-        }
-        for (var index = 0; index + 1 < points.Count; index++)
-        {
-            if (DistanceToSegment(x, y, points[index].X, points[index].Y,
-                    points[index + 1].X, points[index + 1].Y) <= radius)
-                return true;
-        }
-        return false;
+            return Math.Max(0, Distance(points[0].X, points[0].Y, x, y) - Math.Max(0, stroke.Width) / 2);
+        var nearest = double.PositiveInfinity;
+        for (var i = 1; i < points.Count; i++)
+            nearest = Math.Min(nearest, DistanceToSegment(x, y, points[i - 1].X, points[i - 1].Y, points[i].X, points[i].Y));
+        return nearest;
     }
 
     private static double Distance(double ax, double ay, double bx, double by) =>

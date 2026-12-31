@@ -31,7 +31,13 @@ public sealed partial class BoardsViewModel
 
     internal bool RouteBlockClipboard(KeyEventArgs e)
     {
-        if (_clipboard is not { } owner || !CanPasteBlocks || !owner.Current() || IsDrawMode) return false;
+        if (_clipboard is not { } owner || !CanPasteBlocks || !owner.Current()) return false;
+        if (IsDrawMode)
+        {
+            if (e.Source is TextBox || e.Key != Key.C || !CanCopyPageInk) return false;
+            _ = CopyPageInkAsync();
+            return true;
+        }
         var field = e.Source as TextBox;
         if (field is not null)
         {
@@ -48,6 +54,77 @@ public sealed partial class BoardsViewModel
         if (string.IsNullOrEmpty(id) || (e.Key is Key.C or Key.X && !CanCopyBlock(id))) return false;
         _ = TransferBlockAsync(id, e.Key is Key.C or Key.X, field, cut: e.Key == Key.X);
         return true;
+    }
+
+    internal bool CanCopyPageInk => IsDrawMode && CanPasteBlocks && CurrentPage().DrawingStrokeCount > 0;
+    internal string InkCopyLabel => CurrentPage().SelectedInk.Length > 0 ? "Copy selected ink" : "Copy all ink";
+
+    internal Task CopyPageInkAsync()
+    {
+        if (!CanCopyPageInk || _clipboard is not { } owner || !owner.Work.IsCompleted || !owner.Current())
+            return Task.CompletedTask;
+        return owner.Work = CopyPageInkCoreAsync(owner);
+    }
+
+    private async Task CopyPageInkCoreAsync(ClipboardOwner owner)
+    {
+        var token = owner.Lifetime;
+        if (_session is not ContractSessionAdapter adapter || adapter.CapturePageTarget(SelectedPageId) is not { } target ||
+            TopLevel.GetTopLevel(owner.Root) is not { Clipboard: { } clipboard } window) return;
+        var selected = CurrentPage().SelectedInk;
+        bool Current() => !token.IsCancellationRequested && owner.Current() && ReferenceEquals(owner, _clipboard) &&
+            ReferenceEquals(TopLevel.GetTopLevel(owner.Root), window) && ReferenceEquals(_session, adapter) &&
+            SelectedPageId == target.PageId && CanCopyPageInk && ReferenceEquals(selected, CurrentPage().SelectedInk) && adapter.IsCurrent(target);
+        try
+        {
+            ShowEditIssue("");
+            await owner.Demand();
+            if (!Current()) return;
+            var document = await adapter.GetDetachedContractDocumentAsync(token);
+            if (!Current() || document.DocumentId != owner.Document || document.RichNotes is not { } notes) return;
+            var page = notes.Sections.SelectMany(section => section.Pages).Single(p => p.Id == target.PageId);
+            if (selected.Any(i => i < 0 || i >= page.Ink.Count)) return;
+            var strokes = selected.Length > 0 ? selected.Select(i => page.Ink[i]).ToArray() : page.Ink.ToArray();
+            var identity = WorkTransfer.Context("boards", owner.Document, target.Revision, "drawing.ink");
+            var text = strokes.Length == 1 ? "Drawing" : $"Drawing with {strokes.Length} strokes";
+            var bytes = await Task.Run(() => CopyPageInk(owner.Engine, identity, strokes, text, token), token);
+            await owner.Demand();
+            if (!Current()) { ShowEditIssue("The drawing changed. Select it again."); return; }
+            await clipboard.SetDataAsync(WorkClipboard.Create(text, bytes));
+            if (Current()) ShowEditIssue(strokes.Length == 1 ? "Stroke copied." : $"Copied {strokes.Length} strokes.");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or
+            InvalidOperationException or UnauthorizedAccessException or NotSupportedException or System.Text.Json.JsonException)
+        {
+            if (!token.IsCancellationRequested) ShowEditIssue("Couldn’t copy the drawing. Try selecting a single stroke.");
+        }
+    }
+
+    private static byte[] CopyPageInk(HomeProductivityEngine engine, HomeProductivityContext context,
+        IReadOnlyList<HavenRichInkStroke> strokes, string text, CancellationToken token)
+    {
+        if (strokes.Count is < 1 or > CanvasSharedInkStrokeFactory.MaximumObjects ||
+            strokes.Sum(stroke => (long)Math.Max(2, stroke.Points.Count)) > CanvasSharedInkStrokeFactory.MaximumSamples)
+            throw new InvalidDataException("Choose a smaller drawing.");
+        var points = strokes.SelectMany(stroke => stroke.Points);
+        var left = points.Min(point => point.X);
+        var top = points.Min(point => point.Y);
+        var layer = Guid.NewGuid();
+        var objects = new List<HomeProductivityObject>();
+        foreach (var stroke in strokes)
+        {
+            token.ThrowIfCancellationRequested();
+            var samples = stroke.Points.Select(point =>
+                new RnotePointerSample(point.X - left, point.Y - top, point.Pressure)).ToList();
+            if (samples.Count == 1) samples.Add(samples[0]);
+            var highlighter = stroke.Tool == HavenRichInkTool.Highlighter;
+            var style = new CanvasRnoteInkStyle(highlighter ? CanvasRnoteInkKind.Marker : CanvasRnoteInkKind.Solid,
+                stroke.Color, stroke.Width, highlighter ? .42 : 1);
+            var captured = CanvasSharedInkStrokeFactory.Capture(engine, context, layer, samples, style, 100000, 100000);
+            objects.Add(engine.ParseBundle(captured.GetRawText()).Objects.Single());
+        }
+        return WorkTransfer.Encode(engine, context, objects, text);
     }
 
     internal Task TransferBlockAsync(string id, bool copy, TextBox? field = null,

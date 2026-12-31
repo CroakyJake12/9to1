@@ -111,6 +111,9 @@ public sealed class RichBoardPage
     public bool SnapToGrid { get; set; }
     public string LayoutMode { get; set; } = HavenRichPageLayoutModes.Locked;
     public List<RichBoardBlock> Blocks { get; set; } = [];
+    public int DrawingStrokeCount { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal int[] SelectedInk { get; set; } = [];
     public double InkPanX { get; set; }
     public double InkPanY { get; set; }
     public double InkZoom { get; set; } = 1;

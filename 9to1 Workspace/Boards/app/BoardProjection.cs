@@ -68,6 +68,8 @@ internal static class Projector
         IsCanvasLocked = page.IsCanvasLocked,
         SnapToGrid = page.SnapToGrid,
         LayoutMode = page.LayoutMode,
+        DrawingStrokeCount = page.Ink.Count,
+        SelectedInk = page.Ink.Select((stroke, index) => stroke.Selected ? index : -1).Where(i => i >= 0).ToArray(),
         InkPanX = page.InkView?.PanX ?? 0,
         InkPanY = page.InkView?.PanY ?? 0,
         InkZoom = page.InkView?.Zoom ?? 1,

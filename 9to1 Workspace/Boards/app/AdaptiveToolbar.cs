@@ -220,6 +220,8 @@ internal static class AdaptiveToolbar
                 {
                     "fill" => "Stretch", "natural" => "Natural size", "cover" => "Fill frame", _ => "Fit inside"
                 },
+                "CanCopyPageInk" => target.CanCopyPageInk,
+                "InkCopyLabel" => target.IsDrawMode ? target.InkCopyLabel : "",
                 "InkLabel" => target.InkTool,
                 "InkToolIcon" => target.InkTool switch
                 {
@@ -337,6 +339,7 @@ internal static class AdaptiveToolbar
                 case "InkZoomIn": await target.SetInkZoomAsync(target.InkZoom * 1.25); break;
                 case "InkZoomOut": await target.SetInkZoomAsync(target.InkZoom / 1.25); break;
                 case "InkResetView": await target.ResetInkViewAsync(); break;
+                case "CopyPageInk": await target.CopyPageInkAsync(); break;
                 case "InkPen": target.SetInkTool("Pen"); break;
                 case "InkHighlighter": target.SetInkTool("Highlighter"); break;
                 case "InkEraser": target.SetInkTool("Eraser"); break;
