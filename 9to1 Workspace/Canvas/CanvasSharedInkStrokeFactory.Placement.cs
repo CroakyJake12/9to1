@@ -54,7 +54,8 @@ public static partial class CanvasSharedInkStrokeFactory
         }
         if (total == 0) throw new InvalidDataException("This drawing is empty.");
         var scale = Math.Min(1, .9 * Math.Min(width / Math.Max(1, maxX - minX), height / Math.Max(1, maxY - minY)));
-        var (centreX, centreY) = chooseCentre((maxX - minX) * scale + padding, (maxY - minY) * scale + padding);
+        var lineWidth = Math.Max(.5, padding * scale);
+        var (centreX, centreY) = chooseCentre((maxX - minX) * scale + lineWidth, (maxY - minY) * scale + lineWidth);
         var x = centreX - (maxX - minX) * scale / 2;
         var y = centreY - (maxY - minY) * scale / 2;
         if (!double.IsFinite(x) || !double.IsFinite(y))
@@ -64,6 +65,15 @@ public static partial class CanvasSharedInkStrokeFactory
         {
             var payload = JsonNode.Parse(item.Content.GetRawText())!.AsObject();
             payload["LayerId"] = layer;
+            // Use the same uniform scale for paths and their brush. Leave the
+            // original pressure samples, texture seed and opacity untouched.
+            if (scale < 1)
+            {
+                if (payload["ResolvedBrushProperties"] is not JsonObject brush ||
+                    brush["BaseWidth"] is not JsonValue widthValue || !widthValue.TryGetValue<double>(out var original))
+                    throw new InvalidDataException("This drawing is missing its stroke width.");
+                brush["BaseWidth"] = Math.Max(.5, original * scale);
+            }
             foreach (var entry in payload["Samples"]!.AsArray())
             {
                 if (entry is not JsonObject point || point["X"] is not JsonValue px || point["Y"] is not JsonValue py ||
