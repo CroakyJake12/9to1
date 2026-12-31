@@ -555,6 +555,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     public bool TrySetValue(string path, object? value)
     {
+        if (path == "WorkspaceFilter" && value is string filter)
+        {
+            if (!_workspaceEditing || !_active || _work.IsRetiring) return false;
+            if (_toolFilter == filter) return true;
+            _toolFilter = filter;
+            NotifyWorkspaceBindings();
+            return true;
+        }
         if (path == "LargeSectionDraft") return TrySetLargeSectionDraft(value);
         if (TrySetDevelopmentContextValue(path, value)) return true;
         if (TrySetDevelopmentReviewValue(path, value))
@@ -669,6 +677,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         lock (_gate)
         {
             if (!_active || _work.IsRetiring) return false;
+            if (IsToolCardAction(command)) return _workspaceEditing;
             if (IsCuiLiveReloadCommand(command)) return true;
             if (IsDevelopmentContextCommand(command)) return IsDevelopmentContextActionAvailable(command);
             if (IsDevelopmentReviewCommand(command)) return IsDevelopmentReviewActionAvailable(command);
@@ -843,6 +852,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (IsToolCardAction(command)) return DispatchToolCard(command, parameter, cancellationToken);
         if (IsDevelopmentContextCommand(command)) return DispatchDevelopmentContextAsync(command, cancellationToken);
         if (IsDevelopmentReviewCommand(command)) return DispatchDevelopmentReviewAsync(command, parameter, cancellationToken);
         if (IsDevelopmentDesignCommand(command)) return DispatchDevelopmentDesignAsync(command, parameter, cancellationToken);
@@ -1942,7 +1952,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     {
         if (original.IsPublicationCurrent)
         {
-            UpdatePresentationCodeLanguage();
+            if (_presentationCodeEditor is null && Dispatcher.UIThread.CheckAccess()) AttachCodePresentation();
+            else UpdatePresentationCodeLanguage();
             RefreshCuiLiveReload();
             RefreshCuiResizeHandle();
             NotifyAnnotationChanged();
@@ -2018,6 +2029,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         }
         if (_unresolvedReadinessChild is not null) errors.Add(new InvalidOperationException("The original readiness child cannot certify its own terminal cleanup."));
         if (errors.Count != 0) throw new AggregateException("Dev child originals did not drain cleanly; the actual host is retained.", errors);
+        // Restore borrowed tool bodies before the owning scene retires, including detached tools.
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_workspaceControl is not null) ExitWorkspace(notify: false);
+        }).GetTask().ConfigureAwait(false);
         try { _hostClose ??= _host.CloseOriginalAsync(); } catch (Exception error) { errors.Add(error); }
         if (_hostClose is not null)
             try { await _hostClose.ConfigureAwait(false); }

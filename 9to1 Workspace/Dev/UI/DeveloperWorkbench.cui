@@ -1,5 +1,8 @@
 <Cui id="dev.project-workbench" version="1">
   <Actions>
+    <Action name="dev.workspace.toggle" command="dev.workspace.toggle" parameter="{Binding card.Tool}" />
+    <Action name="dev.workspace.move-in" command="dev.workspace.move-in" parameter="{Binding floating.Tool}" />
+    <Action name="dev.workspace.remove" command="dev.workspace.remove" parameter="{Binding floating.Tool}" />
     <Action name="dev.open-file-navigation-result" command="dev.open-file-navigation-result" parameter="{Binding fileMatch.SelectionKey}" />
     <Action name="dev.open-project-entry" command="dev.open-project-entry" parameter="{Binding item.SelectionKey}" />
     <Action name="dev.select-source-tab" command="dev.select-source-tab" parameter="{Binding item.SelectionKey}" />
@@ -100,6 +103,26 @@
         </Container>
       </Container>
       <Container id="dev-workbench-main" Type="Grid" ColumnSizes="{Binding LayoutMainColumns}" RowSizes="{Binding LayoutMainRows}" Row="1" Background="{Resource CuiTransparentBrush}">
+        <Container id="dev-workspace-sidebar" Type="Vertical Stack" VerticalScrolling="True" Column="1" CellGap="10" Padding="12" Margin="0 4 12 12" CornerRadius="14" Width="{Binding WorkspaceCatalogueWidth}" Background="{Resource CuiPanelBrush}" IsVisible="{Binding WorkspaceEditing}">
+          <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding WorkspacePoppedVisible}">
+            <Text Text="Popped-out windows" FontWeight="700" TextWrapping="Wrap" />
+            <Repeat id="dev-workspace-floating" Source="{Binding WorkspaceFloatingCards}" As="floating" Key="{Binding floating.Tool}">
+              <Container Type="Vertical Stack" CellGap="6" Padding="8" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+                <Text Text="{Binding floating.Title}" TextWrapping="Wrap" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button Action="dev.workspace.move-in" Content="Move in" />
+                  <Button Action="dev.workspace.remove" Content="Delete" Tooltip="Remove this window from the layout" />
+                </Container>
+              </Container>
+            </Repeat>
+          </Container>
+          <Text Text="Workspace" FontSize="17" FontWeight="700" />
+          <Input id="dev-workspace-filter" Type="Text" PlaceholderText="Find tools" AccessibleName="Filter workspace tools" Value="{Binding WorkspaceFilter}" MinWidth="0" />
+          <Repeat id="dev-workspace-catalogue" Source="{Binding WorkspaceCards}" As="card" Key="{Binding card.Tool}">
+            <Button Action="dev.workspace.toggle" Content="{Binding card.Title}" Selected="{Binding card.Placed}" AccessibleName="{Binding card.Hint}" SelectionRole="Navigation" HorizontalContentAlignment="Left" MinHeight="40" CornerRadius="12" />
+          </Repeat>
+          <Text Text="Drag a tool onto a title to group them. Drag a corner to resize." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
         <Container id="dev-explorer-section" Type="Vertical Stack" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="0" Padding="10 12" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutExplorerVisible}" RowSpan="{Binding LayoutSideRowSpan}">
           <Container id="dev-explorer-toolbar" Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="4" Padding="0 2">
             <Text Text="Explorer" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
