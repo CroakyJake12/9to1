@@ -16,6 +16,16 @@ public partial class CuiMaterialBorder : Border
     private Border? _hoverLayer;
     internal Color? HoverTint { get; private set; }
     internal IBrush? HoverOutline { get; private set; }
+    internal bool ChildHoverActive { get; private set; }
+    internal event Action? ChildHoverChanged;
+
+    internal bool SetChildHover(bool active)
+    {
+        if (ChildHoverActive == active) return false;
+        ChildHoverActive = active;
+        ChildHoverChanged?.Invoke();
+        return true;
+    }
 
     internal void SetHoverTint(Color? tint)
     {

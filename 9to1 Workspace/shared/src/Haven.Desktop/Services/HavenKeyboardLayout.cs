@@ -25,6 +25,10 @@ internal sealed record HavenKeyboardLayout(HavenShortcut[] Bindings)
         new("9to1.Browse.Back", "Go back", "Alt+Left"),
         new("9to1.Browse.Forward", "Go forward", "Alt+Right"),
         new("9to1.Browse.Reload", "Reload", "Ctrl+R"),
+        new("9to1.Browse.HardReload", "Reload without cache", "Ctrl+Shift+R"),
+        new("9to1.Browse.ToggleSplitView", "Toggle split view"),
+        new("9to1.Browse.SearchAsk", "Ask in the address bar"),
+        new("9to1.Browse.AskReferences", "Attach context to Ask"),
         new("9to1.Browse.Home", "Go home"),
         new("9to1.Browse.OpenAllSettings", "Open settings"),
         new("9to1.Browse.OpenHistoryPage", "Open history"),
@@ -51,6 +55,9 @@ internal sealed record HavenKeyboardLayout(HavenShortcut[] Bindings)
         // Carry forward a safe customised tab-search gesture from KeybindingService.
         if (string.IsNullOrWhiteSpace(search)) return layout.With(new(SearchTabs, "Ctrl+Shift+A", false));
         if (!TryGesture(search, out var parsed)) return layout;
+        // A pre-existing tab-search shortcut has priority over newer defaults.
+        if (parsed == "Ctrl+Shift+R")
+            layout = layout.With(new("9to1.Browse.HardReload", parsed, false));
         var legacy = layout.With(new(SearchTabs, parsed, true));
         return legacy.IsValid() ? legacy : layout;
     }

@@ -37,6 +37,7 @@ internal sealed class CuiButtonFeedback
         _active = true;
         _owner.PropertyChanged += OwnerChanged;
         _owner.PointerEntered += ObserveEntry;
+        _frame.ChildHoverChanged += Refresh;
         _store.Changed += EffectiveChanged;
         foreach (var key in new[] { "CuiTheme", "CuiReduceMotion", "CuiHighContrast", "CuiButtonMotionDuration",
             "CuiHoverTextRevealBrush", "CuiAccentTextForegroundBrush", "CuiAccentPrimaryHoverEffect", "CuiAccentSecondaryHoverEffect", "CuiAccentTertiaryHoverEffect",
@@ -51,6 +52,7 @@ internal sealed class CuiButtonFeedback
         _active = false;
         _owner.PropertyChanged -= OwnerChanged;
         _owner.PointerEntered -= ObserveEntry;
+        _frame.ChildHoverChanged -= Refresh;
         _frame.SetTextReveal(null, TimeSpan.Zero);
         _store.Changed -= EffectiveChanged;
         foreach (var subscription in _subscriptions) subscription.Dispose();
@@ -75,11 +77,12 @@ internal sealed class CuiButtonFeedback
     private void Refresh()
     {
         var store = _store;
+        var hovered = _owner.IsPointerOver && !_frame.ChildHoverActive;
         var role = store.Resolve("AccentRole").Value is CuiAccentRole value ? value : CuiAccentRole.None;
         var comic = Resource("CuiTheme") is CuiTheme.Cinematic && role == CuiAccentRole.Primary &&
             Resource("CuiHighContrast") is not true && store.Resolve("Chromeless").Value is not true && _owner.IsEffectivelyEnabled;
         var shadowResource = _owner.IsPressed ? "CuiComicPrimaryPressedShadow"
-            : _owner.IsPointerOver ? "CuiComicPrimaryHoverShadow" : "CuiComicPrimaryShadow";
+            : hovered ? "CuiComicPrimaryHoverShadow" : "CuiComicPrimaryShadow";
         _frame.BoxShadow = comic && Resource(shadowResource) is BoxShadows shadow ? shadow : new();
         // Render typography on the existing template. Authored Control content is untouched.
         if (_frame.Child is Avalonia.Controls.Presenters.ContentPresenter presenter)
@@ -105,7 +108,7 @@ internal sealed class CuiButtonFeedback
         // Professional text-only buttons reveal from the pointer, including authored chromeless
         // toolbar buttons. High contrast uses the ordinary focus treatment instead of a radial wash.
         var reveal = professional && role == CuiAccentRole.Text && Resource("CuiHighContrast") is not true &&
-            CuiHoverTintPolicy.PaintsFill(_owner) && _owner.IsPointerOver && _owner.IsEffectivelyEnabled;
+            CuiHoverTintPolicy.PaintsFill(_owner) && hovered && _owner.IsEffectivelyEnabled;
         _frame.SetTextReveal(reveal
             ? Resource("CuiHoverTextRevealBrush") as IBrush ?? Resource("CuiAccentTextForegroundBrush") as IBrush
             : null, duration);
@@ -128,11 +131,11 @@ internal sealed class CuiButtonFeedback
             return;
         }
         // Transform the visual only. The hit target and surrounding layout stay fixed.
-        _frame.Effect = !professional && _owner.IsEffectivelyEnabled && _owner.IsPointerOver
+        _frame.Effect = !professional && _owner.IsEffectivelyEnabled && hovered
             ? Resource($"CuiAccent{role}HoverEffect") as IEffect : null;
         _frame.RenderTransform = TransformOperations.Parse(_owner.IsEffectivelyEnabled && _owner.IsPressed
             ? professional ? "scale(.965)" : "scale(1.025)" :
-            professional && decorated && _owner.IsEffectivelyEnabled && _owner.IsPointerOver ? "scale(1.02)" : "scale(1)");
+            professional && decorated && _owner.IsEffectivelyEnabled && hovered ? "scale(1.02)" : "scale(1)");
     }
 
     private sealed class Observer(Action<object?> next) : IObserver<object?>
@@ -196,6 +199,9 @@ internal sealed class CuiHoverFeedback : IDisposable
         if (_active) return;
         _active = true;
         _owner.PropertyChanged += OwnerChanged;
+        if (_requiredClass is not null || _owner is Button or MenuItem or ListBoxItem)
+            _owner.AddHandler(InputElement.PointerMovedEvent, ObserveNestedHover,
+                Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         if (_owner is Thumb thumb)
         {
             thumb.DragStarted += DragStarted;
@@ -223,6 +229,8 @@ internal sealed class CuiHoverFeedback : IDisposable
         if (!_active) return;
         _active = false;
         _owner.PropertyChanged -= OwnerChanged;
+        _owner.RemoveHandler(InputElement.PointerMovedEvent, ObserveNestedHover);
+        _frame.SetChildHover(false);
         if (_owner is Thumb thumb)
         {
             thumb.DragStarted -= DragStarted;
@@ -247,8 +255,27 @@ internal sealed class CuiHoverFeedback : IDisposable
         if (_requiredClass is not null) _owner.Classes.CollectionChanged -= ClassesChanged;
     }
 
+    // Follow the hit path only. A compound tab's title delegates its feedback
+    // to the surrounding tab, while the close button has its own hover.
+    // This is paint state only and never changes input focus or capture.
+    private void ObserveNestedHover(object? sender, PointerEventArgs args)
+    {
+        var nested = false;
+        for (var node = args.Source as Visual; node != null && !ReferenceEquals(node, _owner); node = node.GetVisualParent())
+        {
+            if (node is not Control child || child is not (Button or MenuItem) ||
+                !child.IsPointerOver || !child.IsEffectivelyEnabled ||
+                CuiPropertyPresentation.SuppressesTemplateHover(child) ||
+                !(CuiHoverTintPolicy.PaintsFill(child) || CuiHoverTintPolicy.WantsOutline(child))) continue;
+            nested = true;
+            break;
+        }
+        if (_frame.SetChildHover(nested)) Refresh();
+    }
+
     private void OwnerChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {
+        if (!_owner.IsPointerOver) _frame.SetChildHover(false);
         if (change.Property.Name is "IsPointerOver" or "IsPressed" or "IsEnabled" or "IsEffectivelyEnabled" or "Content") Refresh();
     }
 
@@ -323,7 +350,7 @@ internal sealed class CuiHoverFeedback : IDisposable
         var explicitMode = CuiHoverTintPolicy.IsExplicit(_owner);
         var contentButton = _owner is Button { Content: { } content } &&
             (content is not string label || !string.IsNullOrWhiteSpace(label));
-        var active = optedIn && _owner.IsEffectivelyEnabled && (_owner.IsPointerOver || selectedMenuItem)
+        var active = optedIn && !_frame.ChildHoverActive && _owner.IsEffectivelyEnabled && (_owner.IsPointerOver || selectedMenuItem)
             && _owner is not Button { IsPressed: true }
             && !(_owner is MenuItem && _owner.Classes.Contains(":pressed"))
             && !_dragging
