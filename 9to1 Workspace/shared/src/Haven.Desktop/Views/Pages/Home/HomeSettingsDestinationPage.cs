@@ -134,6 +134,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RegisterV10ScheduledWorkControls();
         RegisterInterfaceScale();
         RegisterAccessibilitySwitches();
+        RegisterBrowserPreferences();
         RegisterShortcuts();
         RegisterToolbarEditor();
         RegisterSidebarEditor();
@@ -352,6 +353,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     internal void Deactivate()
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
+        ResetBrowserReview();
         if (DebugPreferences is { } diagnostics) diagnostics.Committed -= OnDebugChange;
         if (BlitzPreferencesStore is { } blitz) blitz.Committed -= OnBlitzChange;
         _connectionOverviewReady = false;
@@ -517,6 +519,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsBack" or "SettingsOpenDashboard" => NavigateHomeAsync is not null,
         "SettingsDirectory" or "SettingsDirectoryLink" or "SettingsTheme" or "SettingsThemeOptions" or "SettingsLayout" or "SettingsAccessibility" => true,
         "SettingsFonts" => true,
+        _ when command.StartsWith("Browser.", StringComparison.Ordinal) => CanEditBrowser(command),
         _ when command.StartsWith("Fonts.", StringComparison.Ordinal) => FontActionAvailable(command),
         "SettingsClearSearch" => _query.Length != 0,
         "SettingsOptionsAccent" or "SettingsOptionsAccessibility" => _category == "theme-options",
@@ -565,6 +568,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         // its disabled state without turning it into a failure at shutdown.
         if (command.StartsWith("Memory.", StringComparison.Ordinal) && !MemoryAvailable(command))
             return ValueTask.CompletedTask;
+        if (command.StartsWith("Browser.", StringComparison.Ordinal))
+            return IsActionAvailable(command) == true ? new(ChangeBrowserAsync(command, parameter, cancellationToken)) : ValueTask.CompletedTask;
         if (command.StartsWith("Shortcut.", StringComparison.Ordinal))
             return IsActionAvailable(command) == true ? new(HandleShortcutAsync(command, cancellationToken)) : ValueTask.CompletedTask;
 #if !ANDROID
@@ -974,7 +979,9 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (item.App is { } app) return _nativeApps.ContainsKey(app);
         return item.Key switch
         {
-            "global-general" or "extensions" or "site-permissions" => false,
+            "global-general" => false,
+            "extensions" => BrowserOwner?.Invoke()?.CanManageBrowserExtensions == true,
+            "site-permissions" => BrowserOwner?.Invoke() != null,
             "contextual-agents" => V10ContextualAgents != null,
             "active-work" => V10ActiveWork != null,
             "scheduled-work" => V10ScheduledWork != null,
@@ -1062,6 +1069,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsCatalogTitle", item.Label);
         PublishPersonal();
         _bindings.Set("SettingsCatalogDescription", item.Description);
+        PublishBrowserPreferences();
         PublishKeyboardReference();
         _bindings.Set("SettingsShowScope", scope != "Global");
         _bindings.Set("SettingsShowCatalogDescription", true);
@@ -1223,6 +1231,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 #if !ANDROID
         if (changed) InvalidateLibraryReview();
 #endif
+        if (changed) ResetBrowserReview();
         _category = category;
         _themePage = page;
         _narrowNavOpen = false;
@@ -1546,6 +1555,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private async Task StopAsync()
     {
         Dispatcher.UIThread.VerifyAccess(); _active = false; ++_generation;
+        ResetBrowserReview();
         if (DebugPreferences is { } diagnostics) diagnostics.Committed -= OnDebugChange;
         if (BlitzPreferencesStore is { } blitz) blitz.Committed -= OnBlitzChange;
         EndLayoutDrag();

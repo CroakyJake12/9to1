@@ -1,0 +1,251 @@
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
+using Haven.Browser;
+using HavenOS.Apps.Browse;
+
+namespace Haven.Desktop.Views.Pages.Home;
+
+internal sealed partial class HomeSettingsDestinationPage
+{
+    internal Func<BrowseChrome?>? BrowserOwner { get; init; }
+    private string _siteFilter = "", _siteDomain = "", _browserNotice = "";
+    private bool _browserSaving;
+    private BrowseExtensionInfo? _extensionReview;
+    private bool _reviewRemoval;
+    private long _browserVisit;
+
+    private void ResetBrowserReview()
+    {
+        ++_browserVisit;
+        _extensionReview = null;
+        _siteFilter = _siteDomain = _browserNotice = "";
+    }
+
+    private void RegisterBrowserPreferences()
+    {
+        _bindings.Set("BrowserSiteFilter", "");
+        _bindings.Set("BrowserDomain", "");
+        _bindings.OnInput("BrowserSiteFilter", value =>
+        {
+            if (value is not string filter || _siteFilter == filter) return;
+            _siteFilter = filter;
+            PublishBrowserPreferences();
+        });
+        _bindings.OnInput("BrowserDomain", value =>
+        {
+            if (value is not string domain || _siteDomain == domain) return;
+            _siteDomain = domain;
+            _bindings.Set("BrowserDomain", domain);
+            _bindings.Set("BrowserCanAdd", domain.Trim().Length > 0);
+        });
+    }
+
+    private bool CanEditBrowser(string command)
+    {
+        if (!_active || !IsAlive || _unavailable || _browserSaving || BrowserOwner?.Invoke() is not { } browser) return false;
+        return command switch
+        {
+            "Browser.DefaultFirefox" or "Browser.DefaultChromium" or "Browser.SiteFirefox" or
+                "Browser.SiteChromium" or "Browser.RemoveSite" => _category == "browser-engines",
+            "Browser.Allow" or "Browser.Block" or "Browser.Ask" => _category == "site-permissions",
+            "Browser.ImportFirefox" or "Browser.ImportChromium" or "Browser.Review" or
+                "Browser.Disable" or "Browser.Remove" or "Browser.Confirm" or "Browser.Cancel" =>
+                _category == "extensions" && browser.CanManageBrowserExtensions,
+            _ => false
+        };
+    }
+
+    private void PublishBrowserPreferences()
+    {
+        var browser = BrowserOwner?.Invoke();
+        var engines = _category == "browser-engines" && browser != null;
+        var permissions = _category == "site-permissions" && browser != null;
+        var packages = _category == "extensions" && browser?.CanManageBrowserExtensions == true;
+        _bindings.Set("BrowserEnginesVisible", engines);
+        _bindings.Set("BrowserPermissionsVisible", permissions);
+        _bindings.Set("BrowserPackagesVisible", packages);
+        _bindings.Set("BrowserPanelVisible", engines || permissions || packages);
+        if (browser == null || !(engines || permissions || packages)) return;
+        _bindings.Set("BrowserReady", !_browserSaving && !_unavailable);
+        _bindings.Set("BrowserNotice", _browserSaving ? "Updating…" : _browserNotice);
+        _bindings.Set("BrowserHasNotice", _browserSaving || _browserNotice.Length > 0);
+        _bindings.Set("BrowserFirefox", browser.QueryEngineCapability(BrowseEngineKind.Gecko));
+        _bindings.Set("BrowserChromium", browser.QueryEngineCapability(BrowseEngineKind.Chromium));
+        if (engines)
+        {
+            _bindings.Set("BrowserDomain", _siteDomain);
+            _bindings.Set("BrowserCanAdd", _siteDomain.Trim().Length > 0);
+            _bindings.Set("BrowserDefaultFirefox", browser.ChosenDefault == BrowseEngineKind.Gecko);
+            _bindings.Set("BrowserDefaultChromium", browser.ChosenDefault == BrowseEngineKind.Chromium);
+            _bindings.Set("BrowserEngineRows", browser.SiteEngineRules.OrderBy(pair => pair.Key)
+                .Select(pair => new Dictionary<string, object?>
+                {
+                    ["Key"] = pair.Key, ["Target"] = pair,
+                    ["Chromium"] = pair.Value == BrowseEngineKind.Chromium,
+                    ["Firefox"] = pair.Value == BrowseEngineKind.Gecko
+                }).ToArray());
+        }
+        if (permissions)
+        {
+            _bindings.Set("BrowserSiteFilter", _siteFilter);
+            var rows = browser.SitePermissions.Where(item => item.Origin.Contains(_siteFilter.Trim(), StringComparison.OrdinalIgnoreCase))
+                .OrderBy(item => item.Origin).ThenBy(item => item.Kind)
+                .Select(item => new Dictionary<string, object?>
+                {
+                    ["Key"] = item.Origin + "/" + item.Kind, ["Target"] = item,
+                    ["Name"] = item.Origin, ["Permission"] = PermissionLabel(item.Kind),
+                    ["Allowed"] = item.Decision == BrowserSitePermissionDecision.Allow,
+                    ["Blocked"] = item.Decision == BrowserSitePermissionDecision.Deny
+                }).ToArray();
+            _bindings.Set("BrowserPermissionRows", rows);
+            _bindings.Set("BrowserNoRules", rows.Length == 0);
+        }
+        if (!packages) return;
+        var extensions = browser.BrowserExtensions;
+        _bindings.Set("BrowserPackageRows", extensions.Select(item => new Dictionary<string, object?>
+        {
+            ["Key"] = item.Id.ToString("D"), ["Target"] = item, ["Name"] = item.Name,
+            ["Detail"] = $"{EngineName(item.Engine)} · {item.Version} · {(item.Enabled ? "On" : "Off")}",
+            ["Enabled"] = item.Enabled, ["CanEnable"] = !item.Enabled && browser.QueryEngineCapability(item.Engine),
+            ["Sites"] = string.Join(Environment.NewLine, item.Matches)
+        }).ToArray());
+        _bindings.Set("BrowserNoPackages", extensions.Count == 0);
+        _bindings.Set("BrowserReviewVisible", _extensionReview != null);
+        _bindings.Set("BrowserShowPackages", _extensionReview == null);
+        _bindings.Set("BrowserReviewTitle", (_reviewRemoval ? "Remove " : "Enable ") + _extensionReview?.Name + "?");
+        _bindings.Set("BrowserReviewSites", _extensionReview == null ? "" : string.Join(Environment.NewLine, _extensionReview.Matches));
+        _bindings.Set("BrowserReviewNotice", _reviewRemoval ? "This removes the package from your profile." :
+            "This extension can read and change these sites, including sensitive data. Enable only if you trust its source.");
+        _bindings.Set("BrowserReviewAction", _reviewRemoval ? "Remove extension" : "Enable extension");
+    }
+
+    private static string PermissionLabel(BrowserSitePermissionKind kind) => kind switch
+    {
+        BrowserSitePermissionKind.Geolocation => "Location",
+        BrowserSitePermissionKind.WindowManagement => "Pop-ups",
+        BrowserSitePermissionKind.ClipboardRead => "Read clipboard",
+        BrowserSitePermissionKind.MultipleAutomaticDownloads => "Automatic downloads",
+        BrowserSitePermissionKind.FileReadWrite => "File access",
+        BrowserSitePermissionKind.LocalFonts => "Local fonts",
+        BrowserSitePermissionKind.MidiSystemExclusiveMessages => "MIDI device messages",
+        _ => kind.ToString()
+    };
+
+    private static string EngineName(BrowseEngineKind engine) => engine == BrowseEngineKind.Gecko ? "Firefox" : "Chromium";
+
+    private async Task ChangeBrowserAsync(string command, object? parameter, CancellationToken caller)
+    {
+        if (BrowserOwner?.Invoke() is not { } browser || !CanEditBrowser(command)) return;
+        var visit = _browserVisit;
+        var domain = _siteDomain.Trim();
+        bool Current() => IsAlive && _active && !_unavailable && visit == _browserVisit &&
+            ReferenceEquals(BrowserOwner?.Invoke(), browser);
+        _browserSaving = true;
+        _browserNotice = "";
+        try
+        {
+            PublishBrowserPreferences();
+            await RunAuthorizedAsync(async token =>
+            {
+                if (!Current()) return;
+                var engine = command.EndsWith("Firefox", StringComparison.Ordinal) ? BrowseEngineKind.Gecko : BrowseEngineKind.Chromium;
+                switch (command)
+                {
+                    case "Browser.DefaultChromium":
+                    case "Browser.DefaultFirefox":
+                        if (browser.QueryEngineCapability(engine)) await browser.SetDefaultEngineAsync(engine, token);
+                        break;
+                    case "Browser.RemoveSite":
+                    case "Browser.SiteChromium":
+                    case "Browser.SiteFirefox":
+                        if (parameter is KeyValuePair<string, BrowseEngineKind> rule)
+                        {
+                            if (!browser.SiteEngineRules.TryGetValue(rule.Key, out var actual) || actual != rule.Value) return;
+                            domain = rule.Key;
+                        }
+                        else if (command == "Browser.RemoveSite" || domain.Length == 0) return;
+                        await browser.SaveSiteEngineRuleAsync(domain, command == "Browser.RemoveSite" ? null : engine, token);
+                        if (Current() && parameter == null) _siteDomain = "";
+                        break;
+                    case "Browser.Allow":
+                    case "Browser.Block":
+                    case "Browser.Ask":
+                        if (parameter is not BrowserSitePermission site || !browser.SitePermissions.Contains(site)) return;
+                        var decision = command switch
+                        {
+                            "Browser.Allow" => BrowserSitePermissionDecision.Allow,
+                            "Browser.Block" => BrowserSitePermissionDecision.Deny,
+                            _ => BrowserSitePermissionDecision.Ask
+                        };
+                        await browser.SaveSitePermissionAsync(site.Origin, site.Kind, decision, token);
+                        break;
+                    case "Browser.ImportChromium":
+                    case "Browser.ImportFirefox":
+                        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanOpen: true } picker)
+                            throw new NotSupportedException();
+                        var files = await picker.OpenFilePickerAsync(new FilePickerOpenOptions
+                        {
+                            Title = "Import " + EngineName(engine) + " extension",
+                            AllowMultiple = false,
+                            FileTypeFilter = [new FilePickerFileType("Extension package") { Patterns = ["*.zip", "*.xpi", "manifest.json"] }]
+                        });
+                        using (var file = files.FirstOrDefault())
+                        {
+                            if (file == null || !Current() || !await IsAdmittedAsync(token) || !Current()) return;
+                            if (file.TryGetLocalPath() is not { } path) throw new NotSupportedException();
+                            await browser.ImportBrowserExtensionAsync(path, engine, token);
+                            if (Current()) _browserNotice = "Imported and switched off. Review site access before enabling.";
+                        }
+                        break;
+                    case "Browser.Review":
+                    case "Browser.Remove":
+                    case "Browser.Disable":
+                        if (parameter is not BrowseExtensionInfo package || !MatchesCurrent(package)) return;
+                        if (command == "Browser.Disable")
+                        {
+                            if (package.Enabled) await browser.SetBrowserExtensionEnabledAsync(package.Id, false, token);
+                            break;
+                        }
+                        _extensionReview = package;
+                        _reviewRemoval = command == "Browser.Remove";
+                        break;
+                    case "Browser.Cancel":
+                        _extensionReview = null;
+                        break;
+                    case "Browser.Confirm":
+                        if (_extensionReview is not { } selected || !MatchesCurrent(selected))
+                        {
+                            _extensionReview = null;
+                            _browserNotice = "The extension changed. Review its access again.";
+                            return;
+                        }
+                        if (_reviewRemoval) await browser.RemoveBrowserExtensionAsync(selected.Id, token);
+                        else await browser.SetBrowserExtensionEnabledAsync(selected.Id, true, token);
+                        if (Current()) _extensionReview = null;
+                        break;
+                }
+            }, caller);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            InvalidOperationException or ArgumentException or NotSupportedException or System.Text.Json.JsonException)
+        {
+            if (Current()) _browserNotice = command switch
+            {
+                "Browser.ImportChromium" or "Browser.ImportFirefox" => "Could not import this package. Select a supported, site-specific content extension.",
+                "Browser.Disable" or "Browser.Confirm" => "Close this engine’s web tabs and try again.",
+                "Browser.SiteFirefox" or "Browser.SiteChromium" => "Could not save the rule. Enter a domain without a path or port.",
+                _ => "Could not update these preferences. Check access to this profile and try again."
+            };
+        }
+        finally
+        {
+            _browserSaving = false;
+            if (IsAlive && _active) PublishBrowserPreferences();
+        }
+
+        bool MatchesCurrent(BrowseExtensionInfo expected) => browser.BrowserExtensions.Any(item =>
+            item.Id == expected.Id && item.Name == expected.Name && item.Version == expected.Version &&
+            item.Enabled == expected.Enabled && item.Engine == expected.Engine && item.Matches.SequenceEqual(expected.Matches));
+    }
+}

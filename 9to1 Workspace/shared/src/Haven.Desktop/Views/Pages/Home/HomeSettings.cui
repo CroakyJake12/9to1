@@ -1,5 +1,14 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="BrowserSiteFirefox" command="Browser.SiteFirefox" parameter="{Binding engineRule.Target}" />
+    <Action name="BrowserSiteChromium" command="Browser.SiteChromium" parameter="{Binding engineRule.Target}" />
+    <Action name="BrowserRemoveSite" command="Browser.RemoveSite" parameter="{Binding engineRule.Target}" />
+    <Action name="BrowserAllow" command="Browser.Allow" parameter="{Binding permission.Target}" />
+    <Action name="BrowserBlock" command="Browser.Block" parameter="{Binding permission.Target}" />
+    <Action name="BrowserAsk" command="Browser.Ask" parameter="{Binding permission.Target}" />
+    <Action name="BrowserReview" command="Browser.Review" parameter="{Binding package.Target}" />
+    <Action name="BrowserRemove" command="Browser.Remove" parameter="{Binding package.Target}" />
+    <Action name="BrowserDisable" command="Browser.Disable" parameter="{Binding package.Target}" />
     <Action name="OpenMemory" command="Memory.Open" parameter="{Binding remembered.Key}" />
     <Action name="PersonalRow" command="Personal.Row" parameter="{Binding cloudRow.Target}" />
     <Action name="FontChooseRole" command="Fonts.Role" parameter="{Binding slot.Key}" />
@@ -117,6 +126,89 @@
               <Text id="home-settings-haven-page-title" Text="{Binding SettingsCatalogTitle}" FontSize="24" FontRole="PageTitle" TextWrapping="Wrap" />
               <Text Text="{Binding SettingsCatalogDescription}" IsVisible="{Binding SettingsShowCatalogDescription}"
                     FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Container id="home-browser-settings" Type="Vertical Stack" CellGap="16" IsVisible="{Binding BrowserPanelVisible, fallback=false}">
+              <Text Text="{Binding BrowserNotice}" IsVisible="{Binding BrowserHasNotice, fallback=false}" Role="status" FontSize="13" TextWrapping="Wrap" />
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserEnginesVisible, fallback=false}">
+                <Text Text="Default web engine" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Wrap" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Button Action="Browser.DefaultChromium" Content="Chromium" IsVisible="{Binding BrowserChromium, fallback=false}" Selected="{Binding BrowserDefaultChromium, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
+                  <Button Action="Browser.DefaultFirefox" Content="Firefox" IsVisible="{Binding BrowserFirefox, fallback=false}" Selected="{Binding BrowserDefaultFirefox, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
+                </Container>
+                <Text Text="Per-site engine rules" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Input Type="Text" Value="{Binding BrowserDomain, Mode=TwoWay}" AccessibleName="New engine rule domain" PlaceholderText="example.com" />
+                  <Container Type="Wrap" CellGap="8" IsEnabled="{Binding BrowserCanAdd, fallback=false}">
+                    <Button Action="Browser.SiteChromium" Content="Use Chromium" IsVisible="{Binding BrowserChromium, fallback=false}" />
+                    <Button Action="Browser.SiteFirefox" Content="Use Firefox" IsVisible="{Binding BrowserFirefox, fallback=false}" />
+                  </Container>
+                  <Repeat Source="{Binding BrowserEngineRows}" As="engineRule" Key="{Binding engineRule.Key}">
+                    <Container Type="Vertical Stack" CellGap="8" Padding="0 10">
+                      <Text Text="{Binding engineRule.Key}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button Action="BrowserSiteChromium" Content="Chromium" IsVisible="{Binding BrowserChromium}" Selected="{Binding engineRule.Chromium}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserSiteFirefox" Content="Firefox" IsVisible="{Binding BrowserFirefox}" Selected="{Binding engineRule.Firefox}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserRemoveSite" Content="Use default" />
+                      </Container>
+                    </Container>
+                  </Repeat>
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserPermissionsVisible, fallback=false}">
+                <Text Text="Per-site permissions" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Vertical Stack" CellGap="12" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Input Type="Text" Value="{Binding BrowserSiteFilter, Mode=TwoWay}" AccessibleName="Search sites" PlaceholderText="Search domains" />
+                  <Text Text="No matching exceptions. To change a site’s permissions, open its profile menu and choose Engine &amp; site settings." IsVisible="{Binding BrowserNoRules, fallback=false}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding BrowserPermissionRows}" As="permission" Key="{Binding permission.Key}">
+                    <Container Type="Vertical Stack" CellGap="6" Padding="0 10">
+                      <Text Text="{Binding permission.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Text Text="{Binding permission.Permission}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button Action="BrowserAsk" Content="Ask each time" CornerRadius="18" />
+                        <Button Action="BrowserAllow" Content="Allow" Selected="{Binding permission.Allowed}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserBlock" Content="Block" Selected="{Binding permission.Blocked}" SelectionRole="Navigation" CornerRadius="18" />
+                      </Container>
+                    </Container>
+                  </Repeat>
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserPackagesVisible, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding BrowserShowPackages, fallback=false}">
+                  <Text Text="Import an extension" FontRole="SectionTitle" FontSize="16" />
+                  <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Text Text="Select a ZIP, XPI or manifest.json. Only site-specific scripts and styles are supported. Imports stay off until you approve site access." TextWrapping="Wrap" FontSize="13" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button Action="Browser.ImportChromium" Content="Chromium · Manifest V3" IsVisible="{Binding BrowserChromium, fallback=false}" />
+                      <Button Action="Browser.ImportFirefox" Content="Firefox · WebExtensions" IsVisible="{Binding BrowserFirefox, fallback=false}" />
+                    </Container>
+                  </Container>
+                  <Text Text="Installed extensions" FontRole="SectionTitle" FontSize="16" />
+                  <Text Text="No extensions installed." IsVisible="{Binding BrowserNoPackages, fallback=false}" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Repeat Source="{Binding BrowserPackageRows}" As="package" Key="{Binding package.Key}">
+                    <Container Type="Vertical Stack" CellGap="8" Padding="16" Margin="0 0 0 8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                      <Text Text="{Binding package.Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                      <Text Text="{Binding package.Detail}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                      <Text Text="Site access" FontSize="13" FontWeight="SemiBold" />
+                      <Text Text="{Binding package.Sites}" TextWrapping="Wrap" FontSize="13" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="BrowserReview" Content="Review and enable" IsVisible="{Binding package.CanEnable}" />
+                        <Button Action="BrowserDisable" Content="Turn off" IsVisible="{Binding package.Enabled}" />
+                        <Button Action="BrowserRemove" Content="Remove…" />
+                      </Container>
+                    </Container>
+                  </Repeat>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="12" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14" IsVisible="{Binding BrowserReviewVisible, fallback=false}">
+                  <Text Text="{Binding BrowserReviewTitle}" FontRole="SectionTitle" FontSize="16" TextWrapping="Wrap" />
+                  <Text Text="{Binding BrowserReviewNotice}" TextWrapping="Wrap" />
+                  <Text Text="{Binding BrowserReviewSites}" FontSize="13" TextWrapping="Wrap" />
+                  <Text Text="Close this engine’s web tabs before applying the change." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="13" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button Action="Browser.Cancel" Content="Cancel" />
+                    <Button Action="Browser.Confirm" Content="{Binding BrowserReviewAction}" />
+                  </Container>
+                </Container>
+              </Container>
             </Container>
             <Container id="memory-panel" Type="Vertical Stack" CellGap="15" IsVisible="{Binding MemoryVisible, fallback=false}" IsEnabled="{Binding MemoryReady, fallback=false}">
               <Container Type="Vertical Stack" Padding="18" CellGap="14" Background="{Resource CuiPanelBrush}" CornerRadius="20">
