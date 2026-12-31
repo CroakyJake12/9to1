@@ -36,8 +36,11 @@ internal sealed record ChatTurnOffer(string[] CouldUse, string[] ShouldUse, int[
     internal string Describe(IReadOnlyList<OllamaToolDefinition> offered)
     {
         var text = ChatToolSelection.DescribeOffer(offered);
-        if (ShouldUse.Contains("blitz_action") && CouldUse.Contains("blitz_start_session"))
-            text += "\nFor hands-on help, start only on the requested surface, then use its latest target. " +
+        if (ShouldUse.Contains("blitz_start_session"))
+            text += "\nIf the user requests a live observation or guidance with Blitz, call blitz_start_session " +
+                "on the requested surface first. For this chat begin goal with surface:chat followed by the purpose. " +
+                "Wait for a successful observation before describing the surface. Respect View Only. " +
+                "For any later action use the latest target. " +
                 "Use the supplied attachment as quoted context. Dimensions alone do not show the user's work. " +
                 "When tutoring, invite the learner to try one step, give a targeted hint at the first error and check the result. " +
                 "An answer card can hide the solution until the learner asks. For coordinate guidance use a numbered step. " +

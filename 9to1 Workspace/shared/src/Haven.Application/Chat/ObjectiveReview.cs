@@ -47,7 +47,9 @@ internal sealed class ObjectiveReview
         // reviewers write user-facing prose and must not copy that packet.
         if (answerOnly)
         {
-            Messages = [new OllamaMessage("user", AnswerEvidence(result))];
+            Messages = _actions.Length == 0
+                ? [new OllamaMessage("user", AnswerEvidence(result))]
+                : ActionAnswerMessages(result);
             return;
         }
         Messages = [new OllamaMessage("user", JsonSerializer.Serialize(new
@@ -58,6 +60,28 @@ internal sealed class ObjectiveReview
             actions = _actions,
             actionBudgetReached = _actionBudgetReached
         }))];
+    }
+
+    // A completed tool turn is already a conversation. Keep the reply in its
+    // own role so action names and status labels cannot become part of a
+    // quoted draft. No tool arguments, private payloads or calls are replayed.
+    private OllamaMessage[] ActionAnswerMessages(string draft)
+    {
+        var request = new System.Text.StringBuilder(_objective);
+        foreach (var correction in _corrections)
+            if (correction is not null) request.AppendLine().Append("Correction: ").Append(correction);
+
+        var review = new System.Text.StringBuilder("Check the preceding reply against the request. ");
+        foreach (var action in _actions)
+        {
+            var state = !action.Succeeded ? "failed" :
+                action.HasDeferredInvocations ? "is still pending" : "completed";
+            review.Append("The action ").Append(JsonSerializer.Serialize(action.Title))
+                .Append(' ').Append(state).Append(". ");
+        }
+        if (_actionBudgetReached) review.Append("The action limit was reached. ");
+        review.Append("Give only the answer the user requested. Omit the review and the action log.");
+        return [new("user", request.ToString()), new("assistant", draft), new("user", review.ToString())];
     }
 
     private string AnswerEvidence(string draft)
@@ -72,10 +96,7 @@ internal sealed class ObjectiveReview
         foreach (var correction in _corrections)
             if (correction is not null) Quote("Correction", correction);
         Quote("Proposed reply", draft);
-        if (_actions.Length == 0) evidence.AppendLine("No action was performed.");
-        foreach (var action in _actions)
-            Quote(!action.Succeeded ? "Unsuccessful action" :
-                action.HasDeferredInvocations ? "Action awaiting completion" : "Completed action", action.Title);
+        evidence.AppendLine("No action was performed.");
         if (_actionBudgetReached) evidence.AppendLine("The action limit was reached.");
         evidence.Append("Give the final reply in the requested format, without the review labels.");
         return evidence.ToString();
