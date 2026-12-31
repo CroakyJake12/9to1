@@ -227,6 +227,22 @@ public sealed partial class CanvasNativeCuiSurface
         if (_viewport is null || !WorkEditable || _disposed || !IsEffectivelyVisible) return false;
         var field = args.Source as TextBox ?? (args.Source as Control)?.FindAncestorOfType<TextBox>();
         if (field is not null && !_viewport.Blocks.Owns(field)) return false;
+        if (field is not null && _activeBlock is { } at)
+        {
+            if (args.Key == Key.Tab && args.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+                return NavigateTable(at, args.KeyModifiers == KeyModifiers.Shift, vertical: false);
+            if (args.Key == Key.Enter && args.KeyModifiers == KeyModifiers.None && SelectedBlock?.ObjectTypeId == "table")
+            {
+                if (!NavigateTable(at, false, vertical: true)) _viewport.Focus();
+                return true;
+            }
+        }
+        if (args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta &&
+            args.Key is Key.B or Key.I or Key.U && SelectedBlock is not null)
+        {
+            StyleSelection(args.Key switch { Key.B => "Bold", Key.I => "Italic", _ => "Underline" });
+            return true;
+        }
         if (args.KeyModifiers == KeyModifiers.None && args.Key == Key.Escape && _activeBlock.HasValue)
         {
             _activeBlock = null;

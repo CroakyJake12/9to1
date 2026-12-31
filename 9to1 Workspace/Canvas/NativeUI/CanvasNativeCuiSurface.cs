@@ -98,17 +98,21 @@ public sealed partial class CanvasNativeCuiSurface(Func<CancellationToken, Task<
 
     // Keep the Canvas model independent of the desktop runtime. Only local
     // tool values have a write-back path, never document or authority fields.
-    private sealed class ToolBindings(CanvasCuiWorkspace workspace, CanvasNativeViewport.DrawingAids aids)
+    private sealed class ToolBindings(CanvasCuiWorkspace workspace, CanvasNativeViewport.DrawingAids aids, CanvasNativeCuiSurface owner)
         : ICuiWritableBindingContext, INotifyPropertyChanged, ICuiActionDispatcher, ICuiActionAvailability
     {
-        public bool TryGetValue(string path, out object? value) => path.StartsWith("Aid", StringComparison.Ordinal)
+        public bool TryGetValue(string path, out object? value) =>
+            path.StartsWith("Work", StringComparison.Ordinal) ? owner.WorkBinding(path, out value) : path.StartsWith("Aid", StringComparison.Ordinal)
             ? aids.TryGet(path, out value) : workspace.TryGetValue(path, out value);
         public bool TrySetValue(string path, object? value) => path.StartsWith("Aid", StringComparison.Ordinal)
             ? aids.TrySet(path, value) : workspace.SetToolValue(path, value);
-        public bool? IsActionAvailable(string command) => command.StartsWith(DrawingPrefix, StringComparison.Ordinal)
+        public bool? IsActionAvailable(string command) => command.StartsWith(WorkPrefix, StringComparison.Ordinal)
+            ? owner.CanWork(command[WorkPrefix.Length..]) : command.StartsWith(DrawingPrefix, StringComparison.Ordinal)
             ? aids.CanInvoke(command[DrawingPrefix.Length..]) : workspace.IsActionAvailable(command);
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
         {
+            if (command.StartsWith(WorkPrefix, StringComparison.Ordinal))
+                return owner.WorkCommand(command[WorkPrefix.Length..], parameter, cancellationToken);
             if (!command.StartsWith(DrawingPrefix, StringComparison.Ordinal))
                 return workspace.DispatchAsync(command, parameter, cancellationToken);
             if (parameter is not null) throw new ArgumentException("Use the current tool settings.");
@@ -205,7 +209,7 @@ public sealed partial class CanvasNativeCuiSurface(Func<CancellationToken, Task<
             AttachBlocks(snapshot);
             _bindings.Refresh(snapshot, ink is null ? "Read only" : "Saved in Files",
                 _document.CompatibilityReport);
-            var actions = new ToolBindings(_bindings, _viewport.Aids);
+            var actions = new ToolBindings(_bindings, _viewport.Aids, this);
             var availability = await _originalWork.ObserveOriginalAsync(_scene.ShowAsync(new("canvas", "Canvas", "Canvas", Views.LoadStateful(CanvasCuiWorkspace.WorkspaceSource),
                 actions, actions, readiness)
             { ThemePreference = theme, IsPublicationCurrent = () => !_disposed && !_lifetime.IsCancellationRequested }, token));
