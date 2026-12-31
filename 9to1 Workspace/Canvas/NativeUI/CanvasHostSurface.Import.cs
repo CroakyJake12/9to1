@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 using HavenOS.Files;
@@ -46,6 +48,25 @@ public sealed partial class CanvasHostSurface
     }
 
     private bool ImportReviewAvailable => _importPreparation is { ReviewReady: true, Retiring: false };
+
+    private void FocusImportStep(CanvasImportPreparation preparation)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsAlive || _preparing || _preparedClose is not null || _requestUncertain ||
+                !ReferenceEquals(_importPreparation, preparation) || preparation.Retiring || preparation.StopRequested ||
+                _launchSurface?.IsEffectivelyVisible != true || !this.IsAttachedToVisualTree() ||
+                TopLevel.GetTopLevel(this) is not Window { IsActive: true } window) return;
+            var name = preparation.Loading ? "canvas-stop" : ImportReviewAvailable && !_busy ? "canvas-import-name" : null;
+            if (name is null) return;
+            var target = AuthoredTree(_launchSurface).FirstOrDefault(c => CuiRuntimeIdentity.GetStableId(c) == "id:" + name);
+            if (target is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) return;
+            if (window.FocusManager?.GetFocusedElement() is Control { IsEffectivelyVisible: true } focus &&
+                focus.IsAttachedToVisualTree() && (!this.IsVisualAncestorOf(focus) ||
+                focus is TextBox || focus is Button && focus.Name != "canvas-stop")) return;
+            target.Focus();
+        }, DispatcherPriority.Input);
+    }
 
     private void StopPreparingImport()
     {
@@ -154,6 +175,7 @@ public sealed partial class CanvasHostSurface
             _model.Set("ImportStep", "Reading " + sourceName + "…");
             SetStatus("");
             RefreshBindings();
+            FocusImportStep(preparation);
             var stream = preparation.Stream = await _originalWork.ObserveOriginalAsync(Original(() => preparation.OpenRead = file.OpenReadAsync()));
             token.ThrowIfCancellationRequested();
             if (await StoppedImportAsync(preparation)) return;

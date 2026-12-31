@@ -112,6 +112,18 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("ReviewWidth", Math.Clamp(width * .40, 285, 360));
     }
 
+    /// <summary>The tab host calls this only when its selected document changes.
+    /// A user's existing focus in a field or an approval always takes priority.</summary>
+    public void RestoreDocumentFocus()
+    {
+        if (!IsAlive || _closed || _busy || _preparing || _preparedClose is not null || _requestUncertain ||
+            _pendingRequest is not null || _pendingAudit is not null || _pendingBeginAudit is not null ||
+            _pendingOwnership is not null || _embeddedTarget is not null || _embeddedChooser ||
+            !EditorViewActive() || !this.IsAttachedToVisualTree() || _view is not CanvasNativeCuiSurface editor ||
+            TopLevel.GetTopLevel(this) is not Window { IsActive: true }) return;
+        editor.FocusDrawing();
+    }
+
     private void OnCanvasKey(object? sender, KeyEventArgs args)
     {
         if (!args.Handled && args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None &&
@@ -1020,7 +1032,10 @@ public sealed partial class CanvasHostSurface : ContentControl
         {
             _busy = false;
             RefreshBindings();
-            if (action == "canvas.host.finish" && _view is CanvasNativeCuiSurface editor)
+            if (action is "canvas.host.import" or "canvas.host.pdf" && _importPreparation is { ReviewReady: true } preparation)
+                FocusImportStep(preparation);
+            if (action is "canvas.host.finish" or "canvas.host.openItem" or "canvas.host.resume" &&
+                _view is CanvasNativeCuiSurface editor)
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (_closed || _busy || _preparing || _pendingRequest is not null || _requestUncertain ||
