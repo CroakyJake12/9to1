@@ -147,8 +147,14 @@ public sealed partial class BrowseNativeWorkspace
         if (text.Any(char.IsControl)) return "Use a single line without control characters.";
         if (IsAsking) return null;
         if (AppContentAddress.IsReserved(text))
-            return AppContentAddress.TryParse(text, out var route) && _chrome.RecognizesTypedLocation(route!)
-                ? null : "This 9to1 address is invalid or cannot be opened here.";
+        {
+            if (AppContentAddress.TryParse(text, out var route))
+            {
+                if (_chrome.RecognizesTypedLocation(route!, out var needsPreview)) return null;
+                if (needsPreview) return BrowseChrome.PreviewAppMessage;
+            }
+            return "This 9to1 address is invalid or cannot be opened here.";
+        }
         if (BrowserAddressIntent.HasWebPrefix(text))
             return AppContentAddress.TryParse(text, out var web) && web!.IsWeb
                 ? null : "Check the web address. Use a valid host and leave out sign-in details.";

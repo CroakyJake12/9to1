@@ -687,13 +687,22 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         return OpenContentAsync(AppContentAddress.Parse(web.AbsoluteUri), openInNewTab: false, cancellationToken: cancellationToken);
     }
 
+    public const string PreviewAppMessage = "Turn on Preview apps in Home → Apps to open this app.";
+
     /// <summary>Do not admit a typed, unbound native name to the transition
     /// ledger. Internal handoffs still have their own original admission.</summary>
-    public bool RecognizesTypedLocation(AppContentAddress address)
+    public bool RecognizesTypedLocation(AppContentAddress address) => RecognizesTypedLocation(address, out _);
+
+    public bool RecognizesTypedLocation(AppContentAddress address, out bool needsPreview)
     {
+        needsPreview = false;
         var target = AppContentRouteMigration.Canonicalize(address);
         if (target.Namespace == AppContentNamespace.NativeApp)
-            return _appContentFactory?.HasNativeBinding(target.Authority) == true;
+        {
+            if (_appContentFactory?.HasNativeBinding(target.Authority) == true) return true;
+            needsPreview = RequiresPreview(target) && RequireTab(_selectedTabId).Privacy == BrowserTabPrivacy.Standard;
+            return false;
+        }
         if (target.Namespace == AppContentNamespace.Browse && IsOwnedCanvas(target) &&
             RequireTab(_selectedTabId).Privacy != BrowserTabPrivacy.Standard) return false;
         return RecognizesLocation(target);
@@ -742,7 +751,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         // a saved link or a shortcut created while previews were enabled.
         if (RequiresPreview(address))
         {
-            _status = "Turn on Preview apps in Home → Apps to open this app.";
+            _status = PreviewAppMessage;
             return Publish();
         }
         if (savedLocation is not null && (!openInNewTab || !IsSavedLocationCurrent(savedLocation)))
