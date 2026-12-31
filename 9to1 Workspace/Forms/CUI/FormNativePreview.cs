@@ -75,7 +75,7 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
             foreach (var child in page.Children)
             {
                 var field = CreateField(child.ID); field.Name = "field-" + child.ID.ToString("N");
-                columns.Children.Add(field);
+                columns.AddChild(field);
             }
             return columns;
         });
@@ -93,10 +93,10 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
         var text = new StringBuilder();
         using (var writer = XmlWriter.Create(text, new XmlWriterSettings { OmitXmlDeclaration = true }))
         {
-            writer.WriteStartElement("Cui"); writer.WriteStartElement("StackPanel"); writer.WriteAttributeString("spacing", "12");
+            writer.WriteStartElement("Cui"); writer.WriteStartElement("Container"); writer.WriteAttributeString("Type", "Vertical Stack"); writer.WriteAttributeString("CellGap", "12");
             writer.WriteAttributeString("id", "forms-preview-viewport");
             writer.WriteAttributeString("max-width", "{Binding PreviewWidth}");
-            writer.WriteStartElement("TextBlock"); writer.WriteAttributeString("text", "{Binding ViewportLabel}"); writer.WriteEndElement();
+            writer.WriteStartElement("Text"); writer.WriteAttributeString("text", "{Binding ViewportLabel}"); writer.WriteEndElement();
             foreach (var viewport in Enum.GetValues<FormPreviewViewportKind>())
             {
                 writer.WriteStartElement("Button");
@@ -105,11 +105,11 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
             }
             foreach (var page in _project.Pages)
             {
-                writer.WriteStartElement("StackPanel");
-                writer.WriteAttributeString("spacing", page.Layout.Gap.ToString(CultureInfo.InvariantCulture));
+                writer.WriteStartElement("Container"); writer.WriteAttributeString("Type", "Vertical Stack");
+                writer.WriteAttributeString("CellGap", page.Layout.Gap.ToString(CultureInfo.InvariantCulture));
                 if (page.Layout.MinimumWidth is { } minimum) writer.WriteAttributeString("min-width", minimum.ToString(CultureInfo.InvariantCulture));
                 if (page.Layout.MaximumWidth is { } maximum) writer.WriteAttributeString("max-width", maximum.ToString(CultureInfo.InvariantCulture));
-                writer.WriteStartElement("TextBlock"); writer.WriteAttributeString("text", page.Title); writer.WriteEndElement();
+                writer.WriteStartElement("Text"); writer.WriteAttributeString("text", page.Title); writer.WriteEndElement();
                 if (page.Layout.Columns > 1)
                 {
                     writer.WriteStartElement("Object"); writer.WriteAttributeString("id", "page-" + page.PageID.ToString("N"));
@@ -126,11 +126,11 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
                 writer.WriteEndElement();
             }
             writer.WriteStartElement("Button"); writer.WriteAttributeString("action", "9to1.Forms.Preview.Advance");
-            writer.WriteAttributeString("is-enabled", "{Binding CanAdvance}"); writer.WriteAttributeString("content", "Next question"); writer.WriteEndElement();
+            writer.WriteAttributeString("IsVisible", "{Binding CanAdvance}"); writer.WriteAttributeString("content", "Next question"); writer.WriteEndElement();
             writer.WriteStartElement("Button"); writer.WriteAttributeString("action", "9to1.Forms.Preview.Submit");
-            writer.WriteAttributeString("is-enabled", "{Binding CanSubmit}"); writer.WriteAttributeString("content", "Submit preview"); writer.WriteEndElement();
-            writer.WriteStartElement("TextBlock"); writer.WriteAttributeString("text", "{Binding Status}"); writer.WriteEndElement();
-            writer.WriteStartElement("TextBlock"); writer.WriteAttributeString("text", "{Binding Score}"); writer.WriteEndElement();
+            writer.WriteAttributeString("IsVisible", "{Binding CanSubmit}"); writer.WriteAttributeString("content", "Submit preview"); writer.WriteEndElement();
+            writer.WriteStartElement("Text"); writer.WriteAttributeString("text", "{Binding Status}"); writer.WriteEndElement();
+            writer.WriteStartElement("Text"); writer.WriteAttributeString("text", "{Binding Score}"); writer.WriteEndElement();
             writer.WriteEndElement(); writer.WriteEndElement();
         }
         return new CuiRichParser().Parse(text.ToString(), "Forms interactive preview");
@@ -158,15 +158,13 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
         }
         input.DetachedFromVisualTree += Detached;
         _detach.Add(() => input.DetachedFromVisualTree -= Detached);
-        var group = new StackPanel { Spacing = (double)definition.Layout.Gap,
-            MinWidth = (double)(definition.Layout.MinimumWidth ?? 0),
-            MaxWidth = definition.Layout.MaximumWidth is { } maximum ? (double)maximum : double.PositiveInfinity };
+        var group = FormControls.Group(definition.Layout);
         _groups[fieldID] = group;
-        group.Children.Add(new TextBlock { Text = definition.Label + (definition.Required ? " *" : "") });
-        if (!string.IsNullOrWhiteSpace(definition.Help)) group.Children.Add(new TextBlock { Text = definition.Help });
-        group.Children.Add(input);
-        var validation = new TextBlock(); _validationLabels[fieldID] = validation; group.Children.Add(validation);
-        var mark = new TextBlock(); _markLabels[fieldID] = mark; group.Children.Add(mark);
+        group.AddChild(FormControls.Label(definition.Label + (definition.Required ? " *" : "")));
+        if (!string.IsNullOrWhiteSpace(definition.Help)) group.AddChild(FormControls.Label(definition.Help));
+        group.AddChild(input);
+        var validation = FormControls.Label(); _validationLabels[fieldID] = validation; group.AddChild(validation);
+        var mark = FormControls.Label(); _markLabels[fieldID] = mark; group.AddChild(mark);
         RefreshInputs();
         return group;
     }

@@ -25,7 +25,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
     private const string InvalidFieldMessage = "This answer could not be saved. Check its format and requirements.";
     private readonly List<FormNativeAnswerInput> _inputs = [];
     private readonly List<Action> _detachButtons = [];
-    private StackPanel? _root;
+    private CuiContainerControl? _root;
     private bool _busy;
     private bool _conflicted;
     private bool _disposed;
@@ -67,7 +67,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_root is not null) throw new InvalidOperationException("A response surface belongs to one native mount.");
-        _root = new StackPanel { Spacing = 12 };
+        _root = FormControls.Group(new FormLayout(Gap: 12));
         _root.DetachedFromVisualTree += Detached;
         Rebuild();
         return _root;
@@ -80,19 +80,17 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
         foreach (var input in _inputs) input.Dispose();
         _inputs.Clear();
         foreach (var detach in _detachButtons) detach();
-        _detachButtons.Clear(); _root.Children.Clear();
+        _detachButtons.Clear(); FormControls.Clear(_root);
         if (_disposed || Response is not { } response) return;
         foreach (var page in _project.Pages)
         {
-            var pagePanel = new StackPanel { Spacing = (double)page.Layout.Gap,
-                MinWidth = (double)(page.Layout.MinimumWidth ?? 0),
-                MaxWidth = page.Layout.MaximumWidth is { } pageMaximum ? (double)pageMaximum : double.PositiveInfinity };
-            pagePanel.Children.Add(new TextBlock { Text = page.Title });
-            Panel fields = pagePanel;
+            var pagePanel = FormControls.Group(page.Layout);
+            pagePanel.AddChild(FormControls.Label(page.Title));
+            CuiContainerControl fields = pagePanel;
             if (page.Layout.Columns > 1)
             {
                 fields = new FormNativePageColumns(page.Layout.Columns, (double)page.Layout.Gap);
-                pagePanel.Children.Add(fields);
+                pagePanel.AddChild(fields);
             }
             foreach (var child in page.Children)
             {
@@ -117,42 +115,43 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
                     new[] { field.Required ? "Required." : null, field.Help, _fieldErrors.GetValueOrDefault(field.FieldID) }.Where(text => !string.IsNullOrWhiteSpace(text))));
                 input.Control.IsEnabled = !_busy && !_conflicted && response.State == FormResponseState.InProgress;
                 _inputs.Add(input);
-                var group = new StackPanel { Spacing = (double)field.Layout.Gap,
-                    MinWidth = (double)(field.Layout.MinimumWidth ?? 0),
-                    MaxWidth = field.Layout.MaximumWidth is { } maximum ? (double)maximum : double.PositiveInfinity };
-                group.Children.Add(new TextBlock { Text = field.Label + (field.Required ? " *" : "") });
-                if (!string.IsNullOrWhiteSpace(field.Help)) group.Children.Add(new TextBlock { Text = field.Help });
-                group.Children.Add(input.Control);
+                var group = FormControls.Group(field.Layout);
+                group.AddChild(FormControls.Label(field.Label + (field.Required ? " *" : "")));
+                if (!string.IsNullOrWhiteSpace(field.Help)) group.AddChild(FormControls.Label(field.Help));
+                group.AddChild(input.Control);
                 if (_fieldErrors.TryGetValue(field.FieldID, out var fieldError))
-                    group.Children.Add(new TextBlock { Text = fieldError });
+                    group.AddChild(FormControls.Label(fieldError));
                 if (response.ReleasedResults.TryGetValue(field.FieldID, out var mark))
-                    group.Children.Add(new TextBlock { Text = $"{mark.AwardedPoints} / {mark.MaximumPoints}" });
+                    group.AddChild(FormControls.Label($"{mark.AwardedPoints} / {mark.MaximumPoints}"));
                 group.Name = "field-" + field.FieldID.ToString("N");
-                fields.Children.Add(group);
+                fields.AddChild(group);
             }
-            _root.Children.Add(pagePanel);
+            _root.AddChild(pagePanel);
         }
         AddButton("Save answers", "Save");
         if (_project.Mode == FormModeKind.Quiz) AddButton("Next question", "Advance");
         AddButton("Submit response", "Submit");
         AddButton("Reload saved answers (discard local edits)", "Reload");
-        _root.Children.Add(new TextBlock { Name = "response-status" });
+        var status = FormControls.Label();
+        status.Name = "response-status";
+        _root.AddChild(status);
         RefreshStatus();
     }
     private void AddButton(string label, string action)
     {
-        var button = new Button { Content = label, IsEnabled = IsActionAvailable(action) == true };
+        var button = FormControls.Action(label);
+        button.IsVisible = button.IsEnabled = IsActionAvailable(action) == true;
         async void Click(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
         {
             if (button.IsEffectivelyEnabled && IsActionAvailable(action) == true) await DispatchAsync(action, null);
         }
         button.Click += Click;
         _detachButtons.Add(() => { button.Click -= Click; button.IsEnabled = false; });
-        _root!.Children.Add(button);
+        _root!.AddChild(button);
     }
     private void RefreshStatus()
     {
-        if (_root?.Children.OfType<TextBlock>().SingleOrDefault(block => block.Name == "response-status") is { } status)
+        if (_root?.AuthoredChildren.OfType<TextBlock>().SingleOrDefault(block => block.Name == "response-status") is { } status)
             status.Text = StatusCode switch
             {
                 "UnsavedAnswers" => "Answers have not been saved.",
@@ -242,7 +241,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
         foreach (var detach in _detachButtons) detach();
         _detachButtons.Clear(); _drafts.Clear(); _fieldErrors.Clear(); Response = null;
         _lifetime.Dispose();
-        if (_root is not null) { _root.DetachedFromVisualTree -= Detached; _root.Children.Clear(); _root.IsEnabled = false; }
+        if (_root is not null) { _root.DetachedFromVisualTree -= Detached; FormControls.Clear(_root); _root.IsEnabled = false; }
         // A service commit already published before cancellation remains durable; no rollback is claimed.
     }
 }

@@ -43,9 +43,10 @@ internal sealed class FormNativeAnswerInput(Control control, IReadOnlyList<Actio
         else if (definition.Kind is FormFieldKind.SingleChoice or FormFieldKind.Dropdown)
         {
             var options = definition.Options!.ToArray();
-            var choice = new ComboBox { ItemsSource = options.Select(option => option.Label).ToArray(),
-                SelectedIndex = answer is { ValueKind: JsonValueKind.String } value && value.TryGetGuid(out var selected)
-                    ? Array.FindIndex(options, option => option.OptionID == selected) : -1 };
+            var choice = FormControls.Select();
+            choice.ItemsSource = options.Select(option => option.Label).ToArray();
+            choice.SelectedIndex = answer is { ValueKind: JsonValueKind.String } value && value.TryGetGuid(out var selected)
+                    ? Array.FindIndex(options, option => option.OptionID == selected) : -1;
             void Choose(object? sender, SelectionChangedEventArgs args)
             {
                 if (choice.IsEnabled && choice.SelectedIndex >= 0 && choice.SelectedIndex < options.Length)
@@ -57,17 +58,17 @@ internal sealed class FormNativeAnswerInput(Control control, IReadOnlyList<Actio
         {
             var number = new FormNativeNumberInput(answer is { ValueKind: JsonValueKind.Number } value ? value.GetDecimal() : null,
                 candidate => changed(candidate), answer is { ValueKind: JsonValueKind.String } textDraft ? textDraft.GetString() : null);
-            detach.Add(number.Dispose); input = number;
+            detach.Add(number.Dispose); input = number.View;
         }
         else
         {
-            var text = new TextBox { Text = answer is { ValueKind: JsonValueKind.String } value ? value.GetString() : "",
-                AcceptsReturn = definition.Kind == FormFieldKind.LongText,
-                PlaceholderText = definition.Kind switch
+            var text = FormControls.Text(definition.Kind == FormFieldKind.LongText);
+            text.Text = answer is { ValueKind: JsonValueKind.String } value ? value.GetString() : "";
+            text.PlaceholderText = definition.Kind switch
                 {
                     FormFieldKind.Date => "yyyy-MM-dd", FormFieldKind.Time => "HH:mm:ss",
                     FormFieldKind.DateTime => "yyyy-MM-ddTHH:mm:ss.fffffff+00:00", FormFieldKind.Duration => "d.hh:mm:ss", _ => null
-                } };
+                };
             // TextChanged is queued by Avalonia. Observe the actual property synchronously so
             // Next/Submit cannot use a previous valid answer while a changed input awaits that event.
             void TextEdited(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs args)
