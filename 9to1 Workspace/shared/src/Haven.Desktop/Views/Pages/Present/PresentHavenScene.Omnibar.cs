@@ -152,9 +152,7 @@ internal sealed partial class PresentHavenScene
         ObjectToolbar.SetValue(HavenProperties.MaxWidth, HavenLength.Px(Math.Max(0, middle - 48)));
         ConfigureCommand(_fileMenu, "present", "File menu", compact ? "" : "File");
         ConfigureCommand(PresentButton, "play", "Present from this slide", compact ? "" : "Present", ButtonVariant.Primary);
-        ConfigureCommand(_insert, "plus", "Insert", _commandSpace < 320 ? "" : "Insert", ButtonVariant.Ghost);
-        _insert.SetValue(HavenProperties.Background, "AccentMuted");
-        _insert.SetValue(HavenProperties.Foreground, "TextPrimary");
+        ConfigureCommand(_insert, "plus", "Insert", _commandSpace < 320 ? "" : "Insert", ButtonVariant.Tertiary);
         ConfigureCommand(_slideMenu, "layout", "Slide menu", compact ? "" : "Slide");
         ConfigureCommand(AdvancedButton, "transition", "Slide actions", width < 1320 ? "" : "Actions");
         SetContextVisibility(UndoButton, !small);
@@ -163,8 +161,6 @@ internal sealed partial class PresentHavenScene
         SetContextVisibility(_presentOptions, !small);
         SetContextVisibility(SlideRailToggleButton, !small);
         SetContextVisibility(_slideMenu, !narrow && _commandSpace >= 290);
-        AddSlideButton.SetValue(HavenProperties.Foreground, "TextPrimary");
-        AddSlideButton.SetValue(HavenProperties.Background, "AccentMuted");
         FitSlideAssistant();
         UpdateEditingCommands();
     }

@@ -705,7 +705,18 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
     }
     private void SetDocumentZoom(double zoom) { DocumentSurface.SetZoom(zoom); UpdateStats(); }
     private static string Label(NotesBlock block) => block.Kind switch { NotesBlockKind.Heading => $"Heading {NotesNamedStyle.HeadingLevel(block.StyleId)}", NotesBlockKind.List when block.List is not null => block.List.Kind + " list", _ => block.Kind.ToString() };
-    private static HavenButton Btn(string name, string label, ButtonVariant variant = ButtonVariant.Ghost) { var button = new HavenButton { Name = name, Content = label, Variant = variant }; button.Accessibility.AccessibleName = label; button.SetValue(HavenProperties.FontSize, 12d); button.SetValue(HavenProperties.FontWeight, 600); button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30)); button.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 9px")); button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(6))); return button; }
+    private static HavenButton Btn(string name, string label, ButtonVariant variant = ButtonVariant.Ghost)
+    {
+        var button = new HavenButton { Name = name, Content = label, Variant = variant };
+        DocumentOmnibar.ConfigureFeedback(button);
+        button.Accessibility.AccessibleName = label;
+        button.SetValue(HavenProperties.FontSize, 12d);
+        button.SetValue(HavenProperties.FontWeight, 600);
+        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("5px 9px"));
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(6)));
+        return button;
+    }
     private static Input Field(string name, string accessible, string placeholder) { var input = new Input { Name = name, Placeholder = placeholder }; input.Accessibility.AccessibleName = accessible; input.SetValue(HavenProperties.MinHeight, HavenLength.Px(40)); return input; }
     private static Select Choice(string name, string accessible, IReadOnlyList<string> items, int index) { var select = new Select { Name = name, Items = items, SelectedIndex = index }; select.Accessibility.AccessibleName = accessible; select.SetValue(HavenProperties.MinWidth, HavenLength.Px(116)); return select; }
     private static HavenText Caption(string text) { var value = new HavenText(text) { Level = TextLevel.Caption }; value.SetValue(HavenProperties.Foreground, "TextSecondary"); return value; }

@@ -60,7 +60,7 @@ public sealed class HavenSceneRenderer
             var selected = element.State.HasFlag(HavenElementState.Selected);
             if (clear && selected && hoverButton.Variant is ButtonVariant.Ghost or ButtonVariant.Icon)
             {
-                context.Add(new HavenFillRoundedRectCommand(element.Bounds, new HavenTokenBrush("AccentMuted"), radius, opacity));
+                context.Add(new HavenFillRoundedRectCommand(element.Bounds, new HavenTokenBrush(hoverButton.SelectedFill), radius, opacity));
                 context.Add(new HavenStrokeRoundedRectCommand(element.Bounds,
                     new HavenPen(new HavenTokenBrush("Accent"), 1d), radius, opacity * .72d));
             }

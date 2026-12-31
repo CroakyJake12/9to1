@@ -780,6 +780,7 @@ internal sealed partial class PresentHavenScene
     private static HavenButton ActionButton(string name, string content, ButtonVariant variant, Action action)
     {
         var button = new HavenButton { Name = name, Content = content, Variant = variant };
+        DocumentOmnibar.ConfigureFeedback(button);
         button.Accessibility.AccessibleName = content;
         button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
         button.Invoked += (_, _) => action();
@@ -794,7 +795,6 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem("Save", () => SaveRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save a copy", () => SaveCopyRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Export…", () => SetExportPanelVisible(true)),
-        new PopupMenuItem("Print — unavailable: no print service connected to Present", () => { }, false, "", false),
         new PopupMenuItem("Version history", () => VersionHistoryRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Document tools", () => ShowDocumentToolsMenu(anchor)),
         new PopupMenuItem("Back to presentations", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))

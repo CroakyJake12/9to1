@@ -4,9 +4,16 @@ namespace Haven.UI.Components;
 /// own commands, selection, permissions, history and save receipts.</summary>
 public static class DocumentOmnibar
 {
+    public static void ConfigureFeedback(Button button)
+    {
+        if (button.InteractionScale) button.InteractionScale = false;
+        if (button.SelectedFill != "AccentSubtle") button.SelectedFill = "AccentSubtle";
+    }
+
     public static void ConfigureCommand(Button button, string icon, string name,
         string label = "", ButtonVariant variant = ButtonVariant.Ghost)
     {
+        ConfigureFeedback(button);
         button.Variant = variant;
         button.IconKey = icon;
         button.Content = label;

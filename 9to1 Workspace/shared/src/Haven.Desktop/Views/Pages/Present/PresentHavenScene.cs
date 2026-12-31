@@ -229,6 +229,7 @@ internal sealed partial class PresentHavenScene : IDisposable
     private static HavenButton NewButton(string name, string label)
     {
         var button = new HavenButton { Name = name, Variant = ButtonVariant.Ghost, Content = label };
+        DocumentOmnibar.ConfigureFeedback(button);
         button.Accessibility.AccessibleName = label;
         button.SetValue(HavenProperties.FontSize, 12d);
         button.SetValue(HavenProperties.FontWeight, 600);

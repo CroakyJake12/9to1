@@ -234,8 +234,13 @@ public static class BoardsTheme
     {
         // Theme text remains correct on transparent document blocks. An authored
         // light highlight needs an explicit dark foreground in dark appearance.
-        if (string.IsNullOrWhiteSpace(backgroundHex))
-            return TextBrush;
-        return IsDarkBackground(backgroundHex) ? Brush("#FFF5F5F5") : Brush("#FF212121");
+        if (!Color.TryParse(backgroundHex ?? "", out var fill) || fill.A == 0) return TextBrush;
+        if (fill.A != 255)
+        {
+            var page = SharedPalette.TideBase;
+            byte Composite(byte ink, byte paper) => (byte)((ink * fill.A + paper * (255 - fill.A) + 127) / 255);
+            fill = Color.FromRgb(Composite(fill.R, page.R), Composite(fill.G, page.G), Composite(fill.B, page.B));
+        }
+        return IsDarkBackground(Hex(fill)) ? Brush("#FFF5F5F5") : Brush("#FF212121");
     }
 }
