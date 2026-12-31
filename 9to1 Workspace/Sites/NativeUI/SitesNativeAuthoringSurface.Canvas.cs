@@ -14,6 +14,10 @@ namespace HavenOS.Apps.Sites.NativeUI;
 public sealed partial class SitesNativeAuthoringSurface
 {
     private bool _narrow;
+    private bool _actualSize;
+    private double _canvasSpace = 720;
+    private bool HasWidthPreview => _responsiveBreakpoint is not null &&
+        SiteResponsiveLayout.IsMaximumWidth(_maximumWidth.Trim());
     private long _view;
     private int _destination = -1;
     private SiteRoute? DraftRoute => Project is { } project && SelectedPage is { } page
@@ -82,6 +86,9 @@ public sealed partial class SitesNativeAuthoringSurface
             "CanRoute" => IsActionAvailable("9to1.Sites.Route"),
             "CanMoveUp" => IsActionAvailable("9to1.Sites.MoveUp"),
             "CanMoveDown" => IsActionAvailable("9to1.Sites.MoveDown"),
+            "ActualSize" => _actualSize,
+            "ViewportLabel" => $"{DeviceWidth:0} px" + (_actualSize ? "" : " · Fit"),
+            "WidthHint" => _maximumWidth.Length == 0 || HasWidthPreview ? "" : "Use px, em, rem, %, vw, 0 or none.",
             "Desktop" => _responsiveBreakpoint is null, "Tablet" => _responsiveBreakpoint == "tablet",
             "Mobile" => _responsiveBreakpoint == "mobile", "Viewport" => Viewport,
             _ => null
@@ -89,7 +96,9 @@ public sealed partial class SitesNativeAuthoringSurface
         return value is not null;
     }
 
-    private double Viewport => _responsiveBreakpoint is { } device && Project is { } project
+    private double Viewport => _actualSize ? DeviceWidth :
+        Math.Min(DeviceWidth, Math.Max(220, DeviceWidth * Math.Min(1, _canvasSpace / 1440)));
+    private double DeviceWidth => _responsiveBreakpoint is { } device && Project is { } project
         ? project.DesignSystem.Breakpoints[device] : 1440;
 
     private Dictionary<string, object?> Row(int index, string label, bool selected, int depth = 0) => new()
@@ -113,16 +122,17 @@ public sealed partial class SitesNativeAuthoringSurface
         }
         if (component.Layout.Properties.ContainsKey("max-width") || component.Layout.BreakpointOverrides.Count != 0)
         {
-            var layout = SiteResponsiveLayout.Inspect(project, page.PageId, component.ComponentId, _responsiveBreakpoint);
-            if (layout.Properties.TryGetValue("max-width", out var width)) row["Width"] = CanvasWidth(width.Value.ToString());
+            var styles = SiteResponsiveLayout.ResolveStyles(project.DesignSystem, component.Layout, _responsiveBreakpoint);
+            if (styles.TryGetValue("max-width", out var width)) row["Width"] = CanvasWidth(width.Value.ToString());
         }
+        if (ReferenceEquals(item, _selected) && HasWidthPreview) row["Width"] = CanvasWidth(_maximumWidth.Trim());
         return row;
     }
 
     private double CanvasWidth(string width)
     {
         // Approximate authored CSS units on the editing artboard. The generated HTML remains authoritative.
-        foreach (var (suffix, factor) in new[] { ("px", 1d), ("rem", 16d), ("em", 16d), ("%", Viewport / 100), ("vw", Viewport / 100) })
+        foreach (var (suffix, factor) in new[] { ("px", Viewport / DeviceWidth), ("rem", 16 * Viewport / DeviceWidth), ("em", 16 * Viewport / DeviceWidth), ("%", Viewport / 100), ("vw", Viewport / 100) })
             if (width.EndsWith(suffix, StringComparison.Ordinal) &&
                 double.TryParse(width[..^suffix.Length], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var units))
                 return Math.Clamp(units * factor, 1, Viewport);
@@ -154,7 +164,11 @@ public sealed partial class SitesNativeAuthoringSurface
             var device = _responsiveBreakpoint;
             ClearResponsive();
             if (row.Component is { } component && SelectedPage is { } selected && Project is { } current)
-                ShowResponsiveObservation(SiteResponsiveLayout.Inspect(current, selected.PageId, component.ComponentId, device));
+            {
+                try { ShowResponsiveObservation(SiteResponsiveLayout.Inspect(current, selected.PageId, component.ComponentId, device)); }
+                catch (Exception error) when (error is SiteOperationException or InvalidOperationException or ArgumentException)
+                { _status = "This page has a broken component reference. Review the outline before editing."; }
+            }
             Changed();
             return;
         }

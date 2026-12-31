@@ -54,8 +54,9 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         SizeChanged += (_, args) =>
         {
             var narrow = args.NewSize.Width < 870;
-            if (narrow == _narrow) return;
-            PublishNativeChange(() => { _narrow = narrow; Changed(); });
+            var space = Math.Max(240, Math.Floor(args.NewSize.Width) - (narrow ? 36 : 544));
+            if (narrow == _narrow && _canvasSpace == space) return;
+            PublishNativeChange(() => { _narrow = narrow; _canvasSpace = space; Changed(); });
         };
         BindOutlineDrag();
     }
@@ -105,16 +106,17 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         "9to1.Sites.MoveDown" => Editing && Position >= 0 && Position + 1 < SelectedPage!.RootComponentIds.Count,
         "9to1.Sites.Move" => Editing && Position >= 0 && _destination >= 0 && _destination != Position,
         "9to1.Sites.Route" => Editing && DraftRoute is { } route && _route.Trim() != route.Pattern && _route.Trim().Length > 0,
+        "9to1.Sites.ActualSize" => Editing && SelectedPage is not null,
         "9to1.Sites.Refresh" => Available && _pending is null,
         "9to1.Sites.CreateProject" => Editing && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
         "9to1.Sites.CreatePage" => Editing && Project is not null && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
         "9to1.Sites.AddHeading" or "9to1.Sites.AddText" => Editing && Project is not null && SelectedPage is not null,
         "9to1.Sites.SaveText" => Editing && TryTextDraftKey(out var key) && _textDrafts.ContainsKey(key) && SavedTextForReview().Length == 0,
         "9to1.Sites.Preview" => Editing && Project is not null && SelectedPage is not null,
-        "9to1.Sites.InspectDesktop" => Editing && Project is not null && SelectedPage is not null && Component is not null,
+        "9to1.Sites.InspectDesktop" => Editing && Project is not null && SelectedPage is not null,
         "9to1.Sites.InspectTablet" => CanInspectBreakpoint("tablet"),
         "9to1.Sites.InspectMobile" => CanInspectBreakpoint("mobile"),
-        "9to1.Sites.SetMaximumWidth" => CanEditResponsiveWidth && !string.IsNullOrWhiteSpace(_maximumWidth),
+        "9to1.Sites.SetMaximumWidth" => CanEditResponsiveWidth && HasWidthPreview,
         "9to1.Sites.ResetMaximumWidth" => CanEditResponsiveWidth &&
             Component!.Layout.BreakpointOverrides.TryGetValue(_responsiveBreakpoint!, out var rule) &&
             rule.ChangedProperties.ContainsKey("max-width"),
@@ -125,10 +127,10 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         _ => false
     };
     private bool CanInspectBreakpoint(string name) =>
-        Editing && SelectedPage is not null && Component is not null && Project is { } project &&
+        Editing && SelectedPage is not null && Project is { } project &&
         project.DesignSystem.Breakpoints.TryGetValue(name, out var width) && width > 0;
 
-    private bool CanEditResponsiveWidth => _responsiveBreakpoint is { } named && CanInspectBreakpoint(named);
+    private bool CanEditResponsiveWidth => Component is not null && _responsiveBreakpoint is { } named && CanInspectBreakpoint(named);
 
     public bool TryGetValue(string path, out object? value)
     {
@@ -160,6 +162,12 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     }
     public ValueTask DispatchAsync(string action, object? parameter, CancellationToken token = default)
     {
+        if (action == "9to1.Sites.ActualSize" && parameter is null)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Editing) PublishNativeChange(() => { _actualSize = !_actualSize; Changed(); });
+            return ValueTask.CompletedTask;
+        }
         if (action is "9to1.Sites.Drafts" or "9to1.Sites.OpenDraft" or "9to1.Sites.DiscardDraft")
         {
             token.ThrowIfCancellationRequested();
@@ -233,7 +241,15 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             {
                 var breakpoint = action == "9to1.Sites.InspectDesktop" ? null :
                     action == "9to1.Sites.InspectTablet" ? "tablet" : "mobile";
-                var observed = await _session.InspectResponsiveAsync(originalPage!, project!, selectedPage!, component!,
+                if (component is null)
+                {
+                    await _session.RevalidateAsync(originalPage!, _actor, linked.Token);
+                    Retained();
+                    ClearResponsive();
+                    _responsiveBreakpoint = breakpoint;
+                    return;
+                }
+                var observed = await _session.InspectResponsiveAsync(originalPage!, project!, selectedPage!, component,
                     breakpoint, _actor, linked.Token);
                 Retained();
                 ShowResponsiveObservation(observed);
@@ -259,6 +275,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
                 return;
             }
             Guid? retain = project?.SiteId;
+            SiteProject? receipt = null;
             if (action == "9to1.Sites.Apply")
             {
                 var outcome = await _session.ApplyAsync(originalPending!, linked.Token);
@@ -267,12 +284,12 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
                 _status = outcome.Message;
                 if (outcome.AwaitingHomeReview) return;
                 if (outcome.AuditRecorded && ReferenceEquals(_pending, originalPending)) { _pending = null; _pendingTarget = null; }
-                if (outcome.Result?.Value is { } saved) retain = saved.SiteId;
+                if (outcome.Result is { IsSuccess: true, Value: { } saved }) { retain = saved.SiteId; receipt = saved; }
             }
             if (action == "9to1.Sites.RetryAudit")
             {
                 var result = await _session.RetryAuditAsync(originalPending!, linked.Token);
-                if (result?.Value is { } saved) retain = saved.SiteId;
+                if (result is { IsSuccess: true, Value: { } saved }) { retain = saved.SiteId; receipt = saved; }
                 if (ReferenceEquals(_pending, originalPending)) { _pending = null; _pendingTarget = null; }
                 _status = "Home audit recorded.";
             }
@@ -285,6 +302,22 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             {
                 selection = latestSelection; retain = selection.Project?.SiteId;
                 retainResponsive = _responsiveEvidence is not null; responsiveBreakpoint = _responsiveBreakpoint;
+            }
+            else if (receipt is not null && project is not null && receipt.SiteId == project.SiteId)
+            {
+                // Resolve only IDs confirmed by the actual write receipt against the
+                // freshly authorised page. Never promote a receipt into an editable row.
+                var pageIds = project.Pages.Select(item => item.PageId).ToHashSet();
+                var componentIds = project.Components.Select(item => item.ComponentId).ToHashSet();
+                var addedPage = receipt.Pages.FirstOrDefault(item => !pageIds.Contains(item.PageId));
+                var addedComponent = receipt.Components.FirstOrDefault(item => !componentIds.Contains(item.ComponentId));
+                if (addedPage is not null)
+                {
+                    selection = selection with { Page = addedPage, Component = null, OutlinePath = null };
+                    _name = _path = "";
+                }
+                else if (addedComponent is not null)
+                    selection = selection with { Component = addedComponent, OutlinePath = null };
             }
             RestoreSelection(fresh, selection, retain);
             RequireAlive(linked.Token);

@@ -57,6 +57,8 @@
         </Container>
         <Container Column="{Binding CanvasColumn}" Row="{Binding CanvasRow}" Type="Grid" RowSizes="Auto 1fr" CellGap="10">
           <Container Type="Wrap" CellGap="6">
+            <Text Text="{Binding ViewportLabel}" IsVisible="{Binding ShowCanvas}" VerticalAlignment="Center" FontWeight="650" />
+            <Button Content="Actual size" IsVisible="{Binding ShowCanvas}" Action="9to1.Sites.ActualSize" Selected="{Binding ActualSize}" />
             <Button Content="Desktop" Action="9to1.Sites.InspectDesktop" Selected="{Binding Desktop}" IsVisible="{Binding CanInspectDesktop}" />
             <Button Content="Tablet" Action="9to1.Sites.InspectTablet" Selected="{Binding Tablet}" IsVisible="{Binding CanInspectTablet}" />
             <Button Content="Mobile" Action="9to1.Sites.InspectMobile" Selected="{Binding Mobile}" IsVisible="{Binding CanInspectMobile}" />
@@ -96,6 +98,7 @@
           <Text Text="{Binding ResponsiveLayout}" TextWrapping="Wrap" />
           <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanEditResponsiveWidth}">
             <Input id="sites-maximum-width" Type="Text" Value="{Binding WidthDraft}" MinWidth="0" PlaceholderText="100% or 36rem" AccessibleName="Maximum width" />
+            <Text Text="{Binding WidthHint}" TextWrapping="Wrap" />
             <Button Content="Review maximum width" Action="9to1.Sites.SetMaximumWidth" Interactive="{Binding CanSetMaximumWidth}" />
             <Button Content="Reset to inherited" Action="9to1.Sites.ResetMaximumWidth" IsVisible="{Binding CanResetMaximumWidth}" />
           </Container>
