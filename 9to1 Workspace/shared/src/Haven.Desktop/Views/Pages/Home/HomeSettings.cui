@@ -1172,76 +1172,76 @@
             <Container id="home-settings-native-privacy" Type="Vertical Stack" CellGap="14" IsVisible="{Binding NativePrivacyVisible, fallback=false}">
               <Container id="home-settings-native-privacy-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="12">
                 <Text Text="Privacy &amp; Background Learning" FontSize="16" FontRole="SectionTitle" />
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativePrivacyAvailable, fallback=false}" ColumnSizes="1fr Auto" CellGap="10">
                   <Container Type="Vertical Stack" CellGap="2">
                     <Text Text="Local-only mode" FontWeight="650" />
                     <Text Text="Restrict model discovery and generation to local providers." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Input Column="1" Type="Switch" AccessibleName="Local-only mode" Checked="{Binding NativePrivacyLocalOnly, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Container>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativeLearningConfigurable, fallback=false}" ColumnSizes="1fr Auto" CellGap="10">
                   <Container Type="Vertical Stack" CellGap="2">
                     <Text Text="Background Learning" FontWeight="650" />
                     <Text Text="Turn all background learning on or off." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Input Column="1" Type="Switch" AccessibleName="Background Learning" Checked="{Binding NativePrivacyBackgroundLearning, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Container>
-                <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativeLearningConfigurable, fallback=false}" ColumnSizes="1fr 180" CellGap="10">
                   <Text Text="Learning mode" FontWeight="650" VerticalAlignment="Center" />
                   <Input id="home-settings-learning-mode" Column="1" Type="Select" AccessibleName="Learning mode" ItemsSource="{Binding NativeLearningModeLabels}" SelectedIndex="{Binding NativeLearningModeIndex, Mode=TwoWay, type=int}" />
                 </Container>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                <Container Type="Grid" IsVisible="{Binding NativePrivacyAvailable, fallback=false}" ColumnSizes="1fr Auto" CellGap="10">
                   <Container Type="Vertical Stack" CellGap="2">
                     <Text Text="Share for model improvement" FontWeight="650" />
                     <Text Text="Allow explicitly eligible data to be considered for model-improvement sharing. Stays off by default." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Input Column="1" Type="Switch" AccessibleName="Share for model improvement" Checked="{Binding NativePrivacyModelSharing, Mode=TwoWay}" VerticalAlignment="Center" />
                 </Container>
-                <Text id="home-settings-learning-status" Text="{Binding NativeLearningStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Text id="home-settings-learning-status" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Text="{Binding NativeLearningStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container Type="Horizontal Stack" CellGap="8">
-                  <Button id="home-settings-privacy-save" Action="NativeSettings.SavePrivacy" Content="Save privacy choices" AccentRole="Primary" />
-                  <Button id="home-settings-learning-refresh" Action="NativeSettings.RefreshLearning" Content="Refresh status" />
+                  <Button id="home-settings-privacy-save" IsVisible="{Binding NativePrivacyAvailable, fallback=false}" Action="NativeSettings.SavePrivacy" Content="Save privacy choices" AccentRole="Primary" />
+                  <Button id="home-settings-learning-refresh" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Action="NativeSettings.RefreshLearning" Content="Refresh status" />
                 </Container>
                 <Text id="home-settings-privacy-status" Text="{Binding NativePrivacyStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
               </Container>
 
-              <Container id="home-settings-native-storage-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-storage-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Storage &amp; cleanup" FontSize="16" FontRole="SectionTitle" />
                 <Text Text="Background knowledge is capped at 512 MB. API Bank has a separate 1 GB budget. Pinned records are protected." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Text id="home-settings-learning-storage" Text="{Binding NativeLearningStorage}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Button id="home-settings-cleanup-btn" Action="NativeSettings.CleanupKnowledge" Content="Clean up stale knowledge" HorizontalAlignment="Left" />
               </Container>
 
-              <Container id="home-settings-native-tasks-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-tasks-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Background activity" FontSize="16" FontRole="SectionTitle" />
                 <Input id="home-settings-learning-task-select" Type="Select" AccessibleName="Background learning task" ItemsSource="{Binding NativeLearningTaskLabels}" SelectedIndex="{Binding NativeLearningTaskIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeLearningTasks, fallback=false}" />
                 <Text id="home-settings-learning-task-details" Text="{Binding NativeLearningTaskDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container id="home-settings-learning-task-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeLearningTasks, fallback=false}">
-                  <Button Action="NativeSettings.PauseTask" Content="Pause" />
-                  <Button Action="NativeSettings.ResumeTask" Content="Resume" />
-                  <Button Action="NativeSettings.CancelTask" Content="Cancel task" AccentRole="Negative" />
+                  <Button Action="NativeSettings.PauseTask" IsVisible="{Binding NativeTaskCanPause, fallback=false}" Content="Pause" />
+                  <Button Action="NativeSettings.ResumeTask" IsVisible="{Binding NativeTaskCanResume, fallback=false}" Content="Resume" />
+                  <Button Action="NativeSettings.CancelTask" IsVisible="{Binding NativeTaskCanCancel, fallback=false}" Content="Cancel task" AccentRole="Negative" />
                 </Container>
               </Container>
 
-              <Container id="home-settings-native-learnme-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-learnme-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="Learn Me" FontSize="16" FontRole="SectionTitle" />
                 <Input id="home-settings-learnme-select" Type="Select" AccessibleName="Learn Me record" ItemsSource="{Binding NativeLearnMeLabels}" SelectedIndex="{Binding NativeLearnMeIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeLearnMe, fallback=false}" />
                 <Text id="home-settings-learnme-details" Text="{Binding NativeLearnMeDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Input id="home-settings-learnme-correction" Type="Text" AccessibleName="Correction" PlaceholderText="Enter corrected information" IsVisible="{Binding HasNativeLearnMe, fallback=false}" />
                 <Container id="home-settings-learnme-actions" Type="Wrap" CellGap="8" IsVisible="{Binding HasNativeLearnMe, fallback=false}">
                   <Button Action="NativeSettings.SaveCorrection" Content="Save correction" AccentRole="Primary" />
-                  <Button Action="NativeSettings.PinLearnMe" Content="Pin / unpin" />
+                  <Button Action="NativeSettings.PinLearnMe" Content="{Binding LearnMePinLabel}" />
                   <Button Action="NativeSettings.RejectLearnMe" Content="Reject inference" />
                   <Button Action="NativeSettings.ForgetLearnMe" Content="Forget item" AccentRole="Negative" />
                 </Container>
               </Container>
 
-              <Container id="home-settings-native-apibank-card" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
+              <Container id="home-settings-native-apibank-card" IsVisible="{Binding NativeLearningAvailable, fallback=false}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18" CellGap="10">
                 <Text Text="API Bank" FontSize="16" FontRole="SectionTitle" />
                 <Input id="home-settings-apibank-select" Type="Select" AccessibleName="API Bank record" ItemsSource="{Binding NativeApiBankLabels}" SelectedIndex="{Binding NativeApiBankIndex, Mode=TwoWay, type=int}" IsVisible="{Binding HasNativeApiBank, fallback=false}" />
                 <Text id="home-settings-apibank-details" Text="{Binding NativeApiBankDetails}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Container id="home-settings-apibank-actions" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding HasNativeApiBank, fallback=false}">
-                  <Button Action="NativeSettings.PinApi" Content="Pin / unpin" />
+                  <Button Action="NativeSettings.PinApi" Content="{Binding ApiPinLabel}" />
                   <Button Action="NativeSettings.RemoveApi" Content="Remove API record" AccentRole="Negative" />
                 </Container>
               </Container>
