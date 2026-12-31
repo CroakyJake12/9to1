@@ -59,14 +59,13 @@ public static class BoardsCuiIconResolver
         var separator = reference.IndexOf('|');
         var key = separator < 0 ? reference : reference[..separator];
         var colorOverride = separator < 0 || separator == reference.Length - 1 ? null : reference[(separator + 1)..];
-        if (target is Image semanticIcon)
-            ObserveSemanticIcon(semanticIcon, key, colorOverride);
         var tintedBrush = SemanticBrush(key, target, colorOverride);
-        // The same key-to-factory choice the observer makes on refresh, so the first render and every later
-        // theme change draw the identical silhouette.
-        return BoardsIcons.SectionIconChoices.Contains(key, StringComparer.Ordinal)
+        var drawing = BoardsIcons.SectionIconChoices.Contains(key, StringComparer.Ordinal)
             ? CreateSectionIcon(key, tintedBrush)
             : CreateIcon(key, tintedBrush);
+        if (target is Image semanticIcon)
+            ObserveSemanticIcon(semanticIcon, key, colorOverride, drawing);
+        return drawing;
     }
 
     /// <summary>
@@ -111,8 +110,9 @@ public static class BoardsCuiIconResolver
         };
     }
 
-    internal static void ObserveSemanticIcon(Image target, string key, string? colorOverride = null) =>
-        BoardsSemanticIconObservers.GetValue(target, static control => new BoardsSemanticIconObserver(control)).Start(key, colorOverride);
+    internal static void ObserveSemanticIcon(Image target, string key, string? colorOverride = null, DrawingImage? drawing = null) =>
+        BoardsSemanticIconObservers.GetValue(target, static control => new BoardsSemanticIconObserver(control))
+            .Start(key, colorOverride, drawing ?? target.Source as DrawingImage);
 
     internal static void ObserveGeneratedIcon(Image target, HavenRichSectionGeneratedIcon geometry,
         string? colorOverride = null) =>
@@ -483,6 +483,7 @@ public static class BoardsCuiIconResolver
         private readonly Image _target;
         private readonly List<IDisposable> _subscriptions = [];
         private CuiEffectivePropertyStore? _command;
+        private DrawingImage? _drawing;
         private string _key = string.Empty;
         private string? _colorOverride;
         private bool _started;
@@ -493,8 +494,9 @@ public static class BoardsCuiIconResolver
 
         public BoardsSemanticIconObserver(Image target) => _target = target;
 
-        public void Start(string key, string? colorOverride)
+        public void Start(string key, string? colorOverride, DrawingImage? drawing)
         {
+            _drawing = drawing;
             _key = key;
             _colorOverride = colorOverride;
             if (!_started)
@@ -578,16 +580,26 @@ public static class BoardsCuiIconResolver
             try
             {
                 var brush = SemanticBrush(_key, _target, _colorOverride);
-                _target.Source = BoardsIcons.SectionIconChoices.Contains(_key, StringComparer.Ordinal)
+                Paint(BoardsIcons.SectionIconChoices.Contains(_key, StringComparer.Ordinal)
                     ? CreateSectionIcon(_key, brush)
-                    : CreateIcon(_key, brush);
+                    : CreateIcon(_key, brush));
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
             {
                 Trace.TraceError($"Boards icon '{_key}' could not update for the active theme: {exception.Message}");
                 if (_target.TryFindResource("CuiTextBrush", out var resource) && resource is IBrush brush)
-                    _target.Source = CreateIcon(_key, brush);
+                    Paint(CreateIcon(_key, brush));
             }
+        }
+
+        private void Paint(DrawingImage next)
+        {
+            // The CUI property store owns Source. Replacing the native local
+            // value cannot displace its authored source. Invalidate only this
+            // resolver's image, never the next binding or a shared icon.
+            if (_drawing is null) { _target.Source = next; return; }
+            _drawing.Viewbox = next.Viewbox;
+            _drawing.Drawing = next.Drawing;
         }
     }
 
