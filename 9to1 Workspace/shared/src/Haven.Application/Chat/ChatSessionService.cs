@@ -3655,6 +3655,10 @@ public sealed record ChatStreamEvent(
     public System.Net.HttpStatusCode? ProviderStatus { get; init; }
     public bool EmptyReview { get; internal init; }
     public Guid? ProgressOperation { get; init; }
+    // Presentation only. The branch owner has already admitted the input
+    // and determined these recipients, but no reply has been written yet.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<(Guid Id, string Member, string Model)>? QueuedTeamReplies { get; internal init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ChatAssistantUpdates? Updates { get; internal init; }
     [System.Text.Json.Serialization.JsonIgnore]

@@ -405,9 +405,16 @@ public sealed partial class ChatSessionService
                 // prompt too. This only inspects the supplied inventory.
                 foreach (var member in turn.Coordination.Roster!.ModelInstances)
                     _ = Route(member.ParticipantId);
+                // Reserve display positions in the same recipient order the
+                // writer uses. Providers may start in a different order.
+                var pending = new List<(Guid Id, string Member, string Model)>(recipients.Count);
+                var participants = roster.Conversation.Participants;
                 foreach (var participantId in recipients)
                 {
                     var member = await ResolveMemberAsync(participantId).ConfigureAwait(false);
+                    if (turn.Progress is not null && recipients.Count > 1)
+                        pending.Add((ReplyId(participantId),
+                            participants.Single(p => p.ParticipantId == participantId).DisplayName, member.Model.Label));
                     if (Files is not null && (member.Model.ProviderIdentity is not { } identity ||
                         !owner.SupportsPrivateFiles(identity)))
                         throw new UnauthorizedAccessException("Choose a model that can receive private files for each recipient.");
@@ -424,7 +431,10 @@ public sealed partial class ChatSessionService
                 _inputTrigger = trigger.MessageId;
                 Files?.Accept(message);
                 if (turn.InputAccepted is not null) await turn.InputAccepted(message, token).ConfigureAwait(false);
-                turn.Progress?.Report(ChatStreamEvent.User(message));
+                turn.Progress?.Report(ChatStreamEvent.User(message) with
+                {
+                    QueuedTeamReplies = pending.Count > 0 ? pending.AsReadOnly() : null
+                });
                 var prior = await branch.GetContextMessagesAsync(token).ConfigureAwait(false);
                 _history = new ChatParticipantHistory(turn.Coordination.Roster!,
                     prior.TakeWhile(item => item.Id != message.Id));

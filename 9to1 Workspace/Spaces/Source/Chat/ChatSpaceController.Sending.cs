@@ -705,6 +705,16 @@ public sealed partial class ChatSpaceController
                     InlineChips = ChatInlineInput.Read(message),
                     Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
                 };
+                if (value.Kind == ChatStreamEventKind.UserMessage && message.Role == MessageRole.User &&
+                    submission.Team is not null && value.QueuedTeamReplies is { } replies)
+                {
+                    // Each actual start and storage receipt replaces its own
+                    // pending row by ID. A queue position is never a reply.
+                    foreach (var slot in replies)
+                        overlay.TryAdd(slot.Id, new(slot.Id, MessageRole.Assistant, "", slot.Member, "Now", slot.Model,
+                            [], [], [], false, IsStreaming: true, ProgressLabel: "Waiting to start")
+                        { IsUncommitted = true });
+                }
             }
             else if (value.Kind == ChatStreamEventKind.AssistantStarted && value.MessageId is { } started)
                 overlay[started] = new(started, MessageRole.Assistant, string.Empty, value.Agent ?? "Haven", "Now", value.Model,
