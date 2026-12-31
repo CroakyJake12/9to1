@@ -343,6 +343,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             catch
             {
                 Publish(State with { IsLoading = false, Status = "Could not reload the page." });
+                RequestCapture();
                 throw;
             }
         }).ConfigureAwait(false);
@@ -560,6 +561,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         long presented = -1;
         var idle = 0;
         long firstRegion = 0;
+        long lastCapture = 0;
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -570,7 +572,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             {
                 presentation = _presentationGeneration;
                 viewport = _viewport;
-                context = _pageVisible && _viewportReady && !_retiring && _completedMainFrame != null ? _context : null;
+                context = _pageVisible && _viewportReady && !_retiring && !_state.IsLoading && _completedMainFrame != null ? _context : null;
                 generation = Interlocked.Read(ref _documentGeneration);
             }
             if (context == null)
@@ -584,7 +586,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             // Firefox has dispatched the action. Wake on its acknowledgement
             // and stay responsive through the next paints, including key-up.
             var large = (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000;
-            var pause = firstRegion != 0 ? 98 : Interactive && !large ? 22 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
+            // Time the interval from the start of the previous capture. Adding a
+            // full sleep after encoding, transport and decoding doubles latency.
+            var interval = firstRegion != 0 ? 56 : Interactive ? 17 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
+            var pause = lastCapture == 0 ? 0 :
+                (int)Math.Clamp(interval - Stopwatch.GetElapsedTime(lastCapture).TotalMilliseconds, 0, interval);
             var requested = await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
             // Collapse a burst of unpressed pointer positions. A completed
             // click, drag or keyboard operation wakes this wait immediately.
@@ -592,13 +598,22 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             {
                 var started = Stopwatch.GetTimestamp();
                 while (Volatile.Read(ref _hover) is > 0 and var hover &&
-                    Stopwatch.GetElapsedTime(started).TotalMilliseconds < 100)
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds < 32)
                 {
-                    var remaining = 30 - (int)Stopwatch.GetElapsedTime(hover).TotalMilliseconds;
+                    var remaining = 12 - (int)Stopwatch.GetElapsedTime(hover).TotalMilliseconds;
                     if (remaining <= 0 || !await _captureWake.WaitAsync(remaining, token).ConfigureAwait(false)) break;
                 }
             }
-            if (!Current(generation)) { previous = null; continue; }
+            lock (_gate)
+            {
+                if (!Current(generation) || presentation != _presentationGeneration || viewport != _viewport)
+                {
+                    previous = null;
+                    lastCapture = firstRegion = 0;
+                    idle = 0;
+                    continue;
+                }
+            }
             var focus = Volatile.Read(ref _focusRegion);
             Avalonia.Rect? clip = null;
             // For a large display, paint the area of direct interaction first.
@@ -615,6 +630,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 var y = Math.Clamp((int)focus.Y - height / 2, 0, viewport.Height - height);
                 clip = new Avalonia.Rect(x, y, width, height);
             }
+            lastCapture = Stopwatch.GetTimestamp();
             var frame = await CaptureFrameAsync(context, clip, token).ConfigureAwait(false);
             if (frame == null)
             {
@@ -659,9 +675,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             var request = new Dictionary<string, object?> { ["context"] = context, ["origin"] = "viewport" };
             if (clip is { } rect)
                 request["clip"] = new { type = "box", x = rect.X, y = rect.Y, width = rect.Width, height = rect.Height };
-            var result = await SendCommandAsync("browsingContext.captureScreenshot", request, cancellationToken).ConfigureAwait(false);
-            if (!result.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.String) return null;
-            return dataEl.GetBytesFromBase64();
+            return await _connection.CaptureAsync(request, cancellationToken).ConfigureAwait(false);
         }
         catch (GeckoBiDiException) when (clip != null)
         {
@@ -733,7 +747,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             FireAndForget(() => SendVoidAsync("input.releaseActions", new { context = RequireContext() }, _lifetime.Token));
             return;
         }
-        if (args.Type is "mouseMoved" or "mouseWheel" && args.Buttons == 0)
+        if (args.Type == "mouseMoved" || args.Type == "mouseWheel" && args.Buttons == 0)
         {
             QueueMotion(args);
             return;
@@ -747,10 +761,13 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_queueGate)
         {
             if (_motion is { } pending && pending.Generation == generation &&
-                pending.Last.Type == args.Type && pending.Last.Modifiers == args.Modifiers)
+                pending.Last.Type == args.Type && pending.Last.Buttons == args.Buttons && pending.Last.Modifiers == args.Modifiers)
             {
-                if (args.Type == "mouseMoved") { pending.Last = args; return; }
-                if (Math.Abs(pending.Last.X - args.X) < 1 && Math.Abs(pending.Last.Y - args.Y) < 1 &&
+                // Bound drag backlog without skipping every intermediate sample.
+                if (args.Type == "mouseMoved" && (args.Buttons == 0 ||
+                    Math.Abs(pending.Last.X - args.X) + Math.Abs(pending.Last.Y - args.Y) < 2))
+                { pending.Last = args; return; }
+                if (args.Type == "mouseWheel" && Math.Abs(pending.Last.X - args.X) < 1 && Math.Abs(pending.Last.Y - args.Y) < 1 &&
                     Math.Sign(pending.Last.DeltaY) == Math.Sign(args.DeltaY) &&
                     Math.Sign(pending.Last.DeltaX) == Math.Sign(args.DeltaX))
                 {

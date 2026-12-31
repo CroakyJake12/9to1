@@ -13,6 +13,12 @@ internal interface IGeckoEndpoint : IAsyncDisposable
 {
     event EventHandler<GeckoBiDiEvent>? Event;
     Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken);
+    async Task<byte[]?> CaptureAsync(object request, CancellationToken token)
+    {
+        var result = await SendAsync("browsingContext.captureScreenshot", request, token).ConfigureAwait(false);
+        return result.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.String
+            ? data.GetBytesFromBase64() : null;
+    }
     Task<string> AcquireTabContextAsync(CancellationToken cancellationToken);
     Task CloseTabContextAsync(string context, CancellationToken cancellationToken);
 
@@ -561,6 +567,9 @@ internal sealed class GeckoConnection : IGeckoEndpoint
 
     public Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken) =>
         _client.SendAsync(method, parameters, cancellationToken);
+
+    public Task<byte[]?> CaptureAsync(object request, CancellationToken token) =>
+        _client.CaptureAsync(request, token);
 
     public async Task<string> AcquireTabContextAsync(CancellationToken cancellationToken)
     {

@@ -41,7 +41,8 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
     private readonly ClientWebSocket _socket = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly object _gate = new();
-    private readonly Dictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
+    private sealed record Pending(Action<JsonElement> Complete, Action<Exception> Fail);
+    private readonly Dictionary<int, Pending> _pending = new();
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _receiveLoop, _closeTask;
     private int _nextId;
@@ -57,7 +58,18 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
         _receiveLoop = ReceiveLoopAsync(_lifetime.Token);
     }
 
-    public async Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken)
+    public Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken) =>
+        SendAsync(method, parameters, static result => result.Clone(), cancellationToken);
+
+    // A screenshot is often several megabytes. Decode it while the UTF-8
+    // receive buffer is owned instead of cloning an entire base64 JSON tree.
+    public Task<byte[]?> CaptureAsync(object request, CancellationToken token) =>
+        SendAsync<byte[]?>("browsingContext.captureScreenshot", request, static result =>
+            result.ValueKind == JsonValueKind.Object && result.TryGetProperty("data", out var data) &&
+            data.ValueKind == JsonValueKind.String && data.TryGetBytesFromBase64(out var bytes) ? bytes : null, token);
+
+    private async Task<T> SendAsync<T>(string method, object? parameters, Func<JsonElement, T> read,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         cancellationToken.ThrowIfCancellationRequested();
@@ -66,12 +78,16 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
         var payload = new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = id, ["method"] = method };
         if (parameters is not null) payload["params"] = parameters;
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
-        var completion = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             if (_closed) throw new GeckoBiDiException("Firefox connection is closed.", method);
             if (_pending.Count >= 256) throw new GeckoBiDiException("Firefox retains too many unresolved WebDriver BiDi requests.", method);
-            _pending.Add(id, completion);
+            _pending.Add(id, new Pending(result =>
+            {
+                try { completion.TrySetResult(read(result)); }
+                catch (Exception error) when (error is not OutOfMemoryException) { completion.TrySetException(error); }
+            }, error => completion.TrySetException(error)));
         }
         using var registration = cancellationToken.CanBeCanceled
             ? cancellationToken.Register(() =>
@@ -124,18 +140,18 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
                 if (root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number &&
                     idEl.TryGetInt32(out var id))
                 {
-                    TaskCompletionSource<JsonElement>? pending;
+                    Pending? pending;
                     lock (_gate) { if (_pending.TryGetValue(id, out pending)) _pending.Remove(id); }
                     if (pending is null) continue;
                     if (root.TryGetProperty("result", out var resultEl))
-                        pending.TrySetResult(resultEl.Clone());
+                        pending.Complete(resultEl);
                     else if (root.TryGetProperty("error", out _))
                     {
                         // Firefox error strings may quote a script, URL or pasted content.
                         // Never propagate renderer-supplied text into a host receipt.
-                        pending.TrySetException(new GeckoBiDiException("Firefox could not complete this command."));
+                        pending.Fail(new GeckoBiDiException("Firefox could not complete this command."));
                     }
-                    else pending.TrySetException(new GeckoBiDiException("Firefox BiDi response had neither result nor error."));
+                    else pending.Fail(new GeckoBiDiException("Firefox BiDi response had neither result nor error."));
                     continue;
                 }
                 if (root.TryGetProperty("method", out var methodEl) && methodEl.ValueKind == JsonValueKind.String)
@@ -153,13 +169,13 @@ internal sealed class GeckoBiDiClient : IAsyncDisposable
         finally
         {
             _closed = true;
-            TaskCompletionSource<JsonElement>[] pending;
+            Pending[] pending;
             lock (_gate)
             {
                 pending = _pending.Values.ToArray();
                 _pending.Clear();
             }
-            foreach (var item in pending) item.TrySetException(new GeckoBiDiException("Firefox WebDriver BiDi connection closed."));
+            foreach (var item in pending) item.Fail(new GeckoBiDiException("Firefox WebDriver BiDi connection closed."));
         }
     }
 
