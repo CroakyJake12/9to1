@@ -17,6 +17,11 @@ public sealed partial class NewChatPage
         RequireChatOriginal().BindPublicationGuard(() => _conversation.Id == originalConversation.Id && _originalPresentationGeneration == originalGeneration);
         DemandOriginalChatPublication();
         if (_isSending || Volatile.Read(ref _temporarySaveInProgress) != 0) return;
+        if (!ChatTranscriptMetadata.AllowsSingleModelRetry(message))
+        {
+            SetProjectionStatus("Send a new message to the team to request another reply.");
+            return;
+        }
         var failedTurnRetry = message.Role == MessageRole.User;
         if (!MayOrganizeSavedChat(failedTurnRetry ? "retry a failed response" : "regenerate a saved response")) return;
         if (originalConversation.Mode == HavenMode.Tasks && !failedTurnRetry)

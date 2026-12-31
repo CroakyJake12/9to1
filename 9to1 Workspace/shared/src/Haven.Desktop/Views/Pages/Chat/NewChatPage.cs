@@ -3429,6 +3429,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             MessageModelLabel(message.ModelName))
         {
             InlineChips = display == message.Content ? ChatInlineInput.Read(message) : [],
+            AllowsSingleModelRetry = message.Role == MessageRole.Assistant && _conversation.Mode != HavenMode.Tasks &&
+                ChatTranscriptMetadata.AllowsSingleModelRetry(message),
             TerminalStatus = HavenOS.Apps.Spaces.Chat.ChatSpaceProjection.ReadResponseProgressLabel(message) ??
                 (_stoppedResponses.Contains(message.Id) ? "Response stopped" : null),
             ProgressOwner = progress.Steps is { Count: > 0 } || progress.Updates is not null

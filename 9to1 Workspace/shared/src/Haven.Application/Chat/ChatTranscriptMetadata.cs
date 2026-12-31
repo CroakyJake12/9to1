@@ -48,6 +48,14 @@ public sealed class RecoveredToolActivities
 /// or invents an activity; an absent/malformed activity list is simply not shown.</summary>
 public static class ChatTranscriptMetadata
 {
+    // Changing the active mode does not change the audience or tool
+    // permissions of an earlier Team or Swarm turn.
+    public static bool AllowsSingleModelRetry(ChatMessage message)
+    {
+        try { return !message.Metadata.ContainsKey("teamId"); }
+        catch (JsonException) { return false; }
+    }
+
     public static IReadOnlyList<ToolActivity> ReadToolActivities(ChatMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);

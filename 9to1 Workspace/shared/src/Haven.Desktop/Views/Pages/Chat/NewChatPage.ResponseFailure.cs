@@ -204,6 +204,7 @@ public sealed partial class NewChatPage
         if (userIndex < 0) return;
         if (_messages.Skip(userIndex + 1).Any(message => message.Role == MessageRole.Assistant)) return;
         var user = _messages[userIndex];
+        if (!ChatTranscriptMetadata.AllowsSingleModelRetry(user)) return;
         if (!user.Metadata.TryGetValue("responseFailure", out var marker) ||
             marker.ValueKind != JsonValueKind.True)
         {
@@ -211,7 +212,7 @@ public sealed partial class NewChatPage
             // token. Never manufacture a response or rewrite an older input.
             if (_conversation is { Mode: HavenMode.Chat, Kind: ConversationKind.Chat, IsTemporary: false, IsArchived: false }
                 && _conversation.SpaceId == SpaceRegistry.ChatSpaceId && CurrentHostedOptions() is not null &&
-                userIndex == _messages.Count - 1 && !user.IsCompacted && !user.Metadata.ContainsKey("teamId"))
+                userIndex == _messages.Count - 1 && !user.IsCompacted)
                 OfferUnansweredRetry(user, "No reply saved");
             return;
         }

@@ -583,7 +583,7 @@ public sealed partial class HavenChatSpaceBackend : IChatSpaceBackend, IChatSpac
         var assistant = messages[index];
         if (assistant.Role != MessageRole.Assistant)
             throw new InvalidOperationException("Only assistant responses can be regenerated.");
-        if (assistant.Metadata.ContainsKey("teamId"))
+        if (!ChatTranscriptMetadata.AllowsSingleModelRetry(assistant))
             throw new InvalidOperationException("Send a fresh request to the current roster. A retry cannot reuse a different assistant’s permissions.");
         var precedingUser = messages.Take(index).LastOrDefault(item => item.Role == MessageRole.User)
             ?? throw new InvalidOperationException("The response has no preceding user message.");

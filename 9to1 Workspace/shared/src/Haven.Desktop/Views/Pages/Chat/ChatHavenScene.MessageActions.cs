@@ -53,7 +53,8 @@ internal sealed partial class ChatHavenScene
             ChatMessageAction.Copy => !string.IsNullOrWhiteSpace(message.Content),
             ChatMessageAction.ReadAloud => _hasSpeechOutput && message.Role == MessageRole.Assistant &&
                 !message.IsStreaming && !string.IsNullOrWhiteSpace(message.Content),
-            ChatMessageAction.Regenerate => message.Role == MessageRole.Assistant && !message.IsStreaming && !_safetyLocked && !_isSending && _modelAvailable,
+            ChatMessageAction.Regenerate => message.Role == MessageRole.Assistant && message.AllowsSingleModelRetry &&
+                !message.IsStreaming && !_safetyLocked && !_isSending && _modelAvailable,
             ChatMessageAction.Edit or ChatMessageAction.Delete => message.Role == MessageRole.User && !_safetyLocked && !_isSending,
             ChatMessageAction.Branch => message.Role is MessageRole.User or MessageRole.Assistant &&
                 !message.IsStreaming && !_safetyLocked && !_isSending,
@@ -69,7 +70,7 @@ internal sealed partial class ChatHavenScene
             // Selection is navigation only. A later, explicit Retry still follows the full send gate.
             if (!_disposed && !_modelAvailable && !_safetyLocked && !_isSending && !_headerBindings.IsTemporary &&
                 _presentedMessages.TryGetValue(request.MessageId, out var row) &&
-                row.Role == MessageRole.Assistant && !row.IsStreaming)
+                row.Role == MessageRole.Assistant && row.AllowsSingleModelRetry && !row.IsStreaming)
                 ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);
             return ValueTask.CompletedTask;
         }
