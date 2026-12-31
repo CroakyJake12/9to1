@@ -6,6 +6,8 @@
     <Action name="shelf.previous" command="shelf.previous" />
     <Action name="composer.submit" command="composer.submit" parameter="{Binding Event}" />
     <Action name="composer.register-select.Key" command="composer.register-select" parameter="{Binding registered.Key}" />
+    <Action name="SaveTemporary" command="composer.confirm-temporary-save" parameter="{Binding Composer.TemporarySaveTicket}" />
+    <Action name="KeepTemporary" command="composer.cancel-temporary-save" parameter="{Binding Composer.TemporarySaveTicket}" />
     <Action name="ShareOnce" command="composer.share-once" parameter="{Binding Composer.DocumentDecision}" />
     <Action name="CancelShare" command="composer.cancel-share" parameter="{Binding Composer.DocumentDecision}" />
     <Action name="RemoveContextEntry" command="composer.context-remove" parameter="{Binding entry}" />
@@ -71,6 +73,18 @@
         BorderColor="{Resource CuiControlBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" accessible-name="Message composer"
         compound-focus="true" owns-backdrop="true">
     <Container id="composer-body" Type="Vertical Stack" CellGap="0">
+      <If Condition="{Binding Composer.TemporarySavePending}">
+        <Container id="temporary-save-review" Type="Vertical Stack" CellGap="8" Padding="14 12" Margin="4 3 4 7"
+                   Background="{Resource CuiInputSurfaceBrush}" CornerRadius="14" AccessibleName="Save this temporary chat">
+          <Text Text="Save this chat on this device?" FontSize="15" FontWeight="650" TextWrapping="Wrap" />
+          <Text Text="It will appear in Recent chats and can’t become temporary again. Your usual memory, personalisation and learning settings will apply. Saving doesn’t share the chat or grant tools."
+                FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="8" HorizontalAlignment="Right">
+            <Button id="temporary-cancel" Action="KeepTemporary" Content="Keep temporary" MinHeight="36" Padding="14 6" CornerRadius="12" FontSize="13" />
+            <Button id="temporary-confirm" Action="SaveTemporary" Content="Save locally" MinHeight="36" Padding="14 6" CornerRadius="12" FontSize="13" AccentRole="Primary" />
+          </Container>
+        </Container>
+      </If>
       <If Condition="{Binding Composer.DocumentPending}">
         <Container id="document-review" Type="Vertical Stack" CellGap="7" Padding="14 10" Margin="4 3 4 7"
                    Background="{Resource CuiInputSurfaceBrush}" CornerRadius="14" AccessibleName="Review document sharing">

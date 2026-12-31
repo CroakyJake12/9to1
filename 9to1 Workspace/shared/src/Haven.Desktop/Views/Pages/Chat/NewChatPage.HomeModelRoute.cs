@@ -110,7 +110,7 @@ public sealed partial class NewChatPage
             SetProjectionStatus(_modelAvailability == ChatModelAvailability.Unavailable
                 ? "The selected model is unavailable. Refresh the model list or choose another model."
                 : null);
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel, _conversation.IsTemporary);
         ModelChanged?.Invoke(this, EventArgs.Empty);
         PublishOriginalModelGateVisual();
         return true;
@@ -171,6 +171,6 @@ public sealed partial class NewChatPage
         SetProjectionStatus(_selectedModel is null
             ? NoTextModelStatus
             : "The selected model is unavailable. Refresh the model list or choose another model.");
-        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel);
+        _scene.SetConversationHeader(CaptureOriginalConversationTarget(), _conversation.Title, SelectedModelLabel, _conversation.IsTemporary);
     }
 }

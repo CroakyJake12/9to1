@@ -30,6 +30,8 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     private string _title = "New chat", _model = "No model selected", _notice = "";
     private bool _retired, _narrow = true, _compactModeWidth = true, _showLatest;
     private bool _modeSwitcherAvailable, _canSwitchMode = true;
+    private bool _temporary;
+    private bool ShowModeSwitcher => _modeSwitcherAvailable && !_temporary;
     private double _toolsClearance = 132d;
     private ChatConversationMode _conversationMode = ChatConversationMode.SingleModel;
     private string? _panel;
@@ -48,9 +50,10 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         Refresh();
     }
 
-    internal void UpdateConversation(object context, string? title, string? model)
+    internal void UpdateConversation(object context, string? title, string? model, bool temporary = false)
     {
-        var changed = !Equals(_target.Context, context);
+        var changed = !Equals(_target.Context, context) || temporary != _temporary;
+        _temporary = temporary;
         if (changed)
         {
             var previousOptions = _panel == "options";
@@ -128,14 +131,14 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
 
     public bool TryGetValue(string path, out object? value)
     {
-        var columns = _modeSwitcherAvailable
+        var columns = ShowModeSwitcher
             ? (_compactModeWidth ? "1fr Auto" : "1fr Auto 1fr")
             : (_narrow ? "1fr" : "1fr Auto");
-        var rows = _modeSwitcherAvailable
+        var rows = ShowModeSwitcher
             ? (_compactModeWidth ? "Auto Auto" : "Auto")
             : (_narrow ? "Auto Auto" : "Auto");
         var clearance = FormattableString.Invariant($"0 0 {_toolsClearance:0} 0");
-        var titleMargin = (!_modeSwitcherAvailable && !_narrow) ? "0" : (_compactModeWidth || _narrow ? clearance : "0");
+        var titleMargin = (!ShowModeSwitcher && !_narrow) ? "0" : (_compactModeWidth || _narrow ? clearance : "0");
         var controlsMargin = (_compactModeWidth || _narrow) ? "0" : clearance;
         value = path switch
         {
@@ -148,10 +151,10 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
             "Header.Rows" => rows,
             "Header.ModeColumn" => _compactModeWidth ? 0 : 1,
             "Header.ModeRow" => _compactModeWidth ? 1 : 0,
-            "Header.ControlsColumn" => _modeSwitcherAvailable ? (_compactModeWidth ? 1 : 2) : (_narrow ? 0 : 1),
-            "Header.ControlsRow" => _modeSwitcherAvailable ? (_compactModeWidth ? 1 : 0) : (_narrow ? 1 : 0),
-            "Header.ShowModeSwitcher" => _modeSwitcherAvailable,
-            "Header.CanSwitchMode" => !_retired && _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
+            "Header.ControlsColumn" => ShowModeSwitcher ? (_compactModeWidth ? 1 : 2) : (_narrow ? 0 : 1),
+            "Header.ControlsRow" => ShowModeSwitcher ? (_compactModeWidth ? 1 : 0) : (_narrow ? 1 : 0),
+            "Header.ShowModeSwitcher" => ShowModeSwitcher,
+            "Header.CanSwitchMode" => !_retired && ShowModeSwitcher && _canSwitchMode && ModeSelected is not null,
             "Header.ModeIsSingleModel" => _conversationMode == ChatConversationMode.SingleModel,
             "Header.ModeIsTeam" => _conversationMode == ChatConversationMode.Team,
             "Header.ModeIsSwarm" => _conversationMode == ChatConversationMode.Swarm,
@@ -172,7 +175,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     public bool? IsActionAvailable(string command) => !_retired && (command switch
     {
         "chat.header.mode-single" or "chat.header.mode-team" or "chat.header.mode-swarm" =>
-            _modeSwitcherAvailable && _canSwitchMode && ModeSelected is not null,
+            ShowModeSwitcher && _canSwitchMode && ModeSelected is not null,
         "chat.header.work" or "chat.header.summary" or "chat.header.close-panel" => true,
         "chat.header.latest" => _showLatest && ReturnToLatest is not null,
         _ => TaskControlAvailable(command) || IsToolActionAvailable(command)
@@ -196,13 +199,13 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
         if (await DispatchToolActionAsync(command)) return;
         switch (command)
         {
-            case "chat.header.mode-single" when _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSingle:
+            case "chat.header.mode-single" when ShowModeSwitcher && _canSwitchMode && ModeSelected is { } selectSingle:
                 await selectSingle(issued.Context, ChatConversationMode.SingleModel);
                 break;
-            case "chat.header.mode-team" when _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectTeam:
+            case "chat.header.mode-team" when ShowModeSwitcher && _canSwitchMode && ModeSelected is { } selectTeam:
                 await selectTeam(issued.Context, ChatConversationMode.Team);
                 break;
-            case "chat.header.mode-swarm" when _modeSwitcherAvailable && _canSwitchMode && ModeSelected is { } selectSwarm:
+            case "chat.header.mode-swarm" when ShowModeSwitcher && _canSwitchMode && ModeSelected is { } selectSwarm:
                 await selectSwarm(issued.Context, ChatConversationMode.Swarm);
                 break;
             case "chat.header.work":

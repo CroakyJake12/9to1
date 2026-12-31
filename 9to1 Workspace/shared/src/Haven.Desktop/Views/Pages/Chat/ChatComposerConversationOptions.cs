@@ -38,6 +38,29 @@ public interface IChatComposerConversationActions
 public sealed partial class ChatComposerBindings
 {
     private IChatComposerConversationActions? _optionsConversationOwner;
+    private sealed record TemporarySaveDecision(object Ticket, Func<bool> Current, Func<Task> Save);
+    private TemporarySaveDecision? _temporaryDecision;
+
+    internal void ReviewTemporarySave(Func<bool> current, Func<Task> save)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_source.IsSafetyLocked || _documentDecision is not null || !current()) return;
+        _temporaryDecision = new(new object(), current, save);
+        Refresh();
+    }
+
+    private ValueTask AnswerTemporarySave(bool accept, object? ticket)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_temporaryDecision is not { } decision || !ReferenceEquals(ticket, decision.Ticket))
+            return ValueTask.CompletedTask;
+        // Retire this button's exact ticket before invoking the owner. A
+        // second click, a new draft or a different chat cannot reuse it.
+        _temporaryDecision = null;
+        Refresh();
+        return accept && !_source.IsSafetyLocked && decision.Current()
+            ? new ValueTask(decision.Save()) : ValueTask.CompletedTask;
+    }
     private long _conversationOptionGeneration;
     private long _activeConversationOption;
     private bool _permissionsExpanded;
@@ -230,6 +253,8 @@ public sealed partial class ChatComposerBindings
                 };
                 return true;
             case "Composer.HasConversationOptions": value = _source is not ChatSpaceComposerSource && _source.ConversationActions?.Current is not null; return true;
+            case "Composer.TemporarySavePending": value = _temporaryDecision is not null; return true;
+            case "Composer.TemporarySaveTicket": value = _temporaryDecision?.Ticket; return true;
             case "Composer.ShowTemporary": value = _source.ConversationActions?.Current?.ShowTemporary == true; return true;
             case "Composer.IsTemporary": value = _source.ConversationActions?.Current?.IsTemporary == true; return true;
             case "Composer.CanChangeTemporary": value = HasCurrentConversationOptions && _optionsConversationOwner?.Current?.CanChangeTemporary == true; return true;

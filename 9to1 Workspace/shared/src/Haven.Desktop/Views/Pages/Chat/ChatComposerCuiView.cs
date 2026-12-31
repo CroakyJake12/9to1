@@ -561,6 +561,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool? IsActionAvailable(string command)
     {
         if (IsBlockedBySafetyLock(command)) return false;
+        if (command == "composer.confirm-temporary-save") return _temporaryDecision is not null && !_source.IsSafetyLocked;
+        if (command == "composer.cancel-temporary-save") return _temporaryDecision is not null;
         if (command == "composer.share-once") return _documentDecision is not null && !_source.IsSafetyLocked;
         if (command == "composer.cancel-share") return _documentDecision is not null;
         if (QueueCommand(command)) return !_source.IsSafetyLocked && QueueOwner is { Busy: false };
@@ -619,6 +621,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command is "composer.confirm-temporary-save" or "composer.cancel-temporary-save")
+            return AnswerTemporarySave(command == "composer.confirm-temporary-save", parameter);
         if (command is "composer.share-once" or "composer.cancel-share") return AnswerDocument(command, parameter);
         if (command is "composer.context-toggle" or "composer.context-dismiss" or "composer.context-remove")
             return ContextAction(command, parameter);
@@ -1113,6 +1117,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public void Refresh()
     {
+        if (_temporaryDecision is { } decision && (_source.IsSafetyLocked || !decision.Current()))
+            _temporaryDecision = null;
         if (!_detachingOptions) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 }

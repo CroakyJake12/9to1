@@ -621,7 +621,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void PresentConversationHeader()
     {
         _scene.SetConversationHeader(CaptureOriginalConversationTarget(),
-            _conversation.IsTemporary ? "Temporary chat" : _conversation.Title, SelectedModelLabel);
+            _conversation.Title, SelectedModelLabel, _conversation.IsTemporary);
         if (_conversation.Mode == HavenMode.Study && _messages.Count == 0) _scene.SetStudyWelcome(_conversation.LessonId is not null);
         PresentTranslation();
     }
@@ -1514,9 +1514,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 unpublished != _unpublishedFreshChat.ContainsKey(id))) return;
             if (!isTemporary && (started || _startedTemporaryLifecycle.ContainsKey(id)))
             {
-                _scene.ShowChoicePrompt("Save this Temporary Chat?",
-                    "Keep this chat as durable local history. Your ordinary memory, personalisation and learning settings will apply. Saving does not enable tools or transfer the chat.",
-                    [("Save locally", () => _ = RunChatOriginalAsync(() => SaveTemporaryOriginalAsync(id, generation)))]);
+                _scene.ComposerView.Bindings.ReviewTemporarySave(
+                    () => !_disposed && !_originalWork.IsRetiring && _conversation.IsTemporary &&
+                        _conversation.Id == id && _originalPresentationGeneration == generation &&
+                        Volatile.Read(ref _originalComposerRevision) == revision && !IsSending && !HasAdmittedOriginalSend(),
+                    () => RunChatOriginalAsync(() => SaveTemporaryOriginalAsync(id, generation)));
                 return;
             }
             if (unpublished && !_unpublishedFreshChat.TryUpdate(id,
