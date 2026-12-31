@@ -1,5 +1,6 @@
 using System.IO;
 using Avalonia.Threading;
+using Avalonia.Input;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
 
@@ -50,8 +51,25 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
         _state.On("shell.split", _ => _ = StartAsync(_active.Screen?.Metadata.ShellProfileId, true));
         _state.On("shell.single", _ => Single());
         _state.On("shell.find", _ => _active.Screen?.Find(_state.Get("Query") as string ?? ""));
-        _state.On("shell.latest", _ => { _active.Screen?.Scroll(-2048); FocusCommandLine(); });
+        _state.On("shell.latest", _ => { _active.ClearSelection(); _active.Screen?.Scroll(-2048); FocusCommandLine(); });
         _state.On("shell.clear", _ => ClearTranscript());
+        _state.On("shell.copy", _ => _ = ClipboardAsync(false));
+        _state.On("shell.paste", _ => _ = ClipboardAsync(true));
+        _primary.SelectionChanged += UpdateClipboard;
+        _secondary.SelectionChanged += UpdateClipboard;
+        KeyDown += (_, e) =>
+        {
+            if (e.Handled || !_active.IsFocused || !Allowed ||
+                e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)) return;
+            switch (e.Key)
+            {
+                case Key.C: _ = ClipboardAsync(false); break;
+                case Key.V: _ = ClipboardAsync(true); break;
+                case Key.T: NewSession(); break;
+                default: return;
+            }
+            e.Handled = true;
+        };
         Refresh();
         _loader.SetSurface("Terminal", "terminal");
         _loader.SetBindingContext(_state);
@@ -81,7 +99,41 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
     public string WorkingDirectory => SessionMetadata.InitialWorkingDirectory;
     public void FocusCommandLine() { if (!_closed && _active.Screen is not null) _active.Focus(); }
     public void CancelRunningCommand() { if (Allowed) _active.Screen?.Send([3]); }
-    public void ClearTranscript() => _active.Screen?.Clear();
+    public void ClearTranscript()
+    {
+        _active.ClearSelection();
+        _active.Screen?.Clear();
+    }
+
+    private void UpdateClipboard()
+    {
+        if (_closed) return;
+        var enabled = Allowed && _access?.Clipboard is not null;
+        _state.Set("CanCopy", enabled && _active.Selection is not null);
+        _state.Set("CanPaste", enabled && _active.Screen?.Live == true);
+    }
+
+    private async Task ClipboardAsync(bool paste)
+    {
+        if (!Allowed || _access is not { Clipboard: { } clipboard } || _active.Screen is not { } screen) return;
+        var pane = _active;
+        try
+        {
+            if (paste && screen.Live)
+            {
+                var text = await clipboard.GetClipboardTextAsync(_access.Revocation);
+                if (!Allowed || pane != _active || pane.Screen != screen || !screen.Live) return;
+                pane.ClearSelection();
+                screen.Paste(text);
+                pane.Focus();
+            }
+            else if (!paste && pane.Selection is { } selection)
+            {
+                await clipboard.SetClipboardTextAsync(selection, _access.Revocation);
+            }
+        }
+        catch (Exception) { Report("Clipboard access was unavailable."); }
+    }
     public void NewSession() => _ = StartAsync(_access?.PreferredProfileId ?? _access?.Profiles.FirstOrDefault()?.Id, false);
 
     private void CheckAccess(object? sender, EventArgs args)
@@ -245,6 +297,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
         _state.Set("Columns", split ? "1fr 1fr" : "1fr 0");
         _state.Set("CanSplit", canStart && selected && !split);
         _state.Set("Live", _active.Screen?.Live == true);
+        UpdateClipboard();
     }
 
     public override void Dispose()

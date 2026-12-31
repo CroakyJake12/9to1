@@ -7,6 +7,8 @@ public interface ITerminalDesktopAccess
 {
     CancellationToken Revocation { get; }
     bool HasDirectUserControl { get; }
+    // Only set when an authorised, functioning shared clipboard is available.
+    IPlatformShellService? Clipboard { get; }
     string? PreferredProfileId { get; }
     string TerminalFontFamily { get; }
     TerminalEnvironmentId EnvironmentId { get; }

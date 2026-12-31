@@ -91,6 +91,11 @@ void nine_key(Display *d, int key, int mod) {
     vterm_keyboard_key(d->term, (VTermKey)key, (VTermModifier)mod);
 }
 
+void nine_paste(Display *d, int begin) {
+    if (begin) vterm_keyboard_start_paste(d->term);
+    else vterm_keyboard_end_paste(d->term);
+}
+
 static uint32_t colour(Display *d, VTermColor c) {
     if (VTERM_COLOR_IS_DEFAULT_FG(&c) || VTERM_COLOR_IS_DEFAULT_BG(&c)) return 0;
     vterm_screen_convert_color_to_rgb(d->screen, &c);

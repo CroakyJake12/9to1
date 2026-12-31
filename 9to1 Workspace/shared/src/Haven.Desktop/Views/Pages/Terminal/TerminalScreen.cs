@@ -136,10 +136,52 @@ internal sealed class TerminalScreen : IAsyncDisposable
         _report("No match in retained scrollback.");
     }
 
+    public string[] VisibleLines()
+    {
+        Snapshot();
+        var lines = new string[Rows];
+        var history = HistoryLines;
+        history.CopyTo(lines, 0);
+        for (var row = history.Length; row < Rows; row++)
+        {
+            var line = new StringBuilder();
+            for (var column = 0; column < Columns; column++)
+            {
+                var index = ((row - history.Length) * Columns + column) * 9;
+                if (Frame[index] == uint.MaxValue) continue;
+                if (Frame[index] == 0) line.Append(' ');
+                for (var i = 0; i < 6 && Frame[index + i] != 0; i++)
+                    if (Rune.TryCreate((int)Frame[index + i], out var rune)) line.Append(rune.ToString());
+            }
+            lines[row] = line.ToString().TrimEnd();
+        }
+        return lines;
+    }
+
+    public void Paste(string text)
+    {
+        if (!Live || text.Length == 0) return;
+        if (text.Length > 16384 || text.Any(char.IsControl) || text.Contains('\u2028') || text.Contains('\u2029'))
+        {
+            _report("Paste one line of plain text at a time.");
+            return;
+        }
+        nine_paste(_handle, 1);
+        var prefix = _response[..nine_read(_handle, _response, _response.Length)];
+        nine_paste(_handle, 0);
+        var suffix = _response[..nine_read(_handle, _response, _response.Length)];
+        Send([.. prefix, .. Encoding.UTF8.GetBytes(text), .. suffix]);
+    }
+
     public bool KeyDown(Key key, KeyModifiers mods)
     {
+        if (mods == KeyModifiers.Shift && key is Key.PageUp or Key.PageDown)
+        {
+            Scroll((key == Key.PageUp ? 1 : -1) * (Rows - 1));
+            return true;
+        }
         if (!Live) return false;
-        if (mods.HasFlag(KeyModifiers.Control) && key is >= Key.A and <= Key.Z)
+        if (mods.HasFlag(KeyModifiers.Control) && (int)key >= (int)Key.A && (int)key <= (int)Key.Z)
         {
             Send([(byte)((int)key - (int)Key.A + 1)]);
             return true;
@@ -150,7 +192,7 @@ internal sealed class TerminalScreen : IAsyncDisposable
             Key.Up => 5, Key.Down => 6, Key.Left => 7, Key.Right => 8,
             Key.Insert => 9, Key.Delete => 10, Key.Home => 11, Key.End => 12,
             Key.PageUp => 13, Key.PageDown => 14,
-            >= Key.F1 and <= Key.F12 => 257 + (int)key - (int)Key.F1,
+            _ when (int)key >= (int)Key.F1 && (int)key <= (int)Key.F12 => 257 + (int)key - (int)Key.F1,
             _ => 0
         };
         if (code == 0) return false;
@@ -238,6 +280,8 @@ internal sealed class TerminalScreen : IAsyncDisposable
     [DllImport(Library)] private static extern void nine_feed(IntPtr display, byte[] bytes, int count);
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories)]
     [DllImport(Library)] private static extern int nine_read(IntPtr display, [Out] byte[] bytes, int size);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories)]
+    [DllImport(Library)] private static extern void nine_paste(IntPtr display, int begin);
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories)]
     [DllImport(Library)] private static extern void nine_key(IntPtr display, int key, int modifiers);
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories)]

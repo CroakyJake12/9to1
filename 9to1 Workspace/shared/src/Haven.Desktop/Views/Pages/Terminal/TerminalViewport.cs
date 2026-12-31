@@ -17,6 +17,25 @@ internal sealed class TerminalViewport : CuiContainerControl
     private readonly double _width, _height;
     private readonly Dictionary<uint, IBrush> _palette = [];
     private TerminalScreen? _screen;
+    private int _anchor = -1, _end = -1;
+    private string[]? _selection;
+    private Point _press;
+
+    public event Action? SelectionChanged;
+
+    public string? Selection => _selection is null ? null : string.Join(Environment.NewLine,
+        _selection.Skip(Math.Min(_anchor, _end)).Take(Math.Abs(_end - _anchor) + 1));
+
+    private int LineAt(Point point) => Math.Clamp((int)((point.Y - 8) / _height), 0, _selection!.Length - 1);
+
+    public void ClearSelection()
+    {
+        if (_selection is null) return;
+        _selection = null;
+        _anchor = _end = -1;
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
 
     public TerminalViewport(string family, Action<TerminalViewport> activate) : base("Overlay")
     {
@@ -30,15 +49,44 @@ internal sealed class TerminalViewport : CuiContainerControl
         SizeChanged += (_, _) => ResizeScreen();
         GotFocus += (_, _) => { _activate(this); InvalidateVisual(); };
         LostFocus += (_, _) => InvalidateVisual();
-        PointerPressed += (_, _) => Focus();
+        PointerPressed += (_, e) =>
+        {
+            Focus();
+            ClearSelection();
+            if (_screen is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            _press = e.GetPosition(this);
+            e.Pointer.Capture(this);
+        };
+        PointerMoved += (_, e) =>
+        {
+            if (_screen is null || e.Pointer.Captured != this) return;
+            var point = e.GetPosition(this);
+            if (_selection is null)
+            {
+                if (Math.Abs(point.X - _press.X) + Math.Abs(point.Y - _press.Y) < 4) return;
+                _selection = _screen.VisibleLines();
+                _anchor = _end = LineAt(_press);
+                SelectionChanged?.Invoke();
+            }
+            _end = LineAt(point);
+            InvalidateVisual();
+        };
+        PointerReleased += (_, e) =>
+        {
+            if (e.Pointer.Captured == this) e.Pointer.Capture(null);
+        };
         PointerWheelChanged += (_, e) =>
         {
             if (_screen is null) return;
+            ClearSelection();
             _screen.Scroll((int)Math.Round(e.Delta.Y * 3));
             e.Handled = true;
         };
         KeyDown += (_, e) =>
         {
+            if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key is Key.C or Key.V or Key.T) return;
+            if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift) return;
+            ClearSelection();
             if (!e.Handled && IsFocused && _screen is { } screen)
                 e.Handled = screen.KeyDown(e.Key, e.KeyModifiers);
         };
@@ -56,6 +104,7 @@ internal sealed class TerminalViewport : CuiContainerControl
         set
         {
             if (ReferenceEquals(_screen, value)) return;
+            ClearSelection();
             _screen = value;
             ResizeScreen();
             InvalidateVisual();
@@ -88,6 +137,16 @@ internal sealed class TerminalViewport : CuiContainerControl
         var ink = this.TryFindResource("CuiTextBrush", out var text) && text is IBrush fg ? fg : Brushes.White;
         var paper = this.TryFindResource("CuiPanelBrush", out var panel) && panel is IBrush bg ? bg : Brushes.Black;
         if (IsFocused) context.DrawRectangle(null, new Pen(ink), new Rect(Bounds.Size).Deflate(1));
+        if (_selection is not null)
+        {
+            for (var row = 0; row < _selection.Length; row++)
+            {
+                var highlighted = row >= Math.Min(_anchor, _end) && row <= Math.Max(_anchor, _end);
+                if (highlighted) context.FillRectangle(ink, new Rect(8, 8 + row * _height, Bounds.Width, _height));
+                context.DrawText(Format(_selection[row], _face, highlighted ? paper : ink), new Point(8, 8 + row * _height));
+            }
+            return;
+        }
         var history = screen.HistoryLines;
         for (var i = 0; i < history.Length; i++)
             context.DrawText(Format(history[i], _face, ink), new Point(8, 8 + i * _height));

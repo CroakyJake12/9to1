@@ -14,7 +14,7 @@ public sealed class LocalTerminalAccess : ITerminalDesktopAccess
         IReadOnlyList<TerminalShellProfile> approvedProfiles,
         string? preferredProfileId, string terminalFontFamily,
         CancellationToken revocation, Func<bool> direct,
-        Func<TerminalSessionStartRequest, CancellationToken, Task<bool>> authorize)
+        Func<TerminalSessionStartRequest, CancellationToken, Task<bool>> authorize, IPlatformShellService? clipboard = null)
     {
         if (!revocation.CanBeCanceled || environment.Kind != TerminalEnvironmentKind.LocalHost ||
             environment.State != TerminalEnvironmentConnectionState.Ready || environment.IsElevated)
@@ -23,6 +23,7 @@ public sealed class LocalTerminalAccess : ITerminalDesktopAccess
         EnvironmentId = environment.Id;
         PreferredProfileId = preferredProfileId;
         TerminalFontFamily = terminalFontFamily;
+        Clipboard = clipboard;
         _direct = direct;
         _authorize = authorize;
         var adapter = new DesktopLinuxPtyFactory();
@@ -37,6 +38,7 @@ public sealed class LocalTerminalAccess : ITerminalDesktopAccess
     public CancellationToken Revocation { get; }
     public TerminalEnvironmentId EnvironmentId { get; }
     public bool HasDirectUserControl => !Revocation.IsCancellationRequested && _direct();
+    public IPlatformShellService? Clipboard { get; }
     public string? PreferredProfileId { get; }
     public string TerminalFontFamily { get; }
     public IReadOnlyList<TerminalShellProfile> Profiles { get; }

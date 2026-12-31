@@ -34,6 +34,8 @@
         <Input Type="Text" Value="{Binding Query, mode=TwoWay}" Width="196" AccessibleName="Search scrollback" PlaceholderText="Search scrollback" />
         <Button Content="Find previous" Action="shell.find" />
         <Button Content="Latest" Action="shell.latest" />
+        <Button Content="Copy lines" Action="shell.copy" IsVisible="{Binding CanCopy}" Tooltip="Copy selected lines (Ctrl+Shift+C)" />
+        <Button Content="Paste" Action="shell.paste" IsVisible="{Binding CanPaste}" Tooltip="Paste one line (Ctrl+Shift+V)" />
         <Button Content="Clear scrollback" Action="shell.clear" />
       </Container>
       <Text Text="{Binding Status}" Role="status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
