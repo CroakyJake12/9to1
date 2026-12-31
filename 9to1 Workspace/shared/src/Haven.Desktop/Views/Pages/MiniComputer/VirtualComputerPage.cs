@@ -24,6 +24,7 @@ public interface IVirtualComputerPresentation
 public sealed class VirtualComputerPage : CuiContainerControl, IAsyncDisposable
 {
     private readonly IVirtualComputerPresentation _host;
+    private readonly AssistantMiniComputerChoice? _boundGuest;
     private readonly CuiControlLoader _loader = new(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
     private readonly CuiViewModel _state = new();
     private readonly GuestDisplay _display;
@@ -37,12 +38,14 @@ public sealed class VirtualComputerPage : CuiContainerControl, IAsyncDisposable
     private bool _closed, _reset;
     private string _message = "Reading your virtual computers…";
 
-    public VirtualComputerPage(IVirtualComputerPresentation host, CuiThemePreferenceContext? theme = null)
+    public VirtualComputerPage(IVirtualComputerPresentation host, CuiThemePreferenceContext? theme = null,
+        AssistantMiniComputerChoice? boundGuest = null)
         : base("Overlay")
     {
         if (!host.Revoked.CanBeCanceled) throw new UnauthorizedAccessException();
         host.Revoked.ThrowIfCancellationRequested();
         _host = host;
+        _boundGuest = boundGuest;
         _display = new GuestDisplay(Disconnect);
         _state.Set("Status", "");
         _state.On("guest.refresh", _ => Run(LoadAsync));
@@ -144,8 +147,14 @@ public sealed class VirtualComputerPage : CuiContainerControl, IAsyncDisposable
             Status("");
             return;
         }
+        if (_boundGuest is { } target && (view.Selected is not { } selected || !view.IsOriginalChoice(selected) ||
+            selected.ProviderId != target.ProviderId || selected.VirtualMachineId != target.VirtualMachineId ||
+            selected.Revision != target.Revision))
+            throw new UnauthorizedAccessException();
         _view = view;
-        foreach (var row in view.Choices) _rows.Add(Guid.NewGuid().ToString("N"), row);
+        foreach (var row in view.Choices)
+            if (_boundGuest is null || ReferenceEquals(row, view.Selected))
+                _rows.Add(Guid.NewGuid().ToString("N"), row);
         _choice = view.Selected;
         _message = _rows.Count == 0 ? "No virtual computers are assigned to this workspace." :
             _choice is null ? "Choose a virtual computer to see its options." : "Check the guest state to see available controls.";
@@ -166,7 +175,7 @@ public sealed class VirtualComputerPage : CuiContainerControl, IAsyncDisposable
 
     private async Task AssignAsync(CancellationToken token)
     {
-        if (_view is null || _choice is null || Selected || !_view.IsOriginalChoice(_choice)) return;
+        if (_boundGuest is not null || _view is null || _choice is null || Selected || !_view.IsOriginalChoice(_choice)) return;
         var result = await _host.Controller.SelectAsync(_view, _choice, token);
         if (!result.Saved) { Status("The selection changed. Refresh to choose again."); return; }
         await LoadAsync(token);
@@ -340,7 +349,7 @@ public sealed class VirtualComputerPage : CuiContainerControl, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Dispose();
-        await _work;
-        await _pump;
+        try { await _work; }
+        finally { await _pump; }
     }
 }

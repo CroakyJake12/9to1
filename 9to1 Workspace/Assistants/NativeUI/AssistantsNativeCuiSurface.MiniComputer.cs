@@ -10,6 +10,17 @@ public sealed partial class AssistantsNativeCuiSurface
     private readonly string _miniComputerUnavailableReason;
     private AssistantsMiniComputerCuiBindings? _miniComputerBindings;
     private AssistantConversationBinding? _miniComputerTarget;
+    private Func<AssistantConversationBinding, AssistantMiniComputerChoice, CancellationToken, Task>? _presentConsole;
+
+    public void BindVirtualComputerConsole(Func<AssistantMiniComputerChoice, bool> supports,
+        Func<AssistantConversationBinding, AssistantMiniComputerChoice, CancellationToken, Task> present)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.VerifyAccess();
+        if (_miniComputerManagement is null || IsRetiring || OriginalInitialization is not null || _presentConsole is not null)
+            throw new InvalidOperationException("Bind guest presentation once before opening the assistant.");
+        _presentConsole = present ?? throw new ArgumentNullException(nameof(present));
+        MiniComputerBindings.SupportsConsole = supports ?? throw new ArgumentNullException(nameof(supports));
+    }
     private long _miniComputerGeneration, _miniComputerReadRequest;
     public IAssistantMiniComputerController? OriginalMiniComputerController => _miniComputerManagement;
     public AssistantsMiniComputerCuiBindings MiniComputerBindings => _miniComputerBindings ??
@@ -65,6 +76,15 @@ public sealed partial class AssistantsNativeCuiSurface
         try
         {
             var view = MiniComputerBindings.OriginalView ?? throw new InvalidOperationException("Read the actual permitted VM catalogue first.");
+            if (command == "assistants.mini.console")
+            {
+                if (_presentConsole is not { } present || view.Selected is not { } selected ||
+                    !view.IsOriginalChoice(selected) || MiniComputerBindings.SupportsConsole?.Invoke(selected) != true)
+                    return;
+                await SourceAsync(() => present(binding, selected, token));
+                if (IsMiniComputerCurrent(binding, generation)) await ReadOriginalMiniComputerAsync(binding, generation, token);
+                return;
+            }
             if (command == "assistants.mini.choose")
             {
                 if (parameter is not AssistantsMiniComputerCuiBindings.VirtualMachineRow row || !MiniComputerBindings.IsOriginalRow(row))

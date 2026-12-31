@@ -173,6 +173,7 @@ internal sealed partial class NativeAssistantsDesktopPage : UserControl,
                 return true;
             });
             Acquire(original, () => { actualSurface.BindLibraryReview(ReviewLibraryAsync, PresentToolSetupAsync); return true; });
+            Acquire(original, () => { BindGuestConsole(actualSurface); return true; });
             await MountSetupBarAsync(original, actualSurface, token);
             if (global::Avalonia.Application.Current is global::Haven.Desktop.App activeApp)
             {

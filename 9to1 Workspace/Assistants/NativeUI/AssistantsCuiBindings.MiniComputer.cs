@@ -23,6 +23,7 @@ public sealed partial class AssistantsMiniComputerCuiBindings : ICuiBindingConte
     private readonly bool _hasOwner;
     private readonly string _unavailable;
     private bool _revoked, _busy, _pending, _unconfirmed;
+    internal Func<AssistantMiniComputerChoice, bool>? SupportsConsole { get; set; }
     private string _status = "", _request = "", _error = "";
     private IReadOnlyList<VirtualMachineRow> _rows = [];
     internal AssistantMiniComputerImportPreview? OriginalImport { get; private set; }
@@ -102,6 +103,8 @@ public sealed partial class AssistantsMiniComputerCuiBindings : ICuiBindingConte
         "assistants.mini.back" => !_busy && !HasUnconfirmedChanges,
         "assistants.mini.refresh" => _hasOwner && !_busy && !HasUnconfirmedChanges,
         "assistants.mini.choose" => OriginalView?.CanBrowse == true && !_busy && !HasUnconfirmedChanges,
+        "assistants.mini.console" => !_busy && !HasUnconfirmedChanges && OriginalView?.Selected is { } selected &&
+            OriginalView.IsOriginalChoice(selected) && SupportsConsole?.Invoke(selected) == true,
         "assistants.mini.inspect" or "assistants.mini.start" or "assistants.mini.pause" or
         "assistants.mini.resume" or "assistants.mini.save" or "assistants.mini.shutdown" =>
             OriginalView?.Selected is not null && !_busy && !HasUnconfirmedChanges,
@@ -126,6 +129,7 @@ public sealed partial class AssistantsMiniComputerCuiBindings : ICuiBindingConte
         Set("MiniHeading", OriginalView is null ? "Virtual Computer" : OriginalView.Definition.Configuration.Name + " · Virtual Computer");
         Set("ShowCatalogueSetup", _hasOwner && (OriginalView?.CanBrowse != true || OriginalIdentitySetup is not null));
         Set("ShowCatalogueAccess", _hasOwner && (OriginalView?.CanBrowse != true || OriginalImport?.RequestId is not null));
+        Set("CanViewGuest", IsActionAvailable("assistants.mini.console") == true);
         Set("ShowGuestActions", OriginalView?.Selected is not null);
         Set("HasGuestObservation", _result is not null);
         Set("MiniStatus", _hasOwner ? _status : _unavailable); Set("MiniError", _error); Set("HasMiniError", _error.Length != 0);

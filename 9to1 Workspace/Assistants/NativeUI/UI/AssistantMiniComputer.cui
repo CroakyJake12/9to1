@@ -46,6 +46,7 @@
       <Container Type="Vertical Stack" CellGap="8" Active="{Binding ShowGuestActions}">
         <Text Text="Inspect and control the selected VM" FontSize="18" FontWeight="SemiBold" />
         <Text Text="Home reviews access separately for each guest action." TextWrapping="Wrap" />
+        <Button Action="assistants.mini.console" Content="Open guest console" Active="{Binding CanViewGuest}" Interactive="{Binding CanViewGuest}" />
         <Container Type="Wrap" CellGap="8">
           <Button action="assistants.mini.inspect" Interactive="{Binding CanMiniInspect}">Inspect current state</Button>
           <Button action="assistants.mini.start" Interactive="{Binding CanMiniStart}">Start VM</Button>
