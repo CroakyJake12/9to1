@@ -55,7 +55,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         value = path switch
         {
             "CuiTextEditingStatus" => CurrentSourceTab()?.Id == _cuiTextEditingStatusTab && CurrentDraftRevision() == _cuiTextEditingStatusRevision
-                ? _cuiTextEditingStatus : "Check the current CUI draft and select a uniquely named self-closing literal Text to move or remove it.",
+                ? _cuiTextEditingStatus : "Check the current 9UI draft and select a uniquely named self-closing literal Text to move or remove it.",
             "CanMoveCuiTextUp" => IsActionAvailable("dev.move-cui-text-up"),
             "CanMoveCuiTextDown" => IsActionAvailable("dev.move-cui-text-down"),
             "ShowCuiLayoutRemove" => CanOfferLayoutRemoval() && CurrentLayoutRemoval() is null,
@@ -102,7 +102,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             !ReferenceEquals(CurrentCuiPropertyInspection(), inspection) || CurrentEditorText() != text ||
                             removingLayout && !ReferenceEquals(CurrentLayoutRemoval(), removal))
                         { SetCuiTextEditingStatus(removingLayout ? "The draft changed. Select the current container again."
-                            : "The draft changed. Check CUI and select the current Text again."); return; }
+                            : "The draft changed. Check 9UI and select the current Text again."); return; }
                         if (removingLayout) _layoutRemoval = null;
                         if (result.Error is { } error) { SetCuiTextEditingStatus(error); return; }
                         if (result.Text == text) { SetCuiTextEditingStatus("The draft is unchanged."); return; }

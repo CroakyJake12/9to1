@@ -30,8 +30,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private DeveloperSharedAiBarBinding? _aiBarBridge;
     private CuiSceneHost? _aiBarHost;
     private CuiDocument? _aiBarDocument;
-    private Border? _aiBarOverlay;
-    private Grid? _aiBarWrapper;
+    private CuiMaterialBorder? _aiBarOverlay;
+    private CuiContainerControl? _aiBarWrapper;
     private Task? _aiBarClose;
     private string _aiBarPlacement = "floating";
 
@@ -65,7 +65,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 throw new InvalidDataException("The shared floating AI bar document is invalid: " + string.Join("; ",
                     parser.Diagnostics.Diagnostics.Where(item => item.Severity == CuiDiagnosticSeverity.Error)
                         .Select(item => item.Code + " " + item.Message)));
-            _aiBarOverlay = new Border { Child = _aiBarHost, CornerRadius = new CornerRadius(12), ClipToBounds = true };
+            _aiBarOverlay = new CuiMaterialBorder { Child = _aiBarHost, CornerRadius = new CornerRadius(12), ClipToBounds = true };
             AutomationProperties.SetAutomationId(_aiBarOverlay, "dev-shared-ai-bar-overlay");
             AutomationProperties.SetName(_aiBarOverlay, "Shared AI assistant");
             // Switch Content BEFORE adding the host to the wrapper: Avalonia
@@ -74,11 +74,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
             // then switching Content would clear its parent (removal from the
             // old parent) and leave the wrapper's child parentless — which
             // throws on logical attach when the page is published.
-            _aiBarWrapper = new Grid();
+            _aiBarWrapper = new CuiContainerControl("Overlay");
             AutomationProperties.SetAutomationId(_aiBarWrapper, "dev-workbench-with-ai-bar");
             Content = _aiBarWrapper;
-            _aiBarWrapper.Children.Add(_host);
-            _aiBarWrapper.Children.Add(_aiBarOverlay);
+            _aiBarWrapper.AddChild(_host);
+            _aiBarWrapper.AddChild(_aiBarOverlay);
             ApplyAiBarPlacementLocked();
         }
     }

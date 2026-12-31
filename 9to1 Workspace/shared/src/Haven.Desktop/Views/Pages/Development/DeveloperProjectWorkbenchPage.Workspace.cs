@@ -30,7 +30,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private bool _workspaceActive, _workspaceEditing, _workspaceCaptured;
     private CuiWorkspaceLayoutControl? _workspaceControl;
-    private StackPanel? _workspaceSidebar;
+    private string _toolFilter = "";
+    private bool _showPopped;
     private readonly List<WorkspacePlacement> _workspacePlacements = [];
     private Panel? _workspaceMainLayout;
     private readonly Dictionary<string, (List<string> Order, List<string> Popped, Dictionary<string, List<string>> Groups,
@@ -60,6 +61,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
         this.GetVisualDescendants().OfType<Control>().FirstOrDefault(c =>
             AutomationProperties.GetAutomationId(c) == automationId);
 
+    // Hidden 9UI cells are temporarily detached from the visual tree. Traverse the
+    // author's retained layout without walking an input's implementation template.
+    private static IEnumerable<Control> AuthoredControls(Control root)
+    {
+        yield return root;
+        if (root is CuiSceneHost || root is CuiMaterialBorder and not CuiContainerControl) yield break;
+        IEnumerable<Control> children = root switch
+        {
+            CuiContainerControl container => container.AuthoredChildren,
+            Panel panel => panel.Children,
+            Decorator { Child: { } child } => [child],
+            ContentControl { Content: Control child } => [child],
+            _ => []
+        };
+        foreach (var control in children)
+            foreach (var item in AuthoredControls(control)) yield return item;
+    }
+
     private static Panel? ParentPanel(Control control) => control.Parent as Panel;
 
     private void CaptureWorkspaceSections()
@@ -70,16 +89,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (_workspaceMainLayout is null || main == null) return;
         // CUI unmounts invisible cells from the visual tree. Traverse the original
         // authored children before moving any section, including nested Properties.
-        static IEnumerable<Control> Walk(CuiContainerControl node)
-        {
-            foreach (var child in node.AuthoredChildren)
-            {
-                yield return child;
-                if (child is CuiContainerControl sub)
-                    foreach (var nested in Walk(sub)) yield return nested;
-            }
-        }
-        var authored = Walk(main).ToArray();
+        var authored = AuthoredControls(main).ToArray();
         foreach (var (tool, _, sectionId) in WorkspaceTools)
         {
             var section = authored.FirstOrDefault(c => c.Name == sectionId || AutomationProperties.GetAutomationId(c) == sectionId);
@@ -109,6 +119,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
 
+    private void RevealWorkspaceTool(string tool)
+    {
+        if (!_workspaceActive || _workspaceControl is null) return;
+        var model = _workspaceControl.Model;
+        if (model.Popped.Contains(tool)) return;
+        if (model.AnchorOf(tool) is { } anchor)
+        {
+            if (model.ActiveToolOf(anchor) != tool) ShowWorkspaceTool(tool);
+        }
+        else
+        {
+            // Respect a custom arrangement that deliberately omits this tool.
+            // Use the existing full panel without adding a tile outside Edit layout.
+            ExitWorkspace(notify: false);
+            _workbenchPanel = "code";
+        }
+    }
+
     private void ShowWorkspaceTool(string tool, bool toggle = false)
     {
         if (_workspaceControl == null) return;
@@ -124,7 +152,6 @@ public sealed partial class DeveloperProjectWorkbenchPage
         else model.SetActiveTab(anchor, tool);
         _workspaceControl.Refresh();
         SaveWorkspaceState();
-        RefreshWorkspaceSidebarCards();
     }
 
     private void SaveWorkspaceState()
@@ -153,11 +180,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 groups["code"] = ["code", "explorer", "output"];
                 groups[defaults[1]] = designer
-                    ? running ? ["test", "visual", "props"] : ["visual", "props", "test"] : ["test"];
+                    ? running ? ["test", "visual", "props"] : ["visual", "props"] : ["test"];
             }
             else
             {
-                groups["code"] = ["code", "test", "output"];
+                groups["code"] = ["code", "output"];
                 tracks[2] = ([.23, .77], [1d]);
             }
             control.Model.LoadState(_workspaceStateKey, defaults, [], groups, null, tracks);
@@ -173,6 +200,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (_workspaceControl is null)
         {
             DetachWorkspaceBodies();
+            AddHandler(PointerPressedEvent, OnCataloguePress, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             _workspaceControl = new CuiWorkspaceLayoutControl
             {
                 ContentFactory = WorkspaceSection,
@@ -187,7 +215,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 if (_work.IsRetiring || !_active) return;
                 lock (_gate) SaveWorkspaceState();
-                RefreshWorkspaceSidebarCards();
+                NotifyWorkspaceBindings();
             };
             _workspaceMainLayout.Children.Add(_workspaceControl);
             Grid.SetColumn(_workspaceControl, 0);
@@ -216,12 +244,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (_workspaceControl is null) return;
         _workspaceEditing = editing;
         _workspaceControl.SetEditing(editing);
-        if (editing) EnsureWorkspaceSidebar();
-        else if (_workspaceSidebar is not null && _workspaceMainLayout is not null)
-        {
-            _workspaceMainLayout.Children.Remove(_workspaceSidebar);
-            _workspaceSidebar = null;
-        }
+        if (!editing) { _toolFilter = ""; _showPopped = false; }
         if (notify) NotifyWorkspaceBindings();
     }
 
@@ -230,7 +253,6 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (_workspaceControl is null) return;
         SaveWorkspaceState();
         LoadWorkspaceState(kind);
-        RefreshWorkspaceSidebarCards();
         if (notify) NotifyWorkspaceBindings();
     }
 
@@ -242,11 +264,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             foreach (var (tool, _, _) in WorkspaceTools) _workspaceControl.ReleaseBody(tool);
             if (_workspaceMainLayout is not null && _workspaceControl.Parent is Panel parent)
                 parent.Children.Remove(_workspaceControl);
-            if (_workspaceSidebar is not null && _workspaceMainLayout is not null)
-            {
-                _workspaceMainLayout.Children.Remove(_workspaceSidebar);
-                _workspaceSidebar = null;
-            }
+            RemoveHandler(PointerPressedEvent, OnCataloguePress);
+            _toolFilter = "";
+            _showPopped = false;
             _workspaceControl.Dispose();
             _workspaceControl = null;
         }
@@ -282,98 +302,80 @@ public sealed partial class DeveloperProjectWorkbenchPage
         });
     }
 
-    private void ShowWorkspacePoppedMenu()
+    private void ShowWorkspacePoppedMenu() => _showPopped = !_showPopped;
+
+    private void OnCataloguePress(object? sender, PointerPressedEventArgs args)
     {
-        if (_workspaceControl is null || FindAuthored("dev-workspace-popped") is not Control anchor) return;
-        var menu = new ContextMenu();
-        foreach (var tool in _workspaceControl.Model.Popped.ToArray())
+        if (!_active || _work.IsRetiring || !_workspaceEditing || _workspaceControl is null ||
+            args.Source is not Visual source || !args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        foreach (var parent in source.GetSelfAndVisualAncestors().OfType<Control>())
         {
-            var title = WorkspaceTools.FirstOrDefault(t => t.Tool == tool) is { } e ? e.Title : tool;
-            var moveIn = new MenuItem { Header = "Move in: " + title };
-            moveIn.Click += (_, _) =>
-            {
-                _workspaceControl?.Model.MoveIn(tool);
-                _workspaceControl?.Refresh();
-                lock (_gate) SaveWorkspaceState();
-                RefreshWorkspaceSidebarCards();
-                NotifyWorkspaceBindings();
-            };
-            var delete = new MenuItem { Header = "Delete: " + title };
-            delete.Click += (_, _) =>
-            {
-                _workspaceControl?.Model.DeleteTool(tool);
-                _workspaceControl?.Refresh();
-                lock (_gate) SaveWorkspaceState();
-                RefreshWorkspaceSidebarCards();
-                NotifyWorkspaceBindings();
-            };
-            menu.Items.Add(moveIn);
-            menu.Items.Add(delete);
+            if (parent.DataContext is not CakeOS.Cui.ICuiBindingContext context ||
+                !context.TryGetValue("card.Tool", out var key) || key is not string tool ||
+                !IsAvailableWorkspaceTool(tool) || _workspaceControl.Model.Popped.Contains(tool)) continue;
+            _workspaceControl.BeginCatalogueDrag(tool, args.Pointer, args.GetPosition(_workspaceControl));
+            args.Handled = true;
+            break;
         }
-        if (menu.Items.Count > 0) menu.Open(anchor);
     }
 
-    private void EnsureWorkspaceSidebar()
+    private bool IsAvailableWorkspaceTool(string tool) => WorkspaceTools.Any(item => item.Tool == tool) &&
+        (tool is not ("visual" or "props") || HasCuiDesignerSource()) &&
+        (tool != "test" || _operationLiveTestView is not null || _workspaceControl?.Model.IsPlaced(tool) == true);
+
+    private Dictionary<string, object?>[] ToolCards(bool popped)
     {
-        if (_workspaceSidebar is not null || _workspaceMainLayout is null || _workspaceControl is null) return;
-        var sidebar = new StackPanel { Spacing = 12, Width = 252, Margin = new Thickness(14, 8, 8, 0) };
-        AutomationProperties.SetAutomationId(sidebar, "dev-workspace-sidebar");
-        sidebar.Children.Add(new TextBlock { Text = "Workspace", FontSize = 18, FontWeight = Avalonia.Media.FontWeight.Bold });
-        var search = new TextBox { PlaceholderText = "Find windows…" };
-        AutomationProperties.SetName(search, "Find windows");
-        sidebar.Children.Add(search);
-        var cards = new WrapPanel { };
-        AutomationProperties.SetAutomationId(cards, "dev-workspace-catalogue");
-        sidebar.Children.Add(cards);
-        search.TextChanged += (_, _) => RefreshWorkspaceSidebarCards(search.Text ?? "");
-        _workspaceSidebar = sidebar;
-        _workspaceMainLayout.Children.Add(sidebar);
-        Grid.SetColumn(sidebar, 1);
-        Grid.SetRow(sidebar, 0);
-        RefreshWorkspaceSidebarCards();
+        if (!_workspaceEditing || _workspaceControl is null) return [];
+        var model = _workspaceControl.Model;
+        return WorkspaceTools.Where(item => model.Popped.Contains(item.Tool) == popped &&
+                (popped || IsAvailableWorkspaceTool(item.Tool) && item.Title.Contains(_toolFilter, StringComparison.OrdinalIgnoreCase)))
+            .Select(item => new Dictionary<string, object?>
+            {
+                ["Tool"] = item.Tool, ["Title"] = item.Title, ["Placed"] = model.IsPlaced(item.Tool),
+                ["Hint"] = model.IsPlaced(item.Tool) ? $"Remove {item.Title} from layout" : $"Add {item.Title} to layout"
+            }).ToArray();
     }
 
-    private void RefreshWorkspaceSidebarCards(string filter = "")
+    private static bool IsToolCardAction(string command) => command is
+        "dev.workspace.toggle" or "dev.workspace.move-in" or "dev.workspace.remove";
+
+    private ValueTask DispatchToolCard(string command, object? parameter, CancellationToken token)
     {
-        if (_workspaceSidebar?.Children.OfType<WrapPanel>().FirstOrDefault() is not WrapPanel cards) return;
-        cards.Children.Clear();
-        if (_workspaceControl is null) return;
-        foreach (var (tool, title, _) in WorkspaceTools)
+        var generation = _generation;
+        _work.RunSynchronous(original =>
         {
-            if (filter.Length > 0 && !title.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-            if (tool is "visual" or "props" && !HasCuiDesignerSource()) continue;
-            var placed = _workspaceControl.Model.IsPlaced(tool);
-            var card = new Button
+            original.BindPublicationGuard(() => IsCurrent(generation));
+            original.DemandPublication();
+            token.ThrowIfCancellationRequested();
+            if (!_workspaceEditing || _workspaceControl is null || parameter is not string tool ||
+                !WorkspaceTools.Any(item => item.Tool == tool)) return;
+            var model = _workspaceControl.Model;
+            if (command == "dev.workspace.toggle" && !model.Popped.Contains(tool) && IsAvailableWorkspaceTool(tool))
+                model.ToggleTool(tool);
+            else if (_showPopped && model.Popped.Contains(tool))
             {
-                Content = placed ? title + " ✓" : title,
-                MinHeight = 40, MinWidth = 111, CornerRadius = new CornerRadius(13), Margin = new Thickness(0, 0, 6, 6),
-                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left
-            };
-            AutomationProperties.SetAutomationId(card, "dev-workspace-card-" + tool);
-            AutomationProperties.SetName(card, placed ? title + " (in workspace)" : title + " (add to workspace)");
-            var capturedTool = tool;
-            card.Click += (_, _) =>
-            {
-                _workspaceControl?.Model.ToggleTool(capturedTool);
-                _workspaceControl?.Refresh();
-                lock (_gate) SaveWorkspaceState();
-                RefreshWorkspaceSidebarCards(filter);
-                NotifyWorkspaceBindings();
-            };
-            card.PointerPressed += (_, e) =>
-            {
-                if (_workspaceControl is null) return;
-                if (this.TranslatePoint(e.GetPosition(card), _workspaceControl) is { } point)
-                    _workspaceControl.BeginCatalogueDrag(capturedTool, e.Pointer, point);
-            };
-            cards.Children.Add(card);
-        }
+                if (command == "dev.workspace.move-in") model.MoveIn(tool);
+                else if (command == "dev.workspace.remove") model.DeleteTool(tool);
+                else return;
+            }
+            else return;
+            if (model.Popped.Count == 0) _showPopped = false;
+            _workspaceControl.Refresh();
+            SaveWorkspaceState();
+            NotifyOriginal(original);
+        });
+        return ValueTask.CompletedTask;
     }
 
     private bool TryGetWorkspaceLayoutValue(string path, out object? value)
     {
         value = path switch
         {
+            "WorkspaceFilter" => _toolFilter,
+            "WorkspaceCards" => ToolCards(false),
+            "WorkspaceFloatingCards" => ToolCards(true),
+            "WorkspacePoppedVisible" => _showPopped && _workspaceControl is { Model.Popped.Count: > 0 },
+            "WorkspaceCatalogueWidth" => Math.Clamp(_workbenchWidth * .25, 156, 246),
             "WorkspaceInactive" => !_workspaceEditing,
             "WorkspaceShortcuts" => !_workspaceActive || _workbenchTools,
             "WorkspaceNormal" => _workspaceActive && !_workspaceEditing,

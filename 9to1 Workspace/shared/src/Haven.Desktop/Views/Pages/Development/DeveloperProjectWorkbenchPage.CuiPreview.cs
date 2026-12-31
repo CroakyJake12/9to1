@@ -21,7 +21,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         CanvasStackFrame? Stack);
 
     // The guide has no layout footprint, never receives input and cannot change the authored tree.
-    private sealed class CanvasGestureOverlay : Border
+    private sealed class CanvasGestureOverlay : CuiMaterialBorder
     {
         private readonly CanvasDragGuide _guide = new() { IsHitTestVisible = false, Focusable = false };
         public CanvasGestureOverlay() => Child = _guide;
@@ -93,7 +93,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
     }
     private CanvasPress? _canvasPress;
-    private ContentControl? _cuiPreviewSlot;
+    private CuiMaterialBorder? _cuiPreviewSlot;
     private CuiSceneHost? _cuiPreviewHost;
     private readonly List<CuiSceneHost> _cuiPreviewScenes = [];
     private DeveloperCuiDraftPreview? _cuiPreviewLastValid;
@@ -112,7 +112,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         lock (_gate)
         {
-            var slot = new ContentControl { IsHitTestVisible = false, Focusable = false };
+            var slot = new CuiMaterialBorder { IsHitTestVisible = false, Focusable = false };
             _cuiPreviewSlot = slot;
             // Keep the admitted draft scene inert. Only our overlay receives pointer
             // input and can select or reorder supported authored components, never invoke actions.
@@ -137,9 +137,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 overlay.ShowSelection(null);
                 if (ReferenceEquals(_cuiGestureOverlay, overlay)) _cuiGestureOverlay = null;
             };
-            var canvas = new Grid { ClipToBounds = true };
-            canvas.Children.Add(slot);
-            canvas.Children.Add(overlay);
+            var canvas = new CuiContainerControl("Overlay") { ClipToBounds = true };
+            canvas.AddChild(slot);
+            canvas.AddChild(overlay);
             return canvas;
         }
     }
@@ -461,7 +461,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewCanDragCanvasItem" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted() &&
                 CurrentCuiPropertyInspection()?.CanDragCanvasChild == true,
             "CuiDraftPreviewCanPick" => !ShowsSavedLandingInVisual() && IsCurrentCuiPreviewMounted(),
-            "CuiDraftPreviewHint" => !hasSource ? "Open a supported CUI file from Code."
+            "CuiDraftPreviewHint" => !hasSource ? "Open a supported 9UI file from Code."
                 : _cuiLiveReloadMode == DeveloperLiveReloadMode.Paused ? "Preview refresh is paused. Change the mode under Details."
                 : retainedForSource ? "Showing the last valid preview. Refresh to show the current draft."
                 : attemptForSource && _cuiPreviewAttempt is { Diagnostics.Count: > 0 } ? "This draft could not be rendered. See Problems."
@@ -507,7 +507,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     // the one retained host for settlement/reuse, but never show another tab its scene.
     private bool HasMountedCuiPreviewForCurrentSource() => _cuiPreviewLastValid is { } valid &&
         CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewTab && StringComparer.Ordinal.Equals(tab.Path, valid.RelativePath) &&
-        _cuiPreviewSlot is { } slot && ReferenceEquals(slot.Content, _cuiPreviewHost);
+        _cuiPreviewSlot is { } slot && ReferenceEquals(slot.Child, _cuiPreviewHost);
 
     private bool HasCuiPreviewAttemptForCurrentSource() => _cuiPreviewAttempt is { } attempt &&
         CurrentSourceTab() is { } tab && tab.Id == _cuiPreviewAttemptTab && StringComparer.Ordinal.Equals(tab.Path, attempt.RelativePath);
@@ -541,19 +541,19 @@ public sealed partial class DeveloperProjectWorkbenchPage
             mounted ? _cuiPreviewDraftRevision : 0, mounted, IsCurrentCuiPreviewMounted());
     }
 
-    private bool IsCuiPreviewCaptureCurrent(Guid tab, long revision, string path, string text, ContentControl slot) =>
+    private bool IsCuiPreviewCaptureCurrent(Guid tab, long revision, string path, string text, CuiMaterialBorder slot) =>
         CurrentSourceTab() is { } current && current.Id == tab && CurrentDraftRevision() == revision &&
         _cuiLiveReloadMode != DeveloperLiveReloadMode.Paused && StringComparer.Ordinal.Equals(current.Path, path) && StringComparer.Ordinal.Equals(CurrentEditorText(), text) &&
         ReferenceEquals(_cuiPreviewSlot, slot);
 
     private ValueTask DispatchCuiPreviewAsync(CancellationToken token)
     {
-        long generation, revision; Guid tabId; string path, text; ContentControl slot;
+        long generation, revision; Guid tabId; string path, text; CuiMaterialBorder slot;
         DeveloperLiveReloadIntent intent;
         lock (_gate)
         {
             if (IsActionAvailable("dev.preview-cui-draft") != true || CurrentSourceTab() is not { } tab || _cuiPreviewSlot is null)
-                throw new InvalidOperationException("Open a CUI file before previewing it.");
+                throw new InvalidOperationException("Open a 9UI file before previewing it.");
             CaptureCuiLiveReloadDraftLocked();
             intent = _cuiLiveReload!.BuildNow();
             if (intent.Decision != DeveloperLiveReloadDecision.BuildNow) return ValueTask.CompletedTask;
@@ -613,17 +613,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             }
                             // The candidate is genuinely compiled/admitted and has finished its
                             // actual readiness/native load before replacing the retained scene.
-                            var previousContent = slot.Content;
-                            try { slot.Content = admitted; }
+                            var previousContent = slot.Child;
+                            try { slot.Child = admitted; }
                             catch (Exception publication)
                             {
-                                try { slot.Content = previousContent; }
+                                try { slot.Child = previousContent; }
                                 catch (Exception restoration) { throw new AggregateException("Preview publication and prior-scene restoration failed.", publication, restoration); }
                                 throw;
                             }
                             if (!IsCuiPreviewCaptureCurrent(tabId, revision, path, text, slot))
                             {
-                                slot.Content = previousContent;
+                                slot.Child = previousContent;
                                 _status = "The draft changed. The previous preview is unchanged."; return;
                             }
                             replaced = _cuiPreviewHost;

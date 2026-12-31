@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Avalonia.Controls;
+using CakeOS.Cui.Runtime;
 using Avalonia.Threading;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Dev;
@@ -8,7 +8,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 
 public sealed partial class DeveloperProjectWorkbenchPage
 {
-    // This target compiles only the already-open static CUI draft. Saved project builds,
+    // This target compiles only the already-open static 9UI draft. Saved project builds,
     // processes and source writes keep their separate, existing admission interfaces.
     private DeveloperLiveReloadCoordinator? _cuiLiveReload;
     private DeveloperLiveReloadMode _cuiLiveReloadMode = DeveloperLiveReloadMode.Manual;
@@ -16,7 +16,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private Guid _cuiLiveReloadTab;
     private long _cuiLiveReloadDraft = -1;
     private long _cuiLiveReloadGeneration = -1;
-    private ContentControl? _cuiLiveReloadSlot;
+    private CuiMaterialBorder? _cuiLiveReloadSlot;
     private string? _cuiLiveReloadPath;
     private string? _cuiLiveReloadSource;
     private long _cuiLiveReloadSequence;
@@ -45,7 +45,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (_cuiLiveReloadMode == DeveloperLiveReloadMode.Paused)
             return "Live Reload paused. Your draft and last valid preview are retained.";
         if (CurrentSourceTab() is not { } tab || !DeveloperCuiDraftPreviewCompiler.Supports(tab.Path, CurrentEditorText()))
-            return "Open a supported CUI source file to preview its draft.";
+            return "Open a supported 9UI source file to preview its draft.";
         if (_cuiLiveReload?.BuildingRevision is not null) return "Compiling the captured draft preview…";
         if (_cuiLiveReload?.AutomaticRetryBlocked == true)
             return "Preview needs attention. Correct the draft or select Refresh preview to retry.";

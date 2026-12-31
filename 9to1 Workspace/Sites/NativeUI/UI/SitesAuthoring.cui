@@ -1,60 +1,122 @@
 <Cui id="9to1.Sites.NativeAuthoring" version="1">
-  <Page>
-    <Container id="sites-authoring-shell" accessible-name="Sites authoring" Type="Grid" RowSizes="Auto Auto 1fr Auto Auto Auto Auto">
-      <Container orientation="Horizontal" Type="Wrap">
-        <Button content="Refresh" action="9to1.Sites.Refresh" accessible-name="Reload original Sites projects" Interactive="{Binding CanRefresh}" />
-        <Input accessible-name="Project or page name" Type="Text" id="sites-name-input" Interactive="{Binding CanEdit}" />
-        <Input accessible-name="Project folder or page route" Type="Text" id="sites-path-input" Interactive="{Binding CanEdit}" />
-        <Button content="New project" action="9to1.Sites.CreateProject" accessible-name="Review new Sites project in Home" Interactive="{Binding CanCreateProject}" />
-        <Button content="New page" action="9to1.Sites.CreatePage" accessible-name="Review new page in Home" Interactive="{Binding CanCreatePage}" />
+  <Actions>
+    <Action name="open-draft" command="9to1.Sites.OpenDraft" parameter="{Binding draft.Key}" />
+    <Action name="discard-draft" command="9to1.Sites.DiscardDraft" parameter="{Binding draft.Key}" />
+    <Action name="9to1.Sites.SelectProject" command="9to1.Sites.SelectProject" parameter="{Binding project.Key}" />
+    <Action name="9to1.Sites.SelectPage" command="9to1.Sites.SelectPage" parameter="{Binding page.Key}" />
+    <Action name="9to1.Sites.SelectComponent" command="9to1.Sites.SelectComponent" parameter="{Binding part.Key}" />
+  </Actions>
+  <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
+    <Container id="sites-authoring-shell" Type="Grid" RowSizes="Auto 1fr Auto" CellGap="10" Padding="12" AccessibleName="Sites authoring">
+      <Container Type="Wrap" CellGap="10">
+        <Text Text="Sites" FontSize="21" FontWeight="750" VerticalAlignment="Center" />
+        <Text Text="{Binding Selection}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Content="{Binding DraftCount}" Action="9to1.Sites.Drafts" IsVisible="{Binding HasDrafts}" Selected="{Binding ShowDrafts}" />
+        <Button Content="Refresh" Action="9to1.Sites.Refresh" Interactive="{Binding CanRefresh}" />
+        <Button Content="Preview HTML" Action="9to1.Sites.Preview" IsVisible="{Binding CanPreview}" />
       </Container>
-      <Text text="{Binding Selection}" accessible-name="Selected project and saved revision" Row="1" />
-      <Container accessible-name="Project pages and component outline" Type="Grid" Row="2" ColumnSizes="1fr 2fr">
-        <Input accessible-name="Sites projects" Type="List" id="sites-projects" Column="0" Interactive="{Binding CanEdit}" />
-        <Container Type="Vertical Stack" Column="1">
-          <Text text="Pages" />
-          <Input accessible-name="Selected project pages" Type="List" id="sites-pages" Interactive="{Binding CanEdit}" />
-          <Text text="Page outline" />
-          <Input accessible-name="Selected page component hierarchy" Type="List" id="sites-components" Interactive="{Binding CanEdit}" />
-          <Text text="{Binding OutlineStatus}" text-wrapping="Wrap" accessible-name="Source hierarchy availability and saving state" />
+      <Container Row="1" Type="Grid" ColumnSizes="{Binding Columns}" RowSizes="{Binding Rows}" CellGap="12">
+        <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="14" CellGap="7" Padding="12" VerticalScrolling="True">
+          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowDrafts}">
+            <Text Text="Save or discard drafts before closing." TextWrapping="Wrap" />
+            <Repeat id="sites-drafts" Source="{Binding Drafts}" As="draft" Key="{Binding draft.Key}">
+              <Container Type="Vertical Stack" CellGap="4" Padding="8" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+                <Text Text="{Binding draft.Label}" TextWrapping="Wrap" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button Content="Open" Action="open-draft" />
+                  <Button Content="{Binding draft.Discard}" Action="discard-draft" />
+                </Container>
+              </Container>
+            </Repeat>
+          </Container>
+          <Text Text="Projects" FontSize="16" FontWeight="700" />
+          <Repeat id="sites-projects" Source="{Binding Projects}" As="project" Key="{Binding project.Key}">
+            <Button Content="{Binding project.Label}" Action="9to1.Sites.SelectProject" Selected="{Binding project.Selected}" Interactive="{Binding project.Enabled}" HorizontalContentAlignment="Left" SelectionRole="Navigation" />
+          </Repeat>
+          <Container Type="Vertical Stack" IsVisible="{Binding ShowPages}" CellGap="6">
+            <Text Text="Pages" FontSize="16" FontWeight="700" />
+            <Repeat id="sites-pages" Source="{Binding Pages}" As="page" Key="{Binding page.Key}">
+              <Button Content="{Binding page.Label}" Action="9to1.Sites.SelectPage" Selected="{Binding page.Selected}" Interactive="{Binding page.Enabled}" HorizontalContentAlignment="Left" SelectionRole="Navigation" />
+            </Repeat>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="6" Background="{Resource CuiPanel2Brush}" CornerRadius="12" Padding="8">
+            <Input Type="Text" id="sites-name-input" Value="{Binding Name}" PlaceholderText="Project or page name" AccessibleName="Project or page name" Interactive="{Binding CanEdit}" MinWidth="0" />
+            <Input Type="Text" id="sites-path-input" Value="{Binding Path}" PlaceholderText="Folder or /page" AccessibleName="Project folder or page path" Interactive="{Binding CanEdit}" MinWidth="0" />
+            <Container Type="Wrap" CellGap="5">
+              <Button Content="New project" Action="9to1.Sites.CreateProject" Interactive="{Binding CanCreateProject}" />
+              <Button Content="New page" Action="9to1.Sites.CreatePage" IsVisible="{Binding ShowPages}" Interactive="{Binding CanCreatePage}" />
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowCanvas}">
+            <Text Text="Outline" FontSize="16" FontWeight="700" />
+            <Text Text="{Binding OutlineStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+            <Repeat id="sites-components" Source="{Binding Outline}" As="part" Key="{Binding part.Key}">
+              <Button Content="{Binding part.Label}" Margin="{Binding part.Indent}" Action="9to1.Sites.SelectComponent" AutomationId="{Binding part.Anchor}" Selected="{Binding part.Selected}" Interactive="{Binding part.Enabled}" SelectionRole="Navigation" HorizontalContentAlignment="Left" />
+            </Repeat>
+          </Container>
+        </Container>
+        <Container Column="{Binding CanvasColumn}" Row="{Binding CanvasRow}" Type="Grid" RowSizes="Auto 1fr" CellGap="10">
+          <Container Type="Wrap" CellGap="6">
+            <Text Text="{Binding ViewportLabel}" IsVisible="{Binding ShowCanvas}" VerticalAlignment="Center" FontWeight="650" />
+            <Button Content="Actual size" IsVisible="{Binding ShowCanvas}" Action="9to1.Sites.ActualSize" Selected="{Binding ActualSize}" />
+            <Button Content="Desktop" Action="9to1.Sites.InspectDesktop" Selected="{Binding Desktop}" IsVisible="{Binding CanInspectDesktop}" />
+            <Button Content="Tablet" Action="9to1.Sites.InspectTablet" Selected="{Binding Tablet}" IsVisible="{Binding CanInspectTablet}" />
+            <Button Content="Mobile" Action="9to1.Sites.InspectMobile" Selected="{Binding Mobile}" IsVisible="{Binding CanInspectMobile}" />
+          </Container>
+          <Container Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="True" CellGap="12">
+            <Text Text="{Binding Empty}" IsVisible="{Binding ShowEmpty}" FontSize="16" TextWrapping="Wrap" />
+            <Container id="sites-preview" IsVisible="{Binding ShowCanvas}" Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Width="{Binding Viewport}" MinHeight="380" CornerRadius="14" CellGap="8" Padding="20" AccessibleName="Page layout and unsaved text">
+              <Repeat id="sites-canvas" Source="{Binding Canvas}" As="part" Key="{Binding part.Key}">
+                <Button Action="9to1.Sites.SelectComponent" Selected="{Binding part.Selected}" SelectionRole="Navigation" Margin="{Binding part.Indent}" Interactive="{Binding part.Enabled}" MaxWidth="{Binding part.Width}" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" AccessibleName="{Binding part.Label}" Background="{Resource CuiTransparentBrush}" Padding="12">
+                  <Text Text="{Binding part.Label}" TextWrapping="Wrap" FontSize="{Binding part.Size}" IsHitTestVisible="False" />
+                </Button>
+              </Repeat>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasMarkup}">
+              <Text Text="Generated HTML from saved page" FontWeight="700" />
+              <Text id="sites-html-preview" Text="{Binding Markup}" MaxWidth="720" TextWrapping="Wrap" />
+            </Container>
+          </Container>
+        </Container>
+        <Container Column="{Binding InspectorColumn}" Row="{Binding InspectorRow}" Type="Vertical Stack" VerticalScrolling="True" CellGap="9" Padding="12" CornerRadius="14" Background="{Resource CuiPanelBrush}" IsVisible="{Binding ShowCanvas}">
+          <Text Text="Content" FontSize="16" FontWeight="700" />
+          <Text Text="{Binding SelectedComponent}" TextWrapping="Wrap" />
+          <Text Text="{Binding ComponentSource}" FontSize="12" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="6">
+            <Button Content="Move up" Action="9to1.Sites.MoveUp" IsVisible="{Binding CanMoveUp}" />
+            <Button Content="Move down" Action="9to1.Sites.MoveDown" IsVisible="{Binding CanMoveDown}" />
+          </Container>
+          <Input id="sites-text-input" Type="Text" Value="{Binding ContentDraft}" PlaceholderText="Heading or paragraph" AccessibleName="Heading or paragraph" MinHeight="84" MinWidth="0" Multiline="True" Interactive="{Binding CanEdit}" />
+          <Text Text="{Binding TextDraftStatus}" TextWrapping="Wrap" />
+          <Text Text="{Binding SavedTextForReview}" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="6">
+            <Button Content="Save text" Action="9to1.Sites.SaveText" AccentRole="Primary" IsVisible="{Binding CanSaveText}" />
+            <Button Content="Add heading" Action="9to1.Sites.AddHeading" Interactive="{Binding CanAdd}" />
+            <Button Content="Add text" Action="9to1.Sites.AddText" Interactive="{Binding CanAdd}" />
+          </Container>
+          <Text Text="Responsive layout" FontSize="16" FontWeight="700" />
+          <Text Text="{Binding ResponsiveLayout}" TextWrapping="Wrap" />
+          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanEditResponsiveWidth}">
+            <Input id="sites-maximum-width" Type="Text" Value="{Binding WidthDraft}" MinWidth="0" PlaceholderText="100% or 36rem" AccessibleName="Maximum width" />
+            <Text Text="{Binding WidthHint}" TextWrapping="Wrap" />
+            <Button Content="Review maximum width" Action="9to1.Sites.SetMaximumWidth" Interactive="{Binding CanSetMaximumWidth}" />
+            <Button Content="Reset to inherited" Action="9to1.Sites.ResetMaximumWidth" IsVisible="{Binding CanResetMaximumWidth}" />
+          </Container>
+          <Text Text="Routes and redirects" FontSize="16" FontWeight="700" />
+          <Text Text="{Binding Addresses}" TextWrapping="Wrap" />
+          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowRoute}">
+            <Input Type="Text" id="sites-route" Value="{Binding Route}" AccessibleName="New page path" MinWidth="0" Interactive="{Binding CanEdit}" />
+            <Button Content="Review path and redirect" Action="9to1.Sites.Route" Interactive="{Binding CanRoute}" />
+          </Container>
         </Container>
       </Container>
-      <Container Type="Vertical Stack" Row="3">
-        <Text text="{Binding SelectedComponent}" text-wrapping="Wrap" accessible-name="Selected component and page breadcrumb" />
-        <Text text="{Binding ComponentSource}" text-wrapping="Wrap" accessible-name="Selected component source mapping" />
-        <Input accessible-name="Heading or text content" Type="Text" id="sites-text-input" Interactive="{Binding CanEdit}" />
-        <Text text="{Binding TextDraftStatus}" text-wrapping="Wrap" accessible-name="Unsaved component text draft state" />
-        <Text text="{Binding SavedTextForReview}" text-wrapping="Wrap" accessible-name="Changed saved text for draft review" />
-        <Container orientation="Horizontal" Type="Wrap">
-          <Button content="Add heading" action="9to1.Sites.AddHeading" accessible-name="Review adding a heading in Home" Interactive="{Binding CanAdd}" />
-          <Button content="Add text" action="9to1.Sites.AddText" accessible-name="Review adding text in Home" Interactive="{Binding CanAdd}" />
-          <Button content="Save text" action="9to1.Sites.SaveText" accessible-name="Review saving selected text in Home" Interactive="{Binding CanSaveText}" />
-          <Button content="Preview" action="9to1.Sites.Preview" accessible-name="Preview saved source content and generated HTML" Interactive="{Binding CanPreview}" />
-        </Container>
+      <Container Row="2" Type="Wrap" CellGap="8">
+        <Text Text="{Binding Status}" Role="status" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Text Text="{Binding PendingChange}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Content="Apply" Action="9to1.Sites.Apply" AccentRole="Primary" IsVisible="{Binding CanApply}" />
+        <Button Content="Cancel change" Action="9to1.Sites.CancelReview" IsVisible="{Binding CanCancel}" />
+        <Button Content="Retry audit" Action="9to1.Sites.RetryAudit" IsVisible="{Binding CanRetryAudit}" />
       </Container>
-      <Container orientation="Horizontal" Type="Wrap" Row="4">
-        <Text text="{Binding PendingChange}" accessible-name="Pending Sites edit" />
-        <Button content="Apply" action="9to1.Sites.Apply" accessible-name="Apply the original Home-reviewed Sites edit" Interactive="{Binding CanApply}" />
-        <Button content="Cancel change" action="9to1.Sites.CancelReview" accessible-name="Retire the original edit before execution" Interactive="{Binding CanCancel}" />
-        <Button content="Retry audit" action="9to1.Sites.RetryAudit" accessible-name="Retry only the saved Sites Home audit" Interactive="{Binding CanRetryAudit}" />
-      </Container>
-      <Container accessible-name="Saved page preview" Type="Vertical Stack" Row="5">
-        <Container Type="Wrap" CellGap="8" accessible-name="Inspect saved responsive layout">
-          <Button content="Desktop layout" action="9to1.Sites.InspectDesktop" accessible-name="Inspect base desktop layout" Interactive="{Binding CanInspectDesktop}" />
-          <Button content="Tablet layout" action="9to1.Sites.InspectTablet" accessible-name="Inspect saved tablet layout" Interactive="{Binding CanInspectTablet}" />
-          <Button content="Mobile layout" action="9to1.Sites.InspectMobile" accessible-name="Inspect saved mobile layout" Interactive="{Binding CanInspectMobile}" />
-        </Container>
-        <Container Type="Wrap" CellGap="8" accessible-name="Edit maximum width at selected Tablet or Mobile breakpoint">
-          <Input accessible-name="Explicit maximum width" Type="Text" id="sites-maximum-width" Interactive="{Binding CanEditResponsiveWidth}" />
-          <Button content="Review maximum width" action="9to1.Sites.SetMaximumWidth" accessible-name="Review setting explicit maximum width in Home" Interactive="{Binding CanSetMaximumWidth}" />
-          <Button content="Review reset to inherited" action="9to1.Sites.ResetMaximumWidth" accessible-name="Review removing explicit maximum width in Home" Interactive="{Binding CanResetMaximumWidth}" />
-        </Container>
-        <Text text="{Binding ResponsiveLayout}" text-wrapping="Wrap" accessible-name="Effective values and inherited responsive origins for the selected component" />
-        <Text text="Saved content summary" />
-        <Container accessible-name="Saved source component content summary" Type="Vertical Stack" id="sites-preview" />
-        <Input accessible-name="Generated HTML preview" Type="Text" id="sites-html-preview" />
-      </Container>
-      <Text text="{Binding Status}" accessible-name="Sites operation status" Row="6" />
     </Container>
   </Page>
 </Cui>

@@ -6,6 +6,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 
 public sealed partial class DeveloperProjectWorkbenchPage
 {
+    private bool _showStageEditor;
     private string _stageEditTaskId = "build", _stageEditStageId = "compile", _stageEditCommand = "", _stageEditTimeout = "600";
     private DeveloperBuildStageKind _stageEditKind = DeveloperBuildStageKind.Compile;
     private string? _stageEditBeforeSha256, _stageEditExistingTaskId, _stageEditExistingStageId;
@@ -34,6 +35,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         value = path switch
         {
+            "ShowStageEditor" => _showStageEditor && CanConfigureBuildStage(),
             "StageEditTaskId" => _stageEditTaskId, "StageEditStageId" => _stageEditStageId, "StageEditCommand" => _stageEditCommand,
             "StageEditTimeout" => _stageEditTimeout, "StageEditKind" => _stageEditKind.ToString(),
             "CanConfigureBuildStage" => !_pending && CanConfigureBuildStage(),
@@ -41,10 +43,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CanSaveBuildStage" => IsActionAvailable("dev.save-build-stage"),
             "StageEditReview" => _stageEditReview?.Summary ?? PrepareBuildStageEdit().Error?.Message ?? "Review the exact stage before saving. Saving never runs it.",
             "StageEditStatus" => !CanConfigureBuildStage() ? "Open a configured manual project to author its saved stages."
-                : "Create an independent Compile or Test task, or edit the selected supported stage. Saving preserves live drafts and compatible protected recovery. Dependent pipelines, argument vectors, managed providers and fractional timeouts stay in their owning tools.",
+                : "Save an independent compile or test command. Run it after reviewing the saved stage.",
             _ => null
         };
-        return path is "StageEditTaskId" or "StageEditStageId" or "StageEditCommand" or "StageEditTimeout" or "StageEditKind" or
+        return path is "ShowStageEditor" or "StageEditTaskId" or "StageEditStageId" or "StageEditCommand" or "StageEditTimeout" or "StageEditKind" or
             "CanConfigureBuildStage" or "CanEditBuildStage" or "CanReviewBuildStage" or "CanSaveBuildStage" or "StageEditReview" or "StageEditStatus";
     }
     private bool SetBuildStageEditValue(string path, object? value)
@@ -88,6 +90,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 {
                     var selected = command == "dev.edit-build-stage" ? CurrentStageEditChoice() : null;
                     if (command == "dev.edit-build-stage" && selected is null) throw new InvalidOperationException("Select the current supported stage again.");
+                    _showStageEditor = true;
                     _stageEditKind = selected?.Stage.Kind ?? (command == "dev.new-test-stage" ? DeveloperBuildStageKind.Test : DeveloperBuildStageKind.Compile);
                     _stageEditExistingTaskId = selected?.Task.TaskId; _stageEditExistingStageId = selected?.Stage.StageId;
                     _stageEditBeforeSha256 = selected?.DefinitionSha256;
@@ -137,7 +140,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         lock (_gate)
                         {
                             if (_project.Reference != before.Reference) throw new InvalidOperationException("The stage was saved but this page changed. Inspect the retained result.");
-                            AdoptSavedBuildStage(saved); committed = true;
+                            AdoptSavedBuildStage(saved); _showStageEditor = false; committed = true;
                             continueRecovery = saved.MigratedRecovery || _sourceTabs.Any(IsTabDirty) || _manualRecoveryAcknowledged is not null;
                         }
                         await PublishAsync(original, () => _status = observed.OriginalErrors.Count == 0

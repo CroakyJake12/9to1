@@ -38,7 +38,7 @@ public sealed partial class StackCuiWorkspace
             "ConflictReviewPageLabel" => $"Proposals · page {(_tab?.ProposalPage ?? 0) + 1}",
             "ConflictReviewPath" => active?.Original.Conflict.Path ?? "",
             "ConflictReviewRevisions" => active is null ? "" :
-                $"Base {active.Original.Conflict.BaseRevisionId:D} · Domain head {active.Original.DomainHeadRevisionId:D} · Recorded incoming {active.Original.Conflict.IncomingRevisionId:D}",
+                $"Base {active.Original.Conflict.BaseRevisionId.ToString()[..8]} · Local {(active.Original.DomainHeadRevisionId is { } head ? head.ToString()[..8] : "initial version")} · Incoming {active.Original.Conflict.IncomingRevisionId.ToString()[..8]}",
             "ConflictReviewDescription" => active?.Original.Proposal.Summary ?? "",
             "ConflictReviewRestriction" when _registeredProjectId.HasValue => "This conflict review is read-only.",
             "ConflictReviewRestriction" => active?.Original.AcceptanceBlocker

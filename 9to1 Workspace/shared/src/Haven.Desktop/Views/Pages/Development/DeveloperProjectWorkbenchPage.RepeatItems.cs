@@ -96,6 +96,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 nameof(RunTargetItem.SelectionKey) => (true, (object?)target.SelectionKey),
                 nameof(RunTargetItem.Label) => (true, target.Label),
                 nameof(RunTargetItem.Details) => (true, target.Details),
+                "Selected" => (true, _selectedRunTarget?.SelectionKey == target.SelectionKey),
                 nameof(RunTargetItem.CanSelect) => (true, target.CanSelect),
                 _ => (false, (object?)null)
             };
@@ -108,6 +109,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 nameof(SavedStageItem.Label) => (true, stage.Label),
                 nameof(SavedStageItem.Details) => (true, stage.Details),
                 nameof(SavedStageItem.AccessibleName) => (true, stage.AccessibleName),
+                "Selected" => (true, _selectedSavedStage?.SelectionKey == stage.SelectionKey),
                 nameof(SavedStageItem.CanSelect) => (true, stage.CanSelect),
                 _ => (false, (object?)null)
             };

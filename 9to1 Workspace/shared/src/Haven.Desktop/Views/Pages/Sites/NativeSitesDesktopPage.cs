@@ -2,7 +2,11 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 using Haven.Application;
+using Haven.Browser;
+using Haven.Core;
+using HavenOS.Apps.Browse;
 using Haven.Desktop.Services;
 using HavenOS.Apps.Sites.Application;
 using HavenOS.Apps.Sites.NativeUI;
@@ -16,7 +20,7 @@ namespace Haven.Desktop.Views.Pages.Sites;
 /// The maintained Sites surface/session own authoring; this page owns only mounting,
 /// current native publication and joining its actual view work before Home retires.</summary>
 internal sealed class NativeSitesDesktopPage : UserControl,
-    IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard
+    IOriginalWorkspacePage, IDesktopOriginalRetirementJoinGuard
 {
     private readonly IServiceProvider _provider;
     private readonly HomeNativeWindowsComposition _home;
@@ -29,6 +33,36 @@ internal sealed class NativeSitesDesktopPage : UserControl,
     private AuthenticatedResourceActor? _actor;
     private CuiSceneAvailability? _lastAvailability;
     private bool _initialized;
+    private AuthenticatedResourceActor? _expectedActor;
+    private CuiThemePreferenceContext? _theme;
+    public Task? OriginalInitialization { get; private set; }
+    public Task? OriginalClose => _work.OriginalClose;
+
+    public bool CanPrepareOriginalBrowseClose()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return !_work.IsRetiring && _surface?.CanClose == true;
+    }
+
+    internal static IBrowseAppContentSession CreateBuildSession(BrowseAppContentRequest request,
+        IServiceProvider services, HomeNativeWindowsComposition home, CancellationToken appLifetime,
+        CancellationToken hostLifetime, CuiThemePreferenceContext? theme)
+    {
+        if (request.Privacy != BrowserTabPrivacy.Standard || request.TabId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(request.ProfileId) || request.Address.Namespace != AppContentNamespace.NativeApp ||
+            request.Address.Authority != "dev" || request.Address.ResourceSegments is not ["sites"])
+            throw new NotSupportedException("Open Sites from Build in a standard tab.");
+        WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(services, home);
+        return new OriginalWorkspaceTab(request, services, home, appLifetime, hostLifetime, "Sites", "globe",
+            (ledger, actor, retain) => ledger.Invoke(() =>
+            {
+                var page = BindOriginal(services, home, appLifetime, hostLifetime);
+                retain(page);
+                page._expectedActor = actor;
+                page._theme = theme;
+                return page;
+            }));
+    }
 
     private NativeSitesDesktopPage(IServiceProvider provider, HomeNativeWindowsComposition home,
         SiteNativeAuthoringSession session, CancellationToken appLifetime, CancellationToken windowLifetime)
@@ -61,7 +95,13 @@ internal sealed class NativeSitesDesktopPage : UserControl,
     internal bool IsOriginalComposition(IServiceProvider provider, HomeNativeWindowsComposition home) =>
         ReferenceEquals(_provider, provider) && ReferenceEquals(_home, home);
 
-    internal Task InitializeAsync(CancellationToken caller) => _work.RunAsync(async original =>
+    public Task InitializeAsync(CancellationToken caller)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return OriginalInitialization ??= _work.RunAsync(original => LoadOriginalAsync(original, caller));
+    }
+
+    private async Task LoadOriginalAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken caller)
     {
         Dispatcher.UIThread.VerifyAccess();
         using var phase = CloudflareOriginalExecutionGuard.EnterOriginal(this);
@@ -71,15 +111,17 @@ internal sealed class NativeSitesDesktopPage : UserControl,
         _initialized = true;
         _actor = await original.AwaitAsync(ReadActualActorAsync(token))
             ?? throw new UnauthorizedAccessException("The original Windows Sites actor is unavailable.");
+        if (_expectedActor is not null && _expectedActor != _actor)
+            throw new UnauthorizedAccessException("The profile changed while opening Sites.");
         await RequireReadyAsync(original, token);
         // Capture the actual product before any CUI/native callback or await.
-        var surface = _surface = new SitesNativeAuthoringSurface(_session, _actor, _readiness, _window.Token);
+        var surface = _surface = new SitesNativeAuthoringSurface(_session, _actor, _readiness, _window.Token) { ThemePreference = _theme };
         await original.AwaitAsync(surface.InitializeAsync(token));
         await original.AwaitAsync(surface.RevalidateOriginalOwnerAsync(token));
         await RequireReadyAsync(original, token);
         DemandPublication(surface);
         original.DemandPublication(); Content = surface; DemandPublication(surface);
-    });
+    }
 
     internal Task RevalidateAsync(CancellationToken caller) => _work.RunAsync(async original =>
     {
@@ -92,7 +134,7 @@ internal sealed class NativeSitesDesktopPage : UserControl,
         DemandPublication(surface); original.DemandPublication();
     });
 
-    internal void PublishOriginalTab(Action callback)
+    public void PublishOriginalTab(Action callback)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentNullException.ThrowIfNull(callback);

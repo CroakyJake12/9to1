@@ -24,9 +24,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
         value = path switch
         {
             "CanAnalyzeCuiDraft" => IsActionAvailable("dev.analyze-cui-draft"),
-            "CuiDraftAnalysisStatus" => CurrentSourceTab() is not { } tab ? "Open CUI source to check the current draft."
-                : !DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText()) ? "Draft checks support CUI source up to 256,000 characters. Other languages and larger sources require their configured toolchain."
-                : current is null ? "Check the current CUI draft for syntax/action problems and its component outline."
+            "CuiDraftAnalysisStatus" => CurrentSourceTab() is not { } tab ? "Open 9UI source to check the current draft."
+                : !DeveloperCuiSourceAnalysis.Supports(tab.Path, CurrentEditorText()) ? "Draft checks support 9UI source up to 256,000 characters. Other languages and larger sources require their configured toolchain."
+                : current is null ? "Check the current 9UI draft for syntax/action problems and its component outline."
                 : $"{current.Problems.Count} syntax/action problems; {current.Outline.Count} outline elements" + (current.HasMoreElements ? " (first 500)" : "") +
                     ". These draft checks do not resolve imports or replace a full project build." + (current.Problems.Count > CuiProblemPageSize ? $" Showing {offset + 1}–{Math.Min(offset + CuiProblemPageSize, current.Problems.Count)} of {current.Problems.Count} problems." : ""),
             "CuiDraftProblems" => current is null ? Array.Empty<CuiSourceItem>() : current.Problems.Skip(offset).Take(CuiProblemPageSize).Select((problem, index) => new CuiSourceItem(Key(current, "p", offset + index),
@@ -85,7 +85,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         lock (_gate)
         {
             if (IsActionAvailable("dev.analyze-cui-draft") != true || CurrentSourceTab() is not { } tab)
-                throw new InvalidOperationException("Open supported CUI source before checking its draft.");
+                throw new InvalidOperationException("Open supported 9UI source before checking its draft.");
             generation = _generation; revision = CurrentDraftRevision(); tabId = tab.Id; path = tab.Path; text = CurrentEditorText(); _pending = true;
         }
         try
@@ -109,7 +109,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         current.CuiAnalysis = analysis; current.CuiAnalysisText = text; current.CuiAnalysisRevision = revision; current.CuiProblemOffset = 0;
                         if (ShowsCuiVisualEditor && analysis.Problems.Any(problem => problem.Severity == CodeDiagnosticSeverity.Error))
                             RevealCuiPreviewProblems();
-                        _status = "CUI draft syntax/action checks finished. Select a problem or outline element to navigate its current source.";
+                        _status = "9UI draft syntax/action checks finished. Select a problem or outline element to navigate its current source.";
                     }).ConfigureAwait(false);
                 }
                 catch (Exception error) { original.Retain(error); }
@@ -132,13 +132,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
         lock (_gate)
         {
             if (IsActionAvailable(command) != true || CurrentSourceTab() is not { } tab || CurrentCuiAnalysis() is not { } current || parameter is not string key)
-                throw new InvalidOperationException("Check the current draft and select one of its current CUI source locations.");
+                throw new InvalidOperationException("Check the current draft and select one of its current 9UI source locations.");
             var kind = command == "dev.go-to-cui-problem" ? "p" : "e"; var prefix = current.Id.ToString("D") + ":" + kind + ":";
             if (!key.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(key.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var index) ||
                 index < 0 || key != Key(current, kind, index) ||
                 (kind == "p" ? index < tab.CuiProblemOffset || index >= Math.Min(tab.CuiProblemOffset + CuiProblemPageSize, current.Problems.Count)
                     : index >= current.Outline.Count))
-                throw new InvalidOperationException("This CUI source location is stale or is not part of the displayed draft analysis.");
+                throw new InvalidOperationException("This 9UI source location is stale or is not part of the displayed draft analysis.");
             analysis = current; range = kind == "p" ? current.Problems[index].Range : current.Outline[index].Range;
             authoredId = kind == "e" ? current.Outline[index].AuthoredId : null;
             generation = _generation; tabId = tab.Id; text = CurrentEditorText(); _pending = true;
@@ -168,7 +168,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         { _status = "This parser location cannot be mapped to the current source text. Inspect the reported line and column."; return; }
                         _sourceLocation = location;
                         _editorTextSelection = CuiTextSelection.ForText(checked(++_editorNavigationRequest), text, offset, 0);
-                        _status = "Navigated to the current CUI draft source location.";
+                        _status = "Navigated to the current 9UI draft source location.";
                     }).ConfigureAwait(false);
                 }
                 catch (Exception error) { original.Retain(error); }

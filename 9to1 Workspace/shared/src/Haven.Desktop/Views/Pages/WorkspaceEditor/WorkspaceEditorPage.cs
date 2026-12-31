@@ -59,13 +59,11 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
         _interrupt = interrupt;
         _navigateCode = navigateCode ?? (_ => Task.CompletedTask);
 
-        InitializeComponent();
-
-        SaveCommand = new AsyncRelayCommand(SaveAsync, () => IsDirty && !RequiresBranchAfterRollback);
-        UndoCommand = new AsyncRelayCommand(UndoAsync, () => _undo.Count > 0 && !RequiresBranchAfterRollback);
-        RedoCommand = new AsyncRelayCommand(RedoAsync, () => _redo.Count > 0 && !RequiresBranchAfterRollback);
+        SaveCommand = new AsyncRelayCommand(SaveAsync, () => IsDirty && CanEdit);
+        UndoCommand = new AsyncRelayCommand(UndoAsync, () => _undo.Count > 0 && CanEdit && !IsDirty);
+        RedoCommand = new AsyncRelayCommand(RedoAsync, () => _redo.Count > 0 && CanEdit && !IsDirty);
         RollbackCommand = new AsyncRelayCommand(RollbackAsync, () => SelectedVersion is not null);
-        RollforwardCommand = new AsyncRelayCommand(RollforwardAsync, () => !string.IsNullOrEmpty(_rollforwardContent));
+        RollforwardCommand = new AsyncRelayCommand(RollforwardAsync, () => _rollforwardContent is not null);
         BranchAfterRollbackCommand = new AsyncRelayCommand(BranchAfterRollbackAsync, () => RequiresBranchAfterRollback);
         AddCommentCommand = new AsyncRelayCommand(AddCommentAsync, () => !string.IsNullOrWhiteSpace(CommentPrompt));
         InterruptCommand = new RelayCommand(() => { _interrupt(); Status = "Asked 9to1 to stop after the current safe boundary."; });
@@ -73,6 +71,7 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
         ToggleDiffCommand = new RelayCommand(ToggleDiff);
 
         DataContext = this;
+        MountEditor();
         _ = LoadAsync();
     }
 
@@ -80,13 +79,13 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
     public string Title => _file.Name;
     public string RelativePath => _file.RelativePath;
     public string ProjectName => _container.Name;
-    public new string Content { get => _content; set { if (!SetProperty(ref _content, value)) return; RaiseDirtyProperties(); } }
+    public new string Content { get => _content; set { if (!SetProperty(ref _content, value)) return; ClearResults(); ShowDiff = false; RaiseDirtyProperties(); } }
     public bool IsDirty => !string.Equals(Content, _savedContent, StringComparison.Ordinal);
-    public string DirtyLabel => IsDirty ? "Unsaved changes" : "Saved";
+    public string DirtyLabel => !_ready ? "" : IsDirty ? "Unsaved changes" : "Up to date";
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public bool RequiresBranchAfterRollback { get => _requiresBranchAfterRollback; private set { if (!SetProperty(ref _requiresBranchAfterRollback, value)) return; RaisePropertyChanged(nameof(CanEdit)); BranchAfterRollbackCommand.RaiseCanExecuteChanged(); SaveCommand.RaiseCanExecuteChanged(); } }
-    public bool CanEdit => !RequiresBranchAfterRollback;
-    public bool CanRollforward => !string.IsNullOrEmpty(_rollforwardContent);
+    public bool CanEdit => _ready && !_disposed && !RequiresBranchAfterRollback;
+    public bool CanRollforward => _rollforwardContent is not null;
     public WorkspaceVersionItemViewModel? SelectedVersion { get => _selectedVersion; set { if (SetProperty(ref _selectedVersion, value)) RollbackCommand.RaiseCanExecuteChanged(); } }
     public string CommentPrompt { get => _commentPrompt; set { if (SetProperty(ref _commentPrompt, value)) AddCommentCommand.RaiseCanExecuteChanged(); } }
     public string SelectedSnippet { get => _selectedSnippet; private set => SetProperty(ref _selectedSnippet, value); }
@@ -112,61 +111,84 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
     {
         try
         {
-            Content = await _tools.ReadTextAsync(_file.Root, _file.RelativePath, CancellationToken.None);
-            _savedContent = Content;
+            var read = await _tools.ReadTextAsync(_file.Root, _file.RelativePath, _lifetime.Token);
+            if (_disposed || IsDirty) return;
+            _savedContent = read;
+            Content = read;
+            _ready = true;
+            ApplyNavigation();
             _undo.Clear();
             _redo.Clear();
             await RefreshVersionsAsync();
+            if (_disposed) return;
             StartWatcher();
             RaiseDirtyProperties();
-            Status = "File opened in Haven. External and AI edits are monitored live.";
+            Status = "File opened. Watching for external changes.";
+            await CheckLanguageAvailabilityAsync();
         }
-        catch (Exception ex) { Status = $"Could not open file: {ex.Message}"; }
+        catch (Exception ex) { Status = $"Could not finish opening this file. {ex.Message}"; }
+        finally { RefreshSurface(); }
     }
 
     private async Task SaveAsync()
     {
         if (RequiresBranchAfterRollback) { Status = "Branch this chat before continuing edits after a rollback."; return; }
+        if (!CanEdit || !IsDirty) return;
         var before = _savedContent;
         var after = Content;
+        if (await _tools.ReadTextAsync(_file.Root, _file.RelativePath, _lifetime.Token) != before)
+        { Status = "The file changed on disk. Your draft has been kept."; return; }
         var (added, removed) = CountLineChanges(before, after);
         await _tools.WriteTextAtomicAsync(_file.Root, _file.RelativePath, after, CancellationToken.None);
         var version = new WorkspaceVersion(Guid.NewGuid(), _conversationId, _container.Id, _file.Root, _file.RelativePath,
             WorkspaceVersionKind.Edit, before, after, $"Edited {_file.RelativePath}", added, removed, DateTimeOffset.UtcNow);
-        await _history.AddVersionAsync(version, CancellationToken.None);
+        _savedContent = after;
+        ShowDiff = false;
+        try { await _history.AddVersionAsync(version, CancellationToken.None); }
+        catch
+        {
+            _undo.Clear();
+            _redo.Clear();
+            RaiseDirtyProperties();
+            Status = "The file was saved, but its version could not be recorded.";
+            return;
+        }
         _undo.Push(version);
         _redo.Clear();
-        _savedContent = after;
+        RaiseDirtyProperties();
         Changelog.Insert(0, $"{DateTimeOffset.Now:t} · {_file.RelativePath} · +{added}/-{removed} lines");
         await RefreshVersionsAsync();
         RaiseDirtyProperties();
-        Status = $"Saved atomically · +{added}/-{removed} lines. A Smart Undo version was recorded.";
+        Status = $"Version saved · +{added}/-{removed} lines";
     }
 
     private async Task UndoAsync()
     {
-        if (_undo.Count == 0) return;
-        var version = _undo.Pop();
+        if (!CanEdit || IsDirty || _undo.Count == 0) return;
+        var version = _undo.Peek();
         await WriteHistoryStateAsync(version.BeforeContent, WorkspaceVersionKind.Undo, "Undid " + version.Summary);
+        _undo.Pop();
         _redo.Push(version);
         RaiseHistoryCommands();
     }
 
     private async Task RedoAsync()
     {
-        if (_redo.Count == 0) return;
-        var version = _redo.Pop();
+        if (!CanEdit || IsDirty || _redo.Count == 0) return;
+        var version = _redo.Peek();
         await WriteHistoryStateAsync(version.AfterContent, WorkspaceVersionKind.Redo, "Redid " + version.Summary);
+        _redo.Pop();
         _undo.Push(version);
         RaiseHistoryCommands();
     }
 
     private async Task RollbackAsync()
     {
-        if (SelectedVersion is null) return;
-        _rollforwardContent = _savedContent;
+        if (SelectedVersion is null || !CanEdit || IsDirty) return;
+        var before = _savedContent;
         await WriteHistoryStateAsync(SelectedVersion.Definition.BeforeContent, WorkspaceVersionKind.Rollback,
             $"Rolled back to before {SelectedVersion.Definition.CreatedAt.LocalDateTime:g}");
+        _rollforwardContent = before;
         RequiresBranchAfterRollback = true;
         RaisePropertyChanged(nameof(CanRollforward));
         RollforwardCommand.RaiseCanExecuteChanged();
@@ -175,10 +197,10 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
 
     private async Task RollforwardAsync()
     {
-        if (_rollforwardContent is null) return;
+        if (_rollforwardContent is null || IsDirty) return;
         var target = _rollforwardContent;
-        _rollforwardContent = null;
         await WriteHistoryStateAsync(target, WorkspaceVersionKind.Rollforward, "Rolled forward after rollback");
+        _rollforwardContent = null;
         RequiresBranchAfterRollback = false;
         RaisePropertyChanged(nameof(CanRollforward));
         RollforwardCommand.RaiseCanExecuteChanged();
@@ -194,6 +216,8 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
     private async Task WriteHistoryStateAsync(string target, WorkspaceVersionKind kind, string summary)
     {
         var before = _savedContent;
+        if (IsDirty || await _tools.ReadTextAsync(_file.Root, _file.RelativePath, _lifetime.Token) != before)
+            throw new InvalidOperationException("Review changes to the file before replacing it.");
         var (added, removed) = CountLineChanges(before, target);
         await _tools.WriteTextAtomicAsync(_file.Root, _file.RelativePath, target, CancellationToken.None);
         await _history.AddVersionAsync(new WorkspaceVersion(Guid.NewGuid(), _conversationId, _container.Id, _file.Root, _file.RelativePath,
@@ -208,12 +232,13 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
     private async Task AddCommentAsync()
     {
         var comment = new EditorCommentViewModel(Guid.NewGuid(), string.IsNullOrWhiteSpace(SelectedSnippet) ? "Whole file" : Truncate(SelectedSnippet, 180), CommentPrompt.Trim(), DateTimeOffset.Now);
-        Comments.Add(comment);
-        if (_conversationId is not null && await _conversations.GetAsync(_conversationId.Value, CancellationToken.None) is not null)
-            await _conversations.AddContextEntryAsync(new ConversationContextEntry(Guid.NewGuid(), _conversationId.Value, ContextEntryKind.Registered,
+        var inChat = _conversationId is not null && await _conversations.GetAsync(_conversationId.Value, CancellationToken.None) is not null;
+        if (inChat)
+            await _conversations.AddContextEntryAsync(new ConversationContextEntry(Guid.NewGuid(), _conversationId!.Value, ContextEntryKind.Registered,
                 $"Prompt comment on {_file.RelativePath}", $"Selection: {comment.Selection}\nComment: {comment.Prompt}", string.Empty, DateTimeOffset.UtcNow), CancellationToken.None);
+        Comments.Add(comment);
         CommentPrompt = string.Empty;
-        Status = "Prompt comment attached to the selected text and registered in chat context.";
+        Status = inChat ? "Comment added to chat context." : "Comment added to this tab only.";
     }
 
     private async Task RefreshVersionsAsync()
@@ -242,9 +267,11 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
         {
             try
             {
+                if (_disposed || _busy) return;
                 var disk = await _tools.ReadTextAsync(_file.Root, _file.RelativePath, CancellationToken.None);
                 if (string.Equals(disk, _savedContent, StringComparison.Ordinal)) return;
                 if (IsDirty) { Status = "9to1 or another editor changed this file while you have unsaved text. Save elsewhere or reload after reviewing."; return; }
+                _undo.Clear(); _redo.Clear();
                 _savedContent = disk;
                 Content = disk;
                 Changelog.Insert(0, $"{DateTimeOffset.Now:t} · Live external/AI edit observed");
@@ -259,6 +286,9 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
         RaisePropertyChanged(nameof(IsDirty));
         RaisePropertyChanged(nameof(DirtyLabel));
         SaveCommand.RaiseCanExecuteChanged();
+        RaiseHistoryCommands();
+        foreach (var name in new[] { "OfferSave", "OfferUndo", "OfferRedo", "OfferRollback", "OfferForward", "OfferReload", "OfferActions", "OfferRename", "Rename" })
+            RaisePropertyChanged(name);
     }
 
     private void RaiseHistoryCommands()
@@ -318,5 +348,13 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
     private void RaisePropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
-    public void Dispose() => _watcher?.Dispose();
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _lifetime.Cancel();
+        _watcher?.Dispose();
+        _loader.Dispose();
+        _lifetime.Dispose();
+    }
 }

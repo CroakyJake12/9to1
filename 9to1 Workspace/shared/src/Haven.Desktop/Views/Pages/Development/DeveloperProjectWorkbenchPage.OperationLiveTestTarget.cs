@@ -1,4 +1,5 @@
 using Avalonia;
+using CakeOS.Cui.Runtime;
 using Avalonia.Media;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -8,11 +9,11 @@ namespace Haven.Desktop.Views.Pages.Development;
 
 public sealed partial class DeveloperProjectWorkbenchPage
 {
-    private ContentControl? _operationLiveTestSlot;
+    private CuiMaterialBorder? _operationLiveTestSlot;
     private Control? _operationLiveTestView;
     private string _operationLiveTestStatus = "No Test surface connected";
 
-    private ContentControl? _operationLiveVisualSlot;
+    private CuiMaterialBorder? _operationLiveVisualSlot;
     private const string DeveloperLandingSource = "9to1 Workspace/Dev/UI/DeveloperLanding.cui";
 
     private bool ShowsSavedLandingInVisual() =>
@@ -28,12 +29,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private Control CreateOperationLiveSlot(bool visual)
     {
-        var slot = new ContentControl { IsHitTestVisible = !visual };
+        var slot = new CuiMaterialBorder { IsHitTestVisible = !visual };
         if (visual) KeyboardNavigation.SetTabNavigation(slot, KeyboardNavigationMode.None);
         lock (_gate)
         {
             var previous = visual ? _operationLiveVisualSlot : _operationLiveTestSlot;
-            if (previous is not null) previous.Content = null;
+            if (previous is not null) previous.Child = null;
             if (visual) _operationLiveVisualSlot = slot;
             else _operationLiveTestSlot = slot;
             PlaceOperationLiveTarget();
@@ -50,7 +51,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private CanvasGestureOverlay? _savedLandingAuthoringOverlay;
     private Func<Control?>? _savedLandingAuthoringScene;
 
-    private Control WrapCuiSavedVisualForAuthoring(ContentControl slot, Func<Control?> authoredScene,
+    private Control WrapCuiSavedVisualForAuthoring(CuiMaterialBorder slot, Func<Control?> authoredScene,
         Func<bool> exactSource)
     {
         var overlay = new CanvasGestureOverlay { Background = Brushes.Transparent, Focusable = false };
@@ -123,7 +124,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 System.Diagnostics.Trace.TraceError("Saved CUI selection could not be completed: {0}", error);
             }
         };
-        return new Grid { ClipToBounds = true, Children = { slot, overlay } };
+        var canvas = new CuiContainerControl("Overlay") { ClipToBounds = true };
+        canvas.AddChild(slot);
+        canvas.AddChild(overlay);
+        return canvas;
     }
 
     private void AttachSavedLandingAuthoringOverlay(CanvasGestureOverlay overlay, Func<Control?> scene)
@@ -163,9 +167,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var visual = ShowsSavedLandingInVisual();
         var source = visual ? _operationLiveTestSlot : _operationLiveVisualSlot;
         var destination = visual ? _operationLiveVisualSlot : _operationLiveTestSlot;
-        if (source is not null) source.Content = null;
-        if (destination is not null && !ReferenceEquals(destination.Content, _operationLiveTestView))
-            destination.Content = _operationLiveTestView;
+        if (source is not null) source.Child = null;
+        if (destination is not null && !ReferenceEquals(destination.Child, _operationLiveTestView))
+            destination.Child = _operationLiveTestView;
     }
 
     private bool TryGetOperationLiveTestTargetValue(string path, out object? value)

@@ -37,7 +37,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiControlRegistry _controls;
     private readonly CuiSceneHost _host;
-    private GamesCodeEditor? _presentationCodeEditor;
+    private GamesCodeEditor? _presentationCodeEditor, _splitPresentation;
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly object _gate = new();
     // Manual (no-AI) open: admits a resolved saved project by its real stored identity without a
@@ -195,7 +195,6 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
         RegisterOperationLiveTestTarget();
-        _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         // Host custody precedes actual property/content publication callbacks. If a later
@@ -224,6 +223,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _work.DemandAdmission();
             Content = _host;
             _work.DemandAdmission();
+            GotFocus += (_, args) =>
+            {
+                if (args.Source is TextBox source && AutomationProperties.GetAutomationId(source) is "dev-code-editor" or "dev-code-split")
+                    _focusedSource = source;
+            };
             AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyUpEvent, OnWorkbenchKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             LostFocus += (_, _) => _saveKeyHeld = false;
@@ -278,7 +282,6 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         _controls = DeveloperBuildCuiControls.Create();
         _controls.RegisterObjectRenderer("DeveloperCuiDraftPreview", _ => CreateCuiPreviewSlot());
         RegisterOperationLiveTestTarget();
-        _controls.BindAuthoredControl("dev-code-editor", _ => CreatePresentationCodeEditor());
         _host = new(_controls);
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         if (retainOriginalAcquisition is not null)
@@ -303,6 +306,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _work.DemandAdmission();
             Content = _host;
             _work.DemandAdmission();
+            GotFocus += (_, args) =>
+            {
+                if (args.Source is TextBox source && AutomationProperties.GetAutomationId(source) is "dev-code-editor" or "dev-code-split")
+                    _focusedSource = source;
+            };
             AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyUpEvent, OnWorkbenchKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             LostFocus += (_, _) => _saveKeyHeld = false;
@@ -406,6 +414,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 try { await original.AwaitAsync(show).ConfigureAwait(false); }
                 catch (Exception error) { original.Capture(show, error); }
             else original.Retain(new InvalidOperationException("The original Dev host Show was not acquired."));
+            await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                original.DemandPublication();
+                AttachCodePresentation();
+            }).GetTask()).ConfigureAwait(false);
             await ShowSharedAiBarAsync(original, generation, scope.Token).ConfigureAwait(false);
             original.ThrowRetained();
         });
@@ -422,6 +435,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         {
             // Preserve source/outcome evidence in its actual owner; a withdrawn binding cannot disclose it.
             if (!_active || _work.IsRetiring) { value = null; return false; }
+            if (TryGetCodeToolValue(path, out value)) return true;
             if (TryGetWorkbenchLayoutValue(path, out value)) return true;
             if (TryGetSharedAiBarValue(path, out value)) return true;
             if (TryGetDevelopmentContextValue(path, out value)) return true;
@@ -474,14 +488,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "CanGoToSourceLocation" => IsActionAvailable("dev.go-to-source-location"),
                 "CanUndoSourceEdit" => IsActionAvailable("dev.undo-source-edit"),
                 "CanRedoSourceEdit" => IsActionAvailable("dev.redo-source-edit"),
-                "SavedBuildStages" => SavedStageChoices(_project).Select(choice => new SavedStageItem(choice.SelectionKey,
+                "SavedBuildStages" => SavedStageChoices(_project).Where(choice => choice.UnavailableReason is null).Select(choice => new SavedStageItem(choice.SelectionKey,
                     choice.Label, choice.Summary + (choice.UnavailableReason is { } reason ? "\n" + reason : ""),
                     "Inspect saved stage " + choice.Label, !_pending)).ToArray(),
-                "SavedBuildStagesStatus" => DeveloperSavedStageSelection.Observe(_project).Error?.Message ?? (SavedStageChoices(_project).Count == 0 ? "No saved build stages for this project root and environment."
+                "SavedBuildStagesStatus" => DeveloperSavedStageSelection.Observe(_project).Error?.Message ?? (!SavedStageChoices(_project).Any(choice => choice.UnavailableReason is null) ? "No supported stages in this project."
                     : "Choose a saved stage to inspect its command and dependencies."),
                 "SelectedBuildStageSummary" => _selectedSavedStage is not { } selectedStage ? "Choose a saved stage before running it."
                     : selectedStage.Summary + "\n" + (!IsSelectedSavedStageCurrent(_project) ? selectedStage.UnavailableReason ?? "This definition changed. Select the current stage again."
-                        : _manual && _manualProcessOwner is not { SupportsSavedStages: true } ? "Saved-stage execution is unavailable in this session."
+                        : _manual && _manualProcessOwner is not { SupportsSavedStages: true } ? "This session cannot run saved stages."
                         : "Run asks permission to execute this saved stage. Dependent pipelines are not supported here."),
                 "CanRunSavedStage" => IsActionAvailable("dev.run-stage"),
                 "SourceFindQuery" => _sourceFindQuery, "SourceReplaceText" => _sourceReplaceText,
@@ -496,7 +510,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "SaveReviewedLabel" => $"Save all reviewed ({_sourceTabs.Count(HasReviewedDraft)})",
                 "ReviewSummary" => _manual ? _manualReviewed ? "Check the changes before saving."
                     : _manualDraftText == _manualDraftBaseline ? "No unsaved changes." : "Choose Review changes when the draft is ready."
-                    : _pass is null ? "Review before applying. Pass history is available for this open editor." : $"Pass {_pass.ChangeSetId:D}: {_pass.State}; before {_pass.BeforeSha256}; after {_pass.AfterSha256}" + (_pass.RevertsChangeSetId is { } inverse ? $"; reverts only pass {inverse:D}" : ""),
+                    : _pass is null ? "Review the changes before applying." : $"Change · {_pass.State}" +
+                        (_pass.RevertsChangeSetId is not null ? " · Reverts an earlier change" : ""),
                 "BeforeText" => _manual ? _manualBeforeText : (_pass?.BeforeText ?? ""),
                 "AfterText" => _manual ? (_manualReviewed ? _manualAfterText : _manualDraftText) : (_pass?.AfterText ?? ""),
                 "Command" => _command, "TestCommand" => _testCommand, "StageTaskId" => _stageTaskId, "StageId" => _stageId,
@@ -523,7 +538,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             + (generated ? " (generated)" : "");
                         var indent = $"{Math.Min(depth, 10) * 10 + (entry.IsDirectory ? 0 : 10)} 0 0 0";
                         return new ProjectEntryItem(entry.SelectionKey, label, entry.RelativePath +
-                            (generated ? ", generated Godot files" : "") +
+                            (generated ? ", generated game files" : "") +
                             (entry.IsDirectory ? (collapsed ? ", expand folder" : ", collapse folder") : ", open source"), !_pending, indent);
                     }).ToArray(),
                 "ProjectFolder" => "Project files",
@@ -552,6 +567,19 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     public bool TrySetValue(string path, object? value)
     {
+        if (path == "WatchName" && value is string watch && OffersTool("watch"))
+        {
+            _watch = watch;
+            return true;
+        }
+        if (path == "WorkspaceFilter" && value is string filter)
+        {
+            if (!_workspaceEditing || !_active || _work.IsRetiring) return false;
+            if (_toolFilter == filter) return true;
+            _toolFilter = filter;
+            NotifyWorkspaceBindings();
+            return true;
+        }
         if (path == "LargeSectionDraft") return TrySetLargeSectionDraft(value);
         if (TrySetDevelopmentContextValue(path, value)) return true;
         if (TrySetDevelopmentReviewValue(path, value))
@@ -666,6 +694,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         lock (_gate)
         {
             if (!_active || _work.IsRetiring) return false;
+            if (command.StartsWith("dev.code.", StringComparison.Ordinal)) return OffersTool(command[9..]);
+            if (IsToolCardAction(command)) return _workspaceEditing;
             if (IsCuiLiveReloadCommand(command)) return true;
             if (IsDevelopmentContextCommand(command)) return IsDevelopmentContextActionAvailable(command);
             if (IsDevelopmentReviewCommand(command)) return IsDevelopmentReviewActionAvailable(command);
@@ -840,6 +870,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command.StartsWith("dev.code.", StringComparison.Ordinal)) return DispatchCodeTool(command[9..], parameter, cancellationToken);
+        if (IsToolCardAction(command)) return DispatchToolCard(command, parameter, cancellationToken);
         if (IsDevelopmentContextCommand(command)) return DispatchDevelopmentContextAsync(command, cancellationToken);
         if (IsDevelopmentReviewCommand(command)) return DispatchDevelopmentReviewAsync(command, parameter, cancellationToken);
         if (IsDevelopmentDesignCommand(command)) return DispatchDevelopmentDesignAsync(command, parameter, cancellationToken);
@@ -983,6 +1015,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         state.Draft, state.AfterSha256, state.DraftRevision, state.ReviewRevision, state.Reviewed);
                 }).ToArray());
             }
+            if (command == "dev.run-command") RememberCommand(_command);
             _pending = true; generation = _generation; path = _sourcePath; query = _searchQuery; terminal = _command; test = _testCommand;
             stageTask = _stageTaskId; stage = _stageId; branch = _branchName; editor = _editor; pass = _pass;
             if (command == "dev.select-source-tab") path = _sourceTabs.Single(tab => tab.Id == requestedTab).Path;
@@ -1489,14 +1522,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     private IEnumerable<DeveloperProjectTreeEntry> ProjectFolderEntries() => _projectDirectoryEntries;
     // A presentation rule over actual authorized observations: collapse the whole
-    // exact root Godot cache, not arbitrary author directories named bin/obj/temp.
+    // exact root game cache, not arbitrary author directories named bin/obj/temp.
     // Keep the original manifest intact for Find, explicit open and normal folder expansion.
     private static string? IdentifyGeneratedProjectCache(IReadOnlyList<DeveloperProjectTreeEntry> entries)
     {
-        const string godotCache = ".godot";
-        return entries.Any(entry => !entry.IsDirectory && entry.RelativePath == "project.godot") &&
-            entries.Any(entry => entry.IsDirectory && entry.RelativePath == godotCache)
-            ? godotCache : null;
+        const string gameCache = "Intermediate";
+        return entries.Any(entry => !entry.IsDirectory && entry.RelativePath == "project.9to1game") &&
+            entries.Any(entry => entry.IsDirectory && entry.RelativePath == gameCache)
+            ? gameCache : null;
     }
 
     private bool IsProjectGeneratedCache(string path) => StringComparer.Ordinal.Equals(path, _projectGeneratedCacheRoot);
@@ -1921,25 +1954,35 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     // Borrow only the existing bounded native text decoration. CUI still binds the same
     // TextBox selection and draft, and the workbench remains the only source/edit owner.
-    private GamesCodeEditor CreatePresentationCodeEditor()
+    private void AttachCodePresentation()
     {
-        var editor = _presentationCodeEditor = new GamesCodeEditor();
+        if (_host.Content is not Control root) return;
+        foreach (var input in AuthoredControls(root).OfType<TextBox>())
+        {
+            switch (AutomationProperties.GetAutomationId(input))
+            {
+                case "dev-code-editor": _presentationCodeEditor ??= new GamesCodeEditor(input); break;
+                case "dev-code-split": _splitPresentation ??= new GamesCodeEditor(input); break;
+            }
+        }
         UpdatePresentationCodeLanguage();
-        return editor;
     }
 
     private void UpdatePresentationCodeLanguage()
     {
         if (_presentationCodeEditor is not { } editor || !Dispatcher.UIThread.CheckAccess()) return;
         string? path; lock (_gate) path = CurrentSourceTab()?.Path;
-        editor.SetLanguage(path?.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) == true ? path : null);
+        var source = path?.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) == true ? path : null;
+        editor.SetLanguage(source);
+        _splitPresentation?.SetLanguage(source);
     }
 
     private void NotifyOriginal(DesktopOriginalWorkLifetime.Original original)
     {
         if (original.IsPublicationCurrent)
         {
-            UpdatePresentationCodeLanguage();
+            if (_presentationCodeEditor is null && Dispatcher.UIThread.CheckAccess()) AttachCodePresentation();
+            else UpdatePresentationCodeLanguage();
             RefreshCuiLiveReload();
             RefreshCuiResizeHandle();
             NotifyAnnotationChanged();
@@ -1997,6 +2040,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (_directoryExplorer is { } directory)
             try { await directory.DisposeAsync().ConfigureAwait(false); _directoryExplorer = null; }
             catch (Exception error) { errors.Add(error); }
+        try { await CloseDebuggerAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         try { await CloseAutonomousEngineAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         try { await CloseCuiPreviewScenesAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         // Acquired business originals settled before this cleanup callback. Join the SAME
@@ -2015,6 +2059,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         }
         if (_unresolvedReadinessChild is not null) errors.Add(new InvalidOperationException("The original readiness child cannot certify its own terminal cleanup."));
         if (errors.Count != 0) throw new AggregateException("Dev child originals did not drain cleanly; the actual host is retained.", errors);
+        // Restore borrowed tool bodies before the owning scene retires, including detached tools.
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_workspaceControl is not null) ExitWorkspace(notify: false);
+        }).GetTask().ConfigureAwait(false);
         try { _hostClose ??= _host.CloseOriginalAsync(); } catch (Exception error) { errors.Add(error); }
         if (_hostClose is not null)
             try { await _hostClose.ConfigureAwait(false); }
@@ -2044,7 +2093,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             catch (Exception error) { foreach (var cause in _aiBarClose.Exception?.InnerExceptions ?? new[] { error }.AsEnumerable()) if (!errors.Any(value => ReferenceEquals(value, cause))) errors.Add(cause); }
         if (errors.Count != 0) throw new AggregateException("Dev presentation originals did not drain cleanly.", errors);
         _detachOriginalDispatcher = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
-            InvokeOriginalSource(() => { if (ReferenceEquals(Content, _host) || ReferenceEquals(Content, _aiBarWrapper)) Content = null; return true; })).GetTask());
+            InvokeOriginalSource(() => { if (ReferenceEquals(Content, _host) || ReferenceEquals(Content, _aiBarWrapper)) Content = null; _aiBarWrapper?.Dispose(); return true; })).GetTask());
         try { await _detachOriginalDispatcher.ConfigureAwait(false); }
         catch when (_detachOriginalDispatcher.IsFaulted) { throw _detachOriginalDispatcher.Exception!; }
     }
