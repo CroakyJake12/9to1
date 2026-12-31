@@ -1,4 +1,6 @@
 using System.Globalization;
+using Haven.Application;
+using HavenOS.Apps.Dev.Autonomous;
 using System.Text;
 using System.Text.Json;
 
@@ -19,6 +21,8 @@ public sealed class DeveloperDebugSession : IAsyncDisposable
     private readonly CancellationTokenSource _stop;
     private readonly SemaphoreSlim _writes = new(1, 1);
     private readonly Task _reader;
+    private readonly object _closeGate = new();
+    private Task? _close;
     private sealed record Pending(int Sequence, string Command, TaskCompletionSource<JsonElement> Reply);
     private Pending? _pending;
     public event EventHandler? Stopped;
@@ -81,7 +85,13 @@ public sealed class DeveloperDebugSession : IAsyncDisposable
             if (Number(scope, "variablesReference") is not int reference || reference <= 0) continue;
             var data = await RequestAsync("variables", new { variablesReference = reference, start = 0, count = 100 }, token);
             foreach (var item in data.GetProperty("variables").EnumerateArray().Take(100))
-                variables.Add(new(Text(scope, "name"), Text(item, "name"), Text(item, "value"), Text(item, "type")));
+            {
+                var name = Text(item, "name");
+                var raw = Text(item, "value");
+                var value = DeveloperWorkforceRedaction.ContainsSecret(name + "=" + raw)
+                    ? "Hidden" : SensitiveTextRedactor.Redact(raw, 1024);
+                variables.Add(new(Text(scope, "name"), name, value, Text(item, "type")));
+            }
         }
         var here = frame.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object &&
             string.Equals(Text(source, "path"), lease.SourcePath, OperatingSystem.IsWindows()
@@ -227,9 +237,13 @@ public sealed class DeveloperDebugSession : IAsyncDisposable
         return JsonDocument.Parse(bytes);
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (_closed) return;
+        lock (_closeGate) return new(_close ??= CloseAsync());
+    }
+
+    private async Task CloseAsync()
+    {
         _closed = true;
         Pause = null;
         Breakpoints = [];

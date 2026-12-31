@@ -111,6 +111,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         if (_manual || string.IsNullOrWhiteSpace(command) || command.Length > 256 ||
             command.Contains('=') || command.Contains('@') ||
+            HavenOS.Apps.Dev.Autonomous.DeveloperWorkforceRedaction.ContainsSecret(command) ||
+            SensitiveTextRedactor.Redact(command) != command ||
             new[] { "token", "pass", "auth", "key", "secret", "login", "credential" }
                 .Any(word => command.Contains(word, StringComparison.OrdinalIgnoreCase))) return;
         if (_terminalHistory.LastOrDefault() != command) _terminalHistory.Add(command);
@@ -250,7 +252,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 output.Add(new(Key(), $"{issue.Severity} · {issue.Range.Start.Line + 1} · {issue.Message}", target.RelativePath, issue.Range, caret));
         }
         else if (action == "hover" && lease.SupportsHover)
-            documentation = await lease.HoverAsync(position, token);
+            documentation = SensitiveTextRedactor.Redact(await lease.HoverAsync(position, token), 8192);
         else if (advanced is not null && action == "complete" && advanced.AdvancedCapabilities.Completion)
         {
             var choices = await advanced.GetCompletionsAsync(uri, position, token);
@@ -283,7 +285,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         _resultTarget = target;
         _resultSource = text;
         _results = output;
-        _toolStatus = action == "hover" ? documentation ?? "No documentation at this position."
+        _toolStatus = action == "hover" ? string.IsNullOrWhiteSpace(documentation) ? "No documentation at this position." : documentation
             : output.Count == 0 ? "No results for this file." : $"Showing {output.Count} results.";
         if (action == "definition" && output.Count == 1 && output[0].Path == target.RelativePath)
             SelectToolRange(output[0].Range!);

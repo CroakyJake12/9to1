@@ -142,16 +142,24 @@ public sealed partial class WorkspaceEditorPage : UserControl, INotifyPropertyCh
         await _tools.WriteTextAtomicAsync(_file.Root, _file.RelativePath, after, CancellationToken.None);
         var version = new WorkspaceVersion(Guid.NewGuid(), _conversationId, _container.Id, _file.Root, _file.RelativePath,
             WorkspaceVersionKind.Edit, before, after, $"Edited {_file.RelativePath}", added, removed, DateTimeOffset.UtcNow);
-        await _history.AddVersionAsync(version, CancellationToken.None);
-        _undo.Push(version);
-        _redo.Clear();
-        RaiseHistoryCommands();
         _savedContent = after;
         ShowDiff = false;
+        try { await _history.AddVersionAsync(version, CancellationToken.None); }
+        catch
+        {
+            _undo.Clear();
+            _redo.Clear();
+            RaiseDirtyProperties();
+            Status = "The file was saved, but its version could not be recorded.";
+            return;
+        }
+        _undo.Push(version);
+        _redo.Clear();
+        RaiseDirtyProperties();
         Changelog.Insert(0, $"{DateTimeOffset.Now:t} · {_file.RelativePath} · +{added}/-{removed} lines");
         await RefreshVersionsAsync();
         RaiseDirtyProperties();
-        Status = $"Saved atomically · +{added}/-{removed} lines. A Smart Undo version was recorded.";
+        Status = $"Version saved · +{added}/-{removed} lines";
     }
 
     private async Task UndoAsync()

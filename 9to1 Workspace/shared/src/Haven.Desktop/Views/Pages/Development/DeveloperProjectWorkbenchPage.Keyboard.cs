@@ -26,10 +26,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             var id = Avalonia.Automation.AutomationProperties.GetAutomationId(source);
             var tool = (id, args.KeyModifiers, args.Key) switch
             {
-                ("dev-terminal-command", KeyModifiers.None, Key.Up) => "previous",
-                ("dev-terminal-command", KeyModifiers.None, Key.Down) => "next",
-                ("dev-code-editor" or "dev-code-split", KeyModifiers.Control, Key.Space) => "complete",
-                ("dev-code-editor" or "dev-code-split", KeyModifiers.None, Key.F9) => "break",
+                ("dev-terminal-command", KeyModifiers.None, Avalonia.Input.Key.Up) => "previous",
+                ("dev-terminal-command", KeyModifiers.None, Avalonia.Input.Key.Down) => "next",
+                ("dev-code-editor" or "dev-code-split", KeyModifiers.Control, Avalonia.Input.Key.Space) => "complete",
+                ("dev-code-editor" or "dev-code-split", KeyModifiers.None, Avalonia.Input.Key.F9) => "break",
                 ("dev-code-editor" or "dev-code-split", KeyModifiers.Control | KeyModifiers.Shift, Avalonia.Input.Key.D) => "panel",
                 _ => null
             };
