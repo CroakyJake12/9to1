@@ -60,6 +60,7 @@ internal sealed class GeckoProfilePool
         public int RefCount;
         public Task<IGeckoEndpoint>? Connecting;
         public bool IsPrivate;
+        public IReadOnlyList<BrowserContentPackage> Packages = [];
         public Task? Closing;
         public Task<IGeckoEndpoint>? OriginalStartup;
         public Task<IGeckoEndpoint>? OriginalConnectionStartup;
@@ -100,7 +101,7 @@ internal sealed class GeckoProfilePool
             }
             // Keep the actual original connection in this same profile entry
             // BEFORE any start, including failure paths which return no endpoint.
-            var original = entry.OriginalStartupOwner = GeckoConnection.ReserveOriginal(runtime, privateProfile);
+            var original = entry.OriginalStartupOwner = GeckoConnection.ReserveOriginal(runtime, privateProfile, entry.Packages);
             var actual = entry.OriginalConnectionStartup = original.StartReservedAsync(profile, token);
             return await actual.ConfigureAwait(false);
         };
@@ -114,7 +115,7 @@ internal sealed class GeckoProfilePool
     }
 
     internal async Task<GeckoLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken,
-        bool privateProfile = false)
+        bool privateProfile = false, IReadOnlyList<BrowserContentPackage>? packages = null)
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
@@ -126,7 +127,7 @@ internal sealed class GeckoProfilePool
             {
                 if (_entries.Count >= MaximumReservedProfiles)
                     throw new InvalidOperationException("Firefox retains too many original profile reservations. Settle the existing owners before opening another profile.");
-                entry = new Entry { IsPrivate = privateProfile };
+                entry = new Entry { IsPrivate = privateProfile, Packages = privateProfile ? [] : packages ?? [] };
                 start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 connecting = entry.Connecting = ConnectOriginalAsync(start.Task, normalized, entry, cancellationToken);
                 _entries[normalized] = entry;
@@ -260,18 +261,20 @@ internal sealed class GeckoConnection : IGeckoEndpoint
     private int _originalNaturalExitConfirmed;
     public bool OriginalNaturalExitConfirmed => Volatile.Read(ref _originalNaturalExitConfirmed) != 0;
 
-    private GeckoConnection(FirefoxRuntime runtime, bool privateProfile)
+    private readonly IReadOnlyList<BrowserContentPackage> _packages;
+    private GeckoConnection(FirefoxRuntime runtime, bool privateProfile, IReadOnlyList<BrowserContentPackage>? packages)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _privateProfile = privateProfile;
+        _packages = privateProfile ? [] : packages ?? [];
         _client.Event += OnClientEvent;
     }
 
     public event EventHandler<GeckoBiDiEvent>? Event;
     private void OnClientEvent(object? sender, GeckoBiDiEvent e) => Event?.Invoke(this, e);
 
-    internal static GeckoConnection ReserveOriginal(FirefoxRuntime runtime, bool privateProfile) =>
-        new(runtime, privateProfile);
+    internal static GeckoConnection ReserveOriginal(FirefoxRuntime runtime, bool privateProfile,
+        IReadOnlyList<BrowserContentPackage>? packages = null) => new(runtime, privateProfile, packages);
 
     internal Task<IGeckoEndpoint> StartReservedAsync(string profileDirectory, CancellationToken cancellationToken)
     {
@@ -411,6 +414,8 @@ internal sealed class GeckoConnection : IGeckoEndpoint
                 browserName.ValueKind != JsonValueKind.String ||
                 !string.Equals(browserName.GetString(), "firefox", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The WebDriver BiDi endpoint did not report a Firefox browser.");
+            foreach (var package in _packages)
+                await NativeBrowserExtensions.InstallFirefoxAsync(_client, package, startup.Token).ConfigureAwait(false);
             await _client.SendAsync("session.subscribe", new Dictionary<string, object?>
             {
                 ["events"] = new[]

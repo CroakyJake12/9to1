@@ -1,3 +1,4 @@
+using Haven.Browser;
 using System.Runtime.ExceptionServices;
 
 namespace HavenOS.Apps.Browse;
@@ -54,17 +55,18 @@ internal sealed class ChromiumProfilePool
     private readonly object _gate = new();
     private readonly Dictionary<string, Task> _closing = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private readonly Func<string, CancellationToken, Task<IChromiumEndpoint>> _connect;
+    private readonly Func<string, IReadOnlyList<BrowserContentPackage>, CancellationToken, Task<IChromiumEndpoint>> _connect;
 
     internal ChromiumProfilePool(Func<string, CancellationToken, Task<IChromiumEndpoint>>? connect = null,
                                  ChromiumRuntimeResolver? resolver = null)
     {
         var r = resolver ?? ChromiumRuntimeResolver.Instance;
-        _connect = connect ?? ((profile, token) => ChromiumConnection.StartAsync(
+        if (connect != null) _connect = (profile, _, token) => connect(profile, token);
+        else _connect = (profile, packages, token) => ChromiumConnection.StartAsync(
             profile,
             r.Find() ?? throw new PlatformNotSupportedException(
                 "No Chromium runtime is available (bundled stage verification failed or no installed Chromium)."),
-            token));
+            token, packages);
     }
 
     // One entry already owns all leases of this exact browser process. Activation
@@ -174,13 +176,15 @@ internal sealed class ChromiumProfilePool
         }
     }
 
-    private async Task<IChromiumEndpoint> ConnectAfterCloseAsync(string profile, Task close, CancellationToken token)
+    private async Task<IChromiumEndpoint> ConnectAfterCloseAsync(string profile, Task close,
+        IReadOnlyList<BrowserContentPackage> packages, CancellationToken token)
     {
         await close.WaitAsync(token).ConfigureAwait(false);
-        return await _connect(profile, token).ConfigureAwait(false);
+        return await _connect(profile, packages, token).ConfigureAwait(false);
     }
 
-    public async Task<ChromiumLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken)
+    public async Task<ChromiumLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken,
+        IReadOnlyList<BrowserContentPackage>? packages = null)
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
@@ -196,7 +200,7 @@ internal sealed class ChromiumProfilePool
             else entry = existing;
             entry.RefCount++;
             connecting = entry.Connecting ??= ConnectAfterCloseAsync(normalized,
-                _closing.GetValueOrDefault(normalized, Task.CompletedTask), cancellationToken);
+                _closing.GetValueOrDefault(normalized, Task.CompletedTask), packages ?? [], cancellationToken);
         }
 
         try

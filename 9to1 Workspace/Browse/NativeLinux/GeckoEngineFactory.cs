@@ -65,7 +65,7 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
         if (!Path.IsPathFullyQualified(request.ProfileDirectory)) throw new ArgumentException("The tab must supply an absolute engine-isolated profile.", nameof(request));
 
         var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken,
-            privateProfile: request.Privacy == BrowserTabPrivacy.Private).ConfigureAwait(false);
+            privateProfile: request.Privacy == BrowserTabPrivacy.Private, packages: request.ContentPackages).ConfigureAwait(false);
         GeckoEngineTab? tab = null;
         try
         {

@@ -87,7 +87,8 @@ public sealed class ChromiumEngineFactory : IBrowseEngineHostFactory, IBrowseEng
         if (request.TabId == Guid.Empty) throw new ArgumentException("A canonical tab id is required.", nameof(request));
         if (!Path.IsPathFullyQualified(request.ProfileDirectory)) throw new ArgumentException("The tab must supply an absolute engine-isolated profile.", nameof(request));
 
-        var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken).ConfigureAwait(false);
+        var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken,
+            request.Privacy == Haven.Core.BrowserTabPrivacy.Standard ? request.ContentPackages : []).ConfigureAwait(false);
         ChromiumEngineTab? tab = null;
         try
         {
