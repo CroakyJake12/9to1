@@ -338,7 +338,7 @@ public sealed class HavenRichBlock
         new() { Kind = HavenRichBlockKind.Heading, PlainText = text, StyleId = "heading-1" };
 }
 
-public sealed class HavenRichTextRun
+public sealed class HavenRichTextRun : IDocumentTextRun
 {
     public string Text { get; set; } = string.Empty;
     public bool Bold { get; set; }

@@ -1690,21 +1690,8 @@ internal static class BoardTextRanges
     internal static void ReplaceText(RichBoardBlock block, string next)
     {
         if (block.Runs.Count == 0 || !Matches(block)) { block.Text = next; return; }
-        var old = block.Text; var prefix = 0; var suffix = 0;
-        while (prefix < Math.Min(old.Length, next.Length) && old[prefix] == next[prefix]) ++prefix;
-        while (suffix < Math.Min(old.Length, next.Length) - prefix && old[^(suffix + 1)] == next[^(suffix + 1)]) ++suffix;
-        var removedEnd = old.Length - suffix;
-        var inserted = next.Substring(prefix, next.Length - prefix - suffix);
-        var runs = Copy(block.Runs); var offset = 0; var target = runs.Count - 1; var local = 0; var found = false;
-        for (var i = 0; i < runs.Count; ++i)
-        {
-            var run = runs[i]; var length = run.Text.Length;
-            if (!found && prefix <= offset + length) { target = i; local = Math.Clamp(prefix - offset, 0, length); found = true; }
-            var from = Math.Max(prefix, offset); var to = Math.Min(removedEnd, offset + length);
-            if (to > from) run.Text = run.Text.Remove(from - offset, to - from);
-            offset += length;
-        }
-        if (inserted.Length > 0) runs[target].Text = runs[target].Text.Insert(Math.Min(local, runs[target].Text.Length), inserted);
+        var runs = Copy(block.Runs);
+        DocumentTextEdit.Replace(runs, next);
         block.Text = next; block.Runs = runs;
     }
 }

@@ -137,6 +137,8 @@ public sealed class NotesTextRun : IDocumentTextRun
     public const string AutomaticInk = "#FFEEEEEE";
     public const string NoFill = "#00000000";
 
+    public NotesTextRun Copy() => (NotesTextRun)MemberwiseClone();
+
     /// <summary>
     /// Gets or sets the run id.
     /// </summary>
@@ -198,6 +200,8 @@ public sealed class NotesTextRun : IDocumentTextRun
 /// </summary>
 public sealed class NotesParagraphFormat
 {
+    public NotesParagraphFormat Copy() => (NotesParagraphFormat)MemberwiseClone();
+
     /// <summary>
     /// Gets or sets the text alignment.
     /// </summary>

@@ -37,6 +37,35 @@ public static class DocumentTextEdit
         return next < 0 ? 0 : next >= offsets.Length ? text.Length : offsets[next];
     }
 
+    /// <summary>Clip exactly the selected text and its run attributes. The detached
+    /// fragment carries no outside text or reusable identities.</summary>
+    public static NotesBlock Fragment(NotesBlock block, int from, int to)
+    {
+        var text = block.Runs.Count > 0 ? string.Concat(block.Runs.Select(run => run.Text)) : block.PlainText;
+        if (from < 0 || to < from || to > text.Length) throw new InvalidDataException("The selection changed.");
+        var result = new NotesBlock
+        {
+            Kind = block.Kind, StyleId = block.StyleId, Paragraph = block.Paragraph.Copy(),
+            ListMarker = from == 0 && to > 0 ? block.ListMarker : null, PlainText = text[from..to]
+        };
+        var at = 0;
+        foreach (var run in block.Runs)
+        {
+            var left = Math.Max(0, from - at);
+            var right = Math.Min(run.Text.Length, to - at);
+            if (right > left)
+            {
+                var part = run.Copy();
+                part.Id = Guid.NewGuid();
+                part.Text = run.Text[left..right];
+                result.Runs.Add(part);
+            }
+            at += run.Text.Length;
+        }
+        if (block.Runs.Count == 0) result.Runs.Add(new NotesTextRun { Text = result.PlainText });
+        return result;
+    }
+
     public static void Replace(IReadOnlyList<IDocumentTextRun> runs, string value)
     {
         if (runs.Count == 0) throw new ArgumentException("A text edit needs a destination run.", nameof(runs));
