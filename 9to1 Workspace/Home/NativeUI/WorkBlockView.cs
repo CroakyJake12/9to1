@@ -83,6 +83,21 @@ public static class WorkBlockView
     /// editor supplies all controls, hit testing and selection feedback.</summary>
     public static Control CreateShape(DocumentVectorShape shape) => new ShapeContent(shape);
 
+    /// <summary>A scalable picture for hosts that place authored content in
+    /// a media frame. It shares the editable surface's exact geometry.</summary>
+    public static IImage ShapeImage(DocumentVectorShape shape)
+    {
+        var content = new ShapeContent(shape);
+        var drawing = new DrawingGroup();
+        var size = new Size(shape.ViewBox.Width, shape.ViewBox.Height);
+        using (var context = drawing.Open())
+        {
+            context.FillRectangle(Brushes.Transparent, new Rect(size));
+            content.Paint(context, size);
+        }
+        return new DrawingImage(drawing);
+    }
+
     private sealed class ShapeContent : Control
     {
         private readonly DocumentVectorViewBox _box;
@@ -143,10 +158,15 @@ public static class WorkBlockView
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            using var clip = context.PushClip(new Rect(Bounds.Size));
+            Paint(context, Bounds.Size);
+        }
+
+        internal void Paint(DrawingContext context, Size size)
+        {
+            if (size.Width <= 0 || size.Height <= 0) return;
+            using var clip = context.PushClip(new Rect(size));
             using var layer = context.PushTransform(Matrix.CreateTranslation(-_box.X, -_box.Y) *
-                Matrix.CreateScale(Bounds.Width / _box.Width, Bounds.Height / _box.Height));
+                Matrix.CreateScale(size.Width / _box.Width, size.Height / _box.Height));
             using var mask = _clip is null ? default : context.PushGeometryClip(_clip);
             foreach (var item in _paths) context.DrawGeometry(item.Fill, item.Line, item.Path);
         }
