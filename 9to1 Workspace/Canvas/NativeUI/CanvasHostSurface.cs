@@ -126,6 +126,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             if (!save.IsCompletedSuccessfully) _ = ObserveStatusOriginalAsync(save.AsTask());
             return;
         }
+        if (editor.HandleWorkKey(args)) { args.Handled = true; return; }
         if (args.KeyModifiers == KeyModifiers.None && (args.Key == Key.Escape || args.Key == Key.Enter && args.Source is TextBox) &&
             editor.UseInstrumentKey(args.Key)) { args.Handled = true; return; }
         if (args.Source is TextBox || args.Source is Control child && child.FindAncestorOfType<TextBox>() is not null) return;

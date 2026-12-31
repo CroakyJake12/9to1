@@ -101,6 +101,14 @@ public static class CanvasWorkContent
             CanvasInkObjectHandler.ResolveStyle(stroke));
     }
 
+    public static HomeProductivityObject PendingStroke(HomeProductivityEngine engine, CanvasStrokeWriteIntent intent,
+        Guid layerId) => Stroke(engine, new CanvasInkStroke
+        {
+            StrokeId = intent.OperationId, RevisionId = intent.OperationId, LayerId = layerId,
+            ToolDefinitionId = intent.Style.ToolId, ResolvedBrushProperties = intent.Style.BrushSnapshot(),
+            Samples = intent.Samples.Select(p => new CanvasStrokeSample(p.X, p.Y, p.Pressure, p.TiltX, p.TiltY)).ToList()
+        });
+
     public static HomeProductivityObject Stroke(HomeProductivityEngine engine, CanvasInkStroke stroke)
     {
         if (stroke.PathGeometry is not null || stroke.Transform != new CanvasTransform())
