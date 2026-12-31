@@ -163,6 +163,8 @@ internal static class Projector
                     blocks.Add(new RichBoardBlock
                     {
                         Id = block.Id, Kind = "drawing", IsVector = block.Drawing.Shape is not null,
+                        InkSize = block.Drawing.Shape is null ?
+                            HavenOS.Apps.Canvas.CanvasSharedInkStrokeFactory.MeasureGroup(block.Drawing.Ink) : null,
                         Text = block.Drawing.Shape?.Name ?? "Drawing"
                     });
                     break;

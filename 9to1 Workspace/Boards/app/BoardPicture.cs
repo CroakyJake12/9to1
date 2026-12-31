@@ -87,7 +87,8 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         }
         root.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
         {
-            if (_pixels is null || owner.IsDrawMode || !args.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
+            if ((_pixels is null && (!IsDrawing || _error is not null)) || owner.IsDrawMode ||
+                !args.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
             owner.FocusBlock(block.Id);
             if (IsDrawing)
             {
@@ -230,8 +231,13 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
     {
         get
         {
-            if (_pixels is null) return new Size(1, 1);
-            var size = _pixels.Size;
+            // Reserve the final frame from document geometry before the
+            // asynchronous raster is ready. Uniform fit preserves the exact
+            // rendered stroke aspect inside that stable frame.
+            if (_pixels is null && !IsDrawing) return new Size(1, 1);
+            var size = block.InkSize is { Width: > 0, Height: > 0 } ink
+                ? new Size(ink.Width, ink.Height)
+                : _pixels?.Size ?? new Size(block.Width, block.Height);
             var width = _picture.FitMode == "natural" || _picture.Width <= 0 ? size.Width : _picture.Width;
             var height = _picture.FitMode == "cover"
                 ? _picture.Height > 0 ? _picture.Height : _picture.Width > 0 ? width * .67 : size.Height
@@ -265,8 +271,9 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             "Alignment" => _picture.Alignment switch { "center" => "Center", "right" => "Right", _ => "Left" },
             "Fit" => _picture.FitMode switch { "cover" => "UniformToFill", "fill" => "Fill", _ => "Uniform" },
             "Pixels" => _pixels,
+            "ReservedWidth" => IsDrawing && _pixels is null && _error is null ? DisplaySize.Width + 4 : 0d,
             "ReservedHeight" => _pixels is not null || _error is not null ? 0d :
-                Math.Clamp(_picture.DisplaySize?.Height ?? (IsDrawing ? block.Height : _picture.Height), 0, 720),
+                IsDrawing ? DisplaySize.Height + 4 : Math.Clamp(_picture.DisplaySize?.Height ?? _picture.Height, 0, 720),
             "DisplayWidth" => DisplaySize.Width,
             "DisplayHeight" => DisplaySize.Height,
             "Rotation" => _picture.RotationDegrees,

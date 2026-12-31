@@ -1,6 +1,7 @@
 <Cui>
   <Page>
-    <Container Type="Vertical Stack" ID="BoardPicture" CellGap="4" MinHeight="{Binding ReservedHeight}" Margin="0 4" MaxWidth="720"
+    <Container Type="Vertical Stack" ID="BoardPicture" CellGap="4" Background="Transparent"
+               MinWidth="{Binding ReservedWidth}" MinHeight="{Binding ReservedHeight}" Margin="0 4" MaxWidth="720"
                HorizontalAlignment="{Binding Alignment}" AccessibleName="{Binding Alternative}">
       <Container Type="Grid" ID="PictureFrame" CornerRadius="6" BorderWidth="2"
                  Background="{Binding Paper}" BorderBrush="{Binding Outline}" Active="{Binding Ready}">

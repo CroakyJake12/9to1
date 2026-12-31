@@ -168,6 +168,8 @@ public sealed class RichBoardBlock
     public List<double> ColumnWidths { get; set; } = [];
     public List<double> RowHeights { get; set; } = [];
     public bool IsVector { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal (double Width, double Height)? InkSize { get; init; }
     public RichImageView? Image { get; set; }
     public RichDividerView? Divider { get; set; }
     public RichGraphView? Graph { get; set; }

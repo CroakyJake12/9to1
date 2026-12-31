@@ -7,6 +7,41 @@ namespace HavenOS.Apps.Canvas;
 
 public static partial class CanvasSharedInkStrokeFactory
 {
+    // Page layout cannot wait for a native paint. Measure each stroke in
+    // logical units and leave the same nib allowance used during placement.
+    public static (double Width, double Height) MeasureGroup(IReadOnlyList<CanvasInkStroke> strokes)
+    {
+        if (strokes.Count is < 1 or > MaximumObjects) throw new InvalidDataException("Choose a drawing.");
+        var (minX, maxX, minY, maxY, padding) = GroupBounds(strokes);
+        return (maxX - minX + padding, maxY - minY + padding);
+    }
+
+    private static (double, double, double, double, double) GroupBounds(IEnumerable<CanvasInkStroke> strokes)
+    {
+        var minX = double.PositiveInfinity;
+        var maxX = double.NegativeInfinity;
+        var minY = double.PositiveInfinity;
+        var maxY = double.NegativeInfinity;
+        var total = 0;
+        var padding = 1d;
+        foreach (var stroke in strokes)
+        {
+            padding = Math.Max(padding, stroke.ResolvedBrushProperties.BaseWidth);
+            total = checked(total + stroke.Samples.Count);
+            if (total > MaximumSamples || stroke.PathGeometry is not null || stroke.Transform != new CanvasTransform())
+                throw new InvalidDataException("This drawing contains unsupported stroke geometry.");
+            foreach (var point in stroke.Samples)
+            {
+                if (Math.Abs(point.X) > 100_000 || Math.Abs(point.Y) > 100_000)
+                    throw new InvalidDataException("The drawing extends beyond the supported area.");
+                minX = Math.Min(minX, point.X); maxX = Math.Max(maxX, point.X);
+                minY = Math.Min(minY, point.Y); maxY = Math.Max(maxY, point.Y);
+            }
+        }
+        if (total == 0) throw new InvalidDataException("This drawing is empty.");
+        return (minX, maxX, minY, maxY, padding);
+    }
+
     /// <summary>Rebind detached Home copies to one actual destination layer. Apply
     /// the same translation and scale to the whole group. Preserve pressure, tilt,
     /// timing, tool settings, extension fields and already reminted stroke IDs.</summary>
@@ -31,28 +66,7 @@ public static partial class CanvasSharedInkStrokeFactory
         DemandDimensions(width, height);
         if (layer == Guid.Empty || detached.Count is < 1 or > MaximumObjects)
             throw new InvalidDataException("Choose a drawing and a destination layer.");
-        var minX = double.PositiveInfinity;
-        var maxX = double.NegativeInfinity;
-        var minY = double.PositiveInfinity;
-        var maxY = double.NegativeInfinity;
-        var total = 0;
-        var padding = 1d;
-        foreach (var item in detached)
-        {
-            var stroke = Handler.ReadStroke(item);
-            padding = Math.Max(padding, stroke.ResolvedBrushProperties.BaseWidth);
-            total = checked(total + stroke.Samples.Count);
-            if (total > MaximumSamples || stroke.PathGeometry is not null || stroke.Transform != new CanvasTransform())
-                throw new InvalidDataException("This drawing contains unsupported stroke geometry.");
-            foreach (var point in stroke.Samples)
-            {
-                if (Math.Abs(point.X) > 100_000 || Math.Abs(point.Y) > 100_000)
-                    throw new InvalidDataException("The drawing extends beyond the supported area.");
-                minX = Math.Min(minX, point.X); maxX = Math.Max(maxX, point.X);
-                minY = Math.Min(minY, point.Y); maxY = Math.Max(maxY, point.Y);
-            }
-        }
-        if (total == 0) throw new InvalidDataException("This drawing is empty.");
+        var (minX, maxX, minY, maxY, padding) = GroupBounds(detached.Select(item => Handler.ReadStroke(item)));
         var scale = Math.Min(1, .9 * Math.Min(width / Math.Max(1, maxX - minX), height / Math.Max(1, maxY - minY)));
         var lineWidth = Math.Max(.5, padding * scale);
         var (centreX, centreY) = chooseCentre((maxX - minX) * scale + lineWidth, (maxY - minY) * scale + lineWidth);
