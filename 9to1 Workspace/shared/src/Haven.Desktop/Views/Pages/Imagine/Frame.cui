@@ -31,6 +31,8 @@
     <Action name="Apply" command="frame.apply"/>
     <Action name="Preview" command="frame.preview"/>
     <Action name="Restore" command="frame.restore"/>
+    <Action name="OpenStack" command="frame.openStack"/>
+    <Action name="ExportStack" command="frame.exportStack"/>
   </Actions>
   <Theme Name="user_preference">
     <Page id="frame-page" Role="main" AccessibleName="Frame" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -70,6 +72,7 @@
             </Container>
             <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding composing}">
               <Button Action="Import" Content="Import image" IsVisible="{Binding empty}" IsEnabled="{Binding idle}" Padding="15 9" CornerRadius="18"/>
+              <Button Action="OpenStack" Content="Import OpenRaster project…" IsEnabled="{Binding idle}" Padding="15 9" CornerRadius="18"/>
               <Text Text="Image prompt" FontSize="16" FontRole="SectionTitle"/>
               <Input Type="Text" Value="{Binding prompt, mode=TwoWay}" IsEnabled="{Binding idle}" PlaceholderText="A green lighthouse at golden hour, cut paper illustration…" AccessibleName="Image prompt" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="130" MaxHeight="240" Padding="15 14"/>
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsEnabled="{Binding idle}">
@@ -171,6 +174,9 @@
                 <Button Action="Colour" Content="{Binding ink}" CornerRadius="17" Padding="14 7"/>
                 <Button Action="AddText" Content="Add text" AccentRole="Primary" CornerRadius="17" Padding="14 7"/>
               </Container>
+              <Text Text="Layered copy" FontRole="SectionTitle" FontSize="16"/>
+              <Text Text="OpenRaster preserves layer order, visibility, opacity and blend. Text, masks and transforms become pixels within each layer at the canvas boundary. Keep this project to edit them." TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Button Action="ExportStack" IsVisible="{Binding canExportLayers}" Content="Export OpenRaster copy…" IsEnabled="{Binding notPreviewing}" Padding="14 8" CornerRadius="17"/>
               <Text Text="Apply saves layer properties to this project. Original images stay intact." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding gallery}" IsEnabled="{Binding idle}">

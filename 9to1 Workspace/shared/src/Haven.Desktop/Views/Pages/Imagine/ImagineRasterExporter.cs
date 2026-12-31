@@ -31,6 +31,22 @@ internal static class ImagineRasterExporter
         return data.ToArray();
     }
 
+    internal static byte[] LayerPng(ImagineProject project, ImagineEditableObject layer, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var width = checked((int)Math.Round(project.CanvasWidth));
+        var height = checked((int)Math.Round(project.CanvasHeight));
+        if (width <= 0 || height <= 0 || width > MaxDimension || height > MaxDimension || (long)width * height > MaxPixels)
+            throw new InvalidDataException("The layer has unsupported dimensions.");
+        using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul))
+            ?? throw new InvalidOperationException("The layer could not be rendered.");
+        surface.Canvas.Clear(SKColors.Transparent);
+        DrawObject(surface.Canvas, project, layer, separateLayer: true);
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100) ?? throw new InvalidDataException("The layer could not be encoded.");
+        return data.ToArray();
+    }
+
     private static SKData Render(ImagineProject project, SKEncodedImageFormat format, int quality, CancellationToken cancellationToken)
     {
         var width = checked((int)Math.Round(project.CanvasWidth));
@@ -53,7 +69,7 @@ internal static class ImagineRasterExporter
         return image.Encode(format, quality) ?? throw new InvalidOperationException("Imagine could not encode the raster export.");
     }
 
-    private static void DrawObject(SKCanvas canvas, ImagineProject project, ImagineEditableObject item)
+    private static void DrawObject(SKCanvas canvas, ImagineProject project, ImagineEditableObject item, bool separateLayer = false)
     {
         var transform = item.Transform;
         var centerX = (float)(transform.X + transform.Width / 2);
@@ -78,7 +94,7 @@ internal static class ImagineRasterExporter
                 _ => SKBlendMode.SrcOver
             }
         };
-        var isolated = properties.Opacity != 100 || properties.Blend != FrameBlend.Normal;
+        var isolated = !separateLayer && (properties.Opacity != 100 || properties.Blend != FrameBlend.Normal);
         if (isolated) canvas.SaveLayer(composite);
         if (properties.Mask != FrameMask.None)
         {

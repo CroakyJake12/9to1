@@ -110,6 +110,8 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         if (_disposed) return;
         Properties();
         Set("dimensions", Project is { } doc ? $"{doc.CanvasWidth:0} × {doc.CanvasHeight:0} · RGB" : "");
+        Set("canExportLayers", Project is { Objects.Length: > 0 and <= 16 } stack &&
+            Math.Round(stack.CanvasWidth) * Math.Round(stack.CanvasHeight) * stack.Objects.Length <= 33_554_432);
         Set("title", Project?.Name ?? "New image");
         Set("idle", !_busy);
         Set("ready", _ready); Set("needsFiles", !_ready);
@@ -219,11 +221,16 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
                 case "frame.open" when parameter is Guid id && _recent.Any(p => p.Id == id):
                     await OpenAsync(await _projects.GetAsync(id, token) ?? throw new InvalidDataException("This project is missing."), token);
                     break;
-                case "frame.export":
+                case "frame.export" or "frame.openStack" or "frame.exportStack":
                     using (var job = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         _operation = job;
-                        try { Present(); await ExportAsync(job.Token); }
+                        try
+                        {
+                            Present();
+                            if (command == "frame.openStack") await OpenStackAsync(job.Token);
+                            else await ExportAsync(command == "frame.exportStack", job.Token);
+                        }
                         finally { _operation = null; }
                     }
                     break;
@@ -398,26 +405,29 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         }
     }
 
-    private async Task ExportAsync(CancellationToken token)
+    private async Task ExportAsync(bool layered, CancellationToken token)
     {
         if (_png is not { } image || Project is not { } project) return;
         var picker = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (picker?.CanSave != true) throw new InvalidOperationException("No save picker is available on this device.");
+        var extension = layered ? "ora" : "png";
         using var pictures = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures);
         using var fallback = Directory.Exists(pictures?.TryGetLocalPath()) ? null :
             await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             SuggestedStartLocation = fallback ?? pictures,
-            Title = "Export Frame image", SuggestedFileName = "Frame-" + project.Id.ToString("N")[..8] + ".png",
-            DefaultExtension = "png", FileTypeChoices = [new FilePickerFileType("PNG image") { Patterns = ["*.png"] }]
+            Title = layered ? "Export a raster layer copy" : "Export Frame image",
+            SuggestedFileName = $"Frame-{project.Id.ToString("N")[..8]}.{extension}",
+            DefaultExtension = extension,
+            FileTypeChoices = [new FilePickerFileType(layered ? "OpenRaster" : "PNG image") { Patterns = ["*." + extension] }]
         });
         if (file is null) return;
-        var path = file.TryGetLocalPath();
-        if (path is null || !path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Select a local .png destination.");
+        var path = file.TryGetLocalPath() ?? throw new ArgumentException("Choose a local destination.");
         await DemandAsync(token);
-        if (File.Exists(path)) throw new InvalidOperationException("Choose a new filename. The existing file was kept.");
+        using var output = new CreateOutput(path, extension);
+        if ((await _projects.GetAsync(project.Id, token))?.UpdatedAt != _saved)
+            throw new InvalidOperationException("Reopen the latest project before exporting.");
         Status("Checking source images…");
         var rendered = await Task.Run(async () =>
         {
@@ -425,23 +435,35 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             return ImagineRasterExporter.Png(project, token);
         }, token);
         if (!rendered.AsSpan().SequenceEqual(image)) throw new InvalidDataException("Reopen the project to refresh its preview.");
-        Status("Writing PNG…");
-        var created = false;
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".partial";
-        try
+        Status(layered ? "Writing layers…" : "Writing PNG…");
+        await DemandAsync(token);
+        await using (var stream = output.Open())
         {
-            await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-            {
-                created = true;
-                await output.WriteAsync(rendered.AsMemory(), token);
-                await output.FlushAsync(token);
-            }
-            await DemandAsync(token);
-            File.Move(temp, path, overwrite: false);
-            created = false;
-            Status($"PNG · {Math.Round(project.CanvasWidth)} × {Math.Round(project.CanvasHeight)} · {path}");
+            if (layered) await Task.Run(() => FrameOpenRaster.Write(stream, project, rendered, token), token);
+            else await stream.WriteAsync(rendered.AsMemory(), token);
+            await stream.FlushAsync(token);
         }
-        finally { if (created) File.Delete(temp); }
+        if (layered)
+        {
+            Status("Checking the layered copy…");
+            var restored = await Task.Run(() => FrameOpenRaster.Open(output.Pending, token), token);
+            if (restored.Width != Math.Round(project.CanvasWidth) || restored.Height != Math.Round(project.CanvasHeight) ||
+                restored.Layers.Count != project.Objects.Length)
+                throw new InvalidDataException("The output did not preserve the canvas and layer count.");
+            foreach (var (source, copy) in project.Objects.OrderBy(item => item.ZIndex).Zip(restored.Layers))
+            {
+                var style = FrameLayerProperties.Read(source);
+                if (source.Name != copy.Name || source.IsVisible != copy.Visible || source.IsLocked != copy.Locked ||
+                    style.Blend != copy.Properties.Blend || style.Opacity != copy.Properties.Opacity)
+                    throw new InvalidDataException("The output did not preserve layer properties.");
+            }
+        }
+        await Task.Run(() => VerifyAsync(project, token), token);
+        if ((await _projects.GetAsync(project.Id, token))?.UpdatedAt != _saved)
+            throw new InvalidOperationException("The project changed during export. Review the current revision.");
+        await DemandAsync(token);
+        output.Publish(token);
+        Status($"{extension.ToUpperInvariant()} · {Math.Round(project.CanvasWidth)} × {Math.Round(project.CanvasHeight)} · {path}");
     }
 
     CreateWorkspaceTarget? ICreateBriefSource.CaptureBriefTarget()
