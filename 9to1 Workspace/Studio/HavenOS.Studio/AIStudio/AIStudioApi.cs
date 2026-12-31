@@ -64,7 +64,9 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     IStudioPermissionSimulationAdapter permissionSimulator, IStudioContextInspectorAdapter contextInspector,
     IStudioReplayAdapter replay)
 {
-    internal const string RuntimeUnavailableMessage = "The canonical Dulche runtime adapter is not registered. This action was not simulated or executed.";
+    public bool HasRuntime => runtime is not UnavailableStudioRuntimeAdapter;
+    public bool HasAgentBuilder => agents is not UnavailableCanonicalAgentBuilderAdapter;
+    internal const string RuntimeUnavailableMessage = "Dulche is unavailable. You can keep editing your draft.";
 
     public async Task<StudioResult<ProjectPage>> ListProjectsAsync(int pageSize = 50, string? cursor = null,
         bool includeDeleted = false, string? search = null, StudioProjectType? type = null, bool pinnedOnly = false,
@@ -86,7 +88,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     }
 
     public async Task<StudioResult<StudioProject>> CreateProjectAsync(StudioProjectType type, string templateId,
-        string name, string ownerScope = "user", CancellationToken cancellationToken = default)
+        string name, string ownerScope = "user", CancellationToken cancellationToken = default, string? initialDefinition = null)
     {
         var template = StudioTemplateCatalog.Find(templateId);
         if (template is null) return StudioResult<StudioProject>.Failure("TemplateNotFound", "The selected template does not exist.", templateId);
@@ -96,9 +98,11 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         if (string.IsNullOrWhiteSpace(name)) return StudioResult<StudioProject>.Failure("InvalidDefinition", "A project name is required.");
         if (string.IsNullOrWhiteSpace(ownerScope)) return StudioResult<StudioProject>.Failure("InvalidDefinition", "An owner/scope is required.");
 
+        if (!TryParseJson(initialDefinition ?? template.DefinitionJson, out var definition))
+            return StudioResult<StudioProject>.Failure("InvalidDefinition", "The definition must contain valid JSON.");
         var now = DateTimeOffset.UtcNow;
         var project = new StudioProject(Guid.NewGuid(), type, name.Trim(), 1, now, now, ownerScope.Trim(),
-            template.TemplateId, template.Version, template.DefinitionJson, template.Dependencies,
+            template.TemplateId, template.Version, definition!, template.Dependencies,
             new Dictionary<string, string>(), [], null, new Dictionary<string, string>(), false);
         var write = await SafeWriteAsync(project, cancellationToken).ConfigureAwait(false);
         return write.IsSuccess ? StudioResult<StudioProject>.Success(project) : Failure<StudioProject>(write.Error!);
@@ -129,8 +133,10 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     public async Task<StudioResult<StudioProject>> SaveProjectAsync(Guid projectId, int expectedVersion,
         string definitionJson, IReadOnlyList<StudioDependency>? dependencies = null,
         IReadOnlyDictionary<string, string>? permissionMetadata = null, string? note = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? name = null)
     {
+        if (name is not null && string.IsNullOrWhiteSpace(name))
+            return StudioResult<StudioProject>.Failure("InvalidDefinition", "A name is required.");
         if (!TryParseJson(definitionJson, out var normalized))
             return StudioResult<StudioProject>.Failure("InvalidDefinition", "Definition must be valid JSON.", projectId.ToString());
         var current = await GetForMutationAsync(projectId, cancellationToken).ConfigureAwait(false);
@@ -138,10 +144,10 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         if (current.Value!.Version != expectedVersion)
             return StudioResult<StudioProject>.Failure("RevisionConflict", $"The project is version {current.Value.Version}; version {expectedVersion} was submitted.", projectId.ToString(), recoverable: true);
         var now = DateTimeOffset.UtcNow;
-        var revisions = current.Value.Revisions.Append(new ProjectRevision(current.Value.Version, now,
+        var revisions = current.Value.Revisions.Append(new ProjectRevision(current.Value.Version, current.Value.ModifiedAt,
             current.Value.DefinitionJson, note)).ToArray();
         var updated = current.Value with { Version = current.Value.Version + 1, ModifiedAt = now,
-            DefinitionJson = normalized!, Dependencies = dependencies ?? current.Value.Dependencies,
+            Name = name?.Trim() ?? current.Value.Name, DefinitionJson = normalized!, Dependencies = dependencies ?? current.Value.Dependencies,
             PermissionMetadata = permissionMetadata ?? current.Value.PermissionMetadata, Revisions = revisions };
         var write = await SafeWriteAsync(updated, cancellationToken).ConfigureAwait(false);
         return write.IsSuccess ? StudioResult<StudioProject>.Success(updated) : Failure<StudioProject>(write.Error!);
@@ -176,7 +182,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         files[string.Join('/', parts)] = content;
         var now = DateTimeOffset.UtcNow;
         var updated = current.Value with { Version = current.Value.Version + 1, ModifiedAt = now, ProjectFiles = files,
-            Revisions = current.Value.Revisions.Append(new ProjectRevision(current.Value.Version, now, current.Value.DefinitionJson,
+            Revisions = current.Value.Revisions.Append(new ProjectRevision(current.Value.Version, current.Value.ModifiedAt, current.Value.DefinitionJson,
                 "Project file updated: " + string.Join('/', parts))).ToArray() };
         var write = await SafeWriteAsync(updated, cancellationToken).ConfigureAwait(false);
         return write.IsSuccess ? StudioResult<StudioProject>.Success(updated) : Failure<StudioProject>(write.Error!);
@@ -218,8 +224,22 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     {
         var opened = await OpenProjectAsync(projectId, cancellationToken).ConfigureAwait(false);
         if (!opened.IsSuccess) return Failure<ValidationReport>(opened.Error!);
-        var project = opened.Value!;
+        return ValidateDraft(opened.Value!);
+    }
+
+    internal static StudioResult<ValidationReport> ValidateDraft(StudioProject project)
+    {
+        try { return CheckDefinition(project); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return StudioResult<ValidationReport>.Failure("InvalidDefinition", "Review the field types and JSON in Logic.");
+        }
+    }
+
+    private static StudioResult<ValidationReport> CheckDefinition(StudioProject project)
+    {
         var issues = new List<ValidationIssue>();
+        if (string.IsNullOrWhiteSpace(project.Name)) issues.Add(new("InvalidDefinition", "A name is required.", "$.name", "error"));
         if (project.ProjectType == StudioProjectType.Harness)
         {
             var harness = project.ReadDefinition<HarnessDefinition>();
@@ -232,7 +252,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
                 if (harness.MaxSubagents is < 0 or > 64) issues.Add(new("InvalidDefinition", "MaxSubagents must be between 0 and 64.", "$.maxSubagents", "error"));
                 if (!TryParseJson(harness.OutputSchemaJson, out _)) issues.Add(new("InvalidDefinition", "Output schema must be valid JSON.", "$.outputSchemaJson", "error"));
                 if (!TryParseJson(harness.GraphJson, out _)) issues.Add(new("InvalidDefinition", "Graph document must be valid JSON.", "$.graphJson", "error"));
-                if (harness.PersistentAgentIds.Any(id => id == Guid.Empty)) issues.Add(new("DependencyMissing", "Persistent Agent references require stable IDs.", "$.persistentAgentIds", "error"));
+                if (harness.PersistentAgentIds is null || harness.PersistentAgentIds.Any(id => id == Guid.Empty)) issues.Add(new("DependencyMissing", "Persistent Agent references require stable IDs.", "$.persistentAgentIds", "error"));
             }
         }
         else
@@ -260,21 +280,25 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
             }
         }
         var report = new ValidationReport(issues.All(issue => issue.Severity != "error"), issues,
-            "AI Studio structural checks only; canonical Dulche/Home validators are not registered.", DateTimeOffset.UtcNow);
+            "Definition structure only. Permissions and runtime access are checked separately.", DateTimeOffset.UtcNow);
         return StudioResult<ValidationReport>.Success(report);
     }
 
     public async Task<StudioResult<StudioRun>> TestProjectAsync(Guid projectId, string? runProfileId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? expectedVersion = null, string input = "Run the configured Harness test.")
     {
         var project = await OpenProjectAsync(projectId, cancellationToken).ConfigureAwait(false);
         if (!project.IsSuccess) return Failure<StudioRun>(project.Error!);
-        var report = await ValidateProjectAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (project.Value!.ProjectType != StudioProjectType.Harness || string.IsNullOrWhiteSpace(input))
+            return StudioResult<StudioRun>.Failure("InvalidDefinition", "Select a harness and enter a test input.");
+        if (expectedVersion.HasValue && project.Value.Version != expectedVersion)
+            return StudioResult<StudioRun>.Failure("RevisionConflict", "The harness changed. Reopen it before testing.");
+        var report = ValidateDraft(project.Value);
         if (!report.IsSuccess || !report.Value!.IsValid)
             return StudioResult<StudioRun>.Failure("ValidationFailed", "The project failed structural validation.", projectId.ToString(), recoverable: true);
         var harness = project.Value!.ReadDefinition<HarnessDefinition>();
         if (harness is null) return StudioResult<StudioRun>.Failure("UnsupportedProjectType", "Only Harness projects can be run.", projectId.ToString());
-        return await runtime.RunHarnessAsync(project.Value, "Run the configured Harness test.", runProfileId, cancellationToken).ConfigureAwait(false);
+        return await runtime.RunHarnessAsync(project.Value, input, runProfileId ?? harness.RunProfileId, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<StudioResult<InstallReceipt>> InstallToolAsync(Guid projectId, int expectedVersion,
@@ -288,7 +312,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
             return StudioResult<InstallReceipt>.Failure("InvalidDefinition", "Only Tool projects can be installed.", projectId.ToString());
         if (project.Value.Version != expectedVersion)
             return StudioResult<InstallReceipt>.Failure("RevisionConflict", "The Tool changed after confirmation.", projectId.ToString(), recoverable: true);
-        var validation = await ValidateProjectAsync(projectId, cancellationToken).ConfigureAwait(false);
+        var validation = ValidateDraft(project.Value);
         if (!validation.IsSuccess || !validation.Value!.IsValid)
             return StudioResult<InstallReceipt>.Failure("ValidationFailed", "The Tool failed structural validation.", projectId.ToString(), recoverable: true);
         return await runtime.InstallToolAsync(project.Value, cancellationToken).ConfigureAwait(false);
@@ -523,13 +547,15 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     }
 
     public async Task<StudioResult<EvaluationRun>> RunEvaluationAsync(Guid suiteResourceId, int repetitions = 1,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? expectedVersion = null)
     {
         if (repetitions is < 1 or > 20) return StudioResult<EvaluationRun>.Failure("InvalidRepetitionCount", "Repetitions must be between 1 and 20.", suiteResourceId.ToString());
         var resource = await OpenResourceAsync(suiteResourceId, StudioResourceKind.EvaluationSuite, cancellationToken).ConfigureAwait(false);
         if (!resource.IsSuccess) return Failure<EvaluationRun>(resource.Error!);
+        if (expectedVersion.HasValue && resource.Value!.Version != expectedVersion)
+            return StudioResult<EvaluationRun>.Failure("RevisionConflict", "The suite changed. Reopen it before running.");
         var suite = JsonSerializer.Deserialize<EvaluationSuite>(resource.Value!.DefinitionJson, StudioJson.Options);
-        if (suite is null || suite.Cases.Count == 0) return StudioResult<EvaluationRun>.Failure("InvalidDefinition", "An Evaluation Suite requires at least one case.", suiteResourceId.ToString());
+        if (suite?.Cases is not { Count: > 0 } || suite.Cases.Any(item => item.TargetRevision != suite.TargetRevision)) return StudioResult<EvaluationRun>.Failure("InvalidDefinition", "Include at least one case and use the same target revision for all cases.", suiteResourceId.ToString());
         var start = DateTimeOffset.UtcNow;
         var caseResults = new List<EvaluationCaseResult>();
         var dependencies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -546,7 +572,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
             }
             dependencies[run.Value!.EffectiveModel] = run.Value.DefinitionVersion?.ToString() ?? suite.TargetRevision.ToString();
             var facts = GradeCase(testCase, suite.Graders, run.Value);
-            var deterministicPass = facts.All(item => item.StartsWith("PASS", StringComparison.Ordinal));
+            var deterministicPass = facts.Any() && facts.All(item => item.StartsWith("PASS", StringComparison.Ordinal));
             var deterministicFailure = facts.Any(item => item.StartsWith("FAIL", StringComparison.Ordinal));
             var hasSubjectiveGrader = suite.Graders.Any(item => !item.IsDeterministic);
             var pendingJudgement = hasSubjectiveGrader ? "Model/human/custom grading requires a registered grader and is not inferred." : null;
@@ -574,12 +600,14 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     }
 
     public async Task<StudioResult<TestRun>> RunTestSuiteAsync(Guid suiteResourceId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int? expectedVersion = null)
     {
         var resource = await OpenResourceAsync(suiteResourceId, StudioResourceKind.TestSuite, cancellationToken).ConfigureAwait(false);
         if (!resource.IsSuccess) return Failure<TestRun>(resource.Error!);
+        if (expectedVersion.HasValue && resource.Value!.Version != expectedVersion)
+            return StudioResult<TestRun>.Failure("RevisionConflict", "The suite changed. Reopen it before running.");
         var suite = JsonSerializer.Deserialize<TestSuite>(resource.Value!.DefinitionJson, StudioJson.Options);
-        if (suite is null || suite.Cases.Count == 0) return StudioResult<TestRun>.Failure("InvalidDefinition", "A Test Suite requires at least one case.", suiteResourceId.ToString());
+        if (suite?.Cases is not { Count: > 0 } || suite.Cases.Any(item => item.TargetRevision != suite.TargetRevision)) return StudioResult<TestRun>.Failure("InvalidDefinition", "Include at least one case and use the same target revision for all cases.", suiteResourceId.ToString());
         var started = DateTimeOffset.UtcNow;
         var results = new List<StudioTestCaseResult>();
         foreach (var testCase in suite.Cases)
@@ -594,7 +622,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
                 continue;
             }
             var assertions = testCase.Assertions.Select(assertion => EvaluateAssertion(assertion, run.Value!)).ToArray();
-            var status = assertions.All(assertion => assertion.Passed) ? "Passed" : "Failed";
+            var status = assertions.Length > 0 && assertions.All(assertion => assertion.Passed) ? "Passed" : "Failed";
             results.Add(new StudioTestCaseResult(testCase.CaseId, status, assertions, run.Value!.RunId, null,
                 status == "Failed" ? JsonSerializer.Serialize(new { testCase, run.Value.EffectiveModel, run.Value.RunProfileId, run.Value.ActionGraphJson }, StudioJson.Options) : null));
         }
@@ -650,17 +678,27 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     private async Task<StudioResult<StudioRun>> RunTargetAsync(string targetKind, string targetId, int revision,
         string input, string contextJson, string? runProfileId, CancellationToken cancellationToken)
     {
-        var context = TryParseJson(contextJson, out _) ? JsonSerializer.Deserialize<Dictionary<string, string>>(contextJson, StudioJson.Options) ?? new() : new();
+        if (!string.IsNullOrWhiteSpace(contextJson))
+        {
+            if (!TryParseJson(contextJson, out var normalized) || normalized != "{}")
+                return StudioResult<StudioRun>.Failure("ContextUnavailable", "This run requires a context fixture that the selected route cannot apply.");
+        }
         if (targetKind.Equals("Harness", StringComparison.OrdinalIgnoreCase) && Guid.TryParse(targetId, out var projectId))
         {
             var project = await OpenProjectAsync(projectId, cancellationToken).ConfigureAwait(false);
             if (!project.IsSuccess) return Failure<StudioRun>(project.Error!);
             if (project.Value!.Version != revision) return StudioResult<StudioRun>.Failure("RevisionConflict", "The test targets a different Harness revision.", targetId, recoverable: true);
-            return await runtime.RunHarnessAsync(project.Value, input, runProfileId, cancellationToken).ConfigureAwait(false);
+            return await TestProjectAsync(projectId, runProfileId, cancellationToken, revision, input).ConfigureAwait(false);
         }
         if (targetKind.Equals("Agent", StringComparison.OrdinalIgnoreCase) && Guid.TryParse(targetId, out var agentId))
+        {
+            var agent = await agents.OpenAsync(agentId, cancellationToken).ConfigureAwait(false);
+            if (!agent.IsSuccess) return Failure<StudioRun>(agent.Error!);
+            if (agent.Value!.DefinitionRevision != revision)
+                return StudioResult<StudioRun>.Failure("RevisionConflict", "The agent revision changed. Review the target first.");
             return await agents.PreviewAsync(agentId, input, new AgentPreviewOptions(runProfileId, true,
                 new Dictionary<string, bool>()), cancellationToken).ConfigureAwait(false);
+        }
         return StudioResult<StudioRun>.Failure("EvaluationTargetUnavailable", $"Target type '{targetKind}' is not runnable through registered canonical adapters.", targetId, retryable: true);
     }
 
@@ -886,7 +924,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         if (current.Value!.Version != expectedVersion) return StudioResult<StudioProject>.Failure("RevisionConflict", "Project version changed.", id.ToString(), recoverable: true);
         var now = DateTimeOffset.UtcNow;
         var updated = mutation(current.Value) with { Version = current.Value.Version + 1, ModifiedAt = now,
-            Revisions = current.Value.Revisions.Append(new ProjectRevision(current.Value.Version, now, current.Value.DefinitionJson)).ToArray() };
+            Revisions = current.Value.Revisions.Append(new ProjectRevision(current.Value.Version, current.Value.ModifiedAt, current.Value.DefinitionJson)).ToArray() };
         var write = await SafeWriteAsync(updated, cancellationToken).ConfigureAwait(false);
         return write.IsSuccess ? StudioResult<StudioProject>.Success(updated) : Failure<StudioProject>(write.Error!);
     }

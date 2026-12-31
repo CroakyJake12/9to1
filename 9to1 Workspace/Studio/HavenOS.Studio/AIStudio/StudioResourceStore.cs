@@ -57,6 +57,8 @@ public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceSt
     {
         var resources = document.Resources.ToList();
         var index = resources.FindIndex(item => item.ResourceId == resource.ResourceId);
+        if (resource.Version != (index < 0 ? 1 : resources[index].Version + 1))
+            throw new IOException("This resource changed. Reopen it before saving.");
         if (index < 0) resources.Add(resource); else resources[index] = resource;
         return document with { Resources = resources };
     }, cancellationToken);
@@ -71,7 +73,12 @@ public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceSt
         CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { await WriteAsync(mutation(await ReadAsync(cancellationToken).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false); }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            using var writer = new FileStream(_path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            await WriteAsync(mutation(await ReadAsync(cancellationToken).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false);
+        }
         finally { _gate.Release(); }
     }
 
