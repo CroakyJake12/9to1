@@ -368,7 +368,21 @@
                       <Container Type="Wrap" CellGap="8">
                         <Text Text="Steps" VerticalAlignment="Center" FontWeight="650" />
                         <Button Content="Add step" Action="story.new" />
+                        <Button Content="{Binding story.graphButton}" Action="story.map" IsVisible="{Binding story.hasGraph}" />
                       </Container>
+                      <If Condition="{Binding story.graphVisible}">
+                        <Container Type="Vertical Stack" CellGap="6">
+                          <Container Type="Wrap" CellGap="6">
+                            <Button Content="Zoom out" Action="story.zoom-out" IsVisible="{Binding story.zoomOut}" />
+                            <Button Content="Fit width" Action="story.fit" />
+                            <Button Content="Zoom in" Action="story.zoom-in" IsVisible="{Binding story.zoomIn}" />
+                          </Container>
+                          <Container Type="Vertical Stack" MaxHeight="400" VerticalScrolling="True" HorizontalScrolling="True">
+                            <Image Source="{Binding story.graph}" Width="{Binding story.graphWidth}" Height="{Binding story.graphHeight}"
+                                   AccessibleName="Story route map. Choose a step in the outline below to inspect its routes." />
+                          </Container>
+                        </Container>
+                      </If>
                       <Repeat id="story-outline" Source="{Binding story.steps}" As="entry" Key="{Binding entry.key}">
                         <Button Content="{Binding entry.label}" Selected="{Binding entry.selected}" Action="StoryEntry" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" />
                       </Repeat>

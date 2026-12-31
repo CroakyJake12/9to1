@@ -1,3 +1,8 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using CakeOS.Cui.Runtime;
+using Haven.Desktop.Views.Pages.Chat;
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Desktop.Services;
@@ -41,6 +46,36 @@ public sealed partial class SpacesHomePage
         }
     }
 
+    private bool _showStoryGraph;
+    private double _storyZoom = 1;
+    private ChatActionGraphImage? _storyGraphImage;
+    private double GraphWidth()
+    {
+        var (rail, sidebar) = ResponsiveSidebarTracks();
+        return Math.Clamp((double.IsFinite(_sidebarViewportWidth) ? _sidebarViewportWidth : 800) - rail - sidebar - 112, 240, 800);
+    }
+
+    private ChatActionGraphPalette? StoryPalette()
+    {
+        IBrush? Brush(string key) => _host.TryFindResource(key, out var resource) ? resource as IBrush : null;
+        return Brush("CuiPanelBrush") is { } panel && Brush("CuiLineBrush") is { } line &&
+            Brush("CuiTextBrush") is { } text && Brush("CuiTextSoftBrush") is { } soft &&
+            Brush("CuiAccentBrush") is { } accent ? new(panel, line, text, soft, accent) : null;
+    }
+
+    private IImage StoryMap(StorySequence? draft)
+    {
+        if (!_showStoryGraph || draft is not { Steps.Length: > 0 } || StoryPalette() is not { } palette)
+            return ChatActionGraphImage.Empty;
+        var width = GraphWidth();
+        var scale = CuiInterfaceScale.For(_host);
+        if (_storyGraphImage == null || _storyGraphImage.Palette != palette ||
+            _storyGraphImage.LogicalWidth != width || _storyGraphImage.InterfaceScale != scale)
+            _storyGraphImage = ChatActionGraphProjection.FromStory(draft, _stepId)
+                .Draw(palette, width, scale, new Typeface(_host.FontFamily));
+        return _storyGraphImage;
+    }
+
     private bool StoryValue(string path, out object? value)
     {
         var book = ActiveBook;
@@ -63,6 +98,14 @@ public sealed partial class SpacesHomePage
             "story.editor" => reader == null && book != null,
             "story.heading" => draft == null ? "" : $"{draft.Title} · Draft {draft.Revision}",
             "story.steps" => _stepRows,
+            "story.hasGraph" => draft is { Steps.Length: > 0 } && StoryPalette() != null,
+            "story.graphVisible" => _showStoryGraph && draft is { Steps.Length: > 0 } && StoryPalette() != null,
+            "story.graphButton" => _showStoryGraph ? "Hide map" : "Route map",
+            "story.graph" => StoryMap(draft),
+            "story.graphHeight" => ((draft?.Steps.Length ?? 0) * ChatActionGraphProjection.RowPitch + 16) * _storyZoom,
+            "story.graphWidth" => GraphWidth() * _storyZoom,
+            "story.zoomIn" => _storyZoom < 2,
+            "story.zoomOut" => _storyZoom > 0.5,
             "story.types" => Enum.GetNames<StoryStepKind>(),
             "story.kind" => _stepType,
             "story.adding" => step == null,
@@ -144,6 +187,7 @@ public sealed partial class SpacesHomePage
 
     private void StoryRows()
     {
+        _storyGraphImage = null;
         _bookRows = _shelf?.Value.Books.Select(book => new StoryRow(book.Draft.Id.ToString("N"),
             $"{book.Draft.Title} · {book.Draft.Steps.Length} steps", "open", book.Draft.Id)).ToArray() ?? [];
         var draft = ActiveBook?.Draft;
@@ -177,6 +221,10 @@ public sealed partial class SpacesHomePage
         try
         {
             original.RunAcceptedPublicationCallback(_bindings.Refresh);
+            if (action == "map") { _showStoryGraph = !_showStoryGraph; return; }
+            if (action == "zoom-in") { _storyZoom = Math.Min(2, _storyZoom + 0.25); return; }
+            if (action == "zoom-out") { _storyZoom = Math.Max(0.5, _storyZoom - 0.25); return; }
+            if (action == "fit") { _storyZoom = 1; return; }
             if (action == "cancel") { _confirmDelete = _reviewPublication = _confirmRestart = false; return; }
             if (StoryDirty && action is not ("save" or "discard" or "connect" or "close" or "show" or "disconnect" or "route-up" or "route-down"))
                 throw new InvalidOperationException("Save or discard the current edits first.");
