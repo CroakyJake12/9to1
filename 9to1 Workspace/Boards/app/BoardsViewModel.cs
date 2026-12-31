@@ -592,6 +592,12 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     {
         var lastDot = path.LastIndexOf('.');
         var key = lastDot >= 0 ? path[(lastDot + 1)..] : path;
+        if (key == "EmptyPageLabel")
+        {
+            value = CurrentPage().DrawingStrokeCount > 0 ? "Add a block alongside your drawing." : "This page is empty.";
+            return true;
+        }
+        if (key == "CanPasteFirstBlock") { value = CanPasteBlocks && PageBlocks.Count == 0; return true; }
         return _properties.TryGetValue(key, out value);
     }
 
@@ -858,6 +864,10 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
                 await _session.SaveAsAsync(copyPath, cancellationToken);
                 PushDocumentToBindings();
                 RequestRebuild();
+                break;
+            case "PasteFirstBlock":
+                if (CanPasteBlocks && PageBlocks.Count == 0)
+                    await TransferBlockAsync("", copy: false);
                 break;
             case "AddBlock":
                 // The empty-page "+ Add your first block" affordance. It used to append a block whose

@@ -542,27 +542,18 @@ public static class BlockRenderer
 
     private static Control BuildEmptyPageHint(BoardsViewModel vm)
     {
-        var panel = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 24, 0, 24) };
-        panel.Children.Add(new TextBlock
+        var loader = BoardsCuiDocuments.CreateLoader();
+        try
         {
-            Text = "Start typing or press + to add content.",
-            FontSize = 15,
-            Foreground = BoardsTheme.SecondaryTextBrush,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-        });
-        var add = new Button
-        {
-            Content = "+ Add your first block",
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 12, 0, 0),
-            Padding = new Thickness(16, 8),
-        };
-        ToolTip.SetTip(add, "Add a paragraph block");
-        Avalonia.Automation.AutomationProperties.SetName(add, "Add your first block");
-        add.Click += (_, _) => _ = vm.DispatchAsync("AddBlock", null);
-        panel.Children.Add(add);
-        return panel;
+            loader.SetBindingContext(vm);
+            loader.SetActionDispatcher(vm);
+            var (root, _) = loader.TryLoad(BoardsCuiDocuments.Load(BoardsCuiDocuments.EmptyPageSourceName));
+            if (root is null) throw new InvalidDataException("Couldn’t show the empty page.");
+            loader.WireBindings(root);
+            root.DetachedFromVisualTree += (_, _) => loader.Dispose();
+            return root;
+        }
+        catch { loader.Dispose(); throw; }
     }
 
     /// <summary>Container blocks are the ones the owner allows to be selected as a whole; a plain

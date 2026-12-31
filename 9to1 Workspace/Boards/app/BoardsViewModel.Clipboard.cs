@@ -38,6 +38,12 @@ public sealed partial class BoardsViewModel
             _ = CopyPageInkAsync();
             return true;
         }
+        if (e.Key == Key.V && e.Source is not TextBox && PageBlocks.Count == 0 &&
+            (ReferenceEquals(e.Source, owner.Root) || e.Source is Button { Name: "EmptyPageAdd" or "EmptyPagePaste" }))
+        {
+            _ = TransferBlockAsync("", copy: false);
+            return true;
+        }
         var field = e.Source as TextBox;
         if (field is not null)
         {
@@ -179,8 +185,9 @@ public sealed partial class BoardsViewModel
         BoardsEngine.PasteFormat format, bool cut)
     {
         var ct = owner.Lifetime;
+        var empty = !copy && !cut && field is null && id.Length == 0 && PageBlocks.Count == 0;
         if (ct.IsCancellationRequested || !owner.Current() || !CanPasteBlocks ||
-            _session is not ContractSessionAdapter adapter || FindBlock(id) is null ||
+            _session is not ContractSessionAdapter adapter || !empty && FindBlock(id) is null ||
             adapter.CapturePageTarget(SelectedPageId) is not { } target) return;
         var pageId = SelectedPageId;
         var epoch = Interlocked.Read(ref _insertionOperationEpoch);
@@ -329,13 +336,15 @@ public sealed partial class BoardsViewModel
             { ShowEditIssue("The board changed. Choose the insertion point again."); return; }
             var destination = original.Sections.SelectMany(section => section.Pages).Single(p => p.Id == pageId);
             var anchor = destination.Blocks.FindIndex(b => b.Id == split[0]);
-            if (anchor < 0) { ShowEditIssue("Choose a block to paste below."); return; }
+            if (empty ? destination.Blocks.Count != 0 : anchor < 0)
+            { ShowEditIssue("Choose a block to paste below."); return; }
             var at = await BoardsEngine.InsertIndexAsync(destination, anchor + 1, additions, ct);
             await owner.Demand();
             if (!Current()) { ShowEditIssue("The board changed. Choose the insertion point again."); return; }
             var applied = await adapter.ApplyPageEditAsync(target, Active, (notes, page) =>
             {
-                if (at < 1 || at > page.Blocks.Count || page.Blocks[at - 1].Id != split[0])
+                if (empty ? at != 0 || page.Blocks.Count != 0 :
+                    at < 1 || at > page.Blocks.Count || page.Blocks[at - 1].Id != split[0])
                     throw new InvalidOperationException("Block changed.");
                 page.Blocks.InsertRange(at, additions);
                 for (var i = at; i < page.Blocks.Count; i++) page.Blocks[i].Order = i;
