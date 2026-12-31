@@ -315,10 +315,10 @@ internal sealed class ChatTranscriptBindings :
                 "DeleteReview" => ReferenceEquals(_deleteReview?.Source, original) ? _deleteReview : null,
                 "ShowForget" => message.ShowForget,
                 "CanForget" => message.CanForget,
-                "HasUsage" => message.Usage is not null,
-                "Usage" => message.Usage?.Display ?? string.Empty,
-                "HasRate" => !string.IsNullOrWhiteSpace(message.Rate),
-                "Rate" => message.Rate ?? string.Empty,
+                "HasUsage" => _diagnostics && message.Usage is not null,
+                "Usage" => _diagnostics ? message.Usage?.Display ?? string.Empty : string.Empty,
+                "HasRate" => _diagnostics && !string.IsNullOrWhiteSpace(message.Rate),
+                "Rate" => _diagnostics ? message.Rate ?? string.Empty : string.Empty,
                 _ => null
             };
             return value is not null || path == "DeleteReview";
