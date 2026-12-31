@@ -382,7 +382,7 @@
             </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding NoAccount}" Column="2"
-                     MaxWidth="470" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+                     MaxWidth="470" MinHeight="204" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="18">
             <Text Text="{Binding SetupTitle}" TextWrapping="Wrap" FontSize="19" FontWeight="700"/>
             <Text Text="{Binding SetupDetail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
             <Container Type="Wrap" CellGap="8">

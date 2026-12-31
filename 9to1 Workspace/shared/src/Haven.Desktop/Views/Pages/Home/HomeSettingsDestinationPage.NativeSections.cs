@@ -239,7 +239,8 @@ internal sealed partial class HomeSettingsDestinationPage
         if (showExtensions)
         {
             _customIsRepo = _category == "ai-skills";
-            _connectorFilter = "all";
+            // Preserve the selected filter across reactivation. Publishing the
+            // catalogue already checks that it belongs to the active category.
             _bindings.Set("HasNativeExtStatus", false);
             _bindings.Set("NativeExtStatus", string.Empty);
             PublishCustomModalState();

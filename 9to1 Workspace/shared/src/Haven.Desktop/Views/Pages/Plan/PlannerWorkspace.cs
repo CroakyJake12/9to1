@@ -72,7 +72,8 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
     }
 
     internal PlannerWorkspace(IPlannerRepository store, PlannerStructuredEntityService entities, WorkspaceAction run,
-        HavenLayoutPreferences<PlannerGroups> groups, PlannerCalendarConnections calendarConnections, Guid? initialTask = null)
+        HavenLayoutPreferences<PlannerGroups> groups, PlannerCalendarConnections calendarConnections,
+        CuiThemePreferenceContext theme, Guid? initialTask = null)
     {
         _initialTask = initialTask;
         _store = store;
@@ -81,7 +82,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
         _run = run;
         _groups = groups;
         _loader.SetSurface("Planner");
-        _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
+        _loader.SetThemePreferenceContext(theme);
         _loader.SetBindingContext(_vm);
         _loader.SetActionDispatcher(this);
         foreach (var key in ("name location notes date start endDate end minutes due dueTime preview activity membersLabel " +
