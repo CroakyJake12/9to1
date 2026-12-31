@@ -6,7 +6,7 @@
       <Input Type="Text" Text="{Binding TitleDraft, Mode=TwoWay}" IsVisible="{Binding Editing}" AccessibleName="Set title" />
       <Button action="9to1.Cards.Rename" content="Rename" IsVisible="{Binding CanRename}" />
       <Text IsVisible="{Binding Viewing}" text="{Binding SetTitle}" accessible-name="Current flashcard set" />
-      <Button id="cards-open" action="9to1.Cards.Open" content="Open set" accessible-name="Open authorised flashcard set" IsVisible="{Binding CanOpen}" />
+      <Button id="cards-open" action="9to1.Cards.Open" content="Reload set" accessible-name="Reload this set from storage" IsVisible="{Binding CanOpen}" />
       <Button id="cards-mode" action="9to1.Cards.ToggleMode" content="{Binding ModeLabel}" accessible-name="Switch view and edit modes" IsVisible="{Binding CanChangeMode}" />
       <Button id="cards-add" action="9to1.Cards.Add" content="New card" accessible-name="Create a real structured flashcard with front and back" IsVisible="{Binding CanCreate}" />
       <Button id="cards-duplicate" action="9to1.Cards.Duplicate" content="Duplicate" accessible-name="Duplicate the selected flashcard" IsVisible="{Binding CanDuplicate}" />
@@ -20,6 +20,7 @@
         <Button id="cards-orientation" action="9to1.Cards.ToggleOrientation" content="{Binding OrientationLabel}" accessible-name="Switch vertical or horizontal card navigation preferences" IsVisible="{Binding CanChangeOrientation}" />
         <Button id="cards-grouping" action="9to1.Cards.CycleGrouping" content="{Binding GroupModeLabel}" accessible-name="Switch between sets, subjects and topics" IsVisible="{Binding CanGroup}" />
         <Input Type="Select" id="cards-groups" ItemsSource="{Binding GroupNames}" SelectedIndex="{Binding SelectedGroupIndex, mode=TwoWay, type=int}" accessible-name="Choose a subject or topic" IsVisible="{Binding CanSelectGroup}" />
+        <Input Type="List" ItemsSource="{Binding CardRows}" SelectedIndex="{Binding SelectedRow, mode=TwoWay, type=int}" AccessibleName="Cards in this set" IsVisible="{Binding ShowRows}" MaxHeight="360" />
         <Text text="{Binding PositionLabel}" accessible-name="Current card position" />
         <Text IsVisible="{Binding HasTrash}" text="{Binding RecoveryPosition}" accessible-name="Recoverable deleted cards" />
         <Input Type="Select" id="cards-recovery-picker" IsVisible="{Binding HasTrash}" ItemsSource="{Binding RecoveryNames}" SelectedIndex="{Binding SelectedRecoveryIndex, mode=TwoWay, type=int}" accessible-name="Select a deleted card for restoration" />

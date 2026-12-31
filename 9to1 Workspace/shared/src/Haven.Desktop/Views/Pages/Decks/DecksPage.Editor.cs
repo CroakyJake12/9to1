@@ -82,22 +82,37 @@ public sealed partial class DecksPage
     {
         var front = await EditAsync(setId, Guid.Empty, true, null, token);
         if (front is null) return null;
-        var back = await EditAsync(setId, Guid.Empty, false, null, token);
+        var back = await EditCoreAsync(setId, false, null,
+            Cloze.IsMatch(front.SearchText) ? Cloze.Replace(front.SearchText, "$1") : null, token);
         return back is null ? null : new(front, back);
     }
 
-    public async Task<CardSide?> EditAsync(Guid setId, Guid cardId, bool front, CardSide? current,
-        CancellationToken token)
+    public bool CanEditSide(CardSide side)
     {
-        if (_reader is null || _set?.SetId != setId || !_set.IsEditing) return null;
+        try
+        {
+            var block = ReadBlock(side);
+            return block.Kind is NotesBlockKind.Paragraph or NotesBlockKind.Code or NotesBlockKind.Heading or NotesBlockKind.Equation
+                && block.Runs.Count <= 1 && block.ListMarker is null && block.PlainText.Length <= 32768 &&
+                (block.Equation is not { } equation || equation.VisualStructureJson is "" or "{}" &&
+                    equation.SourceStrokes.Count == 0 && equation.References.Count == 0 && equation.Macros.Count == 0);
+        }
+        catch (Exception error) when (error is InvalidDataException or JsonException or InvalidOperationException or
+            ArgumentException or NotSupportedException or KeyNotFoundException) { return false; }
+    }
+
+    public Task<CardSide?> EditAsync(Guid setId, Guid cardId, bool front, CardSide? current, CancellationToken token) =>
+        EditCoreAsync(setId, front, current, null, token);
+
+    public Task<CardSide?> EditProposedAsync(Guid setId, Guid cardId, bool front, CardSide current,
+        string proposedText, CancellationToken token) => EditCoreAsync(setId, front, current, proposedText, token);
+
+    private async Task<CardSide?> EditCoreAsync(Guid setId, bool front, CardSide? current, string? proposed, CancellationToken token)
+    {
+        if (_reader is null || _set?.SetId != setId || !_set.IsEditing ||
+            current is not null && !CanEditSide(current) || proposed?.Length > 32768) return null;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         var block = current is null ? NotesBlock.CreateParagraph() : ReadBlock(current);
-        if (block.Kind is not (NotesBlockKind.Paragraph or NotesBlockKind.Code or NotesBlockKind.Heading or NotesBlockKind.Equation)
-            || block.Runs.Count > 1 || block.ListMarker is not null ||
-            block.Equation is { } equation && (equation.VisualStructureJson is not ("" or "{}")
-                || equation.SourceStrokes.Count > 0 || equation.References.Count > 0 || equation.Macros.Count > 0))
-            throw new NotSupportedException("Open this side with its original editor.");
-
         var sideName = front ? "Front" : "Back";
         using var panel = new CuiContainerControl("Vertical Stack");
         panel.SetCellGap(12);
@@ -116,6 +131,7 @@ public sealed partial class DecksPage
         var text = WorkBlockView.CreateText(block, Loader());
         text.MinHeight = 144;
         text.MaxLength = 32768;
+        if (proposed is not null) text.Text = proposed;
         AutomationProperties.SetName(text, sideName + " content");
         panel.AddChild(text);
         var help = Message("For a cloze, put the missing words inside {{c1::…}}. Use the full text on Back to reveal it.");

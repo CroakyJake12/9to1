@@ -16,6 +16,11 @@ public interface ICardCuiSetSource
 /// may silently overwrite graphs, media, ink, typography or unknown content.</summary>
 public interface ICardCuiRichEditor
 {
+    bool CanEditSide(CardSide side) => true;
+    Task<CardSide?> EditProposedAsync(Guid setId, Guid cardId, bool front, CardSide current,
+        string proposedText, CancellationToken cancellationToken) =>
+        EditAsync(setId, cardId, front, current with { SearchText = proposedText }, cancellationToken);
+
     Task<CardSide?> EditAsync(Guid setId, Guid cardId, bool front, CardSide current,
         CancellationToken cancellationToken);
 }
@@ -205,7 +210,7 @@ public sealed class CardCuiWorkspace(
     public bool CanChangeMode => !_busy && _set is not null;
     public bool CanFlip => !_busy && _navigation.Current is not null;
     public bool CanEdit => !_busy && _navigation.Mode == CardInteractionMode.Edit
-        && richEditor is not null && _navigation.Current is not null;
+        && CurrentSide is { } side && richEditor?.CanEditSide(side) == true;
     public bool CanCreate => !_busy && _navigation.Mode == CardInteractionMode.Edit
         && _set is not null && creator is not null;
     public bool CanDuplicate => !_busy && _navigation.Mode == CardInteractionMode.Edit
@@ -367,6 +372,10 @@ public sealed class CardCuiWorkspace(
             "CanRename" => IsActionAvailable("9to1.Cards.Rename"),
             "CanEarlier" => CanReorder && CanPrevious,
             "CanLater" => CanReorder && CanNext,
+            "CardRows" => _navigation.VisibleCards.Select((card, index) =>
+                $"{index + 1}. {Truncate(card.Front.SearchText)}").ToArray(),
+            "SelectedRow" => _navigation.Index,
+            "ShowRows" => IsEditing && _navigation.Count > 0,
             "Compact" => _compact, "PaneLabel" => _railOpen ? "Review" : "Browse cards",
             "Columns" => !_compact ? "246 1fr" : _railOpen ? "1fr 0" : "0 1fr",
             "ShowRail" => !_compact || _railOpen, "ShowReader" => !_compact || !_railOpen,
@@ -426,6 +435,14 @@ public sealed class CardCuiWorkspace(
     public bool TrySetValue(string path, object? value)
     {
         if (_busy) return false;
+        if (path == "SelectedRow" && IsEditing && value is int row && row >= 0 && row < _navigation.Count)
+        {
+            if (row == _navigation.Index) return true;
+            _navigation.SelectFront(_navigation.VisibleCards[row].CardId);
+            _railOpen = false;
+            Changed();
+            return true;
+        }
         if (path == "TitleDraft" && IsEditing && value is string title)
         {
             _titleDraft = title;
@@ -853,7 +870,7 @@ public sealed class CardCuiWorkspace(
             proposed, token);
         if (!receipt.Committed)
         {
-            _status = $"The orientation could not be changed.";
+            _status = "The orientation could not be changed.";
             return;
         }
         // A signed store receipt reports the exact requested settings as committed;
@@ -875,6 +892,7 @@ public sealed class CardCuiWorkspace(
             set.Revision, CardInteractionMode.Edit, [draft]);
         CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token);
         await ReloadAfterCommitAsync(set, receipt, "Card created", token);
+        SelectNewCard(set);
     }
 
     private async Task DuplicateAsync(CancellationToken token)
@@ -885,6 +903,22 @@ public sealed class CardCuiWorkspace(
             set.Revision, CardInteractionMode.Edit, card.CardId);
         CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token);
         await ReloadAfterCommitAsync(set, receipt, "Card duplicated", token);
+        SelectNewCard(set);
+    }
+
+    private void SelectNewCard(CardSet before)
+    {
+        if (_set is not { } after || after.Revision == before.Revision) return;
+        var previous = before.Cards.Select(entry => entry.CardId).ToHashSet();
+        var added = after.Cards.FirstOrDefault(entry => !entry.IsDeleted && !previous.Contains(entry.CardId));
+        if (added is null) return;
+        if (!_navigation.SelectFront(added.CardId))
+        {
+            _navigation.SetSearch("");
+            _navigation.SetGrouping(CardGroupingKind.Set);
+            _navigation.SelectFront(added.CardId);
+        }
+        _railOpen = false;
     }
 
     private async Task DeleteAsync(CancellationToken token)
@@ -1118,7 +1152,7 @@ public sealed class CardCuiWorkspace(
             : action.EndsWith("Amber", StringComparison.Ordinal) ? CardReviewRating.Amber : CardReviewRating.Green;
         var receipt = await history!.CorrectObservedAsync(record, rating, token);
         _status = receipt.Committed
-            ? $"Corrected rating to {rating} for this card (superseding record saved)."
+            ? $"Rating updated to {rating}."
             : $"Could not correct this rating. Refresh the history.";
         if (receipt.Committed)
         {
@@ -1413,14 +1447,16 @@ public sealed class CardCuiWorkspace(
             var cancelled = false;
             if (_bulkSide is "Front" or "Both")
             {
-                var proposed = card.Front with { SearchText = ProposedBulkText(card.Front.SearchText) };
-                front = await richEditor!.EditAsync(set.SetId, card.CardId, true, proposed, token);
+                front = richEditor!.CanEditSide(card.Front)
+                    ? await richEditor.EditProposedAsync(set.SetId, card.CardId, true, card.Front, ProposedBulkText(card.Front.SearchText), token)
+                    : null;
                 if (front is null) cancelled = true;
             }
             if (!cancelled && _bulkSide is "Back" or "Both")
             {
-                var proposed = card.Back with { SearchText = ProposedBulkText(card.Back.SearchText) };
-                back = await richEditor!.EditAsync(set.SetId, card.CardId, false, proposed, token);
+                back = richEditor!.CanEditSide(card.Back)
+                    ? await richEditor.EditProposedAsync(set.SetId, card.CardId, false, card.Back, ProposedBulkText(card.Back.SearchText), token)
+                    : null;
                 if (back is null) cancelled = true;
             }
             if (cancelled) { skipped++; continue; }
