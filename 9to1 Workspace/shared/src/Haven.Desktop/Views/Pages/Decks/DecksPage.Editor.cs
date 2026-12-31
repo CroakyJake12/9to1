@@ -113,7 +113,8 @@ public sealed partial class DecksPage
         var draft = new CardSideComposition(current, _set.Revision);
         var index = 0;
         if (current is not null && proposed is not null &&
-            (draft.Items.Count != 1 || !CardSideComposition.CanEdit(draft.Items[0]))) return null;
+            (draft.Items.Count != 1 || !CardSideComposition.CanEdit(draft.Items[0]) ||
+                CardSideComposition.Read(draft.Items[0]).Runs.Count > 1)) return null;
         if (current is null || proposed is not null)
         {
             if (!await EditBlockAsync(draft, current is null ? null : 0, front, proposed, lifetime.Token)) return null;
@@ -231,17 +232,45 @@ public sealed partial class DecksPage
         style.SelectedIndex = block.Kind switch
         {
             NotesBlockKind.Heading => 1, NotesBlockKind.Code => 2, NotesBlockKind.Equation => 3,
-            _ => Cloze.IsMatch(block.PlainText) ? 4 : 0
+            _ => block.Runs.Count <= 1 && Cloze.IsMatch(block.PlainText) ? 4 : 0
         };
         style.IsVisible = index is null;
         panel.AddChild(style);
-        var text = WorkBlockView.CreateText(block, Loader());
+        using var segments = Loader();
+        var selectedRun = 0;
+        var segment = segments.LoadMarkup("""<Cui><Input Type="Select" AccessibleName="Formatted text segment" /></Cui>""").Root as ComboBox
+            ?? throw new InvalidDataException();
+        segment.IsVisible = block.Runs.Count > 1;
+        segment.ItemsSource = block.Runs.Select((run, i) =>
+            $"{i+1}. {run.Text[..Math.Min(45, run.Text.Length)].ReplaceLineEndings(" ")}").ToArray();
+        if (segment.IsVisible) segment.SelectedIndex = 0;
+        panel.AddChild(segment);
+        NotesBlock SelectedText() => block.Runs.Count < 2 ? block : new NotesBlock
+        {
+            Id = block.Id, Kind = block.Kind, StyleId = block.StyleId, Paragraph = block.Paragraph,
+            Runs = [block.Runs[selectedRun]], PlainText = block.Runs[selectedRun].Text
+        };
+        var text = WorkBlockView.CreateText(SelectedText(), Loader());
+        segment.SelectionChanged += (_, _) =>
+        {
+            if (segment.SelectedIndex < 0 || segment.SelectedIndex >= block.Runs.Count) return;
+            selectedRun = segment.SelectedIndex;
+            var part = SelectedText();
+            text.Text = part.PlainText;
+            WorkBlockView.ApplyText(text, part);
+        };
+        text.PropertyChanged += (_, change) =>
+        {
+            if (segment.IsVisible && change.Property == TextBox.TextProperty)
+                segment.IsEnabled = text.Text == block.Runs[selectedRun].Text;
+        };
         text.MinHeight = 144;
         text.MaxLength = 32768;
         if (proposed is not null) text.Text = proposed;
         AutomationProperties.SetName(text, sideName + " content");
         panel.AddChild(text);
         var help = Message("For a cloze, put the missing words inside {{c1::…}}. Use the full text on Back to reveal it.");
+        if (segment.IsVisible) help.Text = "Choose a formatted segment. Apply or cancel its edit before switching.";
         panel.AddChild(help);
         using var controls = Loader();
         var actions = controls.LoadMarkup("""
@@ -283,7 +312,7 @@ public sealed partial class DecksPage
             }
             try
             {
-                if (index is { } selected) draft.Update(selected, source);
+                if (index is { } selected) draft.Update(selected, source, selectedRun);
                 else draft.Append(edited);
                 chosen.TrySetResult(true);
             }

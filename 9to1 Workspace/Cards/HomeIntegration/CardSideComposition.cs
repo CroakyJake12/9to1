@@ -71,6 +71,8 @@ public sealed class CardSideComposition
             return new() { Id = item.ObjectId, Kind = NotesBlockKind.Equation, Equation = equation, PlainText = equation.Source };
         }
         if (!WorkTransfer.TextTypes.Contains(item.ObjectType)) throw new NotSupportedException();
+        // Check identities before the Notes deserialiser can supply any default IDs.
+        _ = new HomeNotesObjectHandler(item.ObjectType).Create(item.ObjectId, item.Content);
         return WorkTransfer.ReadNotes(item);
     }
 
@@ -89,8 +91,9 @@ public sealed class CardSideComposition
             return equation.VisualStructureJson is "" or "{}" && equation.SourceStrokes.Count == 0 &&
                 equation.References.Count == 0 && equation.Macros.Count == 0;
         return block.ListMarker is null && block.Kind is (NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Code)
-            && block.Runs.Count == 1 && item.Content.TryGetProperty("Runs", out var runs)
-            && runs.ValueKind == JsonValueKind.Array && runs.GetArrayLength() == 1;
+            && block.Runs.Count is > 0 and <= 128 && item.Content.TryGetProperty("Runs", out var runs)
+            && runs.ValueKind == JsonValueKind.Array && runs.GetArrayLength() == block.Runs.Count
+            && string.Concat(block.Runs.Select(run => run.Text)) == block.PlainText;
     }
 
     public void Append(NotesBlock block)
@@ -100,12 +103,13 @@ public sealed class CardSideComposition
         Changed = true;
     }
 
-    public void Update(int index, string text)
+    public void Update(int index, string text, int runIndex)
     {
         var original = _items[index];
         if (!CanEdit(original) || text.Length > 32768 || text.Contains('\0')) throw new InvalidOperationException();
         var block = Read(original);
-        if (text == WorkTransfer.PlainText(block)) return;
+        if (block.Equation is null && (runIndex < 0 || runIndex >= block.Runs.Count)) throw new InvalidOperationException();
+        if (text == (block.Equation?.Source ?? block.Runs[runIndex].Text)) return;
         HomeProductivityAction Action(string name, object arguments) => new(name, 1, original.ObjectType,
             [original.ObjectId], JsonSerializer.SerializeToElement(arguments), _revision);
         HomeProductivityObject result;
@@ -116,19 +120,26 @@ public sealed class CardSideComposition
             result = new HomeEquationObjectHandler().Transform(original,
                 Action("equation.source", new { source = text, alternative }));
         }
-        else if (block.Kind == NotesBlockKind.Paragraph)
-            result = new HomeNotesObjectHandler(original.ObjectType).Transform(original,
-                Action("text.run.text", new { runId = block.Runs[0].Id, text }));
         else
         {
-            // Heading/code have no run-text verb. Patch only the two coherent text
-            // fields in the detached payload, then validate with their canonical owner.
-            var content = JsonNode.Parse(original.Content.GetRawText())!.AsObject();
-            content["Runs"]![0]!["Text"] = text;
-            content["PlainText"] = text;
-            var validated = new HomeNotesObjectHandler(original.ObjectType).Create(original.ObjectId,
-                JsonSerializer.SerializeToElement(content));
-            result = original with { Content = validated.Content };
+            var handler = new HomeNotesObjectHandler(original.ObjectType);
+            var run = block.Runs[runIndex];
+            run.Text = text;
+            var expected = string.Concat(block.Runs.Select(value => value.Text));
+            if (expected.Length > 32768) throw new InvalidDataException();
+            if (block.Kind == NotesBlockKind.Paragraph)
+                result = handler.Transform(original, Action("text.run.text", new { runId = run.Id, text }));
+            else
+            {
+                // Heading/code have no run-text verb. Patch only the selected text
+                // in the detached payload, then validate with its canonical owner.
+                var content = JsonNode.Parse(original.Content.GetRawText())!.AsObject();
+                content["Runs"]![runIndex]!["Text"] = text;
+                content["PlainText"] = expected;
+                var validated = handler.Create(original.ObjectId, JsonSerializer.SerializeToElement(content));
+                result = original with { Content = validated.Content };
+            }
+            if (Text(result) != expected) throw new InvalidDataException("The edited text could not be preserved.");
         }
         _items[index] = result;
         Changed = true;
