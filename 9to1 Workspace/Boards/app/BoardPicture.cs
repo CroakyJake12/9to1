@@ -108,6 +108,8 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             var bottom = Math.Clamp((int)Math.Round(size.Height * (1 - _picture.CropBottom)), top + 1, size.Height);
             _pixels = left == 0 && top == 0 && right == size.Width && bottom == size.Height
                 ? bitmap : new CroppedBitmap(bitmap, new PixelRect(left, top, right - left, bottom - top));
+            var measured = DisplaySize;
+            _picture.DisplaySize = (measured.Width, measured.Height);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
@@ -166,7 +168,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         {
             "Alternative" => string.IsNullOrWhiteSpace(_picture.AltText) ? _picture.DisplayName : _picture.AltText,
             "Alignment" => _picture.Alignment switch { "center" => "Center", "right" => "Right", _ => "Left" },
-            "Fit" => _picture.FitMode switch { "cover" => "UniformToFill", "fill" => "Fill", "natural" => "None", _ => "Uniform" },
+            "Fit" => _picture.FitMode switch { "cover" => "UniformToFill", "fill" => "Fill", _ => "Uniform" },
             "Pixels" => _pixels,
             "DisplayWidth" => DisplaySize.Width,
             "DisplayHeight" => DisplaySize.Height,

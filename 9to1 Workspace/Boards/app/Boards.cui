@@ -253,7 +253,7 @@
               <Button Content="Narrower" Action="ContextImageNarrower" AccessibleName="Narrower image" />
               <Button Content="Wider" Action="ContextImageWider" AccessibleName="Wider image" />
               <Button Content="Natural size" Action="ContextImageNatural" />
-              <Input Type="Select" Width="100" AccessibleName="Image alignment" ItemsSource="{Binding ContextHorizontalOptions}" SelectedIndex="{Binding ContextImageAlignmentIndex}" />
+              <Input Type="Select" Width="138" AccessibleName="Image alignment" ItemsSource="{Binding ImageAlignmentLabels}" SelectedIndex="{Binding ContextImageAlignmentIndex}" />
               <Input Type="Checkbox" Content="Keep aspect ratio" Checked="{Binding ContextImageKeepAspectRatio}" />
               <Button Content="Shorter" Action="ContextImageShorter" AccessibleName="Shorter image" />
               <Button Content="Taller" Action="ContextImageTaller" AccessibleName="Taller image" />

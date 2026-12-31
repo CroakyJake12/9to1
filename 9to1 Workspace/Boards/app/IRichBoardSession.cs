@@ -234,6 +234,8 @@ public sealed class RichTableCellSpanView
 /// <summary>Image payload surfaced to the editor (bytes only while importing).</summary>
 public sealed class RichImageView
 {
+    // Transient layout observation only. Natural sizing in the saved file remains zero.
+    [System.Text.Json.Serialization.JsonIgnore] internal (double Width, double Height)? DisplaySize { get; set; }
     public long SizeBytes { get; set; }
     public string DisplayName { get; set; } = "image";
     public string MediaType { get; set; } = "image/png";

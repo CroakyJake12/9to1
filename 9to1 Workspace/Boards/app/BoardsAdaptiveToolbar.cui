@@ -169,7 +169,7 @@
         <Container ID="AdaptiveImageSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding ImageMode}">
           <Container Type="Menu" ID="AdaptiveImageSection_Menu">
             <Button Type="Menu Item" Content="Image" Height="32" Padding="7 0" AccessibleName="Image tools" ID="AdaptiveImageSection_Menu_Image_tools">
-              <Button Content="Replace image…" Action="ContextReplaceImage" Type="Menu Item" AccessibleName="Replace image…" ID="AdaptiveImageSection_Menu_Image_tools_ContextReplaceImage" />
+              <Button Content="Replace image…" Action="ContextReplaceImage" Active="{Binding CanChoosePicture}" Type="Menu Item" AccessibleName="Replace image…" ID="AdaptiveImageSection_Menu_Image_tools_ContextReplaceImage" />
               <Button Content="Natural size" Action="ContextImageNatural" Type="Menu Item" AccessibleName="Natural size" ID="AdaptiveImageSection_Menu_Image_tools_ContextImageNatural" />
               <Button Content="Rotate left" Action="ContextImageRotateLeft" Type="Menu Item" AccessibleName="Rotate left" ID="AdaptiveImageSection_Menu_Image_tools_ContextImageRotateLeft" />
               <Button Content="Rotate right" Action="ContextImageRotateRight" Type="Menu Item" AccessibleName="Rotate right" ID="AdaptiveImageSection_Menu_Image_tools_ContextImageRotateRight" />
@@ -226,9 +226,9 @@
         <Container Type="Menu" ID="AdaptivePill_Menu">
           <Button Type="Menu Item" Content="" Height="32" Padding="0" AccessibleName="Properties" ID="AdaptiveProperties" IconSource="icon:properties" IconOnly="True" IconSize="18" Width="32" Tooltip="Properties" IsEnabled="{Binding CanUseProperties}" Selected="{Binding PropertiesSelected}">
             <Button Content="More properties" Action="Properties" Type="Menu Item" AccessibleName="More properties" Interactive="{Binding CanUseProperties}" ID="AdaptiveProperties_Properties" />
-            <Button Content="Subscript" Action="ToggleSub" Type="Menu Item" AccessibleName="Subscript" ID="AdaptiveProperties_ToggleSub" IsEnabled="{Binding CanUseTypography}" />
-            <Button Content="Superscript" Action="ToggleSup" Type="Menu Item" AccessibleName="Superscript" ID="AdaptiveProperties_ToggleSup" IsEnabled="{Binding CanUseTypography}" />
-            <Button Content="Clear formatting" Action="ClearFormat" Type="Menu Item" AccessibleName="Clear formatting" ID="AdaptiveProperties_ClearFormat" IsEnabled="{Binding CanUseTypography}" />
+            <Button Content="Subscript" Action="ToggleSub" Type="Menu Item" AccessibleName="Subscript" ID="AdaptiveProperties_ToggleSub" Active="{Binding CanUseTypography}" />
+            <Button Content="Superscript" Action="ToggleSup" Type="Menu Item" AccessibleName="Superscript" ID="AdaptiveProperties_ToggleSup" Active="{Binding CanUseTypography}" />
+            <Button Content="Clear formatting" Action="ClearFormat" Type="Menu Item" AccessibleName="Clear formatting" ID="AdaptiveProperties_ClearFormat" Active="{Binding CanUseTypography}" />
             <Button Content="Manage styles…" Action="ManageStyles" Type="Menu Item" AccessibleName="Manage styles…" ID="AdaptiveProperties_ManageStyles" />
           </Button>
         </Container>
@@ -348,7 +348,7 @@
             <Button Type="Menu Item" Content="Image" Active="{Binding ImageMode}" ID="OverflowAdaptiveOverflow_Image">
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Image_Menu">
                 <Button Type="Menu Item" Content="Image" Height="32" Padding="7 0" AccessibleName="Image tools" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools">
-                  <Button Content="Replace image…" Action="ContextReplaceImage" Type="Menu Item" AccessibleName="Replace image…" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextReplaceImage" />
+                  <Button Content="Replace image…" Action="ContextReplaceImage" Active="{Binding CanChoosePicture}" Type="Menu Item" AccessibleName="Replace image…" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextReplaceImage" />
                   <Button Content="Natural size" Action="ContextImageNatural" Type="Menu Item" AccessibleName="Natural size" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextImageNatural" />
                   <Button Content="Rotate left" Action="ContextImageRotateLeft" Type="Menu Item" AccessibleName="Rotate left" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextImageRotateLeft" />
                   <Button Content="Rotate right" Action="ContextImageRotateRight" Type="Menu Item" AccessibleName="Rotate right" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools_ContextImageRotateRight" />

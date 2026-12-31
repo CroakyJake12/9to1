@@ -184,6 +184,7 @@ internal static class AdaptiveToolbar
                 "SpaceAfterLabel" => "After: " + (block?.SpaceAfter ?? 0).ToString("0.##", CultureInfo.InvariantCulture) + " px",
                 "AlignmentControlHint" => listRow ? ListSettingUnavailable : "Alignment: " + alignment,
                 "ListControlHint" => listRow ? "List type changes are unavailable for individual list items." : "List type",
+                "CanChoosePicture" => target.CanChoosePicture && capability.Editable,
                 "CanUseProperties" => capability.Properties,
                 "PropertiesSelected" => _owner.Get("AdaptivePropertiesVisible") is true,
                 "StyleNames" => OrderedStyles(target).Select(item => item.Id == "normal" ? "Paragraph" : item.Id.StartsWith("heading-", StringComparison.Ordinal) ? "Heading " + item.Id[8..] : item.Name).ToArray(),
@@ -215,7 +216,10 @@ internal static class AdaptiveToolbar
                 "SpacingLabel" => "Spacing " + spacingLabel,
                 "IndentLabel" => "Indent " + indent.ToString(CultureInfo.InvariantCulture),
                 "ObjectLabel" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(block?.Kind ?? "Block"),
-                "ImageFitLabel" => "Fit: " + (block?.Image?.FitMode ?? "contain"),
+                "ImageFitLabel" => block?.Image?.FitMode switch
+                {
+                    "fill" => "Stretch", "natural" => "Natural size", "cover" => "Fill frame", _ => "Fit inside"
+                },
                 "InkLabel" => target.InkTool,
                 "InkToolIcon" => target.InkTool switch
                 {

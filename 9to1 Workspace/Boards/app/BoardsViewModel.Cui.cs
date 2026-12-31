@@ -6,6 +6,7 @@ namespace CakeOS.Apps.Boards.App;
 // It owns no second document, loader, persistence service, or selection identity.
 public sealed partial class BoardsViewModel
 {
+    private static readonly string[] ImageAlignmentLabels = ["Default", "Left", "Centre", "Right"];
     private static readonly string[] ContextHorizontalOptions = ["inherit", "left", "center", "right"];
     private static readonly string[] ContextVerticalOptions = ["inherit", "top", "middle", "bottom"];
     private static readonly string[] ContextBorderOptions = ["inherit", "none", "solid", "dashed", "dotted"];
@@ -25,6 +26,7 @@ public sealed partial class BoardsViewModel
         var cellStyle = cellKey is not null && block!.CellStyles.TryGetValue(cellKey, out var style) ? style : null;
         Set("CanChoosePicture", CanChoosePicture && CanEdit && IsEditMode);
         Set("ContextHorizontalOptions", ContextHorizontalOptions);
+        Set("ImageAlignmentLabels", ImageAlignmentLabels);
         Set("ContextVerticalOptions", ContextVerticalOptions);
         Set("ContextBorderOptions", ContextBorderOptions);
         Set("ContextDividerOptions", ContextDividerOptions);
@@ -325,7 +327,11 @@ public sealed partial class BoardsViewModel
                     image.LinkUri = link.Length <= 2048 ? link : link[..2048]; CommitViewEdit(); RefreshCuiContext(); return true;
                 case "ContextImageKeepAspectRatio" when value is bool keepAspect:
                     image.KeepAspectRatio = keepAspect;
-                    if (keepAspect) image.Height = 0;
+                    if (keepAspect)
+                    {
+                        image.Height = 0;
+                        if (image.FitMode == "fill") image.FitMode = "contain";
+                    }
                     CommitViewEdit(); RefreshCuiContext(); return true;
             }
         }
@@ -446,7 +452,9 @@ public sealed partial class BoardsViewModel
             case "ContextImageNarrower" when block.Kind == "image" && block.Image is not null: ResizeImage(-40); break;
             case "ContextImageWider" when block.Kind == "image" && block.Image is not null: ResizeImage(40); break;
             case "ContextImageNatural" when block.Kind == "image" && block.Image is not null:
-                block.Image.Width = 0; block.Image.Height = 0; block.Image.FitMode = "natural"; CommitViewEdit(); break;
+                ShowEditIssue("");
+                block.Image.Width = 0; block.Image.Height = 0; block.Image.KeepAspectRatio = true;
+                block.Image.FitMode = "natural"; CommitViewEdit(); break;
             case "ContextImageShorter" when block.Kind == "image" && block.Image is not null: ResizeImageHeight(-40); break;
             case "ContextImageTaller" when block.Kind == "image" && block.Image is not null: ResizeImageHeight(40); break;
             case "ContextImageRotateLeft" when block.Kind == "image" && block.Image is not null: RotateImage(-90); break;
@@ -478,16 +486,29 @@ public sealed partial class BoardsViewModel
         RefreshCuiContext(); return true;
         void ResizeImage(double delta)
         {
-            var current = block.Image!.Width > 0 ? block.Image.Width : 320;
-            block.Image.Width = Math.Clamp(current + delta, 40, 1600);
-            if (block.Image.FitMode == "natural") block.Image.FitMode = "contain";
+            var image = block.Image!;
+            if (image.DisplaySize is not { } size) { ShowEditIssue("Wait for the image to load."); return; }
+            var next = Math.Clamp(size.Width + delta, Math.Min(40, size.Width), 720);
+            if (Math.Abs(next - size.Width) < .001 ||
+                image.KeepAspectRatio && delta > 0 && size.Height >= 720)
+            { ShowEditIssue("The image has reached its display limit."); return; }
+            ShowEditIssue("");
+            image.Width = next;
+            if (image.FitMode == "natural") image.FitMode = "contain";
             CommitViewEdit();
         }
         void ResizeImageHeight(double delta)
         {
             var image = block.Image!;
+            if (image.DisplaySize is not { } size) { ShowEditIssue("Wait for the image to load."); return; }
+            var next = Math.Clamp(size.Height + delta, Math.Min(40, size.Height), 720);
+            if (Math.Abs(next - size.Height) < .001)
+            { ShowEditIssue("The image has reached its display limit."); return; }
+            ShowEditIssue("");
+            image.Width = size.Width;
             image.KeepAspectRatio = false;
-            image.Height = Math.Clamp((image.Height > 0 ? image.Height : 240) + delta, 40, 1600);
+            image.FitMode = "fill";
+            image.Height = next;
             CommitViewEdit();
         }
         void RotateImage(double delta)
