@@ -33,10 +33,16 @@ internal sealed record ChatTurnOffer(string[] CouldUse, string[] ShouldUse, int[
         return new(names, directed, numbers);
     }
 
+    internal bool RequestsBlitz => ShouldUse.Contains("blitz_start_session");
+
+    // Blitz already shows live state in its banner. Ask for optional progress
+    // prose only once the model has made a call, so it can report a finding.
+    internal bool OfferUpdates(int callsUsed) => !RequestsBlitz || callsUsed > 0;
+
     internal string Describe(IReadOnlyList<OllamaToolDefinition> offered)
     {
         var text = ChatToolSelection.DescribeOffer(offered);
-        if (ShouldUse.Contains("blitz_start_session"))
+        if (RequestsBlitz)
             text += "\nIf the user requests a live observation or guidance with Blitz, call blitz_start_session " +
                 "on the requested surface first. For this chat begin goal with surface:chat followed by the purpose. " +
                 "Wait for a successful observation before describing the surface. Respect View Only. " +

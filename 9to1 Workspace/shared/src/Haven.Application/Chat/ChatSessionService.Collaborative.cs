@@ -401,7 +401,8 @@ public sealed partial class ChatSessionService
                 var modelRequest = await dialogue.PrepareAsync(new OllamaToolRequest(effectiveModelName, turns,
                     offeredTools, effort, systemPrompt, generationOptions)
                 {
-                    GenerationRate = rate, IncludeChatModelIdentity = team is not null, AllowAssistantUpdates = updates is not null
+                    GenerationRate = rate, IncludeChatModelIdentity = team is not null,
+                    AllowAssistantUpdates = updates is not null && offer?.OfferUpdates(callBudget.Used) != false
                 }).ConfigureAwait(false);
                 if (question is not null && (!await question.CanRetainOriginalOfferAsync(modelRequest).ConfigureAwait(false) ||
                     !await question.CanSendOriginalAnswerAsync().ConfigureAwait(false)))

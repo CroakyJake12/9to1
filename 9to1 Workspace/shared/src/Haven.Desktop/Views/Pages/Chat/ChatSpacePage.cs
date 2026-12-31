@@ -802,7 +802,7 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowForget: !message.IsUncommitted, CanForget: canForget && !message.IsStreaming && !message.IsUncommitted)
             {
                 InlineChips = message.InlineChips,
-                ActivityStatus = terminalStatus,
+                ActivityStatus = message.Progress.FinalStatus(terminalStatus, message.IsStreaming, tools.Length),
                 AssistantUpdates = isAssistant && displayed is not null && message.Progress.Updates is { } updates &&
                     updateParents?.Contains(updates.UserMessageId) == true
                         ? updates.Display(displayed.Id, displayed.CurrentBranchId, message.Id, message.Content) : null,

@@ -2506,7 +2506,7 @@ public sealed partial class ChatSessionService(
                     {
                         GenerationRate = generationRate,
                         IncludeChatModelIdentity = includeModelIdentity,
-                        AllowAssistantUpdates = updates is not null,
+                        AllowAssistantUpdates = updates is not null && chatOffer?.OfferUpdates(callBudget.Used) != false,
                         ExecutionContext = await ProviderContextAsync(originalResponse?.ActionId ?? parentActionId).ConfigureAwait(false),
                         ReasoningId = reasoning?.ReasonId,
                         ReasoningTargetProviderId = reasoning?.ProviderId,

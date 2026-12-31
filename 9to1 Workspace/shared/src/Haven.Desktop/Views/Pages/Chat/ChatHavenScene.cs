@@ -942,7 +942,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 ScopeKey = scope,
                 IsSessionOnly = _headerBindings.IsTemporary,
                 InlineChips = message.InlineChips,
-                ActivityStatus = message.TerminalStatus,
+                ActivityStatus = message.Progress.FinalStatus(message.TerminalStatus, message.IsStreaming, tools.Length),
                 ReadingAloud = _readingId == id,
                 OfferModelChoice = !_headerBindings.IsTemporary && isAssistant && message.AllowsSingleModelRetry &&
                     !message.IsStreaming && !_modelAvailable &&

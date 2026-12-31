@@ -59,6 +59,14 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
 
     public bool Active => !string.IsNullOrEmpty(Current);
 
+    private bool UnusedBlitz { get; init; }
+
+    // The canonical receipt is separate from anything the model writes.
+    // A stop, interruption or recovered tool receipt always takes precedence.
+    public string? FinalStatus(string? status, bool streaming, int activityCount) =>
+        status ?? (UnusedBlitz && !streaming && activityCount == 0
+            ? "No Blitz action was recorded for this reply." : null);
+
     public static ChatResponseProgress For(ChatMessage message, ChatExecutionSnapshot? live = null,
         bool streaming = false, long? elapsed = null)
     {
@@ -98,6 +106,14 @@ public readonly record struct ChatResponseProgress(string? History, string? Symb
                 steers.EnumerateArray().All(line => line.ValueKind == JsonValueKind.String &&
                     line.GetString() is { Length: > 0 and <= 4096 }))
                 result = result with { SteeringNote = string.Join("\n", steers.EnumerateArray().Select(line => line.GetString())) };
+            if (message.Role == MessageRole.Assistant && !message.IsCompacted &&
+                data.TryGetValue("toolActivities", out var receipts) && receipts.ValueKind == JsonValueKind.Array &&
+                receipts.GetArrayLength() == 0 && data.TryGetValue("toolOffer", out var offer) &&
+                offer.ValueKind == JsonValueKind.Object && offer.TryGetProperty("version", out var version) &&
+                version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out var number) && number == 1 &&
+                offer.TryGetProperty("shouldUse", out var directed) && directed.ValueKind == JsonValueKind.Array &&
+                directed.EnumerateArray().Any(name => name.ValueKind == JsonValueKind.String && name.ValueEquals("blitz_start_session")))
+                result = result with { UnusedBlitz = true };
             if (ChatAssistantUpdates.Read(message, data) is { } updates)
                 result = result with { Updates = updates };
         }
