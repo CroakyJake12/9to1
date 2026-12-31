@@ -73,6 +73,7 @@ public static class DataTableIdentity
     {
         foreach (var table in Tables(sheet).Where(table => Overlaps(table.Range, range)))
         {
+            ValidateTable(table);
             var first = table.Range.StartRow + (table.HasHeaders ? 1 : 0);
             var whole = range.StartRow == table.Range.StartRow && hasHeader == table.HasHeaders;
             var body = range.StartRow == first && !hasHeader;
@@ -82,11 +83,11 @@ public static class DataTableIdentity
         }
     }
 
-    internal static void ApplySort(DataSheet sheet, DataCellRange range, IReadOnlyDictionary<int, int> sourceToTarget)
+    internal static void ApplySort(DataSheet sheet, DataCellRange range, Func<int, int> destination)
     {
         foreach (var table in Tables(sheet).Where(table => Overlaps(table.Range, range)))
-            table.Records = table.Records.Select(record => sourceToTarget.TryGetValue(record.SheetRow, out var row)
-                ? record with { SheetRow = row } : record).OrderBy(record => record.SheetRow).ToList();
+            table.Records = table.Records.Select(record => record with { SheetRow = destination(record.SheetRow) })
+                .OrderBy(record => record.SheetRow).ToList();
     }
 
     // Compute all identity/range changes before changing any cell. The owning workbook is the
@@ -100,8 +101,6 @@ public static class DataTableIdentity
         {
             ValidateTable(table);
             var range = table.Range.Clone(); var fields = table.Fields.ToList(); var records = table.Records.ToList();
-            var filters = table.Filters.Select(filter => new DataTableFilter { Column = filter.Column, Operator = filter.Operator, Value = filter.Value }).ToList();
-            var sortColumn = table.SortColumn;
             var start = rows ? range.StartRow : range.StartColumn;
             var last = rows ? range.EndRow : range.EndColumn;
             if (!delete)
@@ -143,15 +142,7 @@ public static class DataTableIdentity
                     .Select(field => field.SheetColumn >= end ? field with { SheetColumn = field.SheetColumn - count } : field).ToList();
             }
             if (rows) { range.StartRow = start; range.EndRow = last; } else { range.StartColumn = start; range.EndColumn = last; }
-            if (!rows)
-            {
-                if (delete) filters.RemoveAll(filter => filter.Column >= index && filter.Column < end);
-                foreach (var filter in filters)
-                    if (filter.Column >= (delete ? end : index)) filter.Column = checked(filter.Column + (delete ? -count : count));
-                if (sortColumn is { } column)
-                    sortColumn = delete && column >= index && column < end ? null
-                        : column >= (delete ? end : index) ? checked(column + (delete ? -count : count)) : column;
-            }
+            var (filters, sortColumn) = AdjustTableColumns(table, rows, index, count, delete, end);
             var candidate = new DataTableDefinition { Id = table.Id, SheetId = table.SheetId, Range = range, HasHeaders = table.HasHeaders,
                 RecordIdentityVersion = 1, Fields = fields, Records = records };
             ValidateTable(candidate);
@@ -159,6 +150,24 @@ public static class DataTableIdentity
         }
         return () => { foreach (var plan in plans) { plan.Table.Range = plan.Range; plan.Table.Fields = plan.Fields; plan.Table.Records = plan.Records;
             plan.Table.Filters = plan.Filters; plan.Table.SortColumn = plan.SortColumn; } };
+    }
+
+    // Range tables and record tables store their sort/filter bindings in
+    // absolute sheet columns. A structural edit must keep both on the same field.
+    internal static (List<DataTableFilter> Filters, int? SortColumn) AdjustTableColumns(
+        DataTableDefinition table, bool rows, int index, int count, bool delete, int end)
+    {
+        if (rows) return (table.Filters, table.SortColumn);
+        int? Adjust(int column)
+        {
+            if (delete && column >= index && column < end) return null;
+            return column < (delete ? end : index) ? column : checked(column + (delete ? -count : count));
+        }
+        var filters = new List<DataTableFilter>();
+        foreach (var filter in table.Filters)
+            if (Adjust(filter.Column) is { } column)
+                filters.Add(new() { Column = column, Operator = filter.Operator, Value = filter.Value });
+        return (filters, table.SortColumn is { } sort ? Adjust(sort) : null);
     }
 
     private static IEnumerable<DataTableDefinition> Tables(DataSheet sheet) =>

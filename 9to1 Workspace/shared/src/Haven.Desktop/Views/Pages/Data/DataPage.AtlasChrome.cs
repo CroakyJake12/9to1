@@ -225,7 +225,23 @@ public sealed partial class DataPage
     private void ToggleFormatToolbar() => ToggleTool("Data.Format.Toolbar", "Formatting and validation");
     private void ToggleGridToolbar() => ToggleTool("Data.Grid.Toolbar", "Sort and filter");
     private void ToggleSheetHeader() => ToggleTool("Data.Sheet.Header", "Sheet options");
-    private void ScrollToSql() => ShowTool(_route.QueryPanel, "Query editor");
+    private void ScrollToSql()
+    {
+        ShowTool(_route.QueryPanel, "Query editor");
+        // The visual builder precedes the SQL controls. Reveal the editor and
+        // Run together once the inspector has its own measured viewport.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || _browseRetiring || _activeTool != _route.QueryPanel || _toolBody.ScrollY != 0) return;
+            var viewport = _toolBody.Bounds;
+            var input = _route.SqlInput.Bounds;
+            var run = _route.RunQueryButton.Bounds;
+            if (viewport.Height <= 0 || input.Height <= 0 || run.Height <= 0) return;
+            var toRun = run.Bottom - viewport.Bottom + 12;
+            var toEditor = input.Y - viewport.Y - 12;
+            _toolBody.ScrollY = Math.Clamp(Math.Min(toRun, toEditor), 0, _toolBody.MaxScrollY);
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
     private void ScrollToNamedRanges()
     {
         if (_namedRangesCard is not null) ShowTool(_namedRangesCard, "Named ranges");

@@ -329,6 +329,8 @@ internal sealed class DataHavenScene : IDisposable
     {
         var enabled = !busy;
         Header.SetValue(HavenProperties.Enabled, enabled);
+        foreach (var source in Explorer.Children.OfType<HavenButton>())
+            source.SetValue(HavenProperties.Enabled, enabled);
         if (GridHost.Children.OfType<DataSpreadsheetSurface>().FirstOrDefault() is { } grid)
             grid.SetValue(HavenProperties.Enabled, enabled);
         LandingNewWorkbookButton.SetValue(HavenProperties.Enabled, enabled);
@@ -403,6 +405,35 @@ internal sealed class DataHavenScene : IDisposable
         Editor.Add(queryPanel);
     }
 
+    private void AddTableSources(DataWorkbook workbook, Guid sheetId)
+    {
+        IReadOnlyList<DataTableQuerySource> sources;
+        try { sources = DataTableQueryProjection.Describe(workbook); }
+        catch (InvalidDataException error)
+        {
+            Explorer.Add(new HavenText(error.Message) { Name = "Data.Explorer.QueryProblem", Level = TextLevel.Caption });
+            return;
+        }
+        var showHeading = true;
+        foreach (var source in sources.Where(item => item.SheetId == sheetId))
+        {
+            if (showHeading) Explorer.Add(Caption("USE TABLE IN QUERY"));
+            showHeading = false;
+            var button = NewActionButton($"Data.Explorer.Table.{source.TableId:N}", source.Name, ButtonVariant.Tertiary);
+            button.Accessibility.Description = "Use this table in the visual query builder. " +
+                string.Join(", ", source.Columns.Select(column => column.Name));
+            button.SetValue(HavenProperties.Enabled, VisualSourceInput.GetValue(HavenProperties.Enabled));
+            button.Invoked += (_, _) =>
+            {
+                if (_disposed || _suppressChanges || button.Parent != Explorer ||
+                    !VisualSourceInput.GetValue(HavenProperties.Enabled)) return;
+                VisualSourceInput.Text = source.Name;
+                SetStatus($"Selected {source.Name} in the visual query builder. Build SQL to update the query.");
+            };
+            Explorer.Add(button);
+        }
+    }
+
     private void RebuildExplorer(DataWorkbook workbook, int selectedSheet)
     {
         Explorer.Children.ToList().ForEach(child => child.Parent?.Remove(child)); Explorer.Add(Caption("TABLES / SHEETS"));
@@ -413,6 +444,7 @@ internal sealed class DataHavenScene : IDisposable
         Explorer.Add(Caption("FIELDS"));
         var maxColumn = Math.Min(15, workbook.Sheets[selectedSheet].Cells.Count == 0 ? 7 : workbook.Sheets[selectedSheet].Cells.Max(cell => cell.Column));
         Explorer.Add(new HavenText(string.Join("  ·  ", Enumerable.Range(0, maxColumn + 1).Select(ColumnName))) { Name = "Data.Explorer.Fields", Level = TextLevel.Caption });
+        if (workbook.Tables.Count != 0) AddTableSources(workbook, workbook.Sheets[selectedSheet].Id);
         if (workbook.Schema.Tables.Count > 0)
         {
             Explorer.Add(Caption("IMPORTED SCHEMA"));

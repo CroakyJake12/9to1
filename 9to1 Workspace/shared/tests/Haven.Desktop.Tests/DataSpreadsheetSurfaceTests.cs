@@ -15,7 +15,7 @@ public sealed class DataSpreadsheetSurfaceTests
     [Fact]
     public void Selection_keyboard_text_and_formula_commit_use_spreadsheet_semantics()
     {
-        var surface = Layout(DataSheet.Create(0)); var commits = new List<(int Row, int Column, string Text)>(); surface.CellCommitted += (row, column, text) => commits.Add((row, column, text)); surface.SelectCell(4, 3, raiseChanged: false); Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Right, HavenKeyModifiers.Shift))); Assert.Equal(2, surface.Selection.ColumnCount); Assert.True(surface.TextInput("=A1*2")); Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None))); var commit = Assert.Single(commits); Assert.Equal(4, commit.Row); Assert.Equal(4, commit.Column); Assert.Equal("=A1*2", commit.Text); Assert.Equal(5, surface.ActiveRow);
+        var surface = Layout(DataSheet.Create(0)); var commits = ObserveEdits(surface); surface.SelectCell(4, 3, raiseChanged: false); Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Right, HavenKeyModifiers.Shift))); Assert.Equal(2, surface.Selection.ColumnCount); Assert.True(surface.TextInput("=A1*2")); Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None))); var commit = Assert.Single(commits); Assert.Equal(4, commit.Row); Assert.Equal(4, commit.Column); Assert.Equal("=A1*2", commit.Text); Assert.Equal(5, surface.ActiveRow);
     }
 
     [Fact]
@@ -23,7 +23,7 @@ public sealed class DataSpreadsheetSurfaceTests
     {
         // Regression (native journey): typing a value then Tab used to discard
         // the buffer; Tab must commit the pending edit, then move.
-        var surface = Layout(DataSheet.Create(0)); var commits = new List<(int Row, int Column, string Text)>(); surface.CellCommitted += (row, column, text) => commits.Add((row, column, text)); surface.SelectCell(2, 1, raiseChanged: false);
+        var surface = Layout(DataSheet.Create(0)); var commits = ObserveEdits(surface); surface.SelectCell(2, 1, raiseChanged: false);
         Assert.True(surface.TextInput("Day"));
         Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Tab, HavenKeyModifiers.None)));
         var commit = Assert.Single(commits); Assert.Equal((2, 1, "Day"), commit);
@@ -33,7 +33,7 @@ public sealed class DataSpreadsheetSurfaceTests
     [Fact]
     public void Escape_during_cell_edit_discards_the_buffer_without_committing()
     {
-        var surface = Layout(DataSheet.Create(0)); var commits = new List<(int Row, int Column, string Text)>(); surface.CellCommitted += (row, column, text) => commits.Add((row, column, text)); surface.SelectCell(0, 0, raiseChanged: false);
+        var surface = Layout(DataSheet.Create(0)); var commits = ObserveEdits(surface); surface.SelectCell(0, 0, raiseChanged: false);
         Assert.True(surface.TextInput("discard-me"));
         Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Escape, HavenKeyModifiers.None)));
         Assert.Empty(commits);
@@ -42,7 +42,7 @@ public sealed class DataSpreadsheetSurfaceTests
     [Fact]
     public void Copy_and_paste_use_tab_separated_rectangular_ranges()
     {
-        var sheet = DataSheet.Create(0); sheet.SetCell(0, 0, "one"); sheet.SetCell(0, 1, "two"); sheet.SetCell(1, 0, "three"); sheet.SetCell(1, 1, "four"); var surface = Layout(sheet); surface.SelectRange(0, 0, 1, 1); Assert.Equal("one\ttwo" + Environment.NewLine + "three\tfour", surface.Copy()); var commits = new List<(int Row, int Column, string Text)>(); surface.CellCommitted += (row, column, text) => commits.Add((row, column, text)); surface.SelectCell(10, 4, raiseChanged: false); Assert.True(surface.Paste("a\tb\nc\td")); Assert.Equal(4, commits.Count); Assert.Contains(commits, edit => edit == (10, 4, "a")); Assert.Contains(commits, edit => edit == (11, 5, "d")); Assert.Equal(2, surface.Selection.RowCount); Assert.Equal(2, surface.Selection.ColumnCount);
+        var sheet = DataSheet.Create(0); sheet.SetCell(0, 0, "one"); sheet.SetCell(0, 1, "two"); sheet.SetCell(1, 0, "three"); sheet.SetCell(1, 1, "four"); var surface = Layout(sheet); surface.SelectRange(0, 0, 1, 1); Assert.Equal("one\ttwo" + Environment.NewLine + "three\tfour", surface.Copy()); var commits = ObserveEdits(surface); surface.SelectCell(10, 4, raiseChanged: false); Assert.True(surface.Paste("a\tb\nc\td")); Assert.Equal(4, commits.Count); Assert.Contains(commits, edit => edit == (10, 4, "a")); Assert.Contains(commits, edit => edit == (11, 5, "d")); Assert.Equal(2, surface.Selection.RowCount); Assert.Equal(2, surface.Selection.ColumnCount);
     }
 
     [Fact]
@@ -55,10 +55,11 @@ public sealed class DataSpreadsheetSurfaceTests
     public void Spreadsheet_headers_select_whole_columns_rows_and_sheet_without_jumping_the_viewport()
     {
         var surface = Layout(DataSheet.Create(0));
-        Assert.Equal(35d, surface.RowHeight);
+        Assert.Equal(30d, surface.RowHeight);
+        var rowCentre = surface.RowHeight * 5.5; // one header, four earlier rows, half of row five
         Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(328, 12), new HavenPoint(328, 12), HavenPointerKind.Mouse)));
         Assert.Equal(2, surface.Selection.StartColumn); Assert.Equal(2, surface.Selection.EndColumn); Assert.Equal(0, surface.Selection.StartRow); Assert.Equal(DataSpreadsheetSurface.MaximumRows - 1, surface.Selection.EndRow); Assert.Equal(0, surface.FirstVisibleRow);
-        Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(12, 192), new HavenPoint(12, 192), HavenPointerKind.Mouse)));
+        Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(12, rowCentre), new HavenPoint(12, rowCentre), HavenPointerKind.Mouse)));
         Assert.Equal(4, surface.Selection.StartRow); Assert.Equal(4, surface.Selection.EndRow); Assert.Equal(0, surface.Selection.StartColumn); Assert.Equal(DataSpreadsheetSurface.MaximumColumns - 1, surface.Selection.EndColumn);
         Assert.True(surface.PointerPressed(new HavenPointerInput(new HavenPoint(12, 12), new HavenPoint(12, 12), HavenPointerKind.Mouse)));
         Assert.Equal(DataSpreadsheetSurface.MaximumRows, surface.Selection.RowCount); Assert.Equal(DataSpreadsheetSurface.MaximumColumns, surface.Selection.ColumnCount);
@@ -106,6 +107,34 @@ public sealed class DataSpreadsheetSurfaceTests
         var sheet = DataSheet.Create(0, "Chart data"); sheet.SetCell(0, 0, "Month"); sheet.SetCell(0, 1, "Sales"); sheet.SetCell(1, 0, "Jan"); sheet.SetCell(1, 1, "10"); sheet.SetCell(2, 0, "Feb"); sheet.SetCell(2, 1, "20");
         var chart = new DataChartDefinition { SheetId = sheet.Id, SourceRange = new DataCellRange { StartRow = 0, StartColumn = 0, EndRow = 2, EndColumn = 1 }, FirstRowIsHeaders = true, CategoryColumn = 0, SeriesColumns = [1] }; var surface = new DataChartSurface(sheet, chart);
         Assert.Equal(new[] { 10d, 20d }, Assert.Single(surface.SnapshotSeriesValues())); sheet.SetCell(2, 1, "42", kind: DataCellKind.Number); surface.Update(sheet, chart); Assert.Equal(new[] { 10d, 42d }, Assert.Single(surface.SnapshotSeriesValues()));
+    }
+
+    [Fact]
+    public void Rejected_batch_keeps_the_draft_and_position_for_correction()
+    {
+        var surface = Layout(DataSheet.Create(0));
+        surface.SelectCell(8, 4, raiseChanged: false);
+        surface.ApplyEdits = _ => false;
+        Assert.True(surface.TextInput("retain this value"));
+        Assert.False(surface.CommitEditing());
+        Assert.True(surface.IsEditing);
+        Assert.Equal(8, surface.ActiveRow);
+        Assert.Equal(4, surface.ActiveColumn);
+        var edits = ObserveEdits(surface);
+        Assert.True(surface.CommitEditing());
+        Assert.Equal((8, 4, "retain this value"), Assert.Single(edits));
+        Assert.False(surface.IsEditing);
+    }
+
+    private static List<(int Row, int Column, string Text)> ObserveEdits(DataSpreadsheetSurface surface)
+    {
+        var commits = new List<(int Row, int Column, string Text)>();
+        surface.ApplyEdits = edits =>
+        {
+            commits.AddRange(edits.Select(edit => (edit.Row, edit.Column, edit.Text)));
+            return true;
+        };
+        return commits;
     }
 
     private static DataSpreadsheetSurface Layout(DataSheet sheet, double width = 960, double height = 640)
