@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { startFixtureBridge } from './fixture-bridge.mjs';
 
 const require = createRequire(import.meta.url);
 const { Miniflare, convertV4MiniflareOptions } = require('miniflare');
@@ -56,7 +57,7 @@ function ensureCert(state) {
 
 // The app requires the exact https://9to1.uk origin, so a machine-local TLS
 // listener forwards to Miniflare's proxy with Host and forwarded-proto set.
-// Chrome is told (host-resolver-rules) to map 9to1.uk:443 to this listener.
+// Only the loopback fixture proxy should handle browser requests to this origin.
 function forwardTls(proxyPort, https) {
   const server = httpsServer(https, (incoming, outgoing) => {
     const proxyRequest = httpRequest({ host: '127.0.0.1', port: proxyPort,
@@ -131,6 +132,7 @@ export async function startCandidate({ wwwroot, state }) {
   const proxyPort = Number(new URL(ready).port);
   const https = ensureCert(state);
   const tls = await forwardTls(proxyPort, https);
+  const bridge = await startFixtureBridge(tls.server);
 
   const api = (path, { method = 'GET', body, headers = {} } = {}) => mf.dispatchFetch(FILES_ORIGIN + path, {
     method, redirect: 'manual',
@@ -152,7 +154,8 @@ export async function startCandidate({ wwwroot, state }) {
     return context;
   }
 
-  return { mf, fixture, api, connect, tlsPort: tls.port, close: async () => { tls.server.close(); await mf.dispose(); } };
+  return { mf, fixture, api, connect, tlsPort: tls.port, chromeMapping: bridge.chromeMapping,
+    close: async () => { bridge.close(); tls.server.close(); await mf.dispose(); } };
 }
 
 async function main() {
@@ -162,7 +165,7 @@ async function main() {
   const keep = process.argv.includes('--keep');
   const candidate = await startCandidate({ wwwroot, state });
   console.log(JSON.stringify({ status: 'SERVING', state, wwwroot, tlsPort: candidate.tlsPort,
-    chromeMapping: `--host-resolver-rules="MAP 9to1.uk:443 127.0.0.1:${candidate.tlsPort}"`,
+    chromeMapping: candidate.chromeMapping,
     app: FILES_ORIGIN + '/files/', sessionCookieHint: 'Owner session cookie is injected by the journey driver.',
     realGoogleDriveAcceptance: 'NOT RUN' }));
   let exitCode = 0;
@@ -183,7 +186,7 @@ async function main() {
       const browser = await launchChrome({
         chrome: arg('chrome', '/home/jacob/.cache/puppeteer/chrome/linux-157.0.8103.78/chrome-linux64/chrome'),
         profileDir: join(state, 'visible-chrome'), headless: false,
-        args: [`--host-resolver-rules=MAP 9to1.uk:443 127.0.0.1:${candidate.tlsPort}`, '--window-size=1440,1200'],
+        args: [candidate.chromeMapping, '--window-size=1440,1200'],
       });
       const session = await attachPage(browser.client, FILES_ORIGIN + '/files/');
       await session.send('Network.setCookie', { name: SESSION_COOKIE, value: OWNER_SID,

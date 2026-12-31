@@ -1021,10 +1021,11 @@ public sealed partial class FilesNativeBrowserSurface
         _ when IsNewKindCommand(command) => (!InDrive || command == "9to1.Files.New.Folder") &&
             PresentationActionAvailable("9to1.Files.Name.Show"),
         "9to1.Files.New" or "9to1.Files.Name.Show" => _localRenameDraft is null && _pendingMutation is null && _page is { IsTrash: false } &&
-            (InDrive ? DrivePageGrantCurrent : _page is { PageKind: "Folder", ParentID: not null } && _browser.HasNativeMutationOwner),
+            (InDrive ? DrivePageGrantCurrent && _driveRenameDraft is null : _page is { PageKind: "Folder", ParentID: not null } && _browser.HasNativeMutationOwner),
         "9to1.Files.Name.Cancel" => _pendingMutation is null,
         "9to1.Files.Name.Rename" => InDrive
-            ? DrivePageGrantCurrent && _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
+            ? DrivePageGrantCurrent && _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection &&
+                (_driveRenameDraft is null && string.IsNullOrWhiteSpace(_editName.Text) || ReferenceEquals(_driveRenameDraft, SelectedPresentationItem))
             : CanBeginLocalRename(),
         "9to1.Files.Sidebar" => Bounds.Width > 520,
         "9to1.Files.ItemActions" => _page is not null && (HasCurrentSelection || HasDisplayedCut),
@@ -1062,14 +1063,15 @@ public sealed partial class FilesNativeBrowserSurface
                 {
                     // Only prepare the displayed draft here. The retained Rename control
                     // still dispatches through the existing Drive operation owner.
-                    _editName.Text = driveItem.Name;
+                    if (_driveRenameDraft is null) _editName.Text = driveItem.Name;
+                    _driveRenameDraft = driveItem;
                     _editName.SelectAll();
                     _status = "Enter a new name, then choose Rename to update this Google Drive item.";
                 }
                 else BeginLocalRename();
                 break;
             case "9to1.Files.Name.Cancel":
-                _localRenameDraft = null; _editName.Text = ""; _nameEditorVisible = false;
+                _localRenameDraft = null; _driveRenameDraft = null; _editName.Text = ""; _nameEditorVisible = false;
                 _status = "Name draft discarded. No file was changed."; break;
             case "9to1.Files.Sidebar": _expandSidebar = !WideSidebar; break;
             case "9to1.Files.Providers": OpenOwnedMenu("files-providers-menu"); break;
@@ -1116,12 +1118,13 @@ public sealed partial class FilesNativeBrowserSurface
         value = path switch
         {
             "NavigationColumns" => Bounds.Width < 670 ? "Auto 1fr" : Bounds.Width < 980 ? "Auto 1fr 206" : "Auto 1fr 278",
+            "FolderSearchWidth" => CommandsWidth < 485 ? 142 : 196,
             "SearchMargin" => Bounds.Width < 670 ? "0 7 0 0" : "10 0 0 0",
             "CanBrowseLocal" => IsActionAvailable("9to1.Files.Recent") == true,
             "SearchRow" => Bounds.Width < 670 ? 1 : 0,
             "SearchColumn" => Bounds.Width < 670 ? 0 : 2,
             "SearchColumnSpan" => Bounds.Width < 670 ? 2 : 1,
-            "CompactLayout" => Bounds.Width <= 520,
+            "CompactLayout" => !WideSidebar,
             "SidebarVisible" => Bounds.Width > 520,
             "SidebarWidth" => RailWidth,
             "WideSidebar" => WideSidebar,
@@ -1222,24 +1225,32 @@ public sealed partial class FilesNativeBrowserSurface
             "AvailabilityHeadingVisible" => !StackedItemAvailability,
             "ItemColumns" => ListItemColumns,
             "ItemCountLabel" => _page is { } page ? ItemCount(page.Items.Count) + (HasCurrentSelection ? " · 1 selected" : "") : "",
-            "EmptyFolder" => ContentsVisible && !_busy && _page is { Items.Count: 0 },
-            "EmptyTitle" => _page?.IsTrash == true ? "Trash is empty"
+            "EmptyFolder" => ContentsVisible && !_busy && !_driveBusy && _page is { Items.Count: 0 },
+            "EmptyTitle" => InDrive && !DrivePageGrantCurrent ? "Google Drive is unavailable"
+                : InDrive && _driveIncomplete ? "Google Drive returned an incomplete listing"
+                : InDrive && _driveNextPage is not null ? "More Drive items are available"
+                : _query.Length > 0 ? "No matching items" : _page?.IsTrash == true ? "Trash is empty"
                 : _page?.PageKind == "Recent" ? "No recent items" : _page?.PageKind == "Favourites" ? "No favourites yet"
-                : _query.Length > 0 ? "No matching items" : "This folder is empty",
-            "EmptyMessage" => _page?.IsTrash == true ? "Items moved to Trash remain recoverable here."
+                : "This folder is empty",
+            "EmptyMessage" => InDrive && !DrivePageGrantCurrent ? "Retry Google Drive or choose a local folder."
+                : InDrive && _driveIncomplete ? "Refresh Google Drive to check for remaining items."
+                : InDrive && _driveNextPage is not null ? "Load more to continue browsing."
+                : _page?.IsTrash == true && _query.Length == 0 ? "Items moved to Trash remain recoverable here."
                 : _page?.PageKind == "Recent" && _query.Length == 0 ? "Recently changed files and folders will appear here."
                 : _page?.PageKind == "Favourites" && _query.Length == 0 ? "Select an item and choose Add to favourites to pin it here."
                 : _query.Length > 0
                 ? "Try another name or clear the search to see this folder." : "Create a folder or open another location.",
             "UnavailableFolder" => ContentsVisible && !_busy && _initialized && _page is null,
             "AllowFolderTypes" => !InDrive && _localRenameDraft is null,
-            "ShowCreateName" => InDrive || _localRenameDraft is null,
-            "ShowRenameName" => InDrive || _localRenameDraft is not null,
+            "ShowCreateName" => _driveRenameDraft is null && _localRenameDraft is null,
+            "ShowRenameName" => _driveRenameDraft is not null || _localRenameDraft is not null,
             "NameEditorVisible" => _nameEditorVisible || _localRenameDraft is not null || !string.IsNullOrWhiteSpace(_editName.Text),
             "CanShowNameEditor" => PresentationActionAvailable("9to1.Files.Name.Show"),
             "CanCancelName" => PresentationActionAvailable("9to1.Files.Name.Cancel"),
             "CanBeginRename" => PresentationActionAvailable("9to1.Files.Name.Rename"),
-            "NameEditorHint" => _nameWarning ?? (InDrive ? "Changes here apply to your connected Google Drive account."
+            "NameEditorHint" => _nameWarning ?? (InDrive ? _driveRenameDraft is { } draft
+                ? ReferenceEquals(draft, selected) ? $"Rename ‘{draft.Name}’ in Google Drive." : $"Select ‘{draft.Name}’ again or cancel this rename."
+                : $"New folder in {_page?.FolderTitle}."
                 : _localRenameDraft is { } rename ? $"Rename ‘{rename.Item.Name}’"
                 : _page?.ParentID is null ? "Open a folder to create a child folder. Configured app folders keep their registered names."
                 : $"New {_newKind.ToLowerInvariant()} in {_page.FolderTitle}"),
@@ -1266,12 +1277,17 @@ public sealed partial class FilesNativeBrowserSurface
             "SelectedIcon" => selected is null ? "icon:file" : FileArtwork(selected),
             "SelectedAvailability" => selected is null ? "" : AvailabilityLabel(selected.Availability),
             "SelectedLocation" => selected is null ? "" : _page!.FolderTitle,
-            "SelectedOpenLabel" => selected?.Kind == HostedItemKind.Folder ? "Open folder" : InDrive ? "Open in Google Drive"
+            "SelectedOpenLabel" => selected?.Kind == HostedItemKind.Folder ? "Open folder"
+                : InDrive && selected is not null ? RequiresGoogleDrive(selected) ? "Open" : "Download and open"
                 : selected is not null && FilesNativeBrowserService.IsBoardDocumentCandidate(selected) ? "Open in Boards"
                 : selected is not null && SelectedArtifact(selected) is { } target ? $"Open in {_artifacts!.OwnerName(target)}"
                 : CanOpenTextSelection ? "Preview text" : CanOpenSelection ? "Inspect package" : "Open",
-            "SelectedOpenUnavailable" => selected is not null && (_page!.IsTrash || !InDrive && !CanOpenSelection),
+            "SelectedOpenUnavailable" => selected is not null && (_page!.IsTrash || (InDrive ? RequiresGoogleDrive(selected) : !CanOpenSelection)),
             "SelectedOpenReason" => _page?.IsTrash == true ? "Restore this item to its original folder before opening it."
+                : InDrive && selected is not null && RequiresGoogleDrive(selected)
+                    ? selected.ContentType == "application/vnd.google-apps.shortcut"
+                        ? "Open this shortcut in Google Drive to follow its target."
+                        : "Export this document from Google Drive to open a copy here."
                 : selected is not null && FilesNativeBrowserService.IsBoardDocumentCandidate(selected)
                     ? BoardOpenUnavailableReason
                     : selected?.Kind == HostedItemKind.File
@@ -1279,7 +1295,7 @@ public sealed partial class FilesNativeBrowserSurface
                         : "This item can’t be opened here.",
             _ => null
         };
-        return path is "SearchMargin" or "CanBrowseLocal" or "NavigationColumns" or "SearchRow" or "SearchColumn" or "SearchColumnSpan" or "CompactLayout" or
+        return path is "FolderSearchWidth" or "SearchMargin" or "CanBrowseLocal" or "NavigationColumns" or "SearchRow" or "SearchColumn" or "SearchColumnSpan" or "CompactLayout" or
             "SidebarVisible" or "SidebarWidth" or "WideSidebar" or "SidebarToggleLabel" or "NewHint" or
             "ShowEditCommands" or "ShowNewLabel" or "ShowPreview" or "ShowPrimaryCommands" or "ShowViewControls" or "ShowSortControl" or "ShowRootName" or
             "DeviceSelected" or "RecentSelected" or "FavouritesSelected" or "TrashSelected" or "DriveSelected" or

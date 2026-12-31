@@ -250,7 +250,17 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         Func<string, CancellationToken, Task>? presentCreateFolderReview, IFilesNativeStackOpenHost? stacks,
         IFilesNativeArtifactOpenHost? artifacts, Func<string, Control, Avalonia.Media.IImage?>? documentArtwork,
         IOAuthBrowserLauncher? driveBrowserLauncher, bool havenOwnsTabs)
+        : this(browser, packages, originalActor, readiness, hostLifetime, interfaceTheme, boards,
+            presentCreateFolderReview, stacks, artifacts, documentArtwork, driveBrowserLauncher, havenOwnsTabs, null) { }
+
+    public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
+        AuthenticatedResourceActor originalActor, ICuiSceneReadiness readiness, CancellationToken hostLifetime,
+        CuiThemePreferenceContext? interfaceTheme, IFilesNativeBoardOpenHost? boards,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview, IFilesNativeStackOpenHost? stacks,
+        IFilesNativeArtifactOpenHost? artifacts, Func<string, Control, Avalonia.Media.IImage?>? documentArtwork,
+        IOAuthBrowserLauncher? driveBrowserLauncher, bool havenOwnsTabs, FilesDriveAccess? driveAccess)
     {
+        _driveAccess = driveAccess;
         _havenOwnsTabs = havenOwnsTabs;
         _driveBrowserLauncher = driveBrowserLauncher;
         _documentArtwork = documentArtwork;
@@ -324,10 +334,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         _editName.KeyDown += async (_, args) =>
         {
             if (args.KeyModifiers != KeyModifiers.None || !Available || _pendingMutation is not null) return;
-            if (args.Key == Key.Enter && !InDrive && _nameEditorVisible)
+            if (args.Key == Key.Enter && _nameEditorVisible)
             {
                 args.Handled = true;
-                await InvokeFromNativeEventAsync(_localRenameDraft is null ? RequestedCreation : "9to1.Files.Rename");
+                await InvokeFromNativeEventAsync(_localRenameDraft is null && _driveRenameDraft is null ? RequestedCreation : "9to1.Files.Rename");
                 return;
             }
             if (args.Key != Key.Escape || !_nameEditorVisible && _localRenameDraft is null) return;
@@ -335,6 +345,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             RunOriginalNativeMutation(() =>
             {
                 _localRenameDraft = null;
+                _driveRenameDraft = null;
                 _editName.Text = "";
                 _nameEditorVisible = false;
                 _status = _page is { } page ? ItemCount(page.Items.Count) : "";
@@ -355,12 +366,18 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         };
         KeyDown += async (_, args) =>
         {
-            if (args.Handled || !Available) return;
+            if (args.Handled) return;
+            if (args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None && DriveActionAvailable("9to1.Files.Drive.Cancel"))
+            { args.Handled = true; await InvokeFromNativeEventAsync("9to1.Files.Drive.Cancel"); return; }
+            if (!Available) return;
             if (args.Key == Key.N && args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) &&
                 IsActionAvailable("9to1.Files.Name.Show") == true)
             { args.Handled = true; await InvokeFromNativeEventAsync("9to1.Files.Name.Show"); return; }
             if (GetOwnedFolderTabShortcut(args) is { } tabCommand)
             { args.Handled = true; await InvokeFolderTabFromNativeEventAsync(tabCommand); return; }
+            if (args.Key == Key.F2 && args.KeyModifiers == KeyModifiers.None && InDrive &&
+                _items.IsKeyboardFocusWithin && IsActionAvailable("9to1.Files.Name.Rename") == true)
+            { args.Handled = true; await InvokeFromNativeEventAsync("9to1.Files.Name.Rename"); return; }
             if (args.Key == Key.F2 && args.KeyModifiers == KeyModifiers.None &&
                 _items.IsKeyboardFocusWithin && CanBeginLocalRename())
             { args.Handled = true; BeginLocalRename(); return; }
@@ -447,7 +464,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _busy = true; Changed();
             await RequireReadyAsync(linked.Token);
             var retained = _page ?? throw new InvalidOperationException("The Files browser is not open.");
-            await _browser.RevalidateAsync(retained, _originalActor, linked.Token);
+            var local = InDrive ? _localPageBeforeDrive ?? throw new UnauthorizedAccessException("The original Files workspace is unavailable.") : retained;
+            await _browser.RevalidateAsync(local, _originalActor, linked.Token);
             var current = _originalPageCurrent
                 ?? throw new UnauthorizedAccessException("Retain the original Files page owner check.");
             await RequireOriginalOwnerAsync(current, linked.Token);
@@ -565,6 +583,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel"
             or "SortChoices" or "SortIndex" or "CanSort";
     }
+    private static string FileDate(DateTimeOffset value) =>
+        value == default ? "Not reported" : value.ToLocalTime().ToString("g");
+
     private string SelectedDetails
     {
         get
@@ -573,9 +594,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _items.SelectedItem is not HostedItemMetadata selected ||
                 !_page.Items.Any(item => ReferenceEquals(item, selected))) return "Select an item to view its displayed details.";
             var size = selected.SizeBytes is { } bytes ? $"{bytes:N0} bytes\n\n" : "";
-            var details = size + (selected.IsShared ? "Shared" : "Private") +
-                $"\n\nCreated\n{selected.CreatedAt.ToLocalTime():g}\n\n" +
-                $"{(_page.IsTrash ? "Deleted" : "Modified")}\n{selected.ModifiedAt.ToLocalTime():g}";
+            var access = InDrive ? "Google Drive · Sharing not checked" : selected.IsShared ? "Shared" : "Private";
+            var details = size + access +
+                $"\n\nCreated\n{FileDate(selected.CreatedAt)}\n\n" +
+                $"{(_page.IsTrash && !InDrive ? "Deleted" : "Modified")}\n{FileDate(selected.ModifiedAt)}";
+            if (InDrive && _showTechnicalDetails)
+                return details + $"\nProvider: Google Drive\nType: {selected.ContentType}\nOwner: Not reported";
             if (_page.Organisation is { } organisation
                 && _page.ItemSections?.TryGetValue(selected.Id.Value.ToString("D"), out var sectionName) == true)
             {
@@ -803,6 +827,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command == "9to1.Files.Drive.Cancel")
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (parameter is null && DriveActionAvailable(command)) _driveCancellation!.Cancel();
+            return ValueTask.CompletedTask;
+        }
         // A former nested-tab action cannot start an operation in a Haven-owned view,
         // including while an existing provider or modal state is displayed.
         if (_havenOwnsTabs && IsFolderTabCommand(command))
@@ -1519,7 +1549,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     {
         var page = _page ?? throw new UnauthorizedAccessException("The original Files page is unavailable.");
         RequireOriginalAlive(token);
-        var current = await _browser.CaptureOriginalPageCloseCheckAsync(page, _originalActor, OriginalAlive, token);
+        // A Drive page was issued by Google. Revalidate the retained local
+        // workspace on close, without needing an online provider to leave it.
+        var local = InDrive ? _localPageBeforeDrive ?? throw new UnauthorizedAccessException("The original Files workspace is unavailable.") : page;
+        var current = await _browser.CaptureOriginalPageCloseCheckAsync(local, _originalActor, OriginalAlive, token);
         await RequireOriginalOwnerAsync(current, token);
         if (!ReferenceEquals(_page, page))
             throw new UnauthorizedAccessException("The original displayed Files owner changed.");
@@ -1658,7 +1691,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _folderTabsOwnerCurrent = _originalPageCurrent;
             _activeFolderTab!.LastError = null;
         }
-        _items.IsEnabled = !_busy && !IsPendingShareReview && OriginalAlive();
+        _items.IsEnabled = !_busy && !_driveBusy && !IsPendingShareReview && OriginalAlive();
         _search.IsEnabled = Available && _pendingMutation is null;
         if (publishing) RequireOriginalAlive(CancellationToken.None);
         PropertyChanged?.Invoke(this, new(null));
@@ -1908,7 +1941,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     return;
                 captured = null; // A menu invocation may address its original row only once.
                 if (command == "9to1.Files.Rename" && !InDrive) BeginLocalRename();
-                else await InvokeFromNativeEventAsync(command);
+                else await InvokeFromNativeEventAsync(command == "9to1.Files.Rename" ? "9to1.Files.Name.Rename" : command);
             };
             context.Items.Add(menuItem);
         }
@@ -1950,8 +1983,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         return context;
     }
 
-    private bool CanInvokeRowMenu(string command) => command == "9to1.Files.Rename" && !InDrive
-        ? CanBeginLocalRename() : IsActionAvailable(command) == true;
+    private bool CanInvokeRowMenu(string command) =>
+        IsActionAvailable(command == "9to1.Files.Rename" ? "9to1.Files.Name.Rename" : command) == true;
 
     private Control BuildDetailsRow(HostedItemMetadata? item)
     {
@@ -1969,7 +2002,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         var values = new CuiViewModel();
         values.Set("Artwork", FileArtwork(item));
         values.Set("Name", item.Name);
-        values.Set("Modified", item.ModifiedAt.ToLocalTime().ToString("g"));
+        values.Set("Modified", FileDate(item.ModifiedAt));
         values.Set("Size", FileSize(item.SizeBytes));
         values.Set("Availability", AvailabilityLabel(item.Availability));
         ApplyFileRowPresentation(values);

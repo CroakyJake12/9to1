@@ -113,7 +113,7 @@ public sealed partial class FilesNativeBrowserSurface
             // Keep that SAME selection's notice and folder location; it is never a successful preview
             // identity or a content grant. Genuine source/authority/cleanup failures still propagate.
             var refusedPreview = _textPreview is { Succeeded: false, Text: "", IsTruncated: false } refused &&
-                refused.Code is ("PreviewUnavailable" or "PreviewTooLarge" or "UnsupportedPreview" or
+                refused.Code is ("PreviewUnavailable" or "RevisionChanged" or "PreviewTooLarge" or "UnsupportedPreview" or
                     "UnsupportedEncoding" or "UnsupportedBinary") &&
                 ReferenceEquals(_page, selected.Page) && ReferenceEquals(_textPreviewPage, selected.Page) &&
                 ReferenceEquals(_items.SelectedItem, selected.Row) && ReferenceEquals(_textPreviewRow, selected.Row) &&
