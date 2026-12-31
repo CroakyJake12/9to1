@@ -48,7 +48,11 @@ public sealed record StudioRun(Guid RunId, string TargetId, string Status, strin
     string EffectiveModel, string EffectiveProvider, string EffectiveContextJson, string ActivityJson,
     string ActionGraphJson, string PermissionsJson, long? InputTokens, long? OutputTokens,
     TimeSpan? Duration, string? StructuredErrorCode, string? StructuredErrorMessage,
-    int? DefinitionVersion, string? RunProfileId, decimal? CostAmount = null, string? CostCurrency = null);
+    int? DefinitionVersion, string? RunProfileId, decimal? CostAmount = null, string? CostCurrency = null)
+{
+    // Presentation only. Dispatch and comparisons use the exact effective identity.
+    [System.Text.Json.Serialization.JsonIgnore] public string? ModelLabel { get; init; }
+}
 public sealed record InstallReceipt(string PackageId, string PackageVersion, string Status);
 public sealed record PlaygroundConfiguration(string? ModelId, Guid? AgentId, IReadOnlyList<string> SkillIds,
     IReadOnlyList<string> PluginIds, IReadOnlyDictionary<string, string> ContextReferences, string? RunProfileId,

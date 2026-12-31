@@ -18,7 +18,7 @@ public sealed partial class StudioCuiBindings
         "SuiteTitle" => _review == "Evaluation" ? "New evaluation · Match JSON exactly" : "New test suite · Output contains text",
         "CaseName" => _caseName, "CaseInput" => _caseInput, "Expected" => _expected,
         "RecordedRuns" => !Dirty && _resource?.Kind is StudioResourceKind.EvaluationSuite or StudioResourceKind.TestSuite,
-        "Baseline" => _baseline is null ? "Choose a run for comparison." : $"Baseline · {_baseline.EffectiveModel} · {_baseline.RunId}",
+        "Baseline" => _baseline is null ? "Choose a run for comparison." : $"Baseline · {RunLabel(_baseline)}",
         _ => null
     };
 
@@ -114,10 +114,16 @@ public sealed partial class StudioCuiBindings
 
     private async Task CompareRunAsync(StudioRun run, CancellationToken token)
     {
-        if (_baseline is null || !_observed.Contains(_baseline) || _baseline.RunId == run.RunId)
+        if (_baseline?.RunId == run.RunId)
+        {
+            _baseline = null;
+            _notice = "";
+            return;
+        }
+        if (_baseline is null || !_observed.Contains(_baseline))
         {
             _baseline = run;
-            Notice("Baseline selected", "Choose a different run to compare.");
+            Notice("Baseline selected", "Choose a different run to compare, or select the same run to clear the baseline.");
             return;
         }
         var result = await _api.CompareAsync(_baseline, run, token);

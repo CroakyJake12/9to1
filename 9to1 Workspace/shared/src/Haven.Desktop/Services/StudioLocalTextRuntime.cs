@@ -65,7 +65,10 @@ internal sealed class StudioLocalTextRuntime(SelectedLocalText text) : IStudioRu
         var permissions = JsonSerializer.Serialize(new { tools = false, persistentMemory = false, remote = false });
         return StudioResult<StudioRun>.Success(new(Guid.NewGuid(), target, "Completed", reply.Text,
             reply.Model.ModelId, reply.Model.ProviderId, context, activity, "[]", permissions, null, null,
-            Stopwatch.GetElapsedTime(started), null, null, version, null));
+            Stopwatch.GetElapsedTime(started), null, null, version, null)
+        {
+            ModelLabel = selected.DisplayName
+        });
     }
 }
 #endif

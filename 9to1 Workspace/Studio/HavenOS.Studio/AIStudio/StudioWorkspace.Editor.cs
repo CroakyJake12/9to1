@@ -152,8 +152,7 @@ public sealed partial class StudioCuiBindings
         "CreateResourceFromSource" => _page is not ("Evaluations" or "Test Suites"),
         "HasRuns" => _observed.Count > 0,
         "RunRows" => _observed.Select(item => new StudioCuiRow(item.RunId.ToString(), "run",
-            $"{item.Status} · {item.EffectiveModel} · Revision {item.DefinitionVersion?.ToString() ?? "unavailable"} · {item.RunId}",
-            "", item)).ToArray(),
+            RunLabel(item), _baseline?.RunId == item.RunId ? "Clear baseline" : "Compare", item)).ToArray(),
         "CanCreateAgent" => _api.HasAgentBuilder || _destinations?.Assistants is not null || _destinations?.Specialists is not null,
         "Running" => _run is not null,
         _ => ReviewValue(path)

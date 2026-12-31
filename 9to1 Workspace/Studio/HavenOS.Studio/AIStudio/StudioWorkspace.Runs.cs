@@ -5,6 +5,7 @@ public sealed partial class StudioCuiBindings
     private CancellationTokenSource? _run;
     private Task? _running;
     private readonly List<StudioRun> _observed = [];
+    private int _runCount;
 
     // Return to the 9UI action queue so Stop can cancel the specific invocation.
     private void StartRun(string command, CancellationToken token)
@@ -73,13 +74,20 @@ public sealed partial class StudioCuiBindings
     {
         if (!Success(result)) return;
         var run = result.Value!;
+        _runCount++;
         _observed.Insert(0, run);
         if (_observed.Count > 25) _observed.RemoveAt(_observed.Count - 1);
+        if (_baseline is not null && !_observed.Contains(_baseline)) _baseline = null;
         Notice(run.Status, RunText(run));
     }
 
-    private static string RunText(StudioRun run) =>
-        $"{run.EffectiveProvider} · {run.EffectiveModel} · {run.Duration?.ToString() ?? "Duration unavailable"}\n"
-        + (run.DefinitionVersion is int version ? $"Saved revision {version}" : "Playground")
-        + $" · {run.RunProfileId ?? "Default profile"}\n\n{run.Output}";
+    private string RunLabel(StudioRun run)
+    {
+        var target = run.DefinitionVersion is int version ? $"Revision {version}" : "Playground";
+        var model = string.IsNullOrWhiteSpace(run.ModelLabel) ? run.EffectiveModel : run.ModelLabel;
+        var duration = run.Duration is TimeSpan elapsed ? $" · {elapsed.TotalSeconds:0.##} s" : "";
+        return $"Run {_runCount - _observed.IndexOf(run)} · {target} · {model}{duration}";
+    }
+
+    private string RunText(StudioRun run) => $"{RunLabel(run)}\n{run.Output}";
 }

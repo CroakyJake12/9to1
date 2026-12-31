@@ -333,7 +333,7 @@
               <Repeat Source="{Binding RunRows}" As="run" Key="{Binding run.Id}">
                 <Container Type="Wrap" CellGap="8">
                   <Button Content="{Binding run.Title}" action="InspectRun" />
-                  <Button Content="Compare" action="CompareRun" />
+                  <Button Content="{Binding run.Detail}" action="CompareRun" />
                 </Container>
               </Repeat>
             </Container>

@@ -293,7 +293,15 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                 case "CreateMcp": PreviewTemplate("tool.mcp-client.v1"); break;
                 case "Import":
                     var bytes = await _files.ImportAsync(cancellationToken);
-                    if (bytes is not null) { var imported = await _api.ImportProjectAsync(bytes, cancellationToken: cancellationToken); if (Success(imported)) OpenProject(imported.Value!); }
+                    if (bytes is not null)
+                    {
+                        var imported = await _api.ImportProjectAsync(bytes, cancellationToken: cancellationToken);
+                        if (Success(imported))
+                        {
+                            OpenProject(imported.Value!);
+                            Notice("Imported a separate copy", $"{_name} · Revision {imported.Value!.Version}. Your other projects are unchanged.");
+                        }
+                    }
                     break;
                 case "SaveProject": await SaveProjectAsync(cancellationToken); break;
                 case "ValidateProject": ValidateDefinition(); break;
