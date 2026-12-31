@@ -1,5 +1,6 @@
 <Cui id="app.studio" version="1">
   <Actions>
+    <Action name="Recovery" command="Navigate" parameter="Recovery" />
     <Action name="Speech" command="Navigate" parameter="Speech" />
     <Action name="ChooseAudio" command="ChooseAudio" parameter="{Binding audio}" />
     <Action name="Home" command="Navigate" parameter="Home" />
@@ -38,6 +39,7 @@
       </Container>
       <If Condition="{Binding Resources}">
         <Container Type="Wrap" Padding="12" CellGap="10" CornerRadius="12" Background="{Resource CuiPanelBrush}">
+          <Button Content="Recovery" action="Recovery" />
           <Button Content="Text to speech" action="Speech" IsVisible="{Binding SpeechAvailable}" />
           <Button content="Playground" action="Playground" IsVisible="{Binding HasRuntime}" />
           <Button content="Evaluations" action="Evaluations" />
@@ -89,6 +91,18 @@
               <Button content="New Skill" action="CreateSkill" id="studio-button-createskill-040" />
               <Button content="New Plugin" action="CreatePlugin" id="studio-button-createplugin-041" />
               <Button content="New MCP Client" action="CreateMcp" id="studio-button-createmcp-042" />
+            </Container>
+          </If>
+          <If Condition="{Binding Recovery}">
+            <Container Type="Vertical Stack" CellGap="8">
+              <Text Text="No deleted definitions." IsVisible="{Binding RowsEmpty}" />
+              <Repeat Source="{Binding Rows}" As="row" Key="{Binding row.Id}">
+                <Container Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="12" Background="{Resource CuiShellBrush}">
+                  <Text id="recovery-title" Text="{Binding row.Title}" FontWeight="Bold" TextWrapping="Wrap" />
+                  <Text id="recovery-detail" Text="{Binding row.Detail}" TextWrapping="Wrap" />
+                  <Button Content="Restore" action="ChooseRow" HorizontalAlignment="Left" />
+                </Container>
+              </Repeat>
             </Container>
           </If>
           <If Condition="{Binding ShowProjectList}">
@@ -157,12 +171,34 @@
                       <Input id="studio-instructions" Interactive="{Binding CanEdit}" Type="Text" Value="{Binding DraftInstructions, Mode=TwoWay}" multiline="True" MinHeight="180" accessible-name="Draft instructions" />
                     </Container>
                   </If>
+                  <If Condition="{Binding Structured}">
+                    <Container Type="Vertical Stack" CellGap="8">
+                      <If Condition="{Binding IsHarness}">
+                        <Container Type="Vertical Stack" CellGap="8">
+                          <Text Text="Output schema" />
+                          <Input id="studio-output-schema" Type="Text" Value="{Binding OutputSchema, Mode=TwoWay}" multiline="True" MinHeight="96" accessible-name="Output schema JSON" Interactive="{Binding CanEdit}" />
+                        </Container>
+                      </If>
+                      <If Condition="{Binding IsTool}">
+                        <Container Type="Vertical Stack" CellGap="8">
+                          <Text Text="Manifest and typed actions" />
+                          <Input id="studio-manifest" Type="Text" Value="{Binding ToolManifest, Mode=TwoWay}" multiline="True" MinHeight="130" accessible-name="Tool manifest JSON" Interactive="{Binding CanEdit}" />
+                        </Container>
+                      </If>
+                    </Container>
+                  </If>
                   <Text Text="Capabilities and permissions" FontWeight="Bold" />
                   <Text Text="{Binding Policy}" TextWrapping="Wrap" />
                 </Container>
               </If>
               <If Condition="{Binding Logic}">
                 <Container Type="Vertical Stack" CellGap="8">
+                  <If Condition="{Binding IsHarness}">
+                    <Container Type="Vertical Stack" CellGap="8">
+                      <Text Text="Harness graph" FontWeight="Bold" />
+                      <Input id="studio-graph" Type="Text" Value="{Binding Graph, Mode=TwoWay}" multiline="True" MinHeight="112" accessible-name="Harness graph JSON" Interactive="{Binding CanEdit}" IsVisible="{Binding Structured}" />
+                    </Container>
+                  </If>
                   <Text Text="Definition source" FontWeight="Bold" />
                   <Text Text="Edit the same draft. Changes here also appear in Configuration." TextWrapping="Wrap" />
                   <Input id="studio-project-definition" Type="Text" Value="{Binding Definition, Mode=TwoWay}" multiline="True" MinHeight="300" accessible-name="Project definition JSON" Interactive="{Binding CanEdit}" />

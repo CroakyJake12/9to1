@@ -13,15 +13,31 @@ public interface IStudioResourceStore
     Task WriteTestRunAsync(TestRun run, CancellationToken cancellationToken);
 }
 
+public interface IStudioResourceRecovery
+{
+    Task<IReadOnlyList<StudioResource>> ListDeletedAsync(CancellationToken token);
+}
+
 public sealed record StudioResourceStoreDocument(int SchemaVersion, IReadOnlyList<StudioResource> Resources,
     IReadOnlyList<EvaluationRun> EvaluationRuns, IReadOnlyList<TestRun> TestRuns);
 
 /// <summary>Durable storage for AI Studio suites, reusable resources and reproducible run records.</summary>
-public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceStore
+public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceStore, IStudioResourceRecovery
 {
     private const int CurrentSchemaVersion = 1;
     private readonly string _path = Path.Combine(Path.GetFullPath(rootPath), "resources.v1.json");
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public async Task<IReadOnlyList<StudioResource>> ListDeletedAsync(CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var document = await ReadAsync(token).ConfigureAwait(false);
+            return document.Resources.Where(item => item.DeletedAt is not null).OrderByDescending(item => item.DeletedAt).ToArray();
+        }
+        finally { _gate.Release(); }
+    }
 
     public async Task<IReadOnlyList<StudioResource>> ListAsync(StudioResourceKind? kind, CancellationToken cancellationToken)
     {

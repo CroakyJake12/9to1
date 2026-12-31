@@ -64,6 +64,10 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     IStudioPermissionSimulationAdapter permissionSimulator, IStudioContextInspectorAdapter contextInspector,
     IStudioReplayAdapter replay)
 {
+    internal Task<IReadOnlyList<StudioResource>> DeletedResourcesAsync(CancellationToken token) =>
+        resources is IStudioResourceRecovery recovery ? recovery.ListDeletedAsync(token)
+            : Task.FromResult<IReadOnlyList<StudioResource>>([]);
+
     public bool HasRuntime => runtime is not UnavailableStudioRuntimeAdapter;
     public bool HasAgentBuilder => agents is not UnavailableCanonicalAgentBuilderAdapter;
     internal const string RuntimeUnavailableMessage = "Dulche is unavailable. You can keep editing your draft.";
@@ -425,7 +429,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         if (current.Version != expectedVersion) return StudioResult<StudioResource>.Failure("RevisionConflict", "The resource changed since it was opened.", id.ToString(), recoverable: true);
         var now = DateTimeOffset.UtcNow;
         var renamed = current with { Name = name.Trim(), Version = current.Version + 1, ModifiedAt = now,
-            Revisions = current.Revisions.Append(new ProjectRevision(current.Version, now, current.DefinitionJson, "Renamed resource")).ToArray() };
+            Revisions = current.Revisions.Append(new ProjectRevision(current.Version, current.ModifiedAt, current.DefinitionJson, "Renamed resource")).ToArray() };
         try { await resources.WriteResourceAsync(renamed, cancellationToken).ConfigureAwait(false); }
         catch (IOException ex) { return StudioResult<StudioResource>.Failure("PersistenceUnavailable", ex.Message, id.ToString(), retryable: true); }
         return StudioResult<StudioResource>.Success(renamed);
@@ -443,7 +447,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         var now = DateTimeOffset.UtcNow;
         var updated = current with { Name = name.Trim(), Version = current.Version + 1, ModifiedAt = now,
             DefinitionJson = definition!, Revisions = current.Revisions.Append(new ProjectRevision(current.Version,
-                now, current.DefinitionJson, "Edited resource")).ToArray() };
+                current.ModifiedAt, current.DefinitionJson, "Edited resource")).ToArray() };
         var validation = ValidateResource(updated);
         if (!validation.IsSuccess) return Failure<StudioResource>(validation.Error!);
         try { await resources.WriteResourceAsync(updated, cancellationToken).ConfigureAwait(false); }
@@ -460,7 +464,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         if (current.Version != expectedVersion) return StudioResult<StudioResource>.Failure("RevisionConflict", "The resource changed since it was opened.", id.ToString(), recoverable: true);
         var now = DateTimeOffset.UtcNow;
         var deleted = current with { Version = current.Version + 1, ModifiedAt = now, DeletedAt = now,
-            Revisions = current.Revisions.Append(new ProjectRevision(current.Version, now, current.DefinitionJson, "Moved to recovery")).ToArray() };
+            Revisions = current.Revisions.Append(new ProjectRevision(current.Version, current.ModifiedAt, current.DefinitionJson, "Moved to recovery")).ToArray() };
         try { await resources.WriteResourceAsync(deleted, cancellationToken).ConfigureAwait(false); }
         catch (IOException ex) { return StudioResult<StudioResource>.Failure("PersistenceUnavailable", ex.Message, id.ToString(), retryable: true); }
         return StudioResult<StudioResource>.Success(deleted);
@@ -476,7 +480,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
                 return StudioResult<StudioResource>.Failure("ResourceNotFound", "The resource is not in the recovery area.", id.ToString());
             var now = DateTimeOffset.UtcNow;
             var recovered = deleted with { Version = deleted.Version + 1, ModifiedAt = now, DeletedAt = null,
-                Revisions = deleted.Revisions.Append(new ProjectRevision(deleted.Version, now, deleted.DefinitionJson, "Recovered resource")).ToArray() };
+                Revisions = deleted.Revisions.Append(new ProjectRevision(deleted.Version, deleted.ModifiedAt, deleted.DefinitionJson, "Recovered resource")).ToArray() };
             await resources.WriteResourceAsync(recovered, cancellationToken).ConfigureAwait(false);
             return StudioResult<StudioResource>.Success(recovered);
         }
@@ -812,13 +816,21 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         return true;
     }
 
+    private static string? ExpectedText(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (!value.StartsWith('"')) return value;
+        try { return JsonSerializer.Deserialize<string>(value); }
+        catch (JsonException) { return null; }
+    }
+
     private static TestAssertionResult EvaluateAssertion(TestAssertion assertion, StudioRun run)
     {
         var passed = assertion.Type switch
         {
             "outputEquals" => NormalizeJson(assertion.ExpectedJson) is { } expected && NormalizeJson(run.Output) == expected,
-            "outputContains" => !string.IsNullOrEmpty(assertion.ExpectedJson.Trim('"')) &&
-                run.Output.Contains(assertion.ExpectedJson.Trim('"'), StringComparison.Ordinal),
+            "outputContains" => ExpectedText(assertion.ExpectedJson) is { Length: > 0 } fragment &&
+                run.Output.Contains(fragment, StringComparison.Ordinal),
             "actionCalled" => ContainsAction(run.ActivityJson, assertion.ExpectedJson.Trim('"')) == true,
             "actionNotCalled" => ContainsAction(run.ActivityJson, assertion.ExpectedJson.Trim('"')) == false,
             "outputSchemaValid" => IsValidJsonSchema(run.Output, assertion.ExpectedJson),

@@ -50,7 +50,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         ["Schemas"] = StudioResourceKind.Schema, ["Model Routers"] = StudioResourceKind.ModelRouter,
         ["Generative UI"] = StudioResourceKind.GenerativeUi, ["Run Profiles"] = StudioResourceKind.RunProfile
     };
-    private static readonly string[] Pages = ["Speech", "Home", "Projects", "Harnesses", "Tools", "Agents", "Playground",
+    private static readonly string[] Pages = ["Recovery", "Speech", "Home", "Projects", "Harnesses", "Tools", "Agents", "Playground",
         "Evaluations", "Test Suites", "Replay", "Schemas", "Model Routers", "Generative UI", "Run Profiles", "Templates", "Engine self-check"];
 
     public StudioCuiBindings(AIStudioApi api, IStudioFileDialogs files, Action<Action> publish, StudioAgentDestinations? destinations = null, StudioSpeech? speech = null)
@@ -100,6 +100,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             "IsHarness" => _project?.ProjectType == StudioProjectType.Harness, "IsTool" => _project?.ProjectType == StudioProjectType.Tool,
             "IsEvaluation" => _api.HasRuntime && !Dirty && _resource?.Kind == StudioResourceKind.EvaluationSuite, "IsTestSuite" => _api.HasRuntime && !Dirty && _resource?.Kind == StudioResourceKind.TestSuite,
             "EngineEnabled" => _engineEnabled,
+            "Recovery" => _page == "Recovery",
             "SpeechAvailable" => _speech?.Available() == true,
             "Speech" => _page == "Speech", "SpeechText" => _text,
             "CanSpeak" => _speech?.Available() == true && !_busy && !string.IsNullOrWhiteSpace(_text),
@@ -117,6 +118,9 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         if (TryGetValue(path, out var previous) && previous is string old && old == text) return true;
         switch (path)
         {
+            case "OutputSchema": if (!EditField("outputSchemaJson", text)) return false; break;
+            case "ToolManifest": if (!EditField("manifestJson", text)) return false; break;
+            case "Graph": if (!EditField("graphJson", text)) return false; break;
             case "DraftInstructions": if (!EditField(InstructionKey, text)) return false; break;
             case "ToolDescription": if (!EditField("description", text)) return false; break;
             case "CaseName": _caseName = text; break;
@@ -251,7 +255,10 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                 case "SaveProject": await SaveProjectAsync(cancellationToken); break;
                 case "ValidateProject": ValidateDefinition(); break;
                 case "DuplicateProject": if (_project is { } duplicate) { var copied = await _api.DuplicateProjectAsync(duplicate.ProjectId, duplicate.Name + " copy", cancellationToken); if (Success(copied)) OpenProject(copied.Value!); } break;
-                case "RecoverProject": if (_project is { } deleted) { var result = await _api.DeleteProjectAsync(deleted.ProjectId, deleted.Version, cancellationToken); if (Success(result)) { _project = null; _page = "Projects"; await LoadPageAsync(cancellationToken); } } break;
+                case "RecoverProject" when _project is { } deleted:
+                    var removed = await _api.DeleteProjectAsync(deleted.ProjectId, deleted.Version, cancellationToken);
+                    if (Success(removed)) await ShowRecoveryAsync(cancellationToken);
+                    break;
                 case "CreateAgent" when _reviewAgent && _api.HasAgentBuilder:
                     var agent = await _api.CreateAgentAsync(new(Guid.Empty, _name, _description, _instructions, "{}", 0, true), cancellationToken);
                     if (Success(agent))
@@ -266,7 +273,10 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                     if (ResourcePages.TryGetValue(_page, out var resourceKind)) { var created = await _api.CreateResourceAsync(resourceKind, _name, _definition, cancellationToken: cancellationToken); if (Success(created)) { _name = ""; _definition = NewResourceDefinition(resourceKind); MarkSaved(); await LoadPageAsync(cancellationToken); } } break;
                 case "SaveResource": if (_resource is { } saved) { var result = await _api.SaveResourceAsync(saved.ResourceId, saved.Version, _name, _definition, cancellationToken); if (Success(result)) OpenResource(result.Value!); } break;
                 case "ResourceHistory": if (_resource is { } historyResource) { var history = await _api.ResourceHistoryAsync(historyResource.ResourceId, cancellationToken); if (Success(history)) ShowHistory(history.Value!); } break;
-                case "RecoverResource": if (_resource is { } recovered) { var result = await _api.DeleteResourceAsync(recovered.ResourceId, recovered.Version, cancellationToken); if (Success(result)) { _resource = null; _name = ""; _definition = NewResourceDefinition(recovered.Kind); MarkSaved(); await LoadPageAsync(cancellationToken); } } break;
+                case "RecoverResource" when _resource is { } resource:
+                    var archived = await _api.DeleteResourceAsync(resource.ResourceId, resource.Version, cancellationToken);
+                    if (Success(archived)) await ShowRecoveryAsync(cancellationToken);
+                    break;
                 case "EngineRun" or "EngineRecover" or "EnginePause" or "EngineRefresh" or "EngineMore" or "SelectAttempt" when _engineEnabled:
                     Task? operation = null;
                     RequestEngine(command, parameter, cancellationToken, ref operation);
@@ -279,6 +289,17 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
         { Notice("Action unavailable", "Check the definition and your access, then try again."); }
         finally { _busy = false; Notify(); }
+    }
+
+    private async Task ShowRecoveryAsync(CancellationToken token)
+    {
+        _project = null;
+        _resource = null;
+        _page = "Recovery";
+        _rows = [];
+        _notice = _definition = _name = _search = "";
+        MarkSaved();
+        await LoadPageAsync(token);
     }
 
     private async Task LoadPageAsync(CancellationToken token)
@@ -297,19 +318,27 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             var result = await _api.ListResourcesAsync(kind, cancellationToken: token);
             if (Success(result)) _rows = result.Value!.Select(resource => new StudioCuiRow(resource.ResourceId.ToString("D"), "resource", resource.Name, $"v{resource.Version} · {resource.ModifiedAt:g}", resource.ResourceId)).ToArray();
         }
-        else if (_project is null && _page is "Home" or "Projects" or "Harnesses" or "Tools")
+        else if (_project is null && _page is "Home" or "Projects" or "Harnesses" or "Tools" or "Recovery")
         {
             var rows = new List<StudioCuiRow>();
             string? cursor = null;
             do
             {
-                var result = await _api.ListProjectsAsync(200, cursor, search: _page == "Home" ? null : _search,
+                var result = await _api.ListProjectsAsync(200, cursor, includeDeleted: _page == "Recovery", search: _page == "Home" ? null : _search,
                     type: _page == "Harnesses" ? StudioProjectType.Harness : _page == "Tools" ? StudioProjectType.Tool : null, cancellationToken: token);
                 if (!Success(result)) return;
-                rows.AddRange(result.Value!.Items.Select(project => new StudioCuiRow(project.ProjectId.ToString("D"), "project", project.Name,
+                rows.AddRange(result.Value!.Items.Where(project => project.IsDeleted == (_page == "Recovery"))
+                    .Select(project => new StudioCuiRow(project.ProjectId.ToString("D"), project.IsDeleted ? "deleted" : "project", project.Name,
                     $"{project.ProjectType} · {project.OwnerScope} · Revision {project.Version} · Last saved {project.ModifiedAt.LocalDateTime:g}", project.ProjectId)));
                 cursor = result.Value.NextCursor;
             } while (cursor is not null);
+            if (_page == "Recovery")
+            {
+                var deleted = await _api.DeletedResourcesAsync(token);
+                rows.AddRange(deleted.Where(item => item.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .Select(item => new StudioCuiRow($"resource-{item.ResourceId}", "deletedResource", item.Name,
+                        $"{item.Kind} · Revision {item.Version}", item.ResourceId)));
+            }
             _rows = rows;
         }
         Notify();
@@ -318,7 +347,21 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     private async Task OpenRowAsync(object? parameter, CancellationToken token)
     {
         if (parameter is not StudioCuiRow row || !_rows.Contains(row)) throw new InvalidOperationException("Select a current Studio row.");
-        if (row.Kind == "template") PreviewTemplate((string)row.Identity);
+        if (_page == "Recovery" && row.Kind == "deleted")
+        {
+            var recovered = await _api.RecoverProjectAsync((Guid)row.Identity, token);
+            if (Success(recovered)) OpenProject(recovered.Value!);
+        }
+        else if (_page == "Recovery" && row.Kind == "deletedResource")
+        {
+            var recovered = await _api.RecoverResourceAsync((Guid)row.Identity, token);
+            if (Success(recovered))
+            {
+                _page = ResourcePages.First(entry => entry.Value == recovered.Value!.Kind).Key;
+                OpenResource(recovered.Value!);
+            }
+        }
+        else if (row.Kind == "template") PreviewTemplate((string)row.Identity);
         else if (row.Kind == "project") { var result = await _api.OpenProjectAsync((Guid)row.Identity, token); if (Success(result)) OpenProject(result.Value!); }
         else if (row.Kind == "resource") { var result = await _api.OpenResourceAsync((Guid)row.Identity, cancellationToken: token); if (Success(result)) OpenResource(result.Value!); }
     }
