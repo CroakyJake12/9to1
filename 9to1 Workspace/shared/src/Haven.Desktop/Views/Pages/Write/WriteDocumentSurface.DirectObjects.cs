@@ -18,6 +18,7 @@ internal sealed partial class WriteDocumentSurface
     private double _startMediaWidth;
     private double _startMediaHeight;
     private DocumentVectorTransform? _startVectorTransform;
+    private double _startVectorWidth, _startVectorHeight;
 
     public Guid? ActiveTableCellId => ActiveTableCell()?.Id;
 
@@ -202,6 +203,12 @@ internal sealed partial class WriteDocumentSurface
             _startMediaHeight = Math.Min(media.Height, rendered.Height / Math.Max(.001, _zoom));
         }
         _startVectorTransform = objectLayout.Block.VectorShape is { } shape ? CloneTransform(shape.Transform) : null;
+        if (_startVectorTransform is not null)
+        {
+            var dimensions = ShapeSize(objectLayout.Block, objectLayout.ContentRect.Width);
+            _startVectorWidth = dimensions.Width / _zoom;
+            _startVectorHeight = dimensions.Height / _zoom;
+        }
         Accessibility.Description = _objectDragMode == WriteObjectDragMode.Resize
             ? "Resizing selected document object. Hold Shift while dragging to rotate."
             : "Moving selected document object.";
@@ -243,8 +250,8 @@ internal sealed partial class WriteDocumentSurface
                 if (input.Modifiers.HasFlag(HavenKeyModifiers.Shift)) next.RotationDegrees += dx * .35;
                 else
                 {
-                    next.ScaleX = ClampScale(start.ScaleX * (1 + dx / 220));
-                    next.ScaleY = ClampScale(start.ScaleY * (1 + dy / 160));
+                    next.ScaleX = ClampScale(start.ScaleX * Math.Max(40 / _zoom, _startVectorWidth + dx) / _startVectorWidth);
+                    next.ScaleY = ClampScale(start.ScaleY * Math.Max(40 / _zoom, _startVectorHeight + dy) / _startVectorHeight);
                 }
             }
             else
@@ -436,7 +443,8 @@ internal sealed partial class WriteDocumentSurface
         else if (layout.Block.VectorShape is { } shape)
         {
             var transform = shape.Transform;
-            rect = new HavenRect(rect.X + transform.TranslateX * _zoom, rect.Y + transform.TranslateY * _zoom, Math.Max(60 * _zoom, rect.Width * Math.Abs(transform.ScaleX)), Math.Max(50 * _zoom, rect.Height * Math.Abs(transform.ScaleY)));
+            var size = ShapeSize(layout.Block, rect.Width);
+            rect = new HavenRect(rect.X + transform.TranslateX * _zoom, rect.Y + transform.TranslateY * _zoom, size.Width, size.Height);
         }
 
         if (_objectDragMode != WriteObjectDragMode.None && _editor?.SelectedBlockId == layout.Block.Id)

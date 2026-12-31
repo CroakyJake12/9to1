@@ -1,5 +1,6 @@
 using Haven.Application;
 using Haven.Core;
+using Haven.Desktop.Views.Pages.Work;
 using Haven.UI;
 
 namespace Haven.Desktop.Views.Pages.Present;
@@ -626,31 +627,9 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 new HavenTokenBrush("TextSecondary"), opacity * element.Opacity));
     }
 
-    private static void DrawVectorShape(HavenDrawingContext context, DocumentVectorShape shape, HavenRect rect, double opacity)
-    {
-        foreach (var path in shape.Paths)
-        {
-            var figures = new List<HavenPathFigure>();
-            foreach (var subpath in path.Subpaths.Where(value => value.Nodes.Count > 0))
-            {
-                var first = DocumentVectorShapes.TransformPoint(shape, subpath.Nodes[0].Point); var segments = new List<HavenPathSegment>();
-                for (var index = 1; index < subpath.Nodes.Count; index++)
-                {
-                    var node = subpath.Nodes[index]; var end = DocumentVectorShapes.TransformPoint(shape, node.Point);
-                    segments.Add(node.IncomingSegment switch
-                    {
-                        DocumentVectorSegmentKind.Quadratic when node.Control1 is { } c1 => new HavenQuadraticBezierSegment(ToHaven(DocumentVectorShapes.TransformPoint(shape, c1)), ToHaven(end)),
-                        DocumentVectorSegmentKind.Cubic when node.Control1 is { } c1 && node.Control2 is { } c2 => new HavenCubicBezierSegment(ToHaven(DocumentVectorShapes.TransformPoint(shape, c1)), ToHaven(DocumentVectorShapes.TransformPoint(shape, c2)), ToHaven(end)),
-                        _ => new HavenLineSegment(ToHaven(end))
-                    });
-                }
-                figures.Add(new HavenPathFigure(ToHaven(first), segments, subpath.Closed));
-            }
-            if (figures.Count == 0) continue;
-            var geometry = new HavenGeometry(new HavenPath(figures, path.FillRule == DocumentVectorFillRule.NonZero ? HavenFillRule.NonZero : HavenFillRule.EvenOdd), new HavenRect(shape.ViewBox.X, shape.ViewBox.Y, shape.ViewBox.Width, shape.ViewBox.Height));
-            HavenBrush? fill = path.Fill.Kind == DocumentVectorFillKind.None ? null : Brush(path.Fill.Color, "AccentSubtle", path.Fill.Opacity); var stroke = path.Stroke.Enabled && path.Stroke.Width > 0 ? new HavenPen(Brush(path.Stroke.Color, "Accent", path.Stroke.Opacity), path.Stroke.Width) : null; context.Add(new HavenGeometryCommand(rect, geometry, fill, stroke, opacity * path.Opacity));
-        }
-    }
+    private static void DrawVectorShape(HavenDrawingContext context, DocumentVectorShape shape, HavenRect rect, double opacity) =>
+        context.Add(new WorkVectorCommand(rect, shape, opacity));
+
     private DocumentVectorShape BuildPreviewVector(PresentElement element, DocumentVectorShape source)
     {
         if (_dragVectorHandle is not { } handle || handle.ElementId != element.Id
@@ -811,7 +790,6 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         return new HavenRect(slideRect.X + element.X * slideRect.Width + dx, slideRect.Y + element.Y * slideRect.Height + dy, element.Width * slideRect.Width, element.Height * slideRect.Height);
     }
 
-    private static HavenPoint ToHaven(DocumentVectorPoint point) => new(point.X, point.Y);
     private static HavenBrush BackgroundBrush(PresentDocument document, PresentSlide slide)
     {
         var themeColor = document.Theme.Colors.Background;

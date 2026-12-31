@@ -87,7 +87,7 @@ public static class WorkBlockView
     /// a media frame. It shares the editable surface's exact geometry.</summary>
     public static IImage ShapeImage(DocumentVectorShape shape)
     {
-        var content = new ShapeContent(shape);
+        var content = new VectorPaths(shape);
         var drawing = new DrawingGroup();
         var size = new Size(shape.ViewBox.Width, shape.ViewBox.Height);
         using (var context = drawing.Open())
@@ -98,16 +98,40 @@ public static class WorkBlockView
         return new DrawingImage(drawing);
     }
 
+    /// <summary>Draw authored paths in a retained document scene. Handles
+    /// and selection belong to the editor and never enter this drawing.</summary>
+    public static void DrawShape(DrawingContext context, DocumentVectorShape shape, Rect destination)
+    {
+        using var translate = context.PushTransform(Matrix.CreateTranslation(destination.X, destination.Y));
+        new VectorPaths(shape).Paint(context, destination.Size, clipToFrame: false);
+    }
+
     private sealed class ShapeContent : Control
+    {
+        private readonly VectorPaths _content;
+
+        internal ShapeContent(DocumentVectorShape shape)
+        {
+            AutomationProperties.SetName(this, shape.Name);
+            _content = new VectorPaths(shape);
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            _content.Paint(context, Bounds.Size);
+        }
+    }
+
+    private sealed class VectorPaths
     {
         private readonly DocumentVectorViewBox _box;
         private readonly List<(Guid Id, StreamGeometry Path, IBrush? Fill, Pen? Line)> _paths = [];
         private readonly StreamGeometry? _clip;
 
-        internal ShapeContent(DocumentVectorShape shape)
+        internal VectorPaths(DocumentVectorShape shape)
         {
             _box = shape.ViewBox;
-            AutomationProperties.SetName(this, shape.Name);
             foreach (var path in shape.Paths)
             {
                 var geometry = new StreamGeometry();
@@ -155,16 +179,10 @@ public static class WorkBlockView
             }
         }
 
-        public override void Render(DrawingContext context)
+        internal void Paint(DrawingContext context, Size size, bool clipToFrame = true)
         {
-            base.Render(context);
-            Paint(context, Bounds.Size);
-        }
-
-        internal void Paint(DrawingContext context, Size size)
-        {
-            if (size.Width <= 0 || size.Height <= 0) return;
-            using var clip = context.PushClip(new Rect(size));
+            if (size.Width <= 0 || size.Height <= 0 || _box.Width <= 0 || _box.Height <= 0) return;
+            using var clip = clipToFrame ? context.PushClip(new Rect(size)) : default;
             using var layer = context.PushTransform(Matrix.CreateTranslation(-_box.X, -_box.Y) *
                 Matrix.CreateScale(size.Width / _box.Width, size.Height / _box.Height));
             using var mask = _clip is null ? default : context.PushGeometryClip(_clip);

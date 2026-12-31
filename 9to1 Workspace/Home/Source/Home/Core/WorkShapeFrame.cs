@@ -57,6 +57,34 @@ public readonly record struct WorkShapeFrame(double Width, double Height)
         return Default(shape);
     }
 
+    // Write owns size and position in the flow layout. Keep rotation,
+    // reflection and the pivot on the paths without applying scale twice.
+    public static WorkShapeFrame WriteSize(NotesBlock block)
+    {
+        var frame = Read(block);
+        var transform = block.VectorShape!.Transform;
+        return new(Math.Clamp(frame.Width * Math.Abs(transform.ScaleX), 1, 16384),
+            Math.Clamp(frame.Height * Math.Abs(transform.ScaleY), 1, 16384));
+    }
+
+    public static DocumentVectorShape WritePaths(NotesBlock block)
+    {
+        var shape = block.VectorShape ?? throw new InvalidDataException("Choose a custom shape.");
+        var transform = shape.Transform;
+        return new DocumentVectorShape
+        {
+            Id = shape.Id, Name = shape.Name, SourceKind = shape.SourceKind, GallerySourceId = shape.GallerySourceId,
+            ViewBox = shape.ViewBox, Paths = shape.Paths, ClippingPathId = shape.ClippingPathId,
+            ConnectorPoints = shape.ConnectorPoints, AccessibilityDescription = shape.AccessibilityDescription,
+            Metadata = shape.Metadata,
+            Transform = new DocumentVectorTransform
+            {
+                OriginX = transform.OriginX, OriginY = transform.OriginY, RotationDegrees = transform.RotationDegrees,
+                ScaleX = Math.Sign(transform.ScaleX), ScaleY = Math.Sign(transform.ScaleY)
+            }
+        };
+    }
+
     public NotesBlock AsBlock(DocumentVectorShape shape)
     {
         if (!Valid) throw new InvalidDataException("This shape has an unsupported size.");

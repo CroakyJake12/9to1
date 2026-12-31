@@ -10,7 +10,7 @@ namespace Haven.Desktop.Views.Pages.Present;
 internal static class PresentTransfer
 {
     internal static (string Text, byte[]? Portable) Export(HomeProductivityEngine engine,
-        HomeProductivityContext context, IReadOnlyList<PresentElement> elements)
+        HomeProductivityContext context, IReadOnlyList<PresentElement> elements, PresentSlideSize slideSize)
     {
         var selection = new List<HomeProductivityObject>();
         var fallback = new List<string>();
@@ -40,7 +40,11 @@ internal static class PresentTransfer
                     fallback.Add(WorkTransfer.PlainText(table));
                     break;
                 case PresentElementKind.Shape when element.VectorShape is { } shape:
-                    selection.Add(new HomeVectorShapeObjectHandler().Project(shape));
+                    var frame = new WorkShapeFrame(element.Width * slideSize.WidthInches * 96,
+                        element.Height * slideSize.HeightInches * 96);
+                    var copy = DocumentVectorShapes.Clone(shape);
+                    copy.Transform.RotationDegrees += element.RotationDegrees;
+                    selection.Add(frame.Project(copy));
                     fallback.Add(string.IsNullOrWhiteSpace(shape.Name) ? "Shape" : shape.Name);
                     break;
                 case PresentElementKind.SharedObject when element.SharedProductivityBundle is { } bundle:
@@ -144,7 +148,10 @@ internal static class PresentTransfer
                 element.VectorShape = HomeVectorShapeObjectHandler.ReadCanonical(item.Content, item.ObjectId);
                 element.ShapeType = "custom-vector";
                 element.AlternativeText = element.VectorShape.AccessibilityDescription;
-                element.Width = .35;
+                var frame = WorkShapeFrame.Read(item, element.VectorShape)
+                    .Fit(slideSize.WidthInches * 96 * .8, slideSize.HeightInches * 96 * step * .95);
+                element.Width = frame.Width / (slideSize.WidthInches * 96);
+                element.Height = frame.Height / (slideSize.HeightInches * 96);
             }
             else if (item.ObjectType == "drawing.ink")
             {

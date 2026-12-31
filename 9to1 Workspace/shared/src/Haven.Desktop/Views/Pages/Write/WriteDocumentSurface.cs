@@ -1,6 +1,7 @@
 using System.Globalization;
 using Haven.Application;
 using Haven.Core;
+using HavenOS.Home.Core;
 using Haven.UI;
 using Haven.Desktop.Views.Pages.Work;
 
@@ -620,10 +621,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                     if (!string.IsNullOrWhiteSpace(media.Caption)) context.Add(new HavenTextCommand(new HavenRect(rect.X, rect.Bottom + 4, rect.Width, 22 * _zoom), new HavenTextLayout(media.Caption, "Montserrat", 11 * _zoom, 400, rect.Width), new HavenSolidBrush(255, 75, 82, 94), opacity));
                 }
                 break;
-            case NotesBlockKind.Shape:
-                context.Add(new HavenFillRoundedRectCommand(rect, new HavenSolidBrush(26, 57, 110, 220), 10, opacity));
-                context.Add(new HavenStrokeRoundedRectCommand(rect, new HavenPen(new HavenSolidBrush(255, 57, 110, 220), 2), 10, opacity));
-                context.Add(new HavenTextCommand(rect, new HavenTextLayout(block.VectorShape?.Name ?? "Shape", "Montserrat", 14 * _zoom, 600, rect.Width, true), new HavenSolidBrush(255, 30, 45, 65), opacity));
+            case NotesBlockKind.Shape when block.VectorShape is { }:
+                context.Add(new WorkVectorCommand(rect, WorkShapeFrame.WritePaths(block), opacity));
                 break;
             case NotesBlockKind.Canvas when block.SharedProductivityBundles is not null:
                 context.Add(new HavenFillRoundedRectCommand(rect, new HavenSolidBrush(255, 255, 255, 255), 4, opacity));
@@ -1008,6 +1007,12 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
+    private WorkShapeFrame ShapeSize(NotesBlock block, double available)
+    {
+        var size = WorkShapeFrame.WriteSize(block).Fit(Math.Max(1, available / _zoom), 768);
+        return new(size.Width * _zoom, size.Height * _zoom);
+    }
+
     private MeasureResult Measure(NotesBlock block, double width)
     {
         var listInset = block.ListMarker is { } item ? MarkerWidth(item) + Math.Clamp(item.Level, 0, 8) * 20 : 0;
@@ -1023,7 +1028,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             NotesBlockKind.Table => table!.Height + topInset,
             NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video => Math.Clamp((block.Media?.Height ?? 240) * _zoom, 120 * _zoom, 380 * _zoom) + (string.IsNullOrWhiteSpace(block.Media?.Caption) ? 0 : 28 * _zoom),
             NotesBlockKind.Canvas when block.SharedProductivityBundles is not null => available * 540 / 960,
-            NotesBlockKind.Shape => 180 * _zoom,
+            NotesBlockKind.Shape when block.VectorShape is { } =>
+                ShapeSize(block, available).Height + topInset + Math.Max(0, block.VectorShape.Transform.TranslateY * _zoom),
             NotesBlockKind.Equation => 70 * _zoom,
             NotesBlockKind.Divider => 18 * _zoom,
             _ => 54 * _zoom

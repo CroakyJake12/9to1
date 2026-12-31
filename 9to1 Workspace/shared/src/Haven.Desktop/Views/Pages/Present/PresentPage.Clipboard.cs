@@ -56,7 +56,7 @@ public sealed partial class PresentPage
                 var elements = JsonSerializer.Deserialize<List<PresentElement>>(snapshot, JsonSerializerOptions.Web)!;
                 if (command == PresentClipboardCommand.Cut && elements.Any(element => element.Locked))
                 { Status("Unlock the selected objects before cutting them."); return; }
-                var (text, portable) = PresentTransfer.Export(engine, context, elements);
+                var (text, portable) = PresentTransfer.Export(engine, context, elements, document.SlideSize);
                 var native = elements.All(element => element.Kind != PresentElementKind.SharedObject);
                 if (!native && portable is null)
                 { Status("Copy the drawing separately from linked objects."); return; }

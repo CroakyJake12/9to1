@@ -1159,6 +1159,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
             }
             case HavenLineCommand line: context.DrawLine(new Pen(Resolve(line.Pen.Brush), line.Pen.Thickness), new Point(line.Start.X, line.Start.Y), new Point(line.End.X, line.End.Y)); break;
             case HavenEllipseCommand ellipse: context.DrawEllipse(Resolve(ellipse.Brush), ellipse.Pen is null ? null : new Pen(Resolve(ellipse.Pen.Brush), ellipse.Pen.Thickness), new Point(ellipse.Rect.X + ellipse.Rect.Width / 2, ellipse.Rect.Y + ellipse.Rect.Height / 2), ellipse.Rect.Width / 2, ellipse.Rect.Height / 2); break;
+            case Haven.Desktop.Views.Pages.Work.WorkVectorCommand vector: vector.Draw(context); break;
             case HavenGeometryCommand geometry: context.DrawGeometry(geometry.Fill is null ? null : Resolve(geometry.Fill), geometry.Stroke is null ? null : new Pen(Resolve(geometry.Stroke.Brush), geometry.Stroke.Thickness), CreateGeometry(geometry.Geometry, geometry.Rect)); break;
             case HavenIconCommand icon:
             {

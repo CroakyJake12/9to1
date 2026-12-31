@@ -113,8 +113,8 @@ public sealed partial class WritePage
                     IReadOnlyList<HomeProductivityObject> objects;
                     if (whole && selected?.VectorShape is { } shape)
                     {
-                        objects = [new HomeVectorShapeObjectHandler().Project(shape)];
-                        text = "Vector shape";
+                        objects = [WorkShapeFrame.WriteSize(selected).Project(WorkShapeFrame.WritePaths(selected))];
+                        text = shape.Name;
                     }
                     else if (whole && selected?.Kind == NotesBlockKind.Canvas)
                     {
@@ -170,7 +170,7 @@ public sealed partial class WritePage
                     if (item.ObjectType == "drawing.vector")
                     {
                         var shape = HomeVectorShapeObjectHandler.ReadCanonical(item.Content, item.ObjectId);
-                        blocks.Add(new NotesBlock { Kind = NotesBlockKind.Shape, VectorShape = shape });
+                        blocks.Add(WorkShapeFrame.Read(item, shape).AsBlock(shape));
                     }
                     else if (item.ObjectType == "drawing.ink")
                     {
