@@ -133,6 +133,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         UpdateWindowLayout();
         Set("BoardRenameVisible", false);
         Set("AdaptivePropertiesVisible", false);
+        Set("HasBoardEditIssue", false);
+        Set("BoardEditIssue", "");
         if (!CanEdit) _isEditMode = false;
         Set("IsEditMode", _isEditMode);
         // The persistent Edit/View switch in the page chrome binds these, so they must be correct on
@@ -726,6 +728,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             LandingRequested?.Invoke();
             return;
         }
+        if (command == "DismissBoardEditIssue") { ShowEditIssue(""); return; }
         if (command == "ShowStageOneSurface")
         {
             // Reading the donor-shaped view of this same board is not an edit, so it stays available in view
@@ -3454,6 +3457,13 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             await AddCanvasBoxAsync();
             return;
         }
+        if (kindTag == "image")
+        {
+            var anchor = insertBeforeBlockId ?? insertAfterBlockId ??
+                CurrentPage().Blocks.FirstOrDefault(item => item.Id == _selectedBlockId)?.Id;
+            await PutPictureAsync(anchor, above: insertBeforeBlockId is not null);
+            return;
+        }
         string? attachmentPath = null;
         if (string.Equals(kindTag, "attachment", StringComparison.OrdinalIgnoreCase))
         {
@@ -3525,12 +3535,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             _pendingTextFocus = (page.Id, block.Id, 0);
         PushDocumentToBindings();
         _session.MarkDirty();
-        if (kindTag == "image")
-            Set("StatusText", "Image block added — use Replace to choose a file");
         RequestRebuild();
-        if (kindTag == "image")
-            await ReplaceImageAsync(block.Id);
-        else if (kindTag == "attachment")
+        if (kindTag == "attachment")
             await AttachFileAsync(block.Id, attachmentPath);
     }
 
@@ -4010,47 +4016,6 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             return bytes;
         }
         return null;
-    }
-
-    public async Task ReplaceImageAsync(string blockId)
-    {
-        if (!RequireEditMode()) return;
-        var block = FindBlock(blockId);
-        if (block is null || (block.Kind != "image" && block.Kind != "paragraph" && block.Kind != "heading"))
-            return;
-        if (PickFileAsync is null)
-        {
-            Set("StatusText", "Image pick needs the desktop host");
-            return;
-        }
-        var path = await PickFileAsync("image");
-        if (!RequireEditMode()) return;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            return;
-        var bytes = await File.ReadAllBytesAsync(path);
-        if (!RequireEditMode() || !ReferenceEquals(FindBlock(blockId), block)) return;
-        var mediaType = Path.GetExtension(path).ToLowerInvariant() switch
-        {
-            ".jpg" or ".jpeg" => "image/jpeg",
-            ".gif" => "image/gif",
-            ".bmp" => "image/bmp",
-            ".webp" => "image/webp",
-            _ => "image/png",
-        };
-        var target = block.Kind == "image" ? block : ConvertToImageBlock(block);
-        target.Image = new RichImageView
-        {
-            DisplayName = Path.GetFileName(path),
-            MediaType = mediaType,
-            DataBase64 = Convert.ToBase64String(bytes),
-            Width = target.Image?.Width ?? 0,
-            Alignment = target.Image?.Alignment ?? "inherit",
-            AltText = target.Image?.AltText ?? string.Empty,
-        };
-        target.Text = target.Image.DisplayName;
-        PushDocumentToBindings();
-        _session.MarkDirty();
-        RequestRebuild();
     }
 
     public async Task AttachFileAsync(string blockId, string? pickedPath = null)
@@ -4603,13 +4568,6 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         PushDocumentToBindings();
         _session.MarkDirty();
         RequestRebuild();
-    }
-
-    private RichBoardBlock ConvertToImageBlock(RichBoardBlock block)
-    {
-        block.Kind = "image";
-        block.Image ??= new RichImageView();
-        return block;
     }
 
     /// <summary>Checklist item ids are "parentId:itemId"; plain ids address the block itself.</summary>

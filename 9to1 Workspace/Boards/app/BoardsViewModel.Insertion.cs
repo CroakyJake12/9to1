@@ -1,4 +1,3 @@
-using Avalonia.Media.Imaging;
 using CakeOS.Apps.Boards.Contract;
 
 namespace CakeOS.Apps.Boards.App;
@@ -11,6 +10,7 @@ public sealed partial class BoardsViewModel
     private void TrackInsertionOrigin()
     {
         if (_insertionOperationPage == SelectedPageId) return;
+        ShowEditIssue("");
         _insertionOperationPage = SelectedPageId;
         Interlocked.Increment(ref _insertionOperationEpoch);
     }
@@ -59,7 +59,7 @@ public sealed partial class BoardsViewModel
         }
         if (kind is not ("paragraph" or "heading" or "checklist" or "bulleted" or "numbered" or "table" or "divider" or "graph" or "image" or "attachment"))
             return "This block type is not available for insertion.";
-        if (kind == "image" && PickFileAsync is null) return "Image selection needs the desktop file picker.";
+        if (kind == "image" && !CanChoosePicture) return "Image selection needs the desktop file picker.";
         if (kind == "attachment")
         {
             if (_session is not ContractSessionAdapter { CanImportLocalAttachments: true })
@@ -112,27 +112,9 @@ public sealed partial class BoardsViewModel
         }
         if (kindTag == "image")
         {
-            var path = await PickFileAsync!("image");
-            if (string.IsNullOrWhiteSpace(path)) return;
-            if (!OriginCurrent()) { Set("StatusText", "The page changed while choosing an image. Choose the block again."); return; }
-            try
-            {
-                var bytes = await File.ReadAllBytesAsync(path);
-                using var stream = new MemoryStream(bytes, writable: false);
-                using var decoded = new Bitmap(stream);
-                prepared.Image = new RichImageView
-                {
-                    DisplayName = Path.GetFileName(path), DataBase64 = Convert.ToBase64String(bytes),
-                    // Decode verifies the asset. Zero display size preserves natural sizing; source
-                    // pixels may exceed the contract's 8000-unit display dimension limit.
-                    Width = 0, Height = 0,
-                    MediaType = Path.GetExtension(path).ToLowerInvariant() switch
-                    { ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".bmp" => "image/bmp", ".webp" => "image/webp", _ => "image/png" }
-                };
-                prepared.Text = prepared.Image.DisplayName;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
-            { Set("StatusText", "The image could not be read: " + error.Message); return; }
+            prepared.Image = await ChoosePictureAsync();
+            if (prepared.Image is null) return;
+            prepared.Text = prepared.Image.DisplayName;
         }
         if (!OriginCurrent()) { Set("StatusText", "The insertion target changed. Choose it again."); return; }
         string? selected;
@@ -141,7 +123,7 @@ public sealed partial class BoardsViewModel
             if (ticket is null) { Set("StatusText", "That block cannot be edited here."); return; }
             var result = await adapter.InsertRelativeAsync(ticket, prepared, placement, OriginCurrent, attachmentSource: attachmentSource);
             if (!result.Applied)
-            { Set("StatusText", result.Message ?? "The insertion target changed or is unavailable. Open the menu and choose again."); return; }
+            { ShowEditIssue(result.Message ?? "The insertion point changed. Choose it again."); return; }
             selected = result.SelectedBlockId;
         }
         else
@@ -225,11 +207,7 @@ public sealed partial class BoardsViewModel
                         ["1,0"] = string.Empty, ["1,1"] = string.Empty,
                     },
                 },
-                "image" => new RichBoardBlock
-                {
-                    Kind = "image", Text = "image",
-                    Image = new RichImageView { DisplayName = "image (choose a file)", MediaType = "image/png" },
-                },
+                "image" => new RichBoardBlock { Kind = "image" },
                 "divider" => new RichBoardBlock
                 {
                     Kind = "divider",

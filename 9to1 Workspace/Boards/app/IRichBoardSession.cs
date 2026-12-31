@@ -234,6 +234,7 @@ public sealed class RichTableCellSpanView
 /// <summary>Image payload surfaced to the editor (bytes only while importing).</summary>
 public sealed class RichImageView
 {
+    public long SizeBytes { get; set; }
     public string DisplayName { get; set; } = "image";
     public string MediaType { get; set; } = "image/png";
     public string? DataBase64 { get; set; }

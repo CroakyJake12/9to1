@@ -167,6 +167,7 @@ internal static class Projector
                         {
                             DisplayName = block.Image.DisplayName,
                             MediaType = block.Image.MediaType,
+                            SizeBytes = block.Image.SizeBytes,
                             DataBase64 = null,
                             Width = block.Image.Width,
                             Height = block.Image.Height,
@@ -1090,6 +1091,7 @@ internal static class MergeDeltas
                         {
                             DisplayName = viewBlock.Image.DisplayName,
                             MediaType = viewBlock.Image.MediaType,
+                            SizeBytes = viewBlock.Image.SizeBytes,
                             DataBase64 = data,
                             Width = viewBlock.Image.Width,
                             Height = viewBlock.Image.Height,
@@ -1216,6 +1218,7 @@ internal static class MergeDeltas
                 if (!string.IsNullOrEmpty(current.DataBase64))
                 {
                     image.DataBase64 = current.DataBase64;
+                    image.SizeBytes = current.SizeBytes;
                     image.LocalReference = null;
                 }
             });

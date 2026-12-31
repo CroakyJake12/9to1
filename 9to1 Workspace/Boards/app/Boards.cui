@@ -314,6 +314,11 @@
                   </Button>
                   <Input Column="1" ID="PageTitleBox" Type="Text" AccessibleName="Page title" Value="{Binding PageTitle, fallback=Welcome}" WriteBack="False" FontSize="29" FontWeight="Bold" Padding="0" Background="Transparent" CornerRadius="0" BorderWidth="0" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
                 </Container>
+                <Container Type="Grid" ID="BoardIssueBanner" ColumnSizes="1fr Auto" CellGap="8"
+                           Active="{Binding HasBoardEditIssue}" Padding="12 8" CornerRadius="8" Background="{Resource CuiPanel2Brush}">
+                  <Text Column="0" Text="{Binding BoardEditIssue}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Button Column="1" Content="Dismiss" Action="DismissBoardEditIssue" AccessibleName="Dismiss editing message" />
+                </Container>
                 <Text ID="EmbeddedPageStatus" Text="{Binding EmbeddedPageMessage}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" Active="{Binding EmbeddedPageUnavailable}" AccessibleName="Embedded artifact page status" />
                 <Container Type="Vertical Stack" ID="EmbeddedArtifactHost" />
                 <Container Type="Grid" ID="PageBlocksSurface" RowSizes="Auto">
