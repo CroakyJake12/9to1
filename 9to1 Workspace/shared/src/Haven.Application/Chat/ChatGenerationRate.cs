@@ -18,6 +18,11 @@ public sealed class ChatGenerationRate
         get { lock (_finishGate) return _stoppedNormally && !_needsReview ? _route : null; }
     }
 
+    /// <summary>True only when the public stream ended normally on the
+    /// requested provider and model, with no unknown or changed route.</summary>
+    public bool ConfirmsFinish(ModelProviderIdentity expected) =>
+        expected is not null && ConfirmedFinish == expected;
+
     public void ObserveProviderAttempt(ProviderModelDescriptor? selected)
     {
         lock (_finishGate)
