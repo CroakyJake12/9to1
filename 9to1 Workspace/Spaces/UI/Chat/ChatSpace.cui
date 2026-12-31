@@ -120,7 +120,7 @@
                             Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" AccessibleName="Add assistant" Tooltip="Choose a saved assistant" />
                   </Container>
                   <Repeat Source="{Binding Instance.Members}" As="instance" Key="{Binding instance.Id}">
-                    <Container id="roster-instance" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 8"
+                    <Container id="roster-instance" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="12 8" Margin="0 0 0 5"
                                CornerRadius="12" Background="{Resource CuiPanel2Brush}" AccessibleName="{Binding instance.Name}">
                       <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                         <Text Text="{Binding instance.Name}" FontSize="13" FontWeight="650" TextTrimming="CharacterEllipsis" MaxLines="1" />
@@ -158,7 +158,8 @@
                                       Width="34" Height="34" MinWidth="0" Padding="0" FontSize="18" CornerRadius="10"
                                       Tooltip="{Binding route.Decrease}" AccessibleName="{Binding route.Decrease}" />
                               <Input id="bulk-quantity" Type="Text" Value="{Binding route.Copies, mode=TwoWay, type=string}"
-                                     Width="64" MinHeight="34" AccessibleName="{Binding route.QuantityLabel}" />
+                                     Width="64" MinHeight="34" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}"
+                                     BorderWidth="1" HorizontalContentAlignment="Center" AccessibleName="{Binding route.QuantityLabel}" />
                               <Button id="bulk-increase" Action="IncreaseCopies" Content="+" Interactive="{Binding route.CanIncrease}"
                                       Width="34" Height="34" MinWidth="0" Padding="0" FontSize="18" CornerRadius="10"
                                       Tooltip="{Binding route.Increase}" AccessibleName="{Binding route.Increase}" />
@@ -272,7 +273,8 @@
                 <Container id="team-editor-mount" Type="Vertical Stack" Padding="0 8 0 2" IsVisible="{Binding Roster.ShowAdvancedEditor}" accessible-name="Roster editor" />
               </Container>
 
-              <Container id="team-setup-footer" Row="2" Type="Vertical Stack" CellGap="8" Padding="2 0 2 2">
+              <Container id="team-setup-footer" Row="2" Type="Vertical Stack" CellGap="8" Padding="2 0 2 2"
+                         IsVisible="{Binding Roster.ShowFooter}">
                 <Container id="team-setup-divider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" />
                 <If Condition="{Binding Instance.Bulk}">
                   <Text id="bulk-summary" Text="{Binding Instance.BatchSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -280,7 +282,8 @@
                 <If Condition="{Binding Roster.HasDraftSummary}">
                   <Text id="roster-draft-summary" text="{Binding Roster.DraftSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" accessible-name="Current selection and save state" />
                 </If>
-                <Container id="roster-actions-row" Type="Wrap" CellGap="8" Padding="2" VerticalAlignment="Center" accessible-name="Team and Swarm actions">
+                <Container id="roster-actions-row" Type="Wrap" CellGap="8" Padding="2" VerticalAlignment="Center"
+                           IsVisible="{Binding Roster.HasActions}" accessible-name="Team and Swarm actions">
                   <If Condition="{Binding Instance.Editing}">
                     <Button id="roster-apply-model" Action="chat.apply-model" Interactive="{Binding Instance.CanApply}" Content="{Binding Instance.Apply}" AccentRole="Primary" MinHeight="34" Padding="14 5" CornerRadius="12" FontSize="13" FontWeight="600" />
                   </If>

@@ -1217,6 +1217,8 @@ public sealed partial class ChatSpacePage
         // admit waiting work there. Preserve them only for an authentic alternate owner.
         var showManualAssignmentActions = hasRoster && _catalogueReader is null && _hostedNavigation is null &&
             _collaborativeRoster is not null;
+        bool HasActions() => EditingRosterEntry || _draftDirty || _savingCoordination || CanSaveDraftSelection ||
+            CanManageAssistantTeams || showManualAssignmentActions;
         var (emptyTitle, emptyBody, emptyHint, emptyActionLabel) = BuildCollaborativeEmptyState(
             hasRoster, hasRetainedRoster, aligned);
         object? value = path switch
@@ -1246,6 +1248,8 @@ public sealed partial class ChatSpacePage
             "EmptyState.Hint" => emptyHint,
             "EmptyState.ActionLabel" => emptyActionLabel,
             "Roster.ShowPanel" => showPanel,
+            "Roster.ShowFooter" => HasActions() || BuildDraftSelectionSummary().Length > 0,
+            "Roster.HasActions" => HasActions(),
             "Roster.IsOpen" => showPanel,
             "Roster.ToggleLabel" => _draftParticipantIds.Count > 0 ? $"Members ({_draftParticipantIds.Count})" : "Add members",
             "Roster.ShowStatus" => !EditingRosterEntry && statusBadge.Length != 0,
