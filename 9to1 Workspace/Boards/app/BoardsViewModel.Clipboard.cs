@@ -63,7 +63,7 @@ public sealed partial class BoardsViewModel
             adapter.CapturePageTarget(SelectedPageId) is not { } target) return;
         var pageId = SelectedPageId;
         var epoch = Interlocked.Read(ref _insertionOperationEpoch);
-        var selectionEpoch = Interlocked.Read(ref _tableSelectionEpoch);
+        var selectionEpoch = Interlocked.Read(ref _clipboardSelectionEpoch);
         var selection = SelectedBlockId;
         var start = field?.SelectionStart;
         var end = field?.SelectionEnd;
@@ -73,7 +73,7 @@ public sealed partial class BoardsViewModel
         bool Active() => !ct.IsCancellationRequested && CanEdit && IsEditMode &&
             SelectedPageId == pageId && selection == SelectedBlockId &&
             Interlocked.Read(ref _insertionOperationEpoch) == epoch &&
-            Interlocked.Read(ref _tableSelectionEpoch) == selectionEpoch;
+            Interlocked.Read(ref _clipboardSelectionEpoch) == selectionEpoch;
         bool Current() => Active() && owner.Current() && ReferenceEquals(TopLevel.GetTopLevel(owner.Root), window) &&
             (field is null || field.IsFocused && field.SelectionStart == start && field.SelectionEnd == end) &&
             adapter.IsCurrent(target);

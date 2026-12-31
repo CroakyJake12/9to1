@@ -75,6 +75,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     private string _selectedPageId = "page-1";
     private string _selectedBlockId = "block-para";
     private long _tableSelectionEpoch;
+    private long _clipboardSelectionEpoch;
     private bool _syncing;
     private bool _isEditMode = true;
     // Owner correction 31 October 2026: "Tab view should be an option and disabled by default for abstraction."
@@ -3429,7 +3430,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         // genuine/rebound focus. A renderer replacing its TextBox then restoring
         // the SAME logical cell does not change selection and must not queue
         // another complete page rebuild via SelectionChanged.
-        InvalidateTableSelection();
+        InvalidateTableSelection(logicalChange: !sameSelection);
         SelectedCell = selection;
         RefreshCuiContext();
         if (!sameSelection) SelectionChanged?.Invoke();
@@ -3438,7 +3439,13 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     /// <summary>Currently focused table cell, if any (block id, row, column).</summary>
     public (string BlockId, int Row, int Col)? SelectedCell { get; private set; }
 
-    private void InvalidateTableSelection() => Interlocked.Increment(ref _tableSelectionEpoch);
+    private void InvalidateTableSelection(bool logicalChange = true)
+    {
+        Interlocked.Increment(ref _tableSelectionEpoch);
+        // Closing a toolbar menu restores native focus to the same logical
+        // cell. A whole-block copy is still valid across that focus rebound.
+        if (logicalChange) Interlocked.Increment(ref _clipboardSelectionEpoch);
+    }
 
     // ----- Block operations used by BlockRenderer -----
 
