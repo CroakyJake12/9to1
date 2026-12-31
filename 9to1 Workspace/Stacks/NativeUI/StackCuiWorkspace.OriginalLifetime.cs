@@ -5,6 +5,10 @@ public sealed partial class StackCuiWorkspace
     private readonly object _originalGate = new();
     private readonly Dictionary<Task, Task<bool>> _originalSources = new(ReferenceEqualityComparer.Instance);
     private Task? _originalCommand, _originalClose;
+    private bool _readingHistory;
+    private FileTarget? _historySelection;
+    private bool CanSelectDuringHistory => _busy && _readingHistory && _registeredProjectId.HasValue &&
+        _initialized && !_failed && !IsRetiring && !HasDraft;
     public Task? OriginalCommand { get { lock (_originalGate) return _originalCommand; } }
     public Task? OriginalClose { get { lock (_originalGate) return _originalClose; } }
     private const int MaximumOriginalSources = 128;
@@ -62,6 +66,16 @@ public sealed partial class StackCuiWorkspace
     {
         lock (_originalGate)
         {
+            // A read-only history toggle keeps the same snapshot and row identities.
+            // Fold the latest exact selection into that read, never into a refresh,
+            // domain switch, edit or any other operation that can replace the source.
+            if (command == "9to1.Stacks.SelectFile" && CanSelectDuringHistory &&
+                _originalCommand is { IsCompleted: false } reading)
+            {
+                token.ThrowIfCancellationRequested();
+                _historySelection = DemandRow<FileTarget>(parameter);
+                return reading;
+            }
             // An input dispatched in the frame before the workspace visibly
             // locks has acquired no access or operation. Keep the original in
             // charge and never replay a click against a refreshed selection.
@@ -82,6 +96,7 @@ public sealed partial class StackCuiWorkspace
             if (command == "9to1.Stacks.OpenInBuild")
                 parameter = CaptureSelectedBorrowedSourceAsync(token);
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _readingHistory = _registeredProjectId.HasValue && command == "9to1.Stacks.History";
             _busy = true;
             var original = _originalCommand = RunPublishedCommandAsync(gate.Task, command, parameter, token);
             RetainOriginal(original); gate.SetResult(); return original;
@@ -104,10 +119,21 @@ public sealed partial class StackCuiWorkspace
             await RunCommandAsync(command, parameter, effectiveToken);
             if (_demandBorrowedAuthority is { } revalidate)
                 await SourceAsync(() => revalidate(effectiveToken));
+            if (CanSelectDuringHistory && _historySelection is { } row)
+            {
+                effectiveToken.ThrowIfCancellationRequested();
+                _readingHistory = false;
+                SelectFile(DemandRow<FileTarget>(row).Path);
+                PublishRows();
+                if (_demandBorrowedAuthority is { } confirm)
+                    await SourceAsync(() => confirm(effectiveToken));
+            }
         }
         catch (Exception failure) { _failed = true; failures.Add(failure); _status = failure.Message; }
         finally
         {
+            _readingHistory = false;
+            _historySelection = null;
             _busy = false;
             try { Changed(); } catch (Exception failure) { _failed = true; failures.Add(failure); }
         }

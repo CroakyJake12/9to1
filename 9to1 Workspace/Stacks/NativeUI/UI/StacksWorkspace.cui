@@ -148,7 +148,7 @@
             <Container MaxHeight="260" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
               <Container Type="Vertical Stack" CellGap="3">
                 <Repeat Source="{Binding Files}" As="file" Key="{Binding file.Key}">
-                  <Button Selected="{Binding file.Selected}" SelectionRole="Navigation" Action="SelectFile" IsEnabled="{Binding CanNavigate}" AccessibleName="{Binding file.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                  <Button Selected="{Binding file.Selected}" SelectionRole="Navigation" Action="SelectFile" IsEnabled="{Binding CanSelectFile}" AccessibleName="{Binding file.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                     <Text Text="{Binding file.Label}" FontSize="12" TextTrimming="CharacterEllipsis" />
                   </Button>
                 </Repeat>

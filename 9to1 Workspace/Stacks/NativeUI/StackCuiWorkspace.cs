@@ -158,7 +158,8 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         {
             "PromotionSummary" => PromotionSummary(),
             "CanPreviewPromotion" => IsActionAvailable("9to1.Stacks.PreviewPromotion"),
-            "ReadyForInput" => _initialized && !_busy && !_failed && !IsRetiring,
+            "ReadyForInput" => CanSelectDuringHistory || _initialized && !_busy && !_failed && !IsRetiring,
+            "CanSelectFile" => IsActionAvailable("9to1.Stacks.SelectFile"),
             "Status" => _busy ? "Checking project access…" : _status,
             "CanNavigateBack" => IsActionAvailable("9to1.Stacks.Back"),
             "CanNavigateForward" => IsActionAvailable("9to1.Stacks.Forward"),
@@ -228,6 +229,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     }
     public bool? IsActionAvailable(string command)
     {
+        if (command == "9to1.Stacks.SelectFile" && CanSelectDuringHistory) return true;
         if (!_initialized || IsRetiring || _busy || _failed) return false;
         if (_registeredProjectId.HasValue && command is not (
             "9to1.Stacks.Home" or "9to1.Stacks.About" or "9to1.Stacks.OpenProject" or "9to1.Stacks.SelectDomain" or
@@ -354,7 +356,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 if (!IsRetiring && ReferenceEquals(_tab, comparing) && ReferenceEquals(comparing.Domain, comparedDomain))
                     _promotion = preview;
                 break;
-            case "9to1.Stacks.History": _showHistory = !_showHistory; break;
+            case "9to1.Stacks.History": _showHistory = !_showHistory; return;
             case "9to1.Stacks.FilterChanges":
                 _onlyChanges = !_onlyChanges;
                 _tab!.FilePage = 0;
