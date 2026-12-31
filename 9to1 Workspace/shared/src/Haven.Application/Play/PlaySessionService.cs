@@ -7,7 +7,9 @@ public enum PlayExperienceKind { Chess, Quiz }
 public enum PlaySessionStatus { Active, Completed }
 
 public sealed record PlaySessionSummary(Guid Id, PlayExperienceKind Kind, string Title, string Subtitle, PlaySessionStatus Status, DateTimeOffset UpdatedAt);
-public sealed record PlaySessionSnapshot(Guid Id, PlayExperienceKind Kind, string Title, PlaySessionStatus Status, string PayloadJson, DateTimeOffset UpdatedAt);
+public sealed record PlayTurn(int Index, string Label, string? Board, int? SelectedOption, int? Score);
+public sealed record PlaySessionSnapshot(Guid Id, PlayExperienceKind Kind, string Title, PlaySessionStatus Status, string PayloadJson, DateTimeOffset UpdatedAt,
+    IReadOnlyList<PlayTurn>? Turns = null);
 public sealed record PlayLibraryState(int Version, List<PlaySessionSnapshot> Sessions);
 public sealed record ChessGameState(
     string Board,
@@ -121,9 +123,7 @@ public sealed class PlaySessionService
         var payload = session.Kind == PlayExperienceKind.Chess
             ? JsonSerializer.Serialize(NewChessState())
             : JsonSerializer.Serialize(new QuizGameState(ReadQuiz(session).Questions, 0, 0, false, null, DateTimeOffset.UtcNow));
-        var restarted = session with { Status = PlaySessionStatus.Active, PayloadJson = payload, UpdatedAt = DateTimeOffset.UtcNow };
-        await UpsertAsync(restarted, cancellationToken).ConfigureAwait(false);
-        return restarted;
+        return await CreateAsync(session.Kind, session.Title, payload, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<PlaySessionSnapshot> CreateAsync(PlayExperienceKind kind, string title, string payload, CancellationToken cancellationToken)
@@ -153,7 +153,7 @@ public sealed class PlaySessionService
                 _ => throw new InvalidOperationException($"Play action '{semanticEvent.ActionId}' is not registered.")
             };
             if (semanticEvent.ActionId != "play.session.restart")
-                await UpsertAsync(updated, cancellationToken).ConfigureAwait(false);
+                await UpsertAsync(updated, cancellationToken, session).ConfigureAwait(false);
             return GenerativeUiEventRouter.Result(semanticEvent, GenUiActionStatus.Completed, "Play state updated.",
                 JsonSerializer.SerializeToElement(new { sessionId = updated.Id, kind = updated.Kind.ToString(), status = updated.Status.ToString() }));
         }
@@ -177,6 +177,9 @@ public sealed class PlaySessionService
         var moved = ChessRules.ApplyMove(state, from, to);
         return session with
         {
+            Turns = (session.Turns ?? []).Append(new PlayTurn(session.Turns?.Count ?? 0,
+                $"{(state.WhiteToMove ? "White" : "Black")} · {(char)('a' + from % 8)}{8 - from / 8} → {(char)('a' + to % 8)}{8 - to / 8}",
+                moved.Board, null, null)).ToArray(),
             PayloadJson = JsonSerializer.Serialize(moved),
             Status = moved.Result == "playing" ? PlaySessionStatus.Active : PlaySessionStatus.Completed,
             UpdatedAt = DateTimeOffset.UtcNow
@@ -188,6 +191,8 @@ public sealed class PlaySessionService
         if (session.Kind != PlayExperienceKind.Quiz) throw new InvalidOperationException("This session is not a quiz.");
         var state = ReadQuiz(session);
         if (state.Completed) throw new InvalidOperationException("This quiz has already finished.");
+        if (payload.TryGetProperty("questionIndex", out var round) && round.GetInt32() != state.QuestionIndex)
+            throw new InvalidOperationException("This question has changed. Reopen the quiz before answering.");
         var answer = payload.GetProperty("answerIndex").GetInt32();
         if (state.Questions.Count == 0 || state.QuestionIndex < 0 || state.QuestionIndex >= state.Questions.Count)
             throw new InvalidOperationException("The saved quiz does not contain a playable question.");
@@ -208,6 +213,8 @@ public sealed class PlaySessionService
         return session with
         {
             Status = completed ? PlaySessionStatus.Completed : PlaySessionStatus.Active,
+            Turns = (session.Turns ?? []).Append(new PlayTurn(state.QuestionIndex, question.Prompt,
+                null, answer, updatedState.Score)).ToArray(),
             PayloadJson = JsonSerializer.Serialize(updatedState),
             UpdatedAt = DateTimeOffset.UtcNow
         };
@@ -227,18 +234,19 @@ public sealed class PlaySessionService
         finally { _gate.Release(); }
     }
 
-    private async Task UpsertAsync(PlaySessionSnapshot session, CancellationToken cancellationToken)
+    private async Task UpsertAsync(PlaySessionSnapshot session, CancellationToken cancellationToken, PlaySessionSnapshot? previous = null)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             _state ??= Normalize(await _settings.GetAsync<PlayLibraryState>(StateKey, cancellationToken).ConfigureAwait(false)
                                  ?? new PlayLibraryState(1, []));
-            _state.Sessions.RemoveAll(item => item.Id == session.Id);
-            _state.Sessions.Insert(0, session);
-            if (_state.Sessions.Count > MaximumRecentSessions)
-                _state.Sessions.RemoveRange(MaximumRecentSessions, _state.Sessions.Count - MaximumRecentSessions);
-            await _settings.SetAsync(StateKey, _state, cancellationToken).ConfigureAwait(false);
+            if (previous is not null && !ReferenceEquals(previous, _state.Sessions.FirstOrDefault(item => item.Id == session.Id)))
+                throw new InvalidOperationException("This session changed. Reopen it before playing another turn.");
+            var next = new PlayLibraryState(1, _state.Sessions.Where(item => item.Id != session.Id)
+                .Prepend(session).Take(MaximumRecentSessions).ToList());
+            await _settings.SetAsync(StateKey, next, cancellationToken).ConfigureAwait(false);
+            _state = next;
         }
         finally { _gate.Release(); }
     }
