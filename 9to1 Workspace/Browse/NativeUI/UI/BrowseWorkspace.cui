@@ -725,6 +725,7 @@
             </Container>
           </Button>
           <Container id="BrowseEngineOptionsSection" Type="Vertical Stack" CellGap="6" Padding="8 2 4 6" IsVisible="{Binding EngineOptionsOpen}">
+            <Text id="BrowseEngineSwitchHint" Text="Switching engines reloads this page. Save any edits first." FontSize="12" TextWrapping="Wrap" />
             <Text Text="{Binding TabEngineTitle}" FontWeight="SemiBold" FontSize="12" Color="{Resource CuiTextSoftBrush}" />
             <Container Type="Wrap" CellGap="3" CornerRadius="18" Padding="3" Background="{Resource CuiChromeInsetBrush}">
               <Button id="BrowseChromiumTabButton" IsVisible="{Binding Can.ChromiumTab}" Selected="{Binding TabUsesChromium}" SelectionRole="Navigation" Padding="10 6" FontSize="12" MinHeight="30" CornerRadius="15" BorderWidth="0" Background="Transparent" action="9to1.Browse.ChromiumTab" Interactive="{Binding Can.ChromiumTab}" AccessibleName="Use Chromium for this tab">Chromium</Button>
