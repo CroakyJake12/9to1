@@ -21,6 +21,8 @@ namespace HavenOS.Apps.Browse;
 public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged, IAsyncDisposable
 {
+    internal bool SnapSplitDivider => _toolbarLayout.SnapSplitDivider;
+
     public enum TabDropZone { None, SwapBefore, SplitBefore, Group, SplitAfter, SwapAfter, Invalid }
     private static readonly AsyncLocal<CommandInvocation?> LogicalDriver = new();
     internal bool ShowPreviewCard => IsEmbeddedHost && _snapshot.SelectedTab.IsPausedPreview &&
@@ -788,7 +790,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.RenameTabGroup" or "9to1.Browse.ToggleTabGroupCollapsed" or "9to1.Browse.DissolveTabGroup" =>
                 _chrome.CanManageTabGroups && _tabGroupRows.Length > 0,
             "9to1.Browse.ToggleSplitView" => _chrome.HasSplitView || _chrome.CanSplitSelectedTab,
-            "9to1.Browse.ToggleSplitOrientation" => _chrome.HasSplitView,
+            "9to1.Browse.ResizeSplit" or "9to1.Browse.ToggleSplitOrientation" => _chrome.HasSplitView,
             "9to1.Browse.WidenPrimaryPane" => _chrome.CanWidenPrimaryPane,
             "9to1.Browse.NarrowPrimaryPane" => _chrome.CanNarrowPrimaryPane,
             "9to1.Browse.SaveSplitViewLayout" => _chrome.HasUnsavedSplitViewLayout,
@@ -1247,6 +1249,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ToggleSplitView": await Operation(() => _chrome.ToggleSplitViewAsync(token)); break;
                 case "9to1.Browse.ToggleSplitOrientation": await Operation(() => _chrome.ToggleSplitOrientationAsync(token)); break;
                 case "9to1.Browse.WidenPrimaryPane": await Operation(() => _chrome.AdjustPrimaryPaneAsync(1, token)); break;
+                case "9to1.Browse.ResizeSplit":
+                    if (parameter is double ratio && double.IsFinite(ratio) &&
+                        ratio is >= WorkspaceLayoutSnapshot.MinimumPaneRatio and <= WorkspaceLayoutSnapshot.MaximumPaneRatio)
+                        await Operation(() => _chrome.SetPrimaryPaneRatioAsync(ratio, token));
+                    break;
                 case "9to1.Browse.NarrowPrimaryPane": await Operation(() => _chrome.AdjustPrimaryPaneAsync(-1, token)); break;
                 case "9to1.Browse.SaveSplitViewLayout": await Operation(() => _chrome.SaveSplitViewLayoutAsync(token)); break;
                 case "9to1.Browse.FocusSplitPrimary":

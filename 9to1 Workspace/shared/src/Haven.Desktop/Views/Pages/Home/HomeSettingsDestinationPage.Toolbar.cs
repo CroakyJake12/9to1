@@ -244,7 +244,7 @@ internal sealed partial class HomeSettingsDestinationPage
         var extra = _toolbarDraft.Overflow.Remove(key);
         if (area == ToolbarArea.Bar) bar = bar.Insert(Math.Clamp(slot ?? bar.Length, 0, bar.Length), key);
         if (area == ToolbarArea.Overflow) extra = extra.Insert(Math.Clamp(slot ?? extra.Length, 0, extra.Length), key);
-        var next = new BrowseToolbarLayout(bar, extra);
+        var next = _toolbarDraft with { Bar = bar, Overflow = extra };
         if (!next.IsValid()) { _toolbarMessage = "There’s no more room for pinned controls."; return; }
         if (!_toolbarDraft.SameAs(next)) _toolbarHistory.Record(_toolbarDraft);
         _toolbarDraft = next;

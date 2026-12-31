@@ -270,7 +270,12 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         IsHitTestVisible = false, IsVisible = false, Opacity = .22, CornerRadius = new CornerRadius(12) };
     private readonly Border _tabDragAnchor = new() { Name = "BrowseTabDragAnchor", Width = 1, Height = 1, Background = Brushes.Transparent,
         IsHitTestVisible = false };
-    private readonly Border _splitDivider = new() { Background = Brushes.Gray, Width = 1, IsVisible = false };
+    private const double DividerWidth = 8;
+    private readonly CuiContainerControl _splitDivider = new("Overlay")
+        { Name = "BrowseSplitDivider", IsVisible = false, Focusable = true };
+    private IPointer? _resizePointer;
+    private (Guid First, Guid Second, Haven.Core.SplitOrientation Orientation, double Ratio) _resizeStart;
+    private double _dragRatio;
     private readonly Dictionary<IBrowseEngineTab, Control> _originalViews = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IBrowseAppContentSession, Border> _originalAppViews = new(ReferenceEqualityComparer.Instance);
     private BrowseNativeWorkspace.TabRow? _tabDragSource;
@@ -343,6 +348,15 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _unavailable.Bind(TextBlock.ForegroundProperty, _unavailable.GetResourceObservable("CuiTextSoftBrush"));
         // Before real pane placement is known, center across the whole viewport.
         Grid.SetColumnSpan(_unavailableCard, 3); Grid.SetRowSpan(_unavailableCard, 3);
+        _splitDivider.Bind(Border.BackgroundProperty, _splitDivider.GetResourceObservable("CuiLineBrush"));
+        _splitDivider.Classes.Add("cui-hover-surface");
+        Avalonia.Automation.AutomationProperties.SetName(_splitDivider, "Resize split panes");
+        Avalonia.Automation.AutomationProperties.SetHelpText(_splitDivider, "Drag to resize or use the arrow keys. Double-click for equal panes.");
+        _splitDivider.PointerPressed += BeginResize;
+        _splitDivider.PointerMoved += PreviewResize;
+        _splitDivider.PointerReleased += EndResize;
+        _splitDivider.PointerCaptureLost += (_, _) => CancelResize();
+        _splitDivider.KeyDown += ResizeKey;
         _surfaces.Children.Add(_unavailableCard); _surfaces.Children.Add(_splitDivider);
         AttachedToVisualTree += OnAttached; DetachedFromVisualTree += OnDetached;
     }
@@ -400,6 +414,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         ShowSavedBoardLocationAction(null);
         foreach (var original in _originalViews.Keys.OfType<IBrowseNativeSelectedEnginePresentation>())
             original.SetBrowsePagePresentation(false, false);
+        CancelResize();
         _workspace.TabClipboard = null;
         _workspace.SetHostChromeWidth(0);
         foreach (var source in _originalAppViews.Keys.OfType<IBrowseNativePageCommandSource>()) source.PageCommandSlot.SetHosted(false);
@@ -1017,6 +1032,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         var state = _workspace.State; var current = new HashSet<IBrowseEngineTab>(ReferenceEqualityComparer.Instance);
         var currentApps = new HashSet<IBrowseAppContentSession>(ReferenceEqualityComparer.Instance);
         var split = state.PaneTabIds.Count == 2;
+        if (_resizePointer != null && !SameSplit()) CancelResize();
         _splitDivider.IsVisible = split;
         var layout = (split, state.SplitOrientation, state.PrimaryPaneRatio);
         // Binding/status notifications do not change pane geometry. Replacing the
@@ -1028,7 +1044,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             {
                 _surfaces.ColumnDefinitions = new ColumnDefinitions("*");
                 _surfaces.RowDefinitions = new RowDefinitions(SplitDefinitions(state.PrimaryPaneRatio));
-                _splitDivider.Width = double.NaN; _splitDivider.Height = 1;
+                _splitDivider.Width = double.NaN; _splitDivider.Height = DividerWidth;
+                _splitDivider.Cursor = new Cursor(StandardCursorType.SizeNorthSouth);
                 Grid.SetColumn(_splitDivider, 0); Grid.SetRow(_splitDivider, 1);
                 Grid.SetColumnSpan(_splitDivider, 1); Grid.SetRowSpan(_splitDivider, 1);
             }
@@ -1036,7 +1053,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             {
                 _surfaces.ColumnDefinitions = new ColumnDefinitions(SplitDefinitions(state.PrimaryPaneRatio));
                 _surfaces.RowDefinitions = new RowDefinitions("*");
-                _splitDivider.Width = 1; _splitDivider.Height = double.NaN;
+                _splitDivider.Width = DividerWidth; _splitDivider.Height = double.NaN;
+                _splitDivider.Cursor = new Cursor(StandardCursorType.SizeWestEast);
                 Grid.SetColumn(_splitDivider, 1); Grid.SetRow(_splitDivider, 0);
                 Grid.SetColumnSpan(_splitDivider, 1); Grid.SetRowSpan(_splitDivider, 1);
             }
@@ -1205,6 +1223,102 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         }
     }
 
+    private bool SameSplit()
+    {
+        var state = _workspace.State;
+        return state.PaneTabIds.Count == 2 && _resizeStart ==
+            (state.PaneTabIds[0], state.PaneTabIds[1], state.SplitOrientation, state.PrimaryPaneRatio);
+    }
+
+    private bool Stacked => _workspace.State.SplitOrientation == Haven.Core.SplitOrientation.Horizontal;
+
+    private void BeginResize(object? sender, PointerPressedEventArgs args)
+    {
+        if (_resizePointer != null || !args.GetCurrentPoint(_splitDivider).Properties.IsLeftButtonPressed ||
+            _workspace.IsActionAvailable("9to1.Browse.ResizeSplit") != true) return;
+        var state = _workspace.State;
+        if (state.PaneTabIds.Count != 2) return;
+        args.Handled = true;
+        if (args.ClickCount == 2) { CommitRatio(.5); return; }
+        _resizeStart = (state.PaneTabIds[0], state.PaneTabIds[1], state.SplitOrientation, state.PrimaryPaneRatio);
+        _dragRatio = state.PrimaryPaneRatio;
+        _resizePointer = args.Pointer;
+        args.Pointer.Capture(_splitDivider);
+    }
+
+    private double LimitRatio(double ratio)
+    {
+        var extent = (Stacked ? _surfaces.Bounds.Height : _surfaces.Bounds.Width) - DividerWidth;
+        if (extent <= 0) return .5;
+        var minimum = Math.Clamp((Stacked ? 120 : 200) / extent,
+            Haven.Core.WorkspaceLayoutSnapshot.MinimumPaneRatio, .5);
+        return Math.Clamp(ratio, minimum, 1 - minimum);
+    }
+
+    private void PreviewResize(object? sender, PointerEventArgs args)
+    {
+        if (args.Pointer != _resizePointer || !SameSplit()) return;
+        var point = args.GetPosition(_surfaces);
+        var span = (Stacked ? _surfaces.Bounds.Height : _surfaces.Bounds.Width) - DividerWidth;
+        if (span <= 0) return;
+        var coordinate = (Stacked ? point.Y : point.X) - DividerWidth / 2;
+        _dragRatio = _workspace.SnapSplitDivider && Math.Abs(coordinate - span / 2) <= 8
+            ? .5 : LimitRatio(coordinate / span);
+        SetPreview(_dragRatio);
+        args.Handled = true;
+    }
+
+    private void SetPreview(double ratio)
+    {
+        if (Stacked)
+        {
+            _surfaces.RowDefinitions[0].Height = new GridLength(ratio, GridUnitType.Star);
+            _surfaces.RowDefinitions[2].Height = new GridLength(1 - ratio, GridUnitType.Star);
+        }
+        else
+        {
+            _surfaces.ColumnDefinitions[0].Width = new GridLength(ratio, GridUnitType.Star);
+            _surfaces.ColumnDefinitions[2].Width = new GridLength(1 - ratio, GridUnitType.Star);
+        }
+    }
+
+    private void CancelResize()
+    {
+        if (_resizePointer is not { } pointer) return;
+        _resizePointer = null;
+        if (pointer.Captured == _splitDivider) pointer.Capture(null);
+        if (SameSplit()) SetPreview(_resizeStart.Ratio);
+    }
+
+    private void EndResize(object? sender, PointerReleasedEventArgs args)
+    {
+        if (args.Pointer != _resizePointer) return;
+        args.Handled = true;
+        var commit = SameSplit() && _dragRatio != _resizeStart.Ratio;
+        CancelResize();
+        if (commit) CommitRatio(_dragRatio);
+    }
+
+    private void ResizeKey(object? sender, KeyEventArgs args)
+    {
+        if (args.Key == Key.Escape && _resizePointer != null)
+        { CancelResize(); args.Handled = true; return; }
+        if (_resizePointer != null || args.KeyModifiers != KeyModifiers.None) return;
+        var ratio = _workspace.State.PrimaryPaneRatio;
+        if (args.Key == Key.Home) ratio = .5;
+        else if (args.Key == (Stacked ? Key.Up : Key.Left)) ratio -= .05;
+        else if (args.Key == (Stacked ? Key.Down : Key.Right)) ratio += .05;
+        else return;
+        args.Handled = true;
+        CommitRatio(LimitRatio(ratio));
+    }
+
+    private async void CommitRatio(double ratio)
+    {
+        try { await _workspace.DispatchAsync("9to1.Browse.ResizeSplit", ratio); }
+        catch (Exception error) { System.Diagnostics.Trace.TraceError("Split resize failed: {0}", error.GetType().Name); }
+    }
+
     private static string SplitDefinitions(double ratio) => ratio.ToString("R", System.Globalization.CultureInfo.InvariantCulture) +
-        "*,1," + (1 - ratio).ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "*";
+        "*," + DividerWidth.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + (1 - ratio).ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "*";
 }

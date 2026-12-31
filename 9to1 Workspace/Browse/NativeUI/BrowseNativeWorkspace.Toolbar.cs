@@ -18,6 +18,7 @@ public sealed partial class BrowseNativeWorkspace
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed || _retiring || !layout.IsValid()) return;
         _toolbarLayout = layout;
+        _chrome.RememberSplitRatio = layout.RememberSplitRatio;
         _toolbarInputs = null;
         _toolbarOpen = false;
         Changed();

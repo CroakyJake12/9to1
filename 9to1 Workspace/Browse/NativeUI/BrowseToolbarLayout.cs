@@ -6,6 +6,8 @@ namespace HavenOS.Apps.Browse;
 /// are never interpreted as actions, labels, permissions or URLs.</summary>
 public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableArray<string> Overflow)
 {
+    public bool SnapSplitDivider { get; init; } = true;
+    public bool RememberSplitRatio { get; init; }
     public const string Address = "address";
     public static BrowseToolbarLayout Default { get; } =
         new(["back", "forward", "reload", "home", Address, "model", "notifications", "profile"], []);
@@ -47,6 +49,7 @@ public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableAr
     }
 
     public bool SameAs(BrowseToolbarLayout other) =>
+        SnapSplitDivider == other.SnapSplitDivider && RememberSplitRatio == other.RememberSplitRatio &&
         Bar.SequenceEqual(other.Bar) && Overflow.SequenceEqual(other.Overflow);
 }
 
