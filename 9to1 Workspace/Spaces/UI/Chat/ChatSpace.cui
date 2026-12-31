@@ -7,6 +7,8 @@
     <Action name="InsertMention" command="chat.insert-mention" parameter="{Binding mention.Id}" />
     <Action name="ToggleParticipant" command="chat.toggle-participant" parameter="{Binding choice.Id}" />
     <Action name="SelectLeader" command="chat.select-leader" parameter="{Binding choice.Id}" />
+    <Action name="IncreaseCopies" command="chat.increase-copies" parameter="{Binding route}" />
+    <Action name="DecreaseCopies" command="chat.decrease-copies" parameter="{Binding route}" />
     <Action name="EditChatModel" command="chat.edit-model" parameter="{Binding instance}" />
     <Action name="RemoveChatModel" command="chat.remove-model" parameter="{Binding instance}" />
     <Action name="LeadChatModel" command="chat.lead-model" parameter="{Binding instance}" />
@@ -106,9 +108,13 @@
                 <If Condition="{Binding Instance.Visible}">
                 <If Condition="{Binding Instance.Browsing}">
                   <Container id="member-choices" Type="Wrap" CellGap="8" Padding="0 2 0 4">
-                    <Button id="roster-add-model" Action="chat.add-model" Interactive="{Binding Instance.CanAdd}"
+                    <Button id="roster-add-model" Action="chat.add-model" IsVisible="{Binding Instance.CanAdd}"
                             Content="Add model" FontSize="13" FontWeight="600" Padding="14 6" MinHeight="36" CornerRadius="12"
                             Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" AccessibleName="Add model" Tooltip="Add one or more models just for this chat" />
+                    <Button id="roster-bulk-add" Action="chat.bulk-add" IsVisible="{Binding Instance.CanAdd}"
+                            Content="Bulk add" FontSize="13" FontWeight="600" Padding="14 6" MinHeight="36" CornerRadius="12"
+                            Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+                            AccessibleName="Bulk add models" Tooltip="Choose several models and how many copies to add" />
                     <Button id="roster-add-assistant" Action="chat.pick-assistant" IsVisible="{Binding Instance.HasAssistants}"
                             Content="Add assistant" FontSize="13" FontWeight="600" Padding="14 6" MinHeight="36" CornerRadius="12"
                             Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" AccessibleName="Add assistant" Tooltip="Choose a saved assistant" />
@@ -136,20 +142,44 @@
                 </If>
                 <If Condition="{Binding Instance.Editing}">
                   <Container id="roster-model-editor" Type="Vertical Stack" CellGap="10" Padding="2 0 2 4">
-                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
-                      <Container Type="Vertical Stack" CellGap="4">
-                        <Text Text="Model" FontSize="12" FontWeight="600" />
-                        <Input id="roster-model" Type="Select" ItemsSource="{Binding Instance.Routes}" SelectedIndex="{Binding Instance.Route, mode=TwoWay, type=int}"
-                               HorizontalAlignment="Stretch" MinHeight="34" AccessibleName="Model for this participant" />
+                    <If Condition="{Binding Instance.Bulk}">
+                      <Container id="bulk-choices" Type="Vertical Stack" CellGap="6">
+                        <Repeat Source="{Binding Instance.Choices}" As="route" Key="{Binding route.Id}">
+                          <Container id="bulk-route" Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Padding="12 7"
+                                     CornerRadius="12" Background="{Resource CuiPanel2Brush}" AccessibleName="{Binding route.Model}">
+                            <Text Text="{Binding route.Model}" VerticalAlignment="Center" FontSize="13" FontWeight="600"
+                                  TextWrapping="Wrap" Tooltip="{Binding route.Model}" />
+                            <Container Type="Horizontal Stack" Column="1" CellGap="5" VerticalAlignment="Center">
+                              <Button id="bulk-decrease" Action="DecreaseCopies" Content="−" Interactive="{Binding route.CanDecrease}"
+                                      Width="34" Height="34" MinWidth="0" Padding="0" FontSize="18" CornerRadius="10"
+                                      Tooltip="{Binding route.Decrease}" AccessibleName="{Binding route.Decrease}" />
+                              <Input id="bulk-quantity" Type="Text" Value="{Binding route.Copies, mode=TwoWay, type=string}"
+                                     Width="64" MinHeight="34" AccessibleName="{Binding route.QuantityLabel}" />
+                              <Button id="bulk-increase" Action="IncreaseCopies" Content="+" Interactive="{Binding route.CanIncrease}"
+                                      Width="34" Height="34" MinWidth="0" Padding="0" FontSize="18" CornerRadius="10"
+                                      Tooltip="{Binding route.Increase}" AccessibleName="{Binding route.Increase}" />
+                            </Container>
+                          </Container>
+                        </Repeat>
+                        <Text Text="Shared settings" FontWeight="650" FontSize="13" Margin="0 6 0 0" />
                       </Container>
-                      <Container Type="Vertical Stack" Column="1" CellGap="4" Width="94" IsVisible="{Binding Instance.New}">
-                        <Text Text="Copies" FontSize="12" FontWeight="600" />
-                        <Input id="roster-copies" Type="Text" Value="{Binding Instance.Copies, mode=TwoWay, type=string}" MinHeight="34" AccessibleName="Number of independent copies" />
+                    </If>
+                    <If Condition="{Binding Instance.Individual}">
+                      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                        <Container Type="Vertical Stack" CellGap="4">
+                          <Text Text="Model" FontSize="12" FontWeight="600" />
+                          <Input id="roster-model" Type="Select" ItemsSource="{Binding Instance.Routes}" SelectedIndex="{Binding Instance.Route, mode=TwoWay, type=int}"
+                                 HorizontalAlignment="Stretch" MinHeight="34" AccessibleName="Model for this participant" />
+                        </Container>
+                        <Container Type="Vertical Stack" Column="1" CellGap="4" Width="94" IsVisible="{Binding Instance.New}">
+                          <Text Text="Copies" FontSize="12" FontWeight="600" />
+                          <Input id="roster-copies" Type="Text" Value="{Binding Instance.Copies, mode=TwoWay, type=string}" MinHeight="34" AccessibleName="Number of independent copies" />
+                        </Container>
                       </Container>
-                    </Container>
+                    </If>
                     <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="10">
                       <Container Type="Vertical Stack" CellGap="4">
-                        <Text Text="Name" FontSize="12" FontWeight="600" />
+                        <Text Text="{Binding Instance.NameLabel}" FontSize="12" FontWeight="600" />
                         <Input id="roster-model-name" Type="Text" Value="{Binding Instance.Name, mode=TwoWay, type=string}" PlaceholderText="Number automatically" MinHeight="34" AccessibleName="Name for @mentions" />
                       </Container>
                       <Container Type="Vertical Stack" Column="1" CellGap="4">
@@ -171,7 +201,7 @@
                         <Text Text="Tools" FontSize="12" FontWeight="600" />
                         <Input id="roster-model-tools" Type="Select" ItemsSource="{Binding Instance.ToolChoices}" SelectedIndex="{Binding Instance.Tools, mode=TwoWay, type=int}" MinHeight="34" AccessibleName="Tool availability" />
                       </Container>
-                      <Container Type="Vertical Stack" Column="2" CellGap="4" IsVisible="{Binding Mode.IsSwarm}">
+                      <Container Type="Vertical Stack" Column="2" CellGap="4" IsVisible="{Binding Instance.ShowPosition}">
                         <Text Text="Position" FontSize="12" FontWeight="600" />
                         <Input id="roster-model-position" Type="Select" ItemsSource="{Binding Instance.Positions}" SelectedIndex="{Binding Instance.Position, mode=TwoWay, type=int}" MinWidth="154" MinHeight="34" AccessibleName="Swarm position" />
                       </Container>
@@ -240,17 +270,20 @@
 
               <Container id="team-setup-footer" Row="2" Type="Vertical Stack" CellGap="8" Padding="2 0 2 2">
                 <Container id="team-setup-divider" Type="Vertical Stack" Height="1" Background="{Resource CuiLineBrush}" />
+                <If Condition="{Binding Instance.Bulk}">
+                  <Text id="bulk-summary" Text="{Binding Instance.BatchSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </If>
                 <If Condition="{Binding Roster.HasDraftSummary}">
                   <Text id="roster-draft-summary" text="{Binding Roster.DraftSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" accessible-name="Current selection and save state" />
                 </If>
                 <Container id="roster-actions-row" Type="Wrap" CellGap="8" Padding="2" VerticalAlignment="Center" accessible-name="Team and Swarm actions">
                   <If Condition="{Binding Instance.Editing}">
-                  <Button id="roster-apply-model" Action="chat.apply-model" Content="{Binding Instance.Apply}" AccentRole="Primary" MinHeight="34" Padding="14 5" CornerRadius="12" FontSize="13" FontWeight="600" />
-                </If>
-                <If Condition="{Binding Instance.CanCancel}">
-                  <Button id="roster-cancel-model" Action="chat.cancel-model" Content="Cancel" MinHeight="34" Padding="12 5" CornerRadius="12" Background="Transparent" />
-                </If>
-                <If Condition="{Binding Roster.ShowSaveButton}">
+                    <Button id="roster-apply-model" Action="chat.apply-model" Interactive="{Binding Instance.CanApply}" Content="{Binding Instance.Apply}" AccentRole="Primary" MinHeight="34" Padding="14 5" CornerRadius="12" FontSize="13" FontWeight="600" />
+                  </If>
+                  <If Condition="{Binding Instance.CanCancel}">
+                    <Button id="roster-cancel-model" Action="chat.cancel-model" Content="Cancel" MinHeight="34" Padding="12 5" CornerRadius="12" Background="Transparent" />
+                  </If>
+                  <If Condition="{Binding Roster.ShowSaveButton}">
                     <Button id="save-coordination" action="chat.save-coordination" content="{Binding Roster.SaveLabel}" Interactive="{Binding Roster.CanSaveDraft}" AccentRole="Primary" VerticalAlignment="Center" MinHeight="32" Padding="14 5" CornerRadius="{Resource CuiControlRadius}" FontSize="12" FontWeight="600" accessible-name="{Binding Roster.SaveAccessibleName}" />
                   </If>
                   <Button id="roster-discard" Action="chat.discard-roster" IsVisible="{Binding Instance.CanRevert}" Content="Discard changes" MinHeight="32" Padding="10 5" CornerRadius="10" FontSize="12" Background="Transparent" />

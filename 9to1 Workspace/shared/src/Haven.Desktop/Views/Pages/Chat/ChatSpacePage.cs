@@ -359,7 +359,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     }
 
     public bool TryGetItemValue(object item, string path, out object? value) => _bindings.TryGetItemValue(item, path, out value);
-    public bool TrySetItemValue(object item, string path, object? value) => _bindings.TrySetItemValue(item, path, value);
+    public bool TrySetItemValue(object item, string path, object? value) =>
+        item is BulkChoice row && path == "Copies" && value is string count
+            ? HostedMutationAvailable() && ReferenceEquals(_bindings.Snapshot, _controller.State) && WriteBulkCopies(row, count)
+            : _bindings.TrySetItemValue(item, path, value);
 
     private string? DeliveryRefusal() => ReviewDelivery(_controller.State, null, out _);
 
@@ -535,7 +538,8 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     }
                 })).GetTask()).ConfigureAwait(false);
                 break;
-            case "chat.pick-assistant" or "chat.add-model" or "chat.edit-model" or "chat.remove-model" or "chat.lead-model" or
+            case "chat.bulk-add" or "chat.increase-copies" or "chat.decrease-copies" or
+                "chat.pick-assistant" or "chat.add-model" or "chat.edit-model" or "chat.remove-model" or "chat.lead-model" or
                 "chat.cancel-model" or "chat.apply-model" or "chat.discard-roster":
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
                     InvokeOriginalSource(() => EditInstance(command, parameter))).GetTask()).ConfigureAwait(false);

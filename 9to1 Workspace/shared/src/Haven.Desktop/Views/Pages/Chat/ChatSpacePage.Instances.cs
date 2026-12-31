@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using Avalonia.Threading;
 using Haven.Application;
@@ -16,8 +17,10 @@ public sealed partial class ChatSpacePage
     // The selector owns this exact ordered inventory until Apply. A
     // catalogue refresh cannot turn a held index into another route.
     private sealed class ModelEditor(ChatSpaceModelChoice[] routes, ChatModelInstance? original,
-        int selected, bool lead)
+        int selected, bool lead, BulkChoice[]? batch)
     {
+        internal readonly BulkChoice[]? Batch = batch;
+        internal int Total;
         internal readonly ChatSpaceModelChoice[] Routes = routes;
         internal readonly string[] Labels = routes.Select(ModelLabel).ToArray();
         internal readonly ChatModelInstance? Original = original;
@@ -37,7 +40,9 @@ public sealed partial class ChatSpacePage
 
     private static string ModelLabel(ChatSpaceModelChoice model) =>
         $"{HavenOS.Home.HomeModelLabels.Name(model.DisplayName, model.ProviderIdentity?.ModelId ?? model.Name)} · " +
-        (model.ProviderIdentity?.IsLocal == true ? "Local" : "Cloud");
+        (model.ProviderIdentity?.IsLocal == true ? "Local" : "Cloud") +
+        (model.ProviderIdentity is { IsLocal: false } provider
+            ? $" · {HavenOS.Home.HomeModelLabels.Provider(provider.ProviderId)}" : "");
 
     private static bool ExactRoute(ChatSpaceModelChoice row) =>
         row.ProviderIdentity is { } identity && row.Capabilities.Contains(ToolCapability.Text) &&
@@ -68,50 +73,164 @@ public sealed partial class ChatSpacePage
         if (team is not null) _draftModels.AddRange(team.ModelInstances);
     }
 
-    private void StartModelEdit(ChatModelInstance? original)
+    private sealed class BulkChoice(ChatSpaceModelChoice route, int index)
+    {
+        internal ChatSpaceModelChoice Route { get; } = route;
+        internal int Index { get; } = index;
+        internal string Copies = "0";
+        internal int Count => string.IsNullOrWhiteSpace(Copies) ? 0 :
+            int.TryParse(Copies.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var count) &&
+            count <= ChatModelInstance.MaximumCount ? count : -1;
+    }
+
+    private int RemainingModels => ChatModelInstance.MaximumCount - _draftModels.Count;
+
+    // Never resolve a held selection against a new catalogue index. The same
+    // uniqueness filter applies to the single picker and each batch row.
+    private IReadOnlyList<ChatSpaceModelChoice>? _routeSource;
+    private ChatSpaceModelChoice[] _availableRoutes = [];
+
+    private ChatSpaceModelChoice[] AvailableRoutes()
+    {
+        var models = _controller.State.Models;
+        if (ReferenceEquals(models, _routeSource)) return _availableRoutes;
+        _availableRoutes = models.Where(ExactRoute)
+            .GroupBy(row => row.Name, StringComparer.Ordinal)
+            .Where(group => group.Count() == 1)
+            .Select(group => group.Single()).ToArray();
+        _routeSource = models;
+        return _availableRoutes;
+    }
+
+    private bool OwnsChoice(BulkChoice row) => _modelEditor?.Batch is { } rows &&
+        row.Index < rows.Length && ReferenceEquals(row, rows[row.Index]);
+
+    private object? BulkChoiceValue(BulkChoice row, string path)
+    {
+        if (!OwnsChoice(row)) return null;
+        return path switch
+        {
+            "Id" => row.Route.Name,
+            "Model" => ModelLabel(row.Route),
+            "Copies" => row.Copies,
+            "QuantityLabel" => $"Copies of {ModelLabel(row.Route)}",
+            "Increase" => $"Add a copy of {ModelLabel(row.Route)}",
+            "Decrease" => $"Remove a copy of {ModelLabel(row.Route)}",
+            "CanDecrease" => row.Count > 0,
+            "CanIncrease" => BatchCount >= 0 && BatchCount < RemainingModels,
+            _ => null
+        };
+    }
+
+    private bool WriteBulkCopies(BulkChoice row, string text)
+    {
+        if (!CanEditModels || !OwnsChoice(row) || _modelEditor?.Batch is not { } choices) return false;
+        if (row.Copies == text) return true;
+        row.Copies = text;
+        _modelEditor.Total = CountCopies(choices);
+        _modeNotice = null;
+        // A targeted refresh preserves focus and the caret while typing a number.
+        foreach (var path in new[] { "Instance.Apply", "Instance.CanApply", "Instance.BatchSummary",
+                     "Mode.SetupSummary", "CanIncrease", "CanDecrease" })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(path));
+        return true;
+    }
+
+    private void AdjustCopies(BulkChoice row, int delta)
+    {
+        if (!OwnsChoice(row) || row.Count < 0) return;
+        var count = row.Count + delta;
+        if (count < 0 || delta > 0 && (BatchCount < 0 || BatchCount >= RemainingModels)) return;
+        if (WriteBulkCopies(row, count.ToString(CultureInfo.InvariantCulture)))
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Copies"));
+    }
+
+    private int BatchCount => _modelEditor?.Total ?? 0;
+
+    private static int CountCopies(BulkChoice[] choices)
+    {
+        var total = 0;
+        foreach (var row in choices)
+        {
+            var count = row.Count;
+            if (count < 0) return -1;
+            total += count;
+        }
+        return total;
+    }
+
+    private string BatchSummary()
+    {
+        var count = BatchCount;
+        if (count < 0) return $"Use whole numbers from 0 to {ChatModelInstance.MaximumCount}.";
+        if (count > RemainingModels) return $"Reduce the total by {count - RemainingModels}. This chat can have up to {ChatModelInstance.MaximumCount} models.";
+        if (count == 0) return $"Select copies to add. {RemainingModels} model slot{(RemainingModels == 1 ? "" : "s")} available.";
+        var members = count + _draftParticipantIds.Count;
+        var summary = $"{members} member{(members == 1 ? "" : "s")} after adding";
+        return _mode == ChatConversationMode.Swarm && _draftLeaderId is null
+            ? $"{summary}. Choose a coordinator in the next step." : $"{summary}. Review before saving.";
+    }
+
+    private bool CanApplyModel => CanEditModels && _modelEditor is { } edit &&
+        (edit.Batch is null || BatchCount > 0 && BatchCount <= RemainingModels);
+
+    private void StartModelEdit(ChatModelInstance? original, bool bulk = false)
     {
         var state = _controller.State;
-        var routes = state.Models.Where(ExactRoute)
-            .GroupBy(row => row.ProviderIdentity).Where(group => group.Count() == 1)
-            .Select(group => group.Single()).ToArray();
+        var routes = AvailableRoutes();
         if (routes.Length == 0)
         {
-            _modeNotice = "Choose a text model in Models and reopen the roster.";
+            _modeNotice = "Choose a text model in Models and reopen the member list.";
             return;
         }
         var selected = Array.FindIndex(routes, row => original is null ? row.Name == state.Composer.SelectedModelName :
             original.Matches(row.ProviderIdentity, row.Name));
         if (original is null && routes.Length == 1) selected = 0;
-        _modelEditor = new(routes, original, selected, original is not null && original.ParticipantId == _draftLeaderId);
+        _modelEditor = new(routes, original, selected, original is not null && original.ParticipantId == _draftLeaderId,
+            bulk ? routes.OrderByDescending(row => row.Name == state.Composer.SelectedModelName)
+                .Select((row, index) => new BulkChoice(row, index)).ToArray() : null);
         if (original is not null && selected < 0)
             _modeNotice = "This model is unavailable. Choosing another model starts a new context.";
     }
 
     private void ApplyModelEdit(ModelEditor edit)
     {
-        if (edit.Selected < 0 || edit.Selected >= edit.Routes.Length ||
-            edit.Routes[edit.Selected].ProviderIdentity is not { } identity)
-            throw new ArgumentException("Choose an available model.");
         var existing = edit.Original;
-        var remaining = ChatModelInstance.MaximumCount - _draftModels.Count + (existing is null ? 0 : 1);
-        if (!int.TryParse(edit.Copies.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var copies) ||
-            copies < 1 || copies > remaining || existing is not null && copies != 1)
-            throw new ArgumentException($"Choose between 1 and {remaining} copies.");
         var lead = _mode == ChatConversationMode.Swarm && edit.Position == 1;
-        if (lead && copies != 1) throw new ArgumentException("Choose one coordinator. Add workers in a separate group.");
+        var selected = new List<ChatSpaceModelChoice>();
+        if (edit.Batch is { } choices)
+        {
+            if (existing is not null || lead || !CanApplyModel)
+                throw new ArgumentException(BatchSummary());
+            foreach (var row in choices)
+                for (var i = 0; i < row.Count; i++) selected.Add(row.Route);
+        }
+        else
+        {
+            if (edit.Selected < 0 || edit.Selected >= edit.Routes.Length)
+                throw new ArgumentException("Choose an available model.");
+            var remaining = existing is null ? RemainingModels : 1;
+            if (!int.TryParse(edit.Copies.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var copies) ||
+                copies < 1 || copies > remaining)
+                throw new ArgumentException(remaining == 1 ? "Only one copy is available." : $"Choose between 1 and {remaining} copies.");
+            if (lead && copies != 1) throw new ArgumentException("Choose one coordinator. Add workers in a separate group.");
+            for (var i = 0; i < copies; i++) selected.Add(edit.Routes[edit.Selected]);
+        }
         var role = edit.Role.Trim();
         if (role.Length == 0) role = lead ? "Coordinator" : _mode == ChatConversationMode.Team ? "Peer" : "Worker";
         var stem = edit.Name.Trim();
         var automatic = stem.Length == 0;
-        if (automatic) stem = lead ? "Coordinator" : "Worker";
+        if (automatic) stem = lead ? "Coordinator" : _mode == ChatConversationMode.Team ? "Member" : "Worker";
         var names = _draftParticipantIds.Where(id => id != existing?.ParticipantId).Select(DraftName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var added = new List<ChatModelInstance>(copies);
+        var added = new List<ChatModelInstance>(selected.Count);
         var nextNumber = 1;
-        for (var i = 0; i < copies; i++)
+        foreach (var route in selected)
         {
+            if (route.ProviderIdentity is not { } identity)
+                throw new ArgumentException("Choose an available model.");
             var name = stem;
-            if (copies > 1 || automatic && (!lead || names.Contains(name)))
+            if (selected.Count > 1 || automatic && (!lead || names.Contains(name)))
             {
                 do { name = $"{stem} {nextNumber++}"; } while (names.Contains(name));
             }
@@ -156,6 +275,12 @@ public sealed partial class ChatSpacePage
             return;
         }
         if (!CanEditModels) return;
+        if (parameter is BulkChoice row)
+        {
+            if (command is "chat.increase-copies" or "chat.decrease-copies")
+                AdjustCopies(row, command == "chat.increase-copies" ? 1 : -1);
+            return;
+        }
         if (parameter is EligibleChoiceItem choice)
         {
             if (!_eligibleChoices.Any(row => ReferenceEquals(row, choice)) || !choice.IsSelected) return;
@@ -171,6 +296,7 @@ public sealed partial class ChatSpacePage
             switch (command)
             {
                 case "chat.add-model": StartModelEdit(null); break;
+                case "chat.bulk-add": StartModelEdit(null, bulk: true); break;
                 case "chat.edit-model" when member is not null: StartModelEdit(member); break;
                 case "chat.pick-assistant": _choosingAssistant = true; break;
                 case "chat.apply-model" when _modelEditor is { } edit: ApplyModelEdit(edit); break;
@@ -237,13 +363,25 @@ public sealed partial class ChatSpacePage
         "Instance.Browsing" => !EditingRosterEntry,
         "Instance.CanCancel" => EditingRosterEntry,
         "Instance.HasAssistants" => _eligibleChoices.Any(item => !item.IsSelected),
-        "Instance.HasModels" => _controller.State.Models.Any(ExactRoute),
+        "Instance.Bulk" => _modelEditor?.Batch is not null,
+        "Instance.Individual" => _modelEditor is { Batch: null },
+        "Instance.Choices" => _modelEditor?.Batch ?? [],
+        "Instance.BatchSummary" => BatchSummary(),
+        "Instance.CanApply" => CanApplyModel,
+        "Instance.NameLabel" => _modelEditor?.Batch is null ? "Name" : "Name prefix",
+        "Instance.ShowPosition" => _mode == ChatConversationMode.Swarm && _modelEditor is { Batch: null },
         "Instance.Editing" => _modelEditor is not null,
         "Instance.New" => _modelEditor is { Original: null },
         "Instance.CanRevert" => !EditingRosterEntry && _draftDirty && !_advancedEditorOpen,
-        "Instance.CanAdd" => CanEditModels && _draftModels.Count < ChatModelInstance.MaximumCount,
+        "Instance.CanAdd" => CanEditModels && RemainingModels > 0 && AvailableRoutes().Length > 0,
         "Instance.Members" => DraftMembers(),
-        "Instance.Apply" => _modelEditor?.Original is null ? "Add to roster" : "Apply changes",
+        "Instance.Apply" => _modelEditor?.Original is not null ? "Apply changes" :
+            _modelEditor?.Batch is null ? "Add to roster" : BatchCount switch
+            {
+                1 => "Add 1 member",
+                > 1 => $"Add {BatchCount} members",
+                _ => "Add members"
+            },
         "Instance.Routes" => _modelEditor?.Labels ?? Array.Empty<string>(),
         "Instance.Route" => _modelEditor?.Selected ?? -1,
         "Instance.Copies" => _modelEditor?.Copies ?? "1",
@@ -262,10 +400,9 @@ public sealed partial class ChatSpacePage
     private string ModelDetails(ChatModelInstance item)
     {
         var model = FindRoute(_controller.State, item);
-        var title = model is null ? "Model unavailable" :
-            HavenOS.Home.HomeModelLabels.Name(model.DisplayName, item.Model.ModelId);
-        var role = item.Role is "Worker" or "Coordinator" or "Peer" ? "" : " · " + item.Role;
-        return title + role + (item.ToolsEnabled ? "" : " · No tools");
+        var title = model is null ? "Model unavailable" : ModelLabel(model);
+        var role = item.Role is "Worker" or "Coordinator" or "Peer" ? "" : item.Role + " · ";
+        return role + title + " · " + EffortLabels[(int)item.Effort] + (item.ToolsEnabled ? "" : " · No tools");
     }
 
     private object? ModelMemberValue(ChatModelInstance member, string path)

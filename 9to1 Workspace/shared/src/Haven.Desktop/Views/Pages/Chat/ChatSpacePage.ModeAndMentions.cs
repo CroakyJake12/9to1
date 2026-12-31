@@ -1107,11 +1107,12 @@ public sealed partial class ChatSpacePage
     private bool? IsModeExtensionAvailable(string command) => command switch
     {
         "chat.set-mode" => !_controller.State.Composer.IsSending && !_savingCoordination && !EditingRosterEntry,
-        "chat.add-model" => CanEditModels && !EditingRosterEntry && _draftModels.Count < ChatModelInstance.MaximumCount,
+        "chat.add-model" or "chat.bulk-add" => CanEditModels && !EditingRosterEntry && RemainingModels > 0 && AvailableRoutes().Length > 0,
+        "chat.increase-copies" or "chat.decrease-copies" => CanEditModels && _modelEditor?.Batch is not null,
         "chat.edit-model" or "chat.remove-model" => CanEditModels && !EditingRosterEntry,
         "chat.lead-model" => CanEditModels && !EditingRosterEntry && _mode == ChatConversationMode.Swarm,
         "chat.cancel-model" => EditingRosterEntry,
-        "chat.apply-model" => CanEditModels && _modelEditor is not null,
+        "chat.apply-model" => CanApplyModel,
         "chat.pick-assistant" => CanEditModels && !EditingRosterEntry && _eligibleChoices.Any(item => !item.IsSelected),
         "chat.discard-roster" => CanEditModels && _draftDirty && !EditingRosterEntry,
         "chat.send-collaborative" => _controller.State.Conversation is not null &&
@@ -1119,7 +1120,7 @@ public sealed partial class ChatSpacePage
         "chat.toggle-roster" => _mode != ChatConversationMode.SingleModel && !EditingRosterEntry,
         "chat.toggle-advanced-editor" => _mode != ChatConversationMode.SingleModel && _teamEditor is not null &&
             !_savingCoordination && !_draftDirty && !EditingRosterEntry && _draftModels.Count == 0,
-        "chat.toggle-participant" or "chat.select-leader" => CanEditModels && _modelEditor is null && _catalogue is not null,
+        "chat.toggle-participant" or "chat.select-leader" => CanEditModels && _choosingAssistant && _catalogue is not null,
         "chat.save-coordination" => CanSaveDraftSelection,
         "chat.insert-mention" => _mentionSuggestions.Count > 0,
         _ => null
@@ -1138,33 +1139,30 @@ public sealed partial class ChatSpacePage
         var aligned = IsModeAlignedWithSavedRoster;
         var showSwarmLeader = _mode == ChatConversationMode.Swarm && _leaderMember is not null;
         var hasEligibleChoices = _eligibleChoices.Count > 0 || _draftModels.Count > 0 ||
-            _controller.State.Models.Any(ExactRoute);
+            AvailableRoutes().Length > 0;
         var showingCatalogueNoticeInSummary = string.IsNullOrWhiteSpace(_modeNotice) &&
             (_controller.State.Conversation is null ? _catalogue is null : _coordination is null) &&
             !string.IsNullOrWhiteSpace(_catalogueNotice);
-        var emptyReason = showingCatalogueNoticeInSummary
-            ? string.Empty
-            : _catalogueNotice
-                ?? _catalogue?.HostCapabilities
-                    .Where(item => item.State != AssistantSupportState.Available)
-                    .Select(item => item.Reason)
-                    .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
-                ?? "No enabled Assistants are available yet. Add or enable one in Assistants.";
+        var emptyReason = showingCatalogueNoticeInSummary ? string.Empty :
+            _catalogueNotice ?? "Choose an available text model in Models or enable an assistant, then reopen this chat.";
         var statusBadge = _savingCoordination ? "Saving…" : _draftDirty ? "Unsaved" : "";
-        var setupTitle = _modelEditor is { } editor
+        var setupTitle = _modelEditor?.Batch is not null ? "Bulk add models"
+            : _modelEditor is { } editor
             ? editor.Original is null ? "Add a model" : $"Edit {editor.Original.Name}"
             : _choosingAssistant ? "Add an assistant"
             : _advancedEditorOpen ? "Saved teams"
             : _mode == ChatConversationMode.Swarm ? "Swarm members" : "Team members";
         var setupSummary = _modeNotice ?? (showingCatalogueNoticeInSummary ? _catalogueNotice :
-            _modelEditor is { } edit
+            _modelEditor?.Batch is not null
+            ? "Set a quantity for each model. Each copy has its own context in this chat."
+            : _modelEditor is { } edit
             ? edit.Original is null
                 ? "Each copy has its own context in this chat. You can edit them individually."
                 : "Changing the model starts a new context."
             : _choosingAssistant ? "Choose from your saved assistants."
             : _mode == ChatConversationMode.Swarm
-                ? "The coordinator replies and can assign work. Use @name to ask a worker directly."
-                : "Everyone replies unless you @mention a specific member.");
+                ? "Choose a coordinator and one or more workers. Use @name to ask a worker directly."
+                : "Add at least two members. Everyone replies unless you @mention someone.");
         var columns = _stackedModeWidth ? "1fr" : _compactModeWidth ? "1fr Auto" : "1fr Auto 1fr";
         var rows = _stackedModeWidth ? "Auto Auto" : "Auto";
         var modeColumn = _compactModeWidth ? 0 : 1;
@@ -1295,6 +1293,11 @@ public sealed partial class ChatSpacePage
 
     private (bool Handled, object? Value) TryGetModeExtensionItemValue(object item, string path)
     {
+        if (item is BulkChoice row)
+        {
+            var field = BulkChoiceValue(row, path);
+            return (field is not null, field);
+        }
         if (item is ChatModelInstance instance)
         {
             var field = ModelMemberValue(instance, path);
