@@ -7,6 +7,7 @@
 
 using System.Text.Json;
 using CakeOS.Apps.Boards.Contract;
+using CakeOS.Cui.Runtime;
 using Haven.Application;
 
 namespace CakeOS.Apps.Boards.App;
@@ -973,71 +974,53 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
         string sourcePath, CancellationToken cancellationToken = default) =>
         _real.ImportAttachmentAsync(sourcePath, cancellationToken);
 
-    /// <summary>Embedded image bytes without file IO (sidecars need the async path).</summary>
-    public byte[]? TryGetEmbeddedImageBytes(string blockId)
+    private HavenRichImage? ImageFor(string blockId)
     {
         ThrowIfDisposed();
-        var data = _real.HasRichNotes
+        return _real.HasRichNotes
             ? _real.Rich.Sections.SelectMany(s => s.Pages).SelectMany(p => p.Blocks)
-                .FirstOrDefault(b => b.Id == blockId)?.Image?.DataBase64
+                .FirstOrDefault(b => b.Id == blockId)?.Image
             : null;
-        if (string.IsNullOrEmpty(data))
+    }
+
+    /// <summary>A local board can reference one digest in its own sibling media folder.
+    /// A detached Files revision can only resolve embedded content.</summary>
+    public async Task<byte[]?> GetImageBytesAsync(string blockId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var image = ImageFor(blockId);
+        if (image is null) return null;
+        if (image.DataBase64 is { Length: > 0 } data)
+            return await Task.Run(() => DecodePicture(data), cancellationToken).ConfigureAwait(false);
+        if (!_real.CanImportLocalAttachments || string.IsNullOrWhiteSpace(_real.FilePath) ||
+            image.LocalReference is not { } reference || !reference.StartsWith("sidecar:", StringComparison.Ordinal))
             return null;
+        var digest = reference["sidecar:".Length..];
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)) return null;
         try
         {
-            return Convert.FromBase64String(data);
+            var folder = new DirectoryInfo(RichBoardSession.SidecarDirectoryFor(_real.FilePath));
+            if (!folder.Exists || folder.LinkTarget is not null) return null;
+            var blob = new FileInfo(Path.Combine(folder.FullName, digest + ".blob"));
+            if (!blob.Exists || blob.LinkTarget is not null) return null;
+            return await CuiRasterAsset.ReadAsync(blob.FullName, image.SizeBytes > 0 ? image.SizeBytes : null,
+                digest, cancellationToken).ConfigureAwait(false);
         }
-        catch (FormatException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return null;
         }
     }
 
-    /// <summary>Resolves display bytes for an image block (embedded or sidecar).</summary>
-    public Task<byte[]?> GetImageBytesAsync(string blockId, CancellationToken cancellationToken = default)
+    internal static byte[]? DecodePicture(string? data)
     {
-        ThrowIfDisposed();
-        cancellationToken.ThrowIfCancellationRequested();
-        var image = _real.HasRichNotes
-            ? _real.Rich.Sections.SelectMany(s => s.Pages).SelectMany(p => p.Blocks)
-                .FirstOrDefault(b => b.Id == blockId)?.Image
-            : null;
-        if (image is null)
-            return Task.FromResult<byte[]?>(null);
-        if (!string.IsNullOrEmpty(image.DataBase64))
-        {
-            try
-            {
-                return Task.FromResult<byte[]?>(Convert.FromBase64String(image.DataBase64));
-            }
-            catch (FormatException)
-            {
-                return Task.FromResult<byte[]?>(null);
-            }
-        }
-        if (!string.IsNullOrEmpty(image.LocalReference) &&
-            image.LocalReference.StartsWith("sidecar:", StringComparison.Ordinal))
-        {
-            if (string.IsNullOrWhiteSpace(_real.FilePath))
-                return Task.FromResult<byte[]?>(null);
-            try
-            {
-                var blob = Path.Combine(
-                    RichBoardSession.SidecarDirectoryFor(_real.FilePath),
-                    image.LocalReference["sidecar:".Length..] + ".blob");
-                return Task.FromResult<byte[]?>(File.Exists(blob) ? File.ReadAllBytes(blob) : null);
-            }
-            catch (IOException)
-            {
-                return Task.FromResult<byte[]?>(null);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return Task.FromResult<byte[]?>(null);
-            }
-        }
-        return Task.FromResult<byte[]?>(null);
+        if (string.IsNullOrEmpty(data) || data.Length > 4 * ((CuiRasterAsset.MaxBytes + 2) / 3)) return null;
+        try { return Convert.FromBase64String(data); }
+        catch (FormatException) { return null; }
     }
+
+    public byte[]? TryGetEmbeddedImageBytes(string blockId) => DecodePicture(ImageFor(blockId)?.DataBase64);
+
     public Task<HavenAttachmentResolution> ResolveAttachmentAsync(
         string attachmentId, CancellationToken cancellationToken = default)
     {

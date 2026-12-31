@@ -3974,48 +3974,30 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         return current;
     }
 
-    private readonly Dictionary<string, (long Version, byte[] Bytes)> _imageBytesCache = new(StringComparer.Ordinal);
+    // Cache by the projected image itself. Undo, replacement, or reopening another board
+    // may restore a previously observed version and block ID with a different payload.
+    private readonly ConditionalWeakTable<RichImageView, byte[]> _imageBytesCache = new();
 
-    /// <summary>Embedded image bytes without file IO (sidecars need the async path).</summary>
     public byte[]? TryResolveImageBytes(string blockId)
     {
-        if (_session is ContractSessionAdapter adapter)
-        {
-            var version = adapter.DocumentVersion;
-            if (_imageBytesCache.TryGetValue(blockId, out var cached) && cached.Version == version)
-                return cached.Bytes;
-            var bytes = adapter.TryGetEmbeddedImageBytes(blockId);
-            if (bytes is not null)
-                _imageBytesCache[blockId] = (version, bytes);
-            return bytes;
-        }
-        var view = FindBlock(blockId)?.Image?.DataBase64;
-        if (string.IsNullOrEmpty(view))
-            return null;
-        try
-        {
-            return Convert.FromBase64String(view);
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
+        if (FindBlock(blockId)?.Image is not { } picture) return null;
+        if (_imageBytesCache.TryGetValue(picture, out var cached)) return cached;
+        return _session is ContractSessionAdapter adapter
+            ? adapter.TryGetEmbeddedImageBytes(blockId)
+            : ContractSessionAdapter.DecodePicture(picture.DataBase64);
     }
 
-    /// <summary>Display bytes for an image block, resolved from the contract (never stored in the view).</summary>
-    public async Task<byte[]?> ResolveImageBytesAsync(string blockId)
+    public async Task<byte[]?> ResolveImageBytesAsync(string blockId, CancellationToken cancellationToken = default)
     {
-        var immediate = TryResolveImageBytes(blockId);
-        if (immediate is not null)
-            return immediate;
-        if (_session is ContractSessionAdapter adapter)
-        {
-            var bytes = await adapter.GetImageBytesAsync(blockId);
-            if (bytes is not null)
-                _imageBytesCache[blockId] = (adapter.DocumentVersion, bytes);
-            return bytes;
-        }
-        return null;
+        if (FindBlock(blockId)?.Image is not { } picture) return null;
+        if (_imageBytesCache.TryGetValue(picture, out var cached)) return cached;
+        var bytes = _session is ContractSessionAdapter adapter
+            ? await adapter.GetImageBytesAsync(blockId, cancellationToken)
+            : ContractSessionAdapter.DecodePicture(picture.DataBase64);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (bytes is null || _disposed || EditorLifetimeEnded ||
+            !ReferenceEquals(FindBlock(blockId)?.Image, picture)) return null;
+        return _imageBytesCache.GetValue(picture, _ => bytes);
     }
 
     public async Task AttachFileAsync(string blockId, string? pickedPath = null)
