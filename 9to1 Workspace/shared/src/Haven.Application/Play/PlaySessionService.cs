@@ -42,7 +42,6 @@ public sealed class PlaySessionService
 
     private readonly IVersionedSettingsStore _settings;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private PlayLibraryState? _state;
     public PlayMatchService Matches { get; }
 
     public PlaySessionService(IVersionedSettingsStore settings, GenUiAppEventHandler appEvents)
@@ -170,6 +169,8 @@ public sealed class PlaySessionService
     private static PlaySessionSnapshot ApplyChessMove(PlaySessionSnapshot session, JsonElement payload)
     {
         if (session.Kind != PlayExperienceKind.Chess) throw new InvalidOperationException("This session is not a chess game.");
+        if (payload.TryGetProperty("turn", out var turn) && turn.GetInt32() != (session.Turns?.Count ?? 0))
+            throw new InvalidOperationException("This chess position changed. Reopen the board before moving.");
         var from = payload.GetProperty("from").GetInt32();
         var to = payload.GetProperty("to").GetInt32();
         var state = JsonSerializer.Deserialize<ChessGameState>(session.PayloadJson)
@@ -222,31 +223,34 @@ public sealed class PlaySessionService
 
     private async Task<PlayLibraryState> LoadAsync(CancellationToken cancellationToken)
     {
-        if (_state is not null) return _state;
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (_state is not null) return _state;
-            _state = Normalize(await _settings.GetAsync<PlayLibraryState>(StateKey, cancellationToken).ConfigureAwait(false)
-                               ?? new PlayLibraryState(1, []));
-            return _state;
-        }
-        finally { _gate.Release(); }
+        var revision = await PlayLibraryRevision<PlayLibraryState>.ReadAsync(_settings, StateKey, cancellationToken)
+            .ConfigureAwait(false);
+        return Open(revision.Value);
     }
+
+    private static PlayLibraryState Open(PlayLibraryState? state) => state switch
+    {
+        null => new PlayLibraryState(1, []),
+        { Version: 1, Sessions: not null } => Normalize(state),
+        _ => throw new InvalidOperationException("This Play library cannot be opened. Saved games were kept.")
+    };
 
     private async Task UpsertAsync(PlaySessionSnapshot session, CancellationToken cancellationToken, PlaySessionSnapshot? previous = null)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            _state ??= Normalize(await _settings.GetAsync<PlayLibraryState>(StateKey, cancellationToken).ConfigureAwait(false)
-                                 ?? new PlayLibraryState(1, []));
-            if (previous is not null && !ReferenceEquals(previous, _state.Sessions.FirstOrDefault(item => item.Id == session.Id)))
+            var revision = await PlayLibraryRevision<PlayLibraryState>.ReadAsync(_settings, StateKey, cancellationToken)
+                .ConfigureAwait(false);
+            var library = Open(revision.Value);
+            var current = library.Sessions.FirstOrDefault(item => item.Id == session.Id);
+            if (previous is null ? current is not null :
+                current is null || (previous with { Turns = null }) != (current with { Turns = null }) ||
+                !(previous.Turns ?? []).SequenceEqual(current.Turns ?? []))
                 throw new InvalidOperationException("This session changed. Reopen it before playing another turn.");
-            var next = new PlayLibraryState(1, _state.Sessions.Where(item => item.Id != session.Id)
+            var next = new PlayLibraryState(1, library.Sessions.Where(item => item.Id != session.Id)
                 .Prepend(session).Take(MaximumRecentSessions).ToList());
-            await _settings.SetAsync(StateKey, next, cancellationToken).ConfigureAwait(false);
-            _state = next;
+            await revision.PublishAsync(next, cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }

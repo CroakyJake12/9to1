@@ -401,7 +401,7 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         _active = session;
         if (Finished) _seek = session.Turns?.LastOrDefault()?.Index;
         else if (Chess is { WhiteToMove: false, Result: "playing" } state && _sessions.ChooseLocalChessOpponentMove(state) is { } move
-            && await RouteAsync("play.chess.move", "chess-board", new { sessionId = session.Id, from = move.From, to = move.To }, GenUiEventSource.Agent, token))
+            && await RouteAsync("play.chess.move", "chess-board", new { sessionId = session.Id, turn = session.Turns?.Count ?? 0, from = move.From, to = move.To }, GenUiEventSource.Agent, token))
             _active = await _sessions.GetAsync(session.Id, token);
     }
 
@@ -410,7 +410,7 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         if (_active is null || Finished || Chess is not { WhiteToMove: true, Result: "playing" } state) return;
         if (_selectedSquare is int from && _sessions.GetLegalChessMoves(state, from).Contains(square))
         {
-            if (await RouteAsync("play.chess.move", "chess-board", new { sessionId = _active.Id, from, to = square }, GenUiEventSource.User, token))
+            if (await RouteAsync("play.chess.move", "chess-board", new { sessionId = _active.Id, turn = _active.Turns?.Count ?? 0, from, to = square }, GenUiEventSource.User, token))
                 await ReloadSessionAsync(_active.Id, token);
         }
         else _selectedSquare = _selectedSquare != square && char.IsUpper(state.Board[square])

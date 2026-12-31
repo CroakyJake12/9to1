@@ -131,7 +131,6 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
     private const int MaximumContestants = 64;
     private const int MaximumQuestions = 100;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private PlayLibraryV1? _library;
 
     public async Task<PlayApiResult<IReadOnlyList<PlayGameDefinition>>> ListGamesAsync(CancellationToken cancellationToken)
     {
@@ -554,24 +553,15 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
 
     private async Task<(PlayLibraryV1? Library, PlayApiError? Error)> ReadAsync(CancellationToken token)
     {
-        if (_library is not null) return Load(_library);
-        await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (_library is null)
-            {
-                var stored = await settings.GetAsync<PlayLibraryV1>(StateKey, token).ConfigureAwait(false);
-                var loaded = Load(stored);
-                if (loaded.Error is not null) return loaded;
-                _library = loaded.Library;
-            }
-            return Load(_library);
+            var source = await PlayLibraryRevision<PlayLibraryV1>.ReadAsync(settings, StateKey, token).ConfigureAwait(false);
+            return Load(source.Value);
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidDataException)
         {
             return (null, new("InvalidStoredData", "Saved Play data could not be read and was left unchanged.", Target, "Load", false, false));
         }
-        finally { _gate.Release(); }
     }
 
     private async Task<(PlayMatchSnapshot? Match, PlayApiError? Error)> FindMatchAsync(Guid id, CancellationToken token)
@@ -585,16 +575,15 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var stored = _library ?? await settings.GetAsync<PlayLibraryV1>(StateKey, token).ConfigureAwait(false);
-            var loaded = Load(stored);
+            var source = await PlayLibraryRevision<PlayLibraryV1>.ReadAsync(settings, StateKey, token).ConfigureAwait(false);
+            var loaded = Load(source.Value);
             if (loaded.Error is not null) return Fail<T>(loaded.Error);
             var (next, result, match, eventType) = mutate(loaded.Library!);
             if (!result.Succeeded) return result;
             next = Trim(next);
             if (match is not null && eventType is not null)
                 next = AppendEvent(next, match, eventType, null, eventType);
-            await settings.SetAsync(StateKey, next, token).ConfigureAwait(false);
-            _library = next;
+            await source.PublishAsync(next, token).ConfigureAwait(false);
             if (result.Value is PlayMatchSnapshot matchSnapshot)
                 return PlayApiResult<T>.Success((T)(object)PublicMatch(matchSnapshot));
             if (result.Value is PlayCheckpoint checkpoint)
@@ -602,7 +591,7 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
             return Detached(result); // Returned collection interfaces must not alias canonical state.
         }
         catch (OperationCanceledException) { throw; }
-        catch (JsonException) { return Error<T>("InvalidStoredData", "Saved Play data is invalid; no change was written.", "Mutate"); }
+        catch (Exception error) when (error is JsonException or InvalidDataException) { return Error<T>("InvalidStoredData", "Saved Play data is invalid; no change was written.", "Mutate"); }
         catch (Exception exception) when (exception is IOException or InvalidOperationException)
         { return Error<T>("PersistenceFailed", "Play could not save the requested change. Try again; the previous saved state remains authoritative.", "Mutate", true, true); }
         finally { _gate.Release(); }
