@@ -662,7 +662,7 @@ internal sealed partial class PresentHavenScene
         RefreshStatisticsPanel();
         // Pure projection of the actual selection the page passed in: the
         // status row describes it, this call never changes it.
-        UpdateSelectionStatus(elements.Length, elements.Length == 1 ? elements[0].Kind.ToString() : null);
+        UpdateSelectionStatus(elements.Length, elements.Length == 1 ? ObjectKindLabel(elements[0]) : null);
         _shapeThemeColors = document.Theme.Colors;
         var single = elements.Length == 1 ? elements[0] : null;
         var isShape = single?.Kind == PresentElementKind.Shape;
