@@ -88,7 +88,7 @@ public sealed record BrowserSettings(string HomePage, string SearchTemplate, boo
 /// <summary>
 /// Represents browser data service and keeps its related state and behavior together.
 /// </summary>
-public sealed class BrowserDataService : IDisposable
+public sealed partial class BrowserDataService : IDisposable
 {
     /// <summary>
     /// Stores current schema version locally so this component can preserve the dependency, cache, or state between member calls.
@@ -534,6 +534,7 @@ public sealed class BrowserDataService : IDisposable
             ClosedTabs = NormalizeClosedTabs(data.ClosedTabs ?? []).Where(item => !openIds.Contains(item.Tab.Id)).ToArray(),
             Logins = data.Logins ?? [],
             Extensions = data.Extensions ?? [],
+            ContentPackages = data.ContentPackages ?? [],
             Settings = data.Settings ?? BrowserSettings.Default,
             Research = NormalizeResearch(data.Research ?? BrowserResearchSessionState.Empty)
         };
@@ -580,7 +581,10 @@ public sealed class BrowserDataService : IDisposable
         if (!File.Exists(path)) return false;
         var parsed = JsonSerializer.Deserialize<BrowserData>(File.ReadAllText(path), JsonOptions);
         if (parsed is null) return false;
-        data = Normalize(parsed);
+        // Never launch malformed or ambiguously identified stored packages.
+        var packages = (parsed.ContentPackages ?? []).Take(32).Where(p => p != null && p.WellFormed())
+            .GroupBy(p => p.Id).Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
+        data = Normalize(parsed with { ContentPackages = packages });
         return true;
     }
 
@@ -721,6 +725,7 @@ public sealed class BrowserDataService : IDisposable
         BrowserSettings Settings, BrowserResearchSessionState? Research = null, int SchemaVersion = CurrentSchemaVersion)
     {
         public IReadOnlyList<BrowserClosedTabState> ClosedTabs { get; init; } = [];
+        public IReadOnlyList<BrowserContentPackage> ContentPackages { get; init; } = [];
         /// <summary>
         /// Gets or updates empty, the bindable or domain state represented by this property.
         /// </summary>
