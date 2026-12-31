@@ -1650,6 +1650,9 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                     if (latestDraft != request.DraftText || latest.CatalogueReferences != request.DraftCatalogueReferences)
                         _ = EnqueueOriginalDraftMutationAsync(latest);
                 }
+                // The writer has now issued the branch. Rebuild from the
+                // saved owner so history, actions and progress share its scope.
+                RefreshMessages();
                 SetProjectionStatus("This chat is saved locally.");
                 ConversationStateChanged?.Invoke(this, EventArgs.Empty);
             }));

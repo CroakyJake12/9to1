@@ -146,6 +146,9 @@ public sealed record ChatTranscriptMessage(
     bool CanForget) : IChatTranscriptRow
 {
     public IChatTranscriptRow? OriginalRow { get; init; }
+    // The same logical message moves from a session into a durable branch
+    // exactly once. Its old row must lose every session-only gesture.
+    public bool IsSessionOnly { get; init; }
     public string? ActivityStatus { get; init; }
     public IReadOnlyList<ChatInlineChip> InlineChips { get; init; } = [];
     public bool ReadingAloud { get; init; }

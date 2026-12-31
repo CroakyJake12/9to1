@@ -18,7 +18,7 @@
   <Container id="chat-transcript-root" Type="Grid" ColumnSizes="1fr" RowSizes="1fr" OwnsBackdrop="True" Background="{Resource CuiTransparentBrush}" AccessibleName="Conversation transcript">
     <Container id="chat-transcript-scroll" Type="Vertical Stack" VerticalScrolling="{Binding OwnsScroll}" HorizontalScrolling="False" FollowAtEnd="{Binding OwnsScroll}" Padding="0 8 0 0" AccessibleName="Conversation messages">
       <Container id="chat-transcript-column" Type="Vertical Stack" CellGap="14" MaxWidth="{Binding ContentMaxWidth}" HorizontalAlignment="Stretch">
-        <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.Id}">
+        <Repeat Source="{Binding Messages}" As="message" Key="{Binding message.RowKey}">
           <Container id="chat-message-row" Type="Vertical Stack" CellGap="6" HorizontalAlignment="Stretch" AccessibleName="{Binding message.AccessibleLabel}">
             <Container id="chat-message-identity" Type="Wrap" CellGap="0" HorizontalAlignment="{Binding message.IdentityAlignment}">
               <If Condition="{Binding message.AvatarVisible}">

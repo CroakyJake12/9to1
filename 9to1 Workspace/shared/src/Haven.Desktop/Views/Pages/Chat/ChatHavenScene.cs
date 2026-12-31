@@ -938,6 +938,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 ShowForget: false, CanForget: false)
             {
                 ScopeKey = scope,
+                IsSessionOnly = _headerBindings.IsTemporary,
                 InlineChips = message.InlineChips,
                 ActivityStatus = message.TerminalStatus,
                 ReadingAloud = _readingId == id,

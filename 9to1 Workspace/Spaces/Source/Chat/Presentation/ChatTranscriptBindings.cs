@@ -238,6 +238,7 @@ internal sealed class ChatTranscriptBindings :
             value = path switch
             {
                 "Id" => message.Id,
+                "RowKey" => message.IsSessionOnly ? $"session:{message.Id:D}" : message.Id.ToString("D"),
                 "IdText" => message.Id.ToString("N"),
                 "IsUser" => isUser,
                 "IsAssistant" => !isUser,
