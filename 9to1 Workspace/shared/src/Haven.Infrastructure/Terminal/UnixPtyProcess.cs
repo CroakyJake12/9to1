@@ -24,7 +24,7 @@ public sealed class UnixPtyProcessFactory : IPtyProcessFactory
         return Task.FromResult<IPtyProcess>(UnixPtyProcess.Start(options));
     }
 
-    private static void Validate(PtyProcessStartOptions options)
+    internal static void Validate(PtyProcessStartOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(options.FileName);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.WorkingDirectory);
@@ -38,13 +38,31 @@ public sealed class UnixPtyProcessFactory : IPtyProcessFactory
     }
 }
 
+/// <summary>The desktop adapter requires the packaged native bridge. Never fall back
+/// to managed execution in a forked multithreaded Linux process.</summary>
+public sealed class DesktopLinuxPtyFactory : IPtyProcessFactory
+{
+    public bool IsSupported => OperatingSystem.IsLinux() && File.Exists(Path.Combine(AppContext.BaseDirectory, "libnine_terminal.so"));
+    public string AdapterName => "Linux PTY";
+    public string? UnavailableReason => IsSupported ? null : "Interactive Terminal is unavailable on this device.";
+
+    public Task<IPtyProcess> StartAsync(PtyProcessStartOptions options, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsSupported) throw new PlatformNotSupportedException(UnavailableReason);
+        UnixPtyProcessFactory.Validate(options);
+        return Task.FromResult<IPtyProcess>(UnixPtyProcess.Start(options, packagedLinux: true));
+    }
+}
+
 internal sealed class UnixPtyProcess : IPtyProcess
 {
     private const int SigInt = 2;
     private const int SigTerm = 15;
     private const int SigKill = 9;
     private readonly object _sync = new();
-    private readonly FileStream _master;
+    private readonly SafeFileHandle _master;
+    private readonly PtyOutputBuffer _output = new();
     private readonly CancellationTokenSource _readCancellation = new();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly TaskCompletionSource<PtyProcessExit> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,18 +76,22 @@ internal sealed class UnixPtyProcess : IPtyProcess
     {
         ProcessId = processId;
         _size = size;
-        _master = new FileStream(new SafeFileHandle((IntPtr)masterFd, ownsHandle: true), FileAccess.ReadWrite, 4096, isAsync: true);
-        _readTask = ReadOutputAsync();
+        _master = new SafeFileHandle((IntPtr)masterFd, ownsHandle: true);
+        _readTask = Task.Run(ReadOutputAsync);
         _waitTask = Task.Run(WaitForChild);
     }
 
     public int ProcessId { get; }
     public PtySize Size { get { lock (_sync) return _size; } }
     public PtyProcessState State { get { lock (_sync) return _state; } }
-    public event EventHandler<PtyOutputChunk>? OutputReceived;
+    public event EventHandler<PtyOutputChunk>? OutputReceived
+    {
+        add => _output.OutputReceived += value;
+        remove => _output.OutputReceived -= value;
+    }
     public event EventHandler<PtyProcessStateChange>? StateChanged;
 
-    internal static UnixPtyProcess Start(PtyProcessStartOptions options)
+    internal static UnixPtyProcess Start(PtyProcessStartOptions options, bool packagedLinux = false)
     {
         var allocations = new List<IntPtr>();
         try
@@ -85,7 +107,19 @@ internal sealed class UnixPtyProcess : IPtyProcess
             Marshal.Copy(argumentPointers, 0, argv, argumentPointers.Length);
 
             var window = new NativeWindowSize(options.InitialSize.Rows, options.InitialSize.Columns, 0, 0);
-            var pid = UnixNative.ForkPty(out var master, ref window);
+            int master;
+            int pid;
+            if (packagedLinux)
+            {
+                var env = new[]
+                {
+                    "HOME=" + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "USER=" + Environment.UserName, "TERM=xterm-256color", "COLORTERM=truecolor",
+                    "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "SHELL=" + options.FileName
+                }.Select(item => AllocateUtf8(item, allocations)).Append(IntPtr.Zero).ToArray();
+                pid = UnixNative.Spawn(out master, ref window, workingDirectory, executable, argv, env);
+            }
+            else pid = UnixNative.ForkPty(out master, ref window);
             if (pid == 0)
             {
                 if (UnixNative.Chdir(workingDirectory) != 0) UnixNative.Exit(126);
@@ -93,6 +127,15 @@ internal sealed class UnixPtyProcess : IPtyProcess
                 UnixNative.Exit(127);
             }
             if (pid < 0) throw new IOException("forkpty failed.", new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
+            var flags = UnixNative.Fcntl(master, 3, 0);
+            if (flags < 0 || UnixNative.Fcntl(master, 4, flags | (OperatingSystem.IsMacOS() ? 4 : 2048)) < 0 ||
+                UnixNative.Fcntl(master, 2, 1) < 0)
+            {
+                using var failed = new SafeFileHandle(master, ownsHandle: true);
+                UnixNative.Kill(pid, SigKill);
+                UnixNative.WaitPid(pid, out _, 0);
+                throw new IOException("Could not configure the terminal stream.");
+            }
             return new UnixPtyProcess(pid, master, options.InitialSize);
         }
         finally
@@ -109,8 +152,16 @@ internal sealed class UnixPtyProcess : IPtyProcess
         try
         {
             ThrowIfNotRunning();
-            await _master.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-            await _master.FlushAsync(cancellationToken).ConfigureAwait(false);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _readCancellation.Token);
+            while (!bytes.IsEmpty)
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                var part = bytes[..Math.Min(1024, bytes.Length)].ToArray();
+                var count = UnixNative.Write(_master, part, (nuint)part.Length);
+                if (count < 0 && Retry()) { await Task.Delay(5, stop.Token).ConfigureAwait(false); continue; }
+                if (count <= 0) throw new IOException("The shell stopped accepting input.");
+                bytes = bytes[(int)count..];
+            }
         }
         finally
         {
@@ -124,7 +175,7 @@ internal sealed class UnixPtyProcess : IPtyProcess
         ThrowIfNotRunning();
         var window = new NativeWindowSize(size.Rows, size.Columns, 0, 0);
         var request = OperatingSystem.IsMacOS() ? 0x80087467UL : 0x5414UL;
-        if (UnixNative.Ioctl(_master.SafeFileHandle, request, ref window) != 0)
+        if (UnixNative.Ioctl(_master, request, ref window) != 0)
             throw new IOException("The PTY could not be resized.", new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
         lock (_sync) _size = size;
         return ValueTask.CompletedTask;
@@ -155,9 +206,17 @@ internal sealed class UnixPtyProcess : IPtyProcess
         {
             while (!_readCancellation.IsCancellationRequested)
             {
-                var count = await _master.ReadAsync(buffer, _readCancellation.Token).ConfigureAwait(false);
+                var count = (int)UnixNative.Read(_master, buffer, (nuint)buffer.Length);
+                if (count < 0)
+                {
+                    var error = Marshal.GetLastPInvokeError();
+                    if (error == 5) break; // Linux returns EIO when the last slave closes.
+                    if (!Retry()) throw new IOException("The terminal stream disconnected.");
+                    await Task.Delay(12, _readCancellation.Token).ConfigureAwait(false);
+                    continue;
+                }
                 if (count == 0) break;
-                PublishOutput(buffer.AsSpan(0, count).ToArray());
+                _output.Publish(this, new(buffer.AsSpan(0, count).ToArray()));
             }
         }
         catch (OperationCanceledException) when (_readCancellation.IsCancellationRequested) { }
@@ -171,7 +230,9 @@ internal sealed class UnixPtyProcess : IPtyProcess
 
     private void WaitForChild()
     {
-        var result = UnixNative.WaitPid(ProcessId, out var status, 0);
+        int result, status;
+        do result = UnixNative.WaitPid(ProcessId, out status, 0);
+        while (result < 0 && Marshal.GetLastPInvokeError() == 4);
         PtyProcessExit exit;
         if (result < 0)
         {
@@ -205,16 +266,7 @@ internal sealed class UnixPtyProcess : IPtyProcess
         if (State != PtyProcessState.Running) throw new InvalidOperationException("The PTY process is not running.");
     }
 
-    private void PublishOutput(byte[] bytes)
-    {
-        var handlers = OutputReceived;
-        if (handlers is null) return;
-        foreach (EventHandler<PtyOutputChunk> handler in handlers.GetInvocationList())
-        {
-            try { handler(this, new PtyOutputChunk(bytes)); }
-            catch { /* Presentation callbacks cannot terminate process I/O ownership. */ }
-        }
-    }
+    private static bool Retry() => Marshal.GetLastPInvokeError() is 4 or 11 or 35;
 
     private void SetState(PtyProcessState state, string? detail = null)
     {
@@ -250,13 +302,13 @@ internal sealed class UnixPtyProcess : IPtyProcess
         try { await _waitTask.ConfigureAwait(false); } catch { }
         lock (_sync) _state = PtyProcessState.Disposed;
         _readCancellation.Dispose();
-        _writeGate.Dispose();
+        // Concurrent cancelled writers may still be unwinding their gate.
         StateChanged?.Invoke(this, new(PtyProcessState.Disposed));
     }
 
     private static IntPtr AllocateUtf8(string value, ICollection<IntPtr> allocations)
     {
-        var pointer = Marshal.StringToCoTaskMemUTF8(value);
+        var pointer = Marshal.StringToHGlobalAnsi(value);
         allocations.Add(pointer);
         return pointer;
     }
@@ -272,6 +324,19 @@ internal sealed class UnixPtyProcess : IPtyProcess
 
     private static class UnixNative
     {
+        [DllImport("nine_terminal", EntryPoint = "nine_spawn", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories)]
+        public static extern int Spawn(out int master, ref NativeWindowSize window, IntPtr directory, IntPtr executable, IntPtr argv, IntPtr[] env);
+
+        [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+        public static extern int Fcntl(int fd, int command, int value);
+
+        [DllImport("libc", EntryPoint = "read", SetLastError = true)]
+        public static extern nint Read(SafeFileHandle file, [Out] byte[] bytes, nuint count);
+
+        [DllImport("libc", EntryPoint = "write", SetLastError = true)]
+        public static extern nint Write(SafeFileHandle file, byte[] bytes, nuint count);
+
         private delegate int ForkPtyDelegate(out int master, IntPtr name, IntPtr termios, ref NativeWindowSize window);
         private static readonly ForkPtyDelegate ForkPtyImplementation = LoadForkPty();
 
