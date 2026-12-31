@@ -26,7 +26,8 @@ use rnote_engine::engine::{EngineConfig, EngineConfigShared};
 use rnote_engine::engine::EngineSnapshot;
 use rnote_engine::engine::import::{PdfImportPagesType, PdfImportPrefs, XoppImportPrefs};
 use rnote_engine::store::chrono_comp::StrokeLayer;
-use rnote_engine::strokes::BitmapImage;
+use rnote_engine::strokes::{BitmapImage, VectorImage, resize::ImageSizeOption};
+use rnote_engine::document::Layout;
 use rnote_engine::store::StrokeKey;
 use rnote_engine::fileformats::{FileFormatLoader, xoppformat::XoppFile};
 use rnote_engine::strokes::Stroke;
@@ -1100,6 +1101,56 @@ impl HeadlessCanvasEngine {
         Ok(())
     }
 
+    /// Import a picture on the document layer. The input is owned by the
+    /// caller. The native engine never receives a path or a resource resolver.
+    fn from_picture(data: &[u8], kind: u32) -> Result<Self> {
+        let pos = Vector2::zeros();
+        let fit = ImageSizeOption::RespectOriginalSize;
+        let stroke = match kind {
+            1 | 2 => {
+                let format = if kind == 1 { image::ImageFormat::Png } else { image::ImageFormat::Jpeg };
+                if image::guess_format(data)? != format { anyhow::bail!("Image type mismatch"); }
+                let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(data), format)
+                    .into_dimensions()?;
+                if w == 0 || h == 0 || w > 16384 || h > 16384 || u64::from(w) * u64::from(h) > 24_000_000 {
+                    anyhow::bail!("Picture dimensions exceed the drawing limits");
+                }
+                Stroke::BitmapImage(BitmapImage::from_image_bytes(data, pos, fit)?)
+            }
+            3 => {
+                let text = std::str::from_utf8(data)?;
+                let parsed = roxmltree::Document::parse(text)?;
+                let root = parsed.root_element();
+                if !root.has_tag_name(("http://www.w3.org/2000/svg", "svg")) ||
+                    parsed.descendants().any(|node| node.is_element() &&
+                        (matches!(node.tag_name().name(), "image" | "feImage" | "script" | "style" | "foreignObject") ||
+                        node.attributes().any(|a| a.name() == "href" && !a.value().starts_with('#')))) {
+                    anyhow::bail!("SVG must contain only local drawing resources");
+                }
+                Stroke::VectorImage(VectorImage::from_svg_str(text, pos, fit)?)
+            }
+            _ => anyhow::bail!("Unsupported picture format"),
+        };
+        Self::validate_import_bounds(&stroke)?;
+        let size = stroke.bounds().extents();
+        if size.min() < 1.0 || size.max() > 16384.0 {
+            anyhow::bail!("Unsupported picture size");
+        }
+        let mut canvas = Self::new();
+        let _ = canvas.engine.import_generated_content(vec![(stroke, Some(StrokeLayer::Document))], true);
+        Ok(canvas)
+    }
+
+    async fn export_pdf(&self) -> Result<Vec<u8>> {
+        if self.stroke_active { anyhow::bail!("Finish the active stroke before exporting"); }
+        let prefs = DocExportPrefs {
+            export_format: DocExportFormat::Pdf,
+            ..DocExportPrefs::default()
+        };
+        self.engine.export_doc("Canvas".to_string(), Some(prefs)).await
+            .context("The PDF renderer closed before exporting")?
+    }
+
     /// Import a detached page range as an annotatable document. Owned input
     /// only, without opening a path, external document links or an editor.
     fn from_pdf(bytes: &[u8], first: u32, last: u32, borders: bool, color: u32) -> Result<Self> {
@@ -1180,7 +1231,25 @@ impl HeadlessCanvasEngine {
         Ok(Self::from_snapshot(snapshot))
     }
 
-    fn from_snapshot(snapshot: EngineSnapshot) -> Self {
+    fn from_snapshot(mut snapshot: EngineSnapshot) -> Self {
+        // File coordinates round separately to 0.001. Reconcile only a fixed
+        // sheet count that differs by at most the accumulated rounding error,
+        // before the donor expands a two-page document to three pages.
+        let doc = &mut snapshot.document;
+        if matches!(doc.config.layout, Layout::FixedSize) {
+            let format = &mut doc.config.format;
+            let fit = |length: f64, unit: f64| {
+                let count = (length / unit).round();
+                if count >= 2.0 && count.is_finite() &&
+                    (length - unit * count).abs() <= (count + 1.0) * 0.00051 {
+                    length / count
+                } else {
+                    unit
+                }
+            };
+            format.set_width(fit(doc.width, format.width()));
+            format.set_height(fit(doc.height, format.height()));
+        }
         let mut engine = Engine::default();
         let config = EngineConfigShared::from(EngineConfig::default());
         let _ = engine.install_config(&config, None);

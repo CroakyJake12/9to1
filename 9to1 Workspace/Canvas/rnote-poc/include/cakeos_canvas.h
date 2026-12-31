@@ -90,6 +90,12 @@ CakeCanvasStatus cake_canvas_engine_from_xopp(
     const uint8_t* data, size_t len, double dpi, void** out_handle
 );
 
+/* Picture types are 1 for PNG, 2 for JPEG, 3 for self-contained vector SVG. */
+CakeCanvasStatus cake_canvas_engine_from_picture(
+    const uint8_t* data, size_t len, uint32_t kind, void** out_handle
+);
+CakeCanvasStatus cake_canvas_export_pdf(const void* handle, CakeCanvasBuffer* out_buffer);
+
 /* PDF bitmap pages. Page numbers are inclusive, starting at one, or both
  * zero for the whole document. borders is 0 or 1. color is 0xRRGGBBAA. */
 CakeCanvasStatus cake_canvas_engine_from_pdf(

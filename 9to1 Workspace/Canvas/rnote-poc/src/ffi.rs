@@ -352,6 +352,47 @@ pub extern "C" fn cake_canvas_export_selected_strokes(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_engine_from_picture(
+    data: *const u8, len: usize, kind: u32, out_handle: *mut *mut c_void,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_handle.is_null() { return CakeCanvasStatus::InvalidArgument; }
+        unsafe { *out_handle = ptr::null_mut(); }
+        if data.is_null() || len == 0 || len > 24 * 1024 * 1024 || !(1..=3).contains(&kind) {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let input = unsafe { slice::from_raw_parts(data, len) };
+        match HeadlessCanvasEngine::from_picture(input, kind) {
+            Ok(engine) => {
+                unsafe { *out_handle = Box::into_raw(Box::new(engine)).cast::<c_void>(); }
+                CakeCanvasStatus::Ok
+            }
+            Err(_) => CakeCanvasStatus::EngineError,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_export_pdf(
+    handle: *const c_void, out_buffer: *mut CakeCanvasBuffer,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_buffer.is_null() { return CakeCanvasStatus::InvalidArgument; }
+        unsafe { *out_buffer = CakeCanvasBuffer::default(); }
+        let Some(result) = with_engine(handle, |engine| block_on(engine.export_pdf())) else {
+            return CakeCanvasStatus::InvalidHandle;
+        };
+        match result {
+            Ok(bytes) if !bytes.is_empty() && bytes.len() <= MAXIMUM_NATIVE_PAYLOAD_BYTES => {
+                unsafe { *out_buffer = owned_buffer(bytes); }
+                CakeCanvasStatus::Ok
+            }
+            _ => CakeCanvasStatus::EngineError,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn cake_canvas_engine_from_pdf(
     data: *const u8, len: usize, first: u32, last: u32, borders: u32, color: u32,
     out_handle: *mut *mut c_void,
