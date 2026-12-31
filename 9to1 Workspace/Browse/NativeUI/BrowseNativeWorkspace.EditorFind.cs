@@ -10,11 +10,13 @@ public sealed partial class BrowseNativeWorkspace
     private Guid _draftTab;
     private string _replacement = "", _findFeedback = "";
     private bool _replaceMode;
+    internal bool FindVisible => _findPageOpen;
 
     // The shell can search the most recently focused, authored long-text
     // input of this tab. Document editors and web pages own their own text.
     internal void ObserveHostedInput(Control source)
     {
+        if (_focusedDraft == null && source is not TextBox) return;
         if (!IsReady || _findPageOpen || _snapshot.SelectedTab.Address.IsWeb ||
             !_chrome.TryObserveOriginalAppContent(_snapshot.SelectedTabId, out var content) ||
             content is not IBrowseNativeAppContentSession app || !app.IsPublicationCurrent ||

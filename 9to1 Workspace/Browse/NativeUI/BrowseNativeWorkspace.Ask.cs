@@ -230,6 +230,14 @@ public sealed partial class BrowseNativeWorkspace
         AddressEditRequested?.Invoke();
     }
 
+    internal void DismissAskPicker()
+    {
+        if (!HasAskPicker || _askChoosingFile || _busy) return;
+        EndReferencePicker();
+        _askNotice = null;
+        Changed();
+    }
+
     internal bool HandleAskPickerKey(Avalonia.Input.Key key)
     {
         if (!HasAskPicker || _askChoosingFile || _busy) return false;

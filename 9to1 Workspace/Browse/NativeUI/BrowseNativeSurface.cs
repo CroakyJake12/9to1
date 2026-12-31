@@ -243,6 +243,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private readonly BrowseNativeWorkspace _workspace;
     private CuiSceneHost? _findKeyScope;
     private CuiContainerControl? _tabStrip;
+    private Control[] _historyButtons = [];
     private Window? _menuWindow;
     private readonly CuiMaterialPanel _root = new();
     private readonly Grid _surfaces = new();
@@ -316,7 +317,13 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 CuiToolTips.KeepClear(rows[0], rows[1]);
                 CuiToolTips.KeepClear(rows[1], rows[0]);
             }
-            foreach (var button in HistoryButtons(_findKeyScope)) button.ContextRequested += OnHistoryRequested;
+            // Even a button hidden by the initial narrow layout is retained by
+            // its authored grid and must work after the window grows.
+            var grid = rows.FirstOrDefault(row => row.Name == "BrowseNavigationBar")?.AuthoredChildren
+                .OfType<CuiContainerControl>().FirstOrDefault(child => child.Name == "BrowseToolbarGrid");
+            _historyButtons = grid?.AuthoredChildren.Where(button =>
+                button.Name is "BrowseBackButton" or "BrowseForwardButton").ToArray() ?? [];
+            foreach (var button in _historyButtons) button.ContextRequested += OnHistoryRequested;
             _findKeyScope.AddHandler(Button.ClickEvent, OnWindowAction, RoutingStrategies.Bubble);
             _findKeyScope.SizeChanged += OnSceneSizeChanged;
             UpdateHostChromeWidth(_findKeyScope.Bounds.Width);
@@ -361,8 +368,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         foreach (var original in _originalViews.Keys.OfType<IBrowseNativeSelectedEnginePresentation>())
             original.SetBrowsePagePresentation(false, false);
         CancelResize();
-        if (_findKeyScope != null)
-            foreach (var button in HistoryButtons(_findKeyScope)) button.ContextRequested -= OnHistoryRequested;
+        foreach (var button in _historyButtons) button.ContextRequested -= OnHistoryRequested;
+        _historyButtons = [];
         _workspace.ToolbarAnchor = null;
         _workspace.GroupAnchor = null;
         _workspace.TabClipboard = null;
@@ -682,12 +689,18 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     }
     private void OnTransientMenuPointerPressed(object? sender, PointerPressedEventArgs args)
     {
-        if (!_workspace.HasOpenTransientMenu) return;
+        if (!_workspace.HasOpenTransientMenu && !_workspace.HasAskPicker) return;
         var source = args.Source as Control;
         // Native submenu content may return through the logical owner rather than
         // the visual tree. Check both; never treat an inside submenu press as outside.
         var controls = source is null ? Enumerable.Empty<Control>() :
             source.GetVisualAncestors().OfType<Control>().Concat(source.GetLogicalAncestors().OfType<Control>()).Prepend(source);
+        if (_workspace.HasAskPicker)
+        {
+            if (controls.Any(control => control.Name is "BrowseAskPanel" or "BrowseOmnibox")) return;
+            _workspace.DismissAskPicker();
+            if (!_workspace.HasOpenTransientMenu) return;
+        }
         if (controls.Any(control => control.Name is "BrowseFindPageSection" or "BrowseBookmarkEditor" or "BrowseNavigationMenu" or "BrowseToolbarOverflow" or "BrowseToolbarOverflowButton" or "BrowseToolbarItem" or "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
             or "BrowseTabSearchOverlay" or "BrowseTabSearchButton" or "BrowseWindowMenu" or "BrowseCaptionDragRegion" or "BrowseTabNameOverlay" or "BrowseTabGroupMoveOverlay")) return;
         _workspace.DismissTransientMenus();
@@ -707,7 +720,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             control.Name == "BrowseToolbarItem" && control.IsEffectivelyVisible &&
             control.DataContext is CakeOS.Cui.ICuiBindingContext item &&
             item.TryGetValue("action.Key", out var actual) && Equals(actual, key));
-        return button?.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height), scope);
+        return LogicalAnchor(button, scope);
     }
 
     private Point? ToolbarAnchor(string name)
@@ -715,11 +728,16 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         if (_findKeyScope is not { } scope) return null;
         var button = scope.GetVisualDescendants().OfType<Control>().FirstOrDefault(control =>
             control.Name == name && control.IsEffectivelyVisible);
-        return button?.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height), scope);
+        return LogicalAnchor(button, scope);
     }
 
-    private static IEnumerable<Control> HistoryButtons(CuiSceneHost scope) =>
-        scope.GetVisualDescendants().OfType<Control>().Where(button => button.Name is "BrowseBackButton" or "BrowseForwardButton");
+    private Point? LogicalAnchor(Control? button, CuiSceneHost scope)
+    {
+        if (button == null || button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height), scope) is not { } point)
+            return null;
+        var scale = _workspace.IsEmbeddedHost ? CuiInterfaceScale.For(scope) : 1;
+        return new Point(CuiInterfaceScale.LogicalWidth(point.X, scale), CuiInterfaceScale.LogicalWidth(point.Y, scale));
+    }
 
     private async void OnHistoryRequested(object? sender, ContextRequestedEventArgs args)
     {
@@ -953,6 +971,11 @@ internal sealed partial class BrowseEngineViewport : ContentControl
 
     private async void OnFindKeyDown(object? sender, KeyEventArgs args)
     {
+        if (args.Key is not (Key.F or Key.F3 or Key.Escape or Key.Enter)) return;
+        if (_resizePointer != null && args.Key == Key.Escape)
+        { CancelResize(); args.Handled = true; return; }
+        if (!args.Handled && args.Key == Key.Escape && _workspace.HasAskPicker)
+        { _workspace.DismissAskPicker(); args.Handled = true; return; }
         if (_tabDragActive && args.Key == Key.Escape)
         { ClearTabDrag(); args.Handled = true; return; }
         if (args.Handled || !_workspace.IsReady || _findKeyScope is not { } scope) return;
@@ -1015,7 +1038,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private bool _findVisible;
     private void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        var showFind = _workspace.TryGetValue("FindPageOpen", out var visible) && visible is true;
+        var showFind = _workspace.FindVisible;
         if (showFind && !_findVisible && _findKeyScope is { } scope)
         {
             Dispatcher.UIThread.Post(() =>
