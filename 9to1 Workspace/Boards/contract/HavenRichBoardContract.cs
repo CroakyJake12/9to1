@@ -281,7 +281,8 @@ public enum HavenRichBlockKind
     Divider = 7,
     Graph = 8,
     Database = 9,
-    Tabber = 10
+    Tabber = 10,
+    Drawing = 11
 }
 
 /// <summary>A live Data reference. Record rows, field values and permissions remain owned by Data.</summary>
@@ -320,6 +321,8 @@ public sealed class HavenRichBlock
     public HavenRichTable? Table { get; set; }
     public HavenRichAttachmentRef? Attachment { get; set; }
     public HavenRichImage? Image { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BoardDrawing? Drawing { get; set; }
     public HavenRichGraph? Graph { get; set; }
     public HavenRichDivider? Divider { get; set; }
     public HavenBoardDatabaseReference? Database { get; set; }
@@ -700,6 +703,9 @@ public static class HavenRichNotesValidator
         if (block.Kind is HavenRichBlockKind.Checklist or HavenRichBlockKind.BulletList or HavenRichBlockKind.NumberedList)
             foreach (var item in block.Items)
                 ValidateListItemFormatting(item.FontFamily, item.FontSize, item.Background, item.LineSpacing);
+        if ((block.Kind == HavenRichBlockKind.Drawing) != (block.Drawing is not null))
+            throw new InvalidDataException("The drawing does not match the selected block.");
+        block.Drawing?.Validate();
         if (block.Kind == HavenRichBlockKind.Image)
         {
             if (block.Image is null)
@@ -1452,6 +1458,8 @@ public static partial class HavenRichNotesOps
                     cell.CoveredByCellId = newAnchorId;
             }
         }
+        if (block.Drawing is not null)
+            block.Drawing = block.Drawing.Duplicate();
         if (block.Image is not null)
             block.Image.Id = "img-" + Guid.NewGuid().ToString("N")[..12];
         if (block.Graph is not null)
