@@ -26,14 +26,14 @@ internal sealed partial class BlitzLiveEngine
 
     private async Task ShowBannerAsync(Session session, CancellationToken token)
     {
-        var title = char.ToUpperInvariant(session.Name[0]) + session.Name[1..];
-        _banner = await MountAsync(session, session.Target, Banner, new($"Blitz · {title} · {session.Policy.Mode}", action =>
+        _bannerBinding = new(BannerTitle(session), action =>
         {
             if (action == "blitz.stop" && _current == session) Dispatcher.UIThread.Post(() =>
             {
-                if (_current == session) Retire();
+                if (_current == session) ControlSession(session.Id, "blitz.takeover");
             });
-        }), null, token);
+        });
+        _banner = await MountAsync(session, session.Target, Banner, _bannerBinding, null, token);
     }
 
     private async Task<bool> AskAsync(Session session, CancellationToken token)
@@ -106,6 +106,11 @@ internal sealed partial class BlitzLiveEngine
     {
         private bool _hintVisible, _answerVisible;
         public event PropertyChangedEventHandler? PropertyChanged;
+        internal void SetTitle(string title)
+        {
+            text = title;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Feedback"));
+        }
         internal bool Interactive => onAction is not null || answer != null;
         public bool TryGetValue(string path, out object? value)
         {

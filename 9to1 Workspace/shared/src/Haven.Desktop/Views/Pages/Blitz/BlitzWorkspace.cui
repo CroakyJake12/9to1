@@ -1,74 +1,40 @@
 <Cui id="blitz.computer-use" version="1">
   <Actions>
-    <Action name="blitz.close" command="blitz.close" />
-    <Action name="blitz.observe" command="blitz.observe" />
-    <Action name="blitz.takeover" command="blitz.takeover" />
-    <Action name="blitz.close-session" command="blitz.close-session" />
-    <Action name="blitz.translate" command="blitz.translate" />
-    <Action name="blitz.execute" command="blitz.execute" />
+    <Action name="Close" command="blitz.close" />
+    <Action name="Pause" command="blitz.pause" parameter="{Binding Lease}" />
+    <Action name="Resume" command="blitz.resume" parameter="{Binding Lease}" />
+    <Action name="TakeOver" command="blitz.takeover" parameter="{Binding Lease}" />
+    <Action name="Clear" command="blitz.clear" parameter="{Binding Lease}" />
   </Actions>
   <Theme Name="user_preference">
-    <Page id="blitz-page" OwnsBackdrop="False">
-      <Container id="blitz-panel" Type="Grid" RowSizes="Auto 1fr Auto" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch"
-                 Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18"
-                 AccessibleName="Computer use">
-        <Container Row="0" Type="Grid" ColumnSizes="1fr Auto" CellGap="6" Padding="14 12 12 10"
-                   BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-          <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
-            <Text id="blitz-title" Text="Computer use" FontSize="15" FontWeight="750" />
-            <Text Text="{Binding Blitz.Subtitle}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+    <Page id="blitz-page" AccessibleName="Blitz" OwnsBackdrop="False">
+      <Container id="blitz-panel" Type="Vertical Stack" MaxWidth="380" HorizontalAlignment="Stretch"
+                 VerticalScrolling="True" HorizontalScrolling="False" CellGap="16" Padding="18"
+                 Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+          <Container Type="Vertical Stack" CellGap="3">
+            <Text Text="Blitz" FontRole="SectionTitle" FontSize="21" />
+            <Text Text="{Binding Mode}" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
-          <Button id="blitz-close" Column="1" Action="blitz.close" AccessibleName="Close computer use" Tooltip="Close"
-                  Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent"
-                  Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10" FontSize="16">×</Button>
+          <Button id="blitz-close" Column="1" Action="Close" AccessibleName="Close Blitz panel" Tooltip="Close"
+                  Width="36" Height="36" Padding="2" Background="Transparent" BorderWidth="0" FontSize="18" Content="×" />
         </Container>
-
-        <Container Row="1" Type="Vertical Stack" CellGap="12" Padding="14 12" VerticalScrolling="True" HorizontalScrolling="False">
-          <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiSurfaceMaterial}"
-                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
-              <Text Text="SESSION STATUS" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-              <Container Column="1" Type="Horizontal Stack" Padding="8 2" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
-                <Text Text="{Binding Blitz.SessionBadge}" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-              </Container>
-            </Container>
-            <Text Text="{Binding Blitz.SessionSummary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Container Type="Wrap" CellGap="6" IsVisible="{Binding Blitz.HasSession}">
-              <Button id="blitz-observe" Action="blitz.observe" Content="Observe" Interactive="{Binding Blitz.CanObserve}" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
-              <Button id="blitz-takeover" Action="blitz.takeover" Content="Take over" Interactive="{Binding Blitz.CanTakeover}" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
-              <Button id="blitz-close-session" Action="blitz.close-session" Content="End session" Interactive="{Binding Blitz.CanTakeover}" MinHeight="30" Padding="12 4" CornerRadius="12" FontSize="12" />
-            </Container>
-          </Container>
-
-          <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiSurfaceMaterial}"
-                     BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-            <Text Text="ACTION PREVIEW &amp; REVIEW" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Text="Preview any command to inspect its typed capability and Guardian review requirement before anything runs." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Input id="blitz-command" Type="Text" Value="{Binding Blitz.Command, mode=TwoWay}"
-                   PlaceholderText="Enter a computer-use command…" AccessibleName="Computer-use command" HorizontalAlignment="Stretch" MinHeight="34" CornerRadius="12" />
-            <Container Type="Wrap" CellGap="6">
-              <Button id="blitz-translate" Action="blitz.translate" Content="Preview action" AccentRole="Primary"
-                      Interactive="{Binding Blitz.CanTranslate}" MinHeight="32" Padding="12 5" CornerRadius="12" FontSize="12" />
-              <Button id="blitz-execute" Action="blitz.execute" Content="Run approved"
-                      Interactive="{Binding Blitz.CanExecute}" MinHeight="32" Padding="12 5" CornerRadius="12" FontSize="12" />
-            </Container>
-            <Container Type="Vertical Stack" CellGap="4" Padding="10 8" Background="{Resource CuiPanel2Brush}" CornerRadius="10" IsVisible="{Binding Blitz.HasPreview}">
-              <Text Text="{Binding Blitz.PreviewHeading}" FontSize="12" FontWeight="700" TextWrapping="Wrap" />
-              <Text Text="{Binding Blitz.PreviewDetail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-            </Container>
-          </Container>
-
-          <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiAccentSoftBrush}"
-                     CornerRadius="14" IsVisible="{Binding Blitz.HasReceipt}">
-            <Text Text="LATEST RECEIPT" FontSize="12" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Text="{Binding Blitz.AckMessage}" FontSize="12" TextWrapping="Wrap" />
+        <Container Type="Vertical Stack" CellGap="10" Padding="14" Background="{Resource CuiPanel2Brush}" CornerRadius="14">
+          <Text Text="{Binding Session}" FontWeight="650" TextWrapping="Wrap" />
+          <Text Text="{Binding Summary}" IsVisible="{Binding Live}" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="8" IsVisible="{Binding Live}">
+            <Button Content="Pause" Action="Pause" IsVisible="{Binding CanPause}" />
+            <Button Content="Resume" Action="Resume" IsVisible="{Binding CanResume}" />
+            <Button Content="Clear annotation" Action="Clear" IsVisible="{Binding HasNote}" />
+            <Button Content="Take over" Action="TakeOver" AccentRole="Primary" />
           </Container>
         </Container>
-
-        <Container Row="2" Type="Vertical Stack" CellGap="2" Padding="12 10"
-                   Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 1 0 0">
-          <Text id="blitz-status" Text="{Binding Blitz.Status}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding HasReceipt}">
+          <Text Text="Latest action" FontWeight="650" />
+          <Text Text="{Binding Receipt}" TextWrapping="Wrap" />
         </Container>
+        <Text Text="{Binding Policy}" IsVisible="{Binding Enabled}" TextWrapping="Wrap" />
+        <Text Text="{Binding Guide}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
       </Container>
     </Page>
   </Theme>
