@@ -40,7 +40,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
     private readonly DispatcherTimer _updates = new() { Interval = TimeSpan.FromMilliseconds(90) };
     private string _status = "", _draft = "", _imageName = "";
     private bool _captions = true, _recording, _controlsBusy, _sending, _ready, _active, _disposed;
-    private bool _renderTurns, _ending;
+    private bool _renderTurns, _ending, _catalogueCurrent;
     private long _startedAt;
     private int _elapsed;
     private double _level;
@@ -52,7 +52,12 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
     private CancellationTokenSource? _download;
     private Bitmap? _thumbnail;
     private byte[]? _image;
-    private bool Live => _owned != null && _owned == _call.CurrentSession?.Id && _call.IsActive;
+    private bool Live => _owned is { } id && id != Guid.Empty &&
+        _call.CurrentSession is { Status: CallSessionStatus.Active } session && session.Id == id && _call.IsActive;
+    private bool CanAttach => Live && _selected?.Supports(ToolCapability.Vision) == true && _call is ICallImageInput;
+    private static bool Eligible(ModelDescriptor model) =>
+        model.ProviderIdentity is { IsLocal: true } identity && !string.IsNullOrWhiteSpace(model.Name)
+        && !string.IsNullOrWhiteSpace(identity.ProviderId) && !string.IsNullOrWhiteSpace(identity.ModelId);
     private bool Paused => Live && _call.State == CallState.Paused;
     private bool Mic => Live ? _liveInput != null : Selected(_input) is CallInputMode;
     private bool CanType => _active && Live && !Paused && !_recording && !_sending && !_ending;
@@ -154,7 +159,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
 
     private async Task RefreshAsync(CancellationToken token)
     {
-        var previous = (Selected(_model) as ModelDescriptor)?.Name;
+        _catalogueCurrent = false;
+        var previous = (Selected(_model) as ModelDescriptor)?.ProviderIdentity;
         var caps = _call.Capabilities;
         var inputs = new List<Option> { new("Type · microphone off", null) };
         if (caps.HasSpeechInput)
@@ -172,10 +178,11 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Choices(_recognition, transcribers.Select(m => new Option(m.DisplayName + (m.IsInstalled ? " · installed" : ""), m)).ToArray(),
             transcribers.FirstOrDefault(m => m.Size == (Selected(_recognition) as SpeechModelInfo)?.Size) ??
             transcribers.FirstOrDefault(m => m.IsInstalled) ?? transcribers.FirstOrDefault(m => m.Size == SpeechModelSize.Base));
-        var models = (await _models.GetModelsAsync(token)).Where(m => m.ProviderIdentity is { IsLocal: true }).ToArray();
+        var models = (await _models.GetModelsAsync(token)).Where(Eligible).ToArray();
         token.ThrowIfCancellationRequested();
         Choices(_model, models.Length == 0 ? [new("No local models available", null)] :
-            models.Select(m => new Option(ModelTitle(m), m)).ToArray(), models.FirstOrDefault(m => m.Name == previous));
+            models.Select(m => new Option(ModelTitle(m), m)).ToArray(), models.FirstOrDefault(m => m.ProviderIdentity == previous));
+        _catalogueCurrent = true;
         _status = models.Length == 0 ? "Set up a local model in Home → Models, then refresh here." : "";
     }
 
@@ -188,7 +195,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
     private async Task StartAsync(CancellationToken token)
     {
         if (_call.IsActive) throw new InvalidOperationException("A session is already running.");
-        if (Selected(_model) is not ModelDescriptor model || model.ProviderIdentity is not { IsLocal: true }) return;
+        if (!_catalogueCurrent || Selected(_model) is not ModelDescriptor model || !Eligible(model))
+            throw new InvalidOperationException("Refresh the local models before starting.");
         var voice = Selected(_output) as CallVoice;
         var mode = Selected(_input) as CallInputMode?;
         var recognition = mode is null ? null : Selected(_recognition) as SpeechModelInfo;
@@ -203,6 +211,11 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             WarmOnStart = false
         };
         var session = await _call.StartAsync(settings, recognition, token);
+        if (session.Id == Guid.Empty || session.Status != CallSessionStatus.Active ||
+            _call.CurrentSession is not { Status: CallSessionStatus.Active } current ||
+            current.Id != session.Id || !_call.IsActive)
+            throw new InvalidOperationException("The call owner did not confirm the requested session.");
+        ClearSession();
         _selected = model;
         _liveInput = mode;
         _owned = session.Id;
@@ -211,9 +224,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             await EndAsync();
             return;
         }
-        _lines.Clear();
         _captions = true;
-        _renderTurns = true;
         if (mode != null && _call is IVoiceInputStatusSource input &&
             input.InputStatus.State is VoiceInputState.Unavailable or VoiceInputState.Error or VoiceInputState.PermissionDenied)
             _status = "Microphone input is unavailable. You can still type.";
@@ -223,7 +234,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
 
     private async Task RunUserActionAsync(string key, CancellationToken token)
     {
-        if (!_active || _disposed) return;
+        if (!_active || _disposed || _ending) return;
+        ReconcileSession();
         if (key == "cancel-install") { _download?.Cancel(); return; }
         if (key == "captions" && Live)
         {
@@ -304,7 +316,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
                     break;
             }
         }
-        catch (OperationCanceledException) { _status = "Stopped."; }
+        catch (OperationCanceledException) { _status = "The action was cancelled."; }
         catch (Exception failure) when (failure is not OutOfMemoryException)
         {
             Console.Error.WriteLine($"[Voice] {key} failed ({failure.GetType().Name})");
@@ -313,6 +325,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
                 "refresh" => "Couldn’t reach the local model service. Check it and refresh.",
                 "install" => "The transcription download couldn’t be verified. Try again.",
                 "image" => "Choose a readable JPEG, PNG or WebP image up to 8 MB.",
+                "end" => "Couldn’t confirm the end of this session. Check the call controls before leaving.",
                 "start" when _call.IsActive => "End the other call before starting a session.",
                 "start" => "Couldn’t start this session. Refresh your local models and try again.",
                 "screen" => "Screen sharing didn’t start. Select a window or attach an image.",
@@ -346,30 +359,42 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         });
         if (files.Count == 0) return;
         using var file = files[0];
+        token.ThrowIfCancellationRequested();
+        if (!CanType || !CanAttach || _owned != identity || _call.IsScreenSharing) return;
         await using var input = await file.OpenReadAsync();
         if (!input.CanSeek || input.Length is <= 0 or > 8388608) throw new InvalidDataException();
         var bytes = new byte[(int)input.Length];
-        await input.ReadExactlyAsync(bytes, token);
-        var prepared = await Task.Run(() =>
+        byte[]? prepared = null;
+        try
         {
-            using var source = new MemoryStream(bytes, false);
-            using var codec = SKCodec.Create(source) ?? throw new InvalidDataException();
-            if (codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp) ||
-                (long)codec.Info.Width * codec.Info.Height is <= 0 or > 20_000_000) throw new InvalidDataException();
-            using var pixels = SKBitmap.Decode(codec) ?? throw new InvalidDataException();
-            using var picture = SKImage.FromBitmap(pixels);
-            using var jpeg = picture.Encode(SKEncodedImageFormat.Jpeg, 92);
-            return jpeg.Size is > 0 and <= 8388608 ? jpeg.ToArray() : throw new InvalidDataException();
-        }, token);
-        token.ThrowIfCancellationRequested();
-        if (!CanType || _owned != identity) return;
-        using var thumb = new MemoryStream(prepared, false);
-        var thumbnail = Bitmap.DecodeToWidth(thumb, 112);
-        RemoveImage();
-        _thumbnail = thumbnail;
-        _preview.Source = _thumbnail;
-        _imageName = file.Name;
-        _image = prepared;
+            await input.ReadExactlyAsync(bytes, token);
+            prepared = await Task.Run(() =>
+            {
+                using var source = new MemoryStream(bytes, false);
+                using var codec = SKCodec.Create(source) ?? throw new InvalidDataException();
+                if (codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Webp) ||
+                    (long)codec.Info.Width * codec.Info.Height is <= 0 or > 20_000_000) throw new InvalidDataException();
+                using var pixels = SKBitmap.Decode(codec) ?? throw new InvalidDataException();
+                using var picture = SKImage.FromBitmap(pixels);
+                using var jpeg = picture.Encode(SKEncodedImageFormat.Jpeg, 92);
+                return jpeg.Size is > 0 and <= 8388608 ? jpeg.ToArray() : throw new InvalidDataException();
+            }, token);
+            token.ThrowIfCancellationRequested();
+            if (!CanType || !CanAttach || _owned != identity || _call.IsScreenSharing) return;
+            using var thumb = new MemoryStream(prepared, false);
+            var thumbnail = Bitmap.DecodeToWidth(thumb, 112);
+            RemoveImage();
+            _thumbnail = thumbnail;
+            _preview.Source = _thumbnail;
+            _imageName = file.Name;
+            _image = prepared;
+            prepared = null; // The workspace now owns this buffer.
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+            if (prepared is not null) CryptographicOperations.ZeroMemory(prepared);
+        }
     }
 
     private void RemoveImage()
@@ -390,30 +415,62 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Render();
         try
         {
-            if (_image != null && _call is ICallImageInput vision && session is { } id)
+            if (_image != null)
+            {
+                if (!CanAttach || _call.IsScreenSharing || session is not { } id || _call is not ICallImageInput vision)
+                    throw new InvalidOperationException("Review this attachment before sending.");
                 await vision.SubmitImageAsync(id, text.Trim(), _image, token);
+            }
             else await _call.SubmitTextAsync(text.Trim(), token);
-            if (_owned != session) return;
+            if (_owned != session || !Live) return;
             if (_draft == text) _draft = "";
             RemoveImage();
         }
         finally { _sending = false; }
     }
 
+    private void ClearSession()
+    {
+        _owned = null;
+        _selected = null;
+        _liveInput = null;
+        _recording = false;
+        _elapsed = 0;
+        _draft = "";
+        RemoveImage();
+        _lines.Clear();
+        _renderTurns = true;
+        Interlocked.Exchange(ref _level, 0);
+        if (!_disposed)
+        {
+            Set("Lines", Array.Empty<Dictionary<string, object?>>());
+            Set("Empty", true);
+            Level(0);
+        }
+    }
+
+    private void ReconcileSession()
+    {
+        if (_owned is null || _ending || Live) return;
+        ClearSession();
+        _status = _call.IsActive ? "Another call is active. End it before starting here."
+            : "This session is no longer active.";
+    }
+
     private async Task EndAsync()
     {
         if (_ending || !Live) return;
+        var id = _owned;
         _ending = true;
         try
         {
             await _call.EndAsync(CancellationToken.None);
-            _owned = null;
-            _recording = false;
-            _draft = "";
-            RemoveImage();
-            _lines.Clear();
-            _renderTurns = true;
-            _status = _bindings.Get("Voice.Keep") is true ? "Session ended. Transcript saving was on." : "Session ended.";
+            if (_owned != id) return;
+            if (_call.IsActive && _call.CurrentSession?.Id == id)
+                throw new InvalidOperationException("The call remains active.");
+            ClearSession();
+            _status = _call.CurrentSession is { } ended && ended.Id == id && ended.Status == CallSessionStatus.Completed
+                ? "Session ended." : "This session is no longer active.";
         }
         finally { _ending = false; }
     }
@@ -426,8 +483,10 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
 
     private void OnStateChanged(object? sender, CallStateChangedEventArgs args)
     {
-        if (_disposed || _owned == null || _call.CurrentSession?.Id != _owned) return;
-        Dispatcher.UIThread.Post(() => { if (_active && !_disposed && Live) Render(); });
+        if (_disposed) return;
+        // The coordinator can finish or replace a call outside this surface.
+        // Re-read the owner on the UI thread even when it just became idle.
+        Dispatcher.UIThread.Post(() => { if (_active && !_disposed) Render(); });
     }
 
     private void OnTranscript(object? sender, CallTranscriptEventArgs args)
@@ -455,7 +514,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
 
     private void OnLevel(object? sender, CallAudioLevelEventArgs args)
     {
-        if (!_disposed && Live) Volatile.Write(ref _level, Math.Clamp(args.Level, 0, 1));
+        if (!_disposed && double.IsFinite(args.Level) && Live) Volatile.Write(ref _level, Math.Clamp(args.Level, 0, 1));
     }
 
     private void Level(double level)
@@ -471,9 +530,10 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
     private void OnRenderTick(object? sender, EventArgs args)
     {
         if (!_active) return;
+        if (_owned is not null && !Live && !_ending) Render();
         var meter = Live && Mic && !_call.IsMuted && !Paused && (_recording || _liveInput == CallInputMode.HandsFree);
         Level(meter ? Interlocked.Exchange(ref _level, 0) : 0);
-        if (Live && _call.State is CallState.Thinking or CallState.Transcribing)
+        if (Live && (_recording || _call.State is CallState.Thinking or CallState.Transcribing))
         {
             var elapsed = (int)System.Diagnostics.Stopwatch.GetElapsedTime(_startedAt).TotalSeconds;
             if (_elapsed != elapsed)
@@ -502,6 +562,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
 
     private void Render()
     {
+        ReconcileSession();
         var live = Live;
         var mode = Mic;
         var chosen = live ? _selected : Selected(_model) as ModelDescriptor;
@@ -512,7 +573,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
             : "Your model runs on this device.");
         Set("Live", live);
         Set("Setup", !live);
-        Set("Ready", !live && !_controlsBusy && chosen != null && (!mode || speech?.IsInstalled == true));
+        Set("Ready", _active && _catalogueCurrent && !_call.IsActive && !_controlsBusy && !_sending &&
+            !_ending && chosen != null && Eligible(chosen) && (!mode || speech?.IsInstalled == true));
         Set("Mic", mode);
         Set("Ptt", live && _liveInput == CallInputMode.PushToTalk);
         Set("CanReview", Selected(_input) is CallInputMode.PushToTalk);
@@ -528,7 +590,8 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         Set("HasImage", _image != null);
         Set("ImageName", _imageName);
         Set("Screen", _call.IsScreenSharing ? "Stop sharing" : "Share screen");
-        Set("CanShare", live && visual && _call.Capabilities.CanShareScreen);
+        Set("CanShare", live && !_ending && !_controlsBusy && (_call.IsScreenSharing ||
+            visual && !Paused && !_sending && _image is null && _call.Capabilities.CanShareScreen));
         if (_lastState != _call.State)
         {
             _lastState = _call.State;
@@ -549,11 +612,11 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
     private void ShowCurrentState()
     {
         var seconds = _elapsed > 0 ? $" · {_elapsed}s" : "…";
-        Set("State", Paused ? "Paused" : _recording && _elapsed >= 45 ? "Recording complete" : _recording ? "Recording" + seconds :
+        Set("State", !Live ? "No active session" : Paused ? "Paused" : _recording ? "Recording" + seconds :
             _call.State switch
             {
                 CallState.Thinking => "Thinking" + seconds, CallState.Speaking => "Speaking",
-                CallState.Transcribing => "Transcribing" + seconds,
+                CallState.Transcribing => "Transcribing" + seconds, CallState.Error => "Call unavailable",
                 _ when Mic && _call.IsMuted => "Muted", _ when Mic && _liveInput == CallInputMode.HandsFree => "Listening",
                 _ => "Ready"
             });
@@ -591,7 +654,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         if (_disposed) return;
         Deactivate();
         _disposed = true;
-        RemoveImage();
+        ClearSession();
         _composer.Dispose();
         _loader.Dispose();
         _lifetime.Dispose();
@@ -607,7 +670,7 @@ internal sealed class VoiceWorkspace : UserControl, ILocalWorkspaceContent
         public bool CanStop => IsSending;
         public bool IsSafetyLocked => !view.Live || view.Paused || view._ending;
         public bool CanSend => view.CanType && !string.IsNullOrWhiteSpace(Draft);
-        public bool HasAdd => view._selected?.Supports(ToolCapability.Vision) == true;
+        public bool HasAdd => view.CanAttach && !view._call.IsScreenSharing;
         public bool HasFormatting => false;
         public bool HasSettings => false;
         public bool HasQueueAction => false;

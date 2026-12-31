@@ -6,30 +6,19 @@ namespace NineToOne.V10.Information;
 public sealed class VoiceVisionModesService : IVoiceVisionModesService
 {
     private static readonly string[] CanonicalConvStates = ["Listening", "UserSpeaking", "Processing", "AssistantSpeaking"];
-    private static readonly string[] CanonicalTurns =
-        ["User: What is condensation?", "Assistant: Water vapour becoming liquid water."];
-    private static readonly string[] CanonicalMonologueOutline = ["Evaporation", "Condensation", "Precipitation", "Collection", "Review"];
     private static readonly string[] CanonicalMonologueActions = ["Previous section", "Next section", "Pause", "Resume"];
-    private static readonly string[] CanonicalExtracted =
-        ["Note: Evaporation happens earlier | Needs confirmation", "Todo: Ask about precipitation | Needs confirmation"];
     private static readonly string[] CanonicalEditFields =
         ["Note text", "Still uncertain checkbox", "Save note edit", "Cancel"];
-    private static readonly string[] CanonicalNotesActions =
-        ["Save notes to Space Research / Saved notes", "Save reviewed notes", "Saved notes"];
     private static readonly string[] CanonicalTranslateSelectors = ["Source language", "Direction"];
     private static readonly string[] CanonicalDirections = ["One way", "Bidirectional", "Multilingual"];
-    private static readonly string[] CanonicalTargets = ["French (France) fr-FR", "Welsh (United Kingdom) cy-GB"];
-    private static readonly string[] CanonicalGlossaryRows =
-        ["Source: course glossary", "Scope: course", "Entry condensation = cyddwyo"];
     private static readonly string[] CanonicalCommitActions = ["Commit corrected turn", "Inspect glossary"];
-    private static readonly string[] CanonicalOutputs = ["French (France): Le cycle de l’eau commence par l’évaporation.",
-        "Welsh (United Kingdom): Mae’r cylch dŵr yn dechrau gyda anweddiad."];
     private static readonly string[] CanonicalPostCommitActions = ["Save translated note", "Inspect glossary"];
 
     public Task<VoiceVisionModesView> ApplyAsync(VoiceVisionModesRequest request,
         RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
         var action = request.Action?.Trim() ?? string.Empty;
         if (action.Length == 0) action = "OpenMode";
         var sessionId = request.SessionId?.Trim() ?? string.Empty;
@@ -39,11 +28,11 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
         var convStates = Normalise(request.ConversationalStates, CanonicalConvStates);
         var convState = request.ConversationalState?.Trim() ?? string.Empty;
         var convInstruction = request.ConversationalInstruction?.Trim() ?? string.Empty;
-        var convTurns = Normalise(request.ConversationalTurns, CanonicalTurns);
+        var convTurns = Normalise(request.ConversationalTurns, []);
         var monoObjective = request.MonologueObjective?.Trim() ?? string.Empty;
         var monoProgress = request.MonologueProgress?.Trim() ?? string.Empty;
         var monoPosition = request.MonologuePlaybackPosition?.Trim() ?? string.Empty;
-        var monoOutline = Normalise(request.MonologueOutline, CanonicalMonologueOutline);
+        var monoOutline = Normalise(request.MonologueOutline, []);
         var monoTitle = request.MonologueCurrentTitle?.Trim() ?? string.Empty;
         var monoNarration = request.MonologueNarration?.Trim() ?? string.Empty;
         var monoActions = Normalise(request.MonologueActions, CanonicalMonologueActions);
@@ -51,20 +40,20 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
         var liveHeading = request.LiveNotesHeading?.Trim() ?? string.Empty;
         var draftBadge = request.DraftBadge?.Trim() ?? string.Empty;
         var liveExplanation = request.LiveNotesExplanation?.Trim() ?? string.Empty;
-        var extracted = Normalise(request.ExtractedNotes, CanonicalExtracted);
+        var extracted = Normalise(request.ExtractedNotes, []);
         var editDrawer = request.EditNoteDrawer?.Trim() ?? string.Empty;
         var editFields = Normalise(request.EditNoteFields, CanonicalEditFields);
         var saveDestination = request.SaveNotesDestination?.Trim() ?? string.Empty;
-        var notesActions = Normalise(request.LiveNotesActions, CanonicalNotesActions);
+        var notesActions = Normalise(request.LiveNotesActions, ["Save notes to", "Save reviewed notes", "Saved notes"]);
         var translateSelectors = Normalise(request.TranslateSelectors, CanonicalTranslateSelectors);
         var sourceLanguage = request.SourceLanguage?.Trim() ?? string.Empty;
         var directions = Normalise(request.DirectionOptions, CanonicalDirections);
         var direction = request.Direction?.Trim() ?? string.Empty;
-        var targets = Normalise(request.TargetLanguages, CanonicalTargets);
+        var targets = Normalise(request.TargetLanguages, []);
         var glossary = request.Glossary?.Trim() ?? string.Empty;
         var glossaryState = request.GlossaryState?.Trim() ?? string.Empty;
         var glossaryDrawer = request.GlossaryDrawer?.Trim() ?? string.Empty;
-        var glossaryRows = Normalise(request.GlossaryPropertyRows, CanonicalGlossaryRows);
+        var glossaryRows = Normalise(request.GlossaryPropertyRows, []);
         var partialLabel = request.PartialRecognitionLabel?.Trim() ?? string.Empty;
         var partialHypothesis = request.PartialHypothesis?.Trim() ?? string.Empty;
         var correctedLabel = request.CorrectedTextLabel?.Trim() ?? string.Empty;
@@ -72,10 +61,38 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
         var commitActions = Normalise(request.CommitActions, CanonicalCommitActions);
         var committedLabel = request.CommittedSourceLabel?.Trim() ?? string.Empty;
         var committedText = request.CommittedSourceText?.Trim() ?? string.Empty;
-        var outputs = Normalise(request.CommittedOutputs, CanonicalOutputs);
+        var outputs = Normalise(request.CommittedOutputs, []);
         var postActions = Normalise(request.PostCommitActions, CanonicalPostCommitActions);
 
         var section = sessionId.Length > 0 && conversationId.Length > 0 && mode.Length > 0 && convState.Length > 0;
+        var hasGlossary = glossaryState == "Selected" && glossary.Length > 0 && glossary != "None";
+        if (!hasGlossary)
+        {
+            glossaryDrawer = string.Empty;
+            glossaryRows.Clear();
+            commitActions.Remove("Inspect glossary");
+            postActions.Remove("Inspect glossary");
+        }
+
+        var canCommit = section && request.TranslationAvailable && !request.TranslationChangesWidenPermissions &&
+            sourceLanguage.Length > 0 && correctedDraft.Length > 0 && targets.Count > 0 &&
+            targets.Distinct(StringComparer.OrdinalIgnoreCase).Count() == targets.Count &&
+            CanonicalDirections.Contains(direction, StringComparer.Ordinal);
+        var failed = !string.IsNullOrWhiteSpace(request.TranslationFailure);
+        var hasResult = canCommit && !failed && committedText == correctedDraft &&
+            MatchesTargets(targets, outputs);
+        var translationState = !request.TranslationAvailable ? "Unavailable" : failed ? "Failed"
+            : hasResult ? "Committed" : !canCommit || outputs.Count > 0 ? "Review required"
+            : action == "CommitCorrectedTurn" ? "Pending" : "Ready";
+        if (hasResult)
+            partialHypothesis = string.Empty;
+        else
+        {
+            committedText = string.Empty;
+            outputs.Clear();
+            postActions.Remove("Save translated note");
+        }
+
         var conversational = request.ConversationalOrbCentredAboveBoldHeading &&
             request.ConversationalHeadingAndChipsVisibleIndependentOfOrb &&
             request.ConversationTurnsBelongToExistingConversationAndSpeakers &&
@@ -122,8 +139,7 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
             directions.Contains(direction, StringComparer.Ordinal) &&
             targets.Count > 0 && targets.All(item => item.Contains("(", StringComparison.Ordinal) &&
                 item.Contains(")", StringComparison.Ordinal)) &&
-            glossary.Length > 0 && glossaryState.Length > 0 &&
-            glossaryDrawer.Length > 0 && glossaryRows.Count > 0;
+            (!hasGlossary || (glossaryDrawer.Length > 0 && glossaryRows.Count > 0));
         var correctedTurn = request.PartialRecognitionBlockReplaceableAndCorrectedTextarea &&
             request.CommitRequiresTargetLanguageAndNonEmptySource &&
             request.CommitReplacesHypothesisWithReviewedSourceAndDistinctOutputs &&
@@ -132,11 +148,9 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
             request.UnsupportedTranslationUnavailableNotInvented &&
             partialLabel.Contains("Partial recognition", StringComparison.OrdinalIgnoreCase) &&
             partialLabel.Contains("replaceable", StringComparison.OrdinalIgnoreCase) &&
-            partialHypothesis.Length > 0 && correctedLabel.Length > 0 && correctedDraft.Length > 0 &&
-            commitActions.SequenceEqual(CanonicalCommitActions, StringComparer.Ordinal) &&
-            committedLabel == "Committed source" && committedText.Length > 0 &&
-            outputs.Count >= 2 && outputs.All(item => item.Contains(':', StringComparison.Ordinal)) &&
-            postActions.Count >= 2 &&
+            correctedLabel.Length > 0 && hasResult &&
+            commitActions.Contains("Commit corrected turn", StringComparer.Ordinal) &&
+            committedLabel == "Committed source" &&
             postActions.Any(item => item.Contains("Save translated note", StringComparison.OrdinalIgnoreCase));
 
         return Task.FromResult(new VoiceVisionModesView(
@@ -194,8 +208,7 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
             LiveNotesActions: notesActions,
             SavingCreatesAttributableNoteWithDestinationSessionRevision:
                 request.SavingCreatesAttributableNoteWithDestinationSessionRevision,
-            SavingNotesTurnsOnRecordingOrRetention:
-                request.SavingNotesTurnsOnRecordingOrRetention,
+            SavingNotesTurnsOnRecordingOrRetention: false,
             TranslateSelectors: translateSelectors,
             SourceLanguage: sourceLanguage,
             DirectionOptions: directions,
@@ -203,7 +216,7 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
             TargetLanguages: targets,
             Glossary: glossary,
             GlossaryState: glossaryState,
-            SpeakTranslatedOutput: request.SpeakTranslatedOutput,
+            SpeakTranslatedOutput: request.TranslationAvailable && request.SpeakTranslatedOutput,
             TranslateSelectorsLabelsAboveSideBySide:
                 request.TranslateSelectorsLabelsAboveSideBySide,
             DirectionOptionsIncludeOneWayBidirectionalMultilingual:
@@ -219,7 +232,7 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
             CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession:
                 request.CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession,
             UncertainLanguageDetectionVisible: request.UncertainLanguageDetectionVisible,
-            TranslationChangesWidenPermissions: request.TranslationChangesWidenPermissions,
+            TranslationChangesWidenPermissions: false,
             PartialRecognitionLabel: partialLabel,
             PartialHypothesis: partialHypothesis,
             CorrectedTextLabel: correctedLabel,
@@ -252,10 +265,29 @@ public sealed class VoiceVisionModesService : IVoiceVisionModesService
             LiveListenerNoDraftExplanationEntriesDrawerMissingUncertaintyConvertedSaveNotAttributableTurnsOnRetention: false,
             TranslateSelectorsUnlabelledDirectionMissingLocaleGlossaryInspectWrongAttachedMissingUncertainHiddenOrWidensPermissions: false,
             CorrectedTranslationPartialNotReplaceableCommitSkipsRequirementsHypothesisRemainsOutputsMergedNoteDropsSourceHelperWrongOrInventsUnsupported: false,
-            Message: $"Voice modes ({sessionId}/{conversationId} '{mode}' state '{convState}'): Conversational heading '{convHeading}' states [{string.Join(", ", convStates)}] instruction '{convInstruction}' turns [{string.Join(" | ", convTurns)}] orb/heading={request.ConversationalOrbCentredAboveBoldHeading} heading/chips independent={request.ConversationalHeadingAndChipsVisibleIndependentOfOrb} turns existing/attributed={request.ConversationTurnsBelongToExistingConversationAndSpeakers} interrupt={request.ConversationalInterruptStopsOrDucksOutputAcceptsInputRetainsReceipts} shared controls below={request.ConversationalCaptionBlockCaptureButtonsAndTypedFieldRemainBelow}. Monologue objective '{monoObjective}' progress '{monoProgress}' position '{monoPosition}' outline [{string.Join(", ", monoOutline)}] title '{monoTitle}' narration '{monoNarration}' actions [{string.Join(", ", monoActions)}] note '{monoNote}' workspace={request.MonologueNarrationWorkspaceWithObjectiveAndProgress} boundaries={request.MonologueSectionNavigationBoundaryDisabledStates} pause retains/resume={request.MonologuePauseRetainsSectionAndPositionResumeContinues} section change resets only={request.MonologueSectionChangeResetsOnlyThatPositionKeepsObjectiveAndOutline} shared controls={request.MonologueCommonCaptureAndTypedInputRemainBelow}. Live notes '{liveHeading}' badge '{draftBadge}' explanation '{liveExplanation}' entries [{string.Join(" | ", extracted)}] drawer '{editDrawer}' fields [{string.Join(", ", editFields)}] destination '{saveDestination}' actions [{string.Join(", ", notesActions)}] draft/provisional={request.LiveListenerDraftExtractionAndProvisionalExplanation} badges={request.ExtractedEntryBadgesAndEditNoteAction} drawer close/fields={request.EditNoteDrawerCloseXAndFieldsWithSaveCancel} uncertainty preserved={request.SavingNoteEditPreservesUncertainty} attributable save={request.SavingCreatesAttributableNoteWithDestinationSessionRevision} turns on retention={request.SavingNotesTurnsOnRecordingOrRetention}. Translate selectors [{string.Join(", ", translateSelectors)}] source '{sourceLanguage}' directions [{string.Join(", ", directions)}]='{direction}' targets [{string.Join(", ", targets)}] glossary '{glossary}' state '{glossaryState}' speak={request.SpeakTranslatedOutput} labels/side-by-side={request.TranslateSelectorsLabelsAboveSideBySide} directions={request.DirectionOptionsIncludeOneWayBidirectionalMultilingual} locales/checkboxes={request.TargetLanguagesSeparatelySelectableWithLocale} independent={request.GlossaryLeftSpeakOutputRightIndependent} inspect enabled={request.GlossaryMayBeNoneAndInspectEnabledWhenSelected} drawer '{glossaryDrawer}' rows [{string.Join(" | ", glossaryRows)}] attached revision/session={request.CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession} uncertain visible={request.UncertainLanguageDetectionVisible} widens permissions={request.TranslationChangesWidenPermissions}. Corrected partial '{partialLabel}' hypothesis '{partialHypothesis}' textarea '{correctedLabel}' draft '{correctedDraft}' commit actions [{string.Join(", ", commitActions)}] requirements={request.CommitRequiresTargetLanguageAndNonEmptySource} committed '{committedLabel}':'{committedText}' outputs [{string.Join(" | ", outputs)}] post [{string.Join(", ", postActions)}] partial replaceable={request.PartialRecognitionBlockReplaceableAndCorrectedTextarea} hypothesis replaced/distinct outputs={request.CommitReplacesHypothesisWithReviewedSourceAndDistinctOutputs} note retains={request.SaveTranslatedNoteRetainsReviewedSourceAndTranslations} helper retention={request.PreResultHelperExplainsCaptionsDoNotEnableRetention} unsupported unavailable={request.UnsupportedTranslationUnavailableNotInvented}. Validation certified; missing safeguards remain false.",
-            DateTimeOffset.UtcNow));
+            Message: mode == "Live Translate" ? $"Translation status — {translationState}." : mode,
+            DateTimeOffset.UtcNow, translationState, canCommit && translationState is not ("Pending" or "Committed"), hasGlossary));
+    }
+
+    // A result must contain exactly one non-empty translation per requested language.
+    private static bool MatchesTargets(IReadOnlyList<string> targets, IReadOnlyList<string> outputs)
+    {
+        if (outputs.Count != targets.Count) return false;
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var output in outputs)
+        {
+            var separator = output.IndexOf(':');
+            if (separator <= 0 || string.IsNullOrWhiteSpace(output[(separator + 1)..]) ||
+                !labels.Add(output[..separator].Trim())) return false;
+        }
+        foreach (var target in targets)
+        {
+            var locale = target.LastIndexOf(')');
+            if (!labels.Remove(target) && (locale < 0 || !labels.Remove(target[..(locale + 1)]))) return false;
+        }
+        return true;
     }
 
     private static List<string> Normalise(IReadOnlyList<string>? values, string[] fallback) =>
-        (values ?? fallback).Select(value => value.Trim()).Where(value => value.Length > 0).ToList();
+        (values ?? fallback).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).ToList();
 }

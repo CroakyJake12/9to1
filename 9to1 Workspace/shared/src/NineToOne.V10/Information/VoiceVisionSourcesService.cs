@@ -3,28 +3,22 @@ using NineToOne.V10.Contracts;
 namespace NineToOne.V10.Information;
 
 /// <summary>Voice &amp; Vision session sources, retention and saved-notes contracts.</summary>
-public sealed class VoiceVisionSourcesService : IVoiceVisionSourcesService
+public sealed class VoiceVisionSourcesService(ICapturePermissionService permissions) : IVoiceVisionSourcesService
 {
     private static readonly string[] CanonicalCards = ["Devices & live sources", "Material & retention"];
     private static readonly string[] CanonicalDeviceRows =
         ["Voice route", "Voice", "Microphone", "Camera source", "Share camera",
          "Screen source", "Share selected screen source"];
-    private static readonly string[] CanonicalValueRows =
-        ["Latest frame: unknown (explicitly unknown)", "Camera source ID: camera:0", "Screen source ID: screen:win-42"];
     private static readonly string[] CanonicalVisualActions = ["Stop visual sources", "Reconnect microphone"];
-    private static readonly string[] CanonicalMaterialRows =
-        ["Attached material: notes.md (file)", "Keep transcript", "Record audio"];
     private static readonly string[] CanonicalMaterialActions = ["Inspect saved notes", "Done"];
-    private static readonly string[] CanonicalSavedNotes =
-        ["Note: Water cycle summary | content: Evaporation begins the cycle | Note ID note-12 | Destination Research / Saved notes | Saved 2026-12-24T20:00Z | Session voice-session-3 | Note revision rev-2",
-         "Note: Condensation review | content: Vapour cools into clouds | Note ID note-13 | Destination Research / Saved notes | Saved 2026-12-24T20:05Z | Session voice-session-3 | Note revision rev-1"];
     private static readonly string[] CanonicalNoteRows =
         ["Note ID", "Destination", "Saved", "Session", "Note revision"];
 
-    public Task<VoiceVisionSourcesView> ApplyAsync(VoiceVisionSourcesRequest request,
+    public async Task<VoiceVisionSourcesView> ApplyAsync(VoiceVisionSourcesRequest request,
         RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
         var action = request.Action?.Trim() ?? string.Empty;
         if (action.Length == 0) action = "OpenSessionSources";
         var sessionId = request.SessionId?.Trim() ?? string.Empty;
@@ -36,18 +30,34 @@ public sealed class VoiceVisionSourcesService : IVoiceVisionSourcesService
         var micHelp = request.MicrophoneDeviceHelp?.Trim() ?? string.Empty;
         var camera = request.CameraSource?.Trim() ?? string.Empty;
         var screen = request.ScreenSource?.Trim() ?? string.Empty;
-        var sourceRows = Normalise(request.SourceValueRows, CanonicalValueRows);
-        var frameAge = request.LatestFrameAge?.Trim() ?? string.Empty;
+        var frameAge = string.IsNullOrWhiteSpace(request.LatestFrameAge) ? "unknown" : request.LatestFrameAge.Trim();
         var cameraId = request.CameraSourceId?.Trim() ?? string.Empty;
         var screenId = request.ScreenSourceId?.Trim() ?? string.Empty;
+        var identified = sessionId.Length > 0 && conversationId.Length > 0;
+        var cameraSelected = identified && request.ShareCamera && camera.Length > 0 && cameraId.Length > 0;
+        var screenSelected = identified && request.ShareSelectedScreenSource && screen.Length > 0 && screenId.Length > 0;
+        if (cameraSelected || screenSelected)
+        {
+            var permission = await permissions.InspectAsync(sessionId, ctx, ct).ConfigureAwait(false);
+            VoiceSessionPresentation.EnsureConversation(permission, conversationId);
+            cameraSelected &= VoiceSessionPresentation.Granted(permission, "camera", cameraId);
+            screenSelected &= VoiceSessionPresentation.Granted(permission, "screen", screenId);
+        }
+        if (!cameraSelected && !screenSelected) frameAge = "unknown";
+        var sourceRows = new[]
+        {
+            frameAge == "unknown" ? "Latest frame: unknown (explicitly unknown)" : $"Latest frame: {frameAge}",
+            $"Camera source ID: {(cameraId.Length == 0 ? "not selected" : cameraId)}",
+            $"Screen source ID: {(screenId.Length == 0 ? "not selected" : screenId)}"
+        };
         var visualActions = Normalise(request.VisualActions, CanonicalVisualActions);
-        var materialRows = Normalise(request.MaterialRows, CanonicalMaterialRows);
+        var materialRows = Normalise(request.MaterialRows, ["Keep transcript", "Record audio"]);
         var keepTranscript = request.KeepTranscriptExplanation?.Trim() ?? string.Empty;
         var recordAudio = request.RecordAudioExplanation?.Trim() ?? string.Empty;
         var materialActions = Normalise(request.MaterialActions, CanonicalMaterialActions);
         var savedHeading = request.SavedNotesHeading?.Trim() ?? string.Empty;
         var retention = request.RetentionExplanation?.Trim() ?? string.Empty;
-        var savedNotes = Normalise(request.SavedNotes, CanonicalSavedNotes);
+        var savedNotes = Normalise(request.SavedNotes, []);
         var noteRows = Normalise(request.NoteRequiredRows, CanonicalNoteRows);
         var emptyHeading = request.EmptyStateHeading?.Trim() ?? string.Empty;
         var emptyExplanation = request.EmptyStateExplanation?.Trim() ?? string.Empty;
@@ -64,14 +74,12 @@ public sealed class VoiceVisionSourcesService : IVoiceVisionSourcesService
             cards.SequenceEqual(CanonicalCards, StringComparer.Ordinal) &&
             deviceRows.SequenceEqual(CanonicalDeviceRows, StringComparer.Ordinal) &&
             micHelp.Length > 0 && camera.Length > 0 && screen.Length > 0 &&
-            sourceRows.SequenceEqual(CanonicalValueRows, StringComparer.Ordinal) &&
-            frameAge.Equals("unknown", StringComparison.OrdinalIgnoreCase) &&
+            frameAge.Length > 0 &&
             cameraId.Length > 0 && screenId.Length > 0 &&
             visualActions.SequenceEqual(CanonicalVisualActions, StringComparer.Ordinal) &&
-            materialRows.SequenceEqual(CanonicalMaterialRows, StringComparer.Ordinal) &&
+            materialRows.Contains("Keep transcript") && materialRows.Contains("Record audio") &&
             keepTranscript.Length > 0 && recordAudio.Length > 0 &&
-            materialActions.SequenceEqual(CanonicalMaterialActions, StringComparer.Ordinal) &&
-            sourceRows.Any(row => row.Contains("unknown", StringComparison.OrdinalIgnoreCase));
+            materialActions.SequenceEqual(CanonicalMaterialActions, StringComparer.Ordinal);
         var saved = savedHeading == "Saved session notes" && retention.Length > 0 &&
             request.SavedNotesTwoColumnsWhereSpacePermits &&
             request.EmptyStateCentredDirectsToReviewAndSave &&
@@ -90,7 +98,7 @@ public sealed class VoiceVisionSourcesService : IVoiceVisionSourcesService
             emptyHeading == "No saved notes" && emptyExplanation.Length > 0 &&
             propertiesControl.Length > 0 && propertiesHeader.Length > 0;
 
-        return Task.FromResult(new VoiceVisionSourcesView(
+        return new VoiceVisionSourcesView(
             SectionHeading: "Voice & Vision sources, retention and saved notes",
             Action: action,
             SessionId: sessionId,
@@ -102,8 +110,8 @@ public sealed class VoiceVisionSourcesService : IVoiceVisionSourcesService
             MicrophoneDeviceHelp: micHelp,
             CameraSource: camera,
             ScreenSource: screen,
-            ShareCamera: request.ShareCamera,
-            ShareSelectedScreenSource: request.ShareSelectedScreenSource,
+            ShareCamera: cameraSelected,
+            ShareSelectedScreenSource: screenSelected,
             SeparateCameraAndScreenSelectorsWithDisplayWindowRegion:
                 request.SeparateCameraAndScreenSelectorsWithDisplayWindowRegion,
             SourceValueRows: sourceRows,
@@ -146,10 +154,10 @@ public sealed class VoiceVisionSourcesService : IVoiceVisionSourcesService
             SavedNotesCardsColumnsEmptyStateNarrowGridsPropertiesPanelPreserveIdentitySatisfied: saved,
             SourcesMissingBackCardsFieldsOrderUnknownFrameOrOldFrameShownCurrentActionsMissingNonDestructiveLost: false,
             SavedNotesMissingExplanationCardsRowsColumnsEmptyStateNarrowWrapInputPropertiesHeaderIdentityChanged: false,
-            Message: $"Voice sources/notes ({sessionId}/{conversationId} heading '{heading}'): back '{back}' cards [{string.Join(", ", cards)}] device rows [{string.Join(" | ", deviceRows)}] mic help '{micHelp}' camera '{camera}' screen '{screen}' share camera={request.ShareCamera} share screen={request.ShareSelectedScreenSource} separate selectors/display-window-region={request.SeparateCameraAndScreenSelectorsWithDisplayWindowRegion} source value rows [{string.Join(" | ", sourceRows)}] frame age '{frameAge}' camera id '{cameraId}' screen id '{screenId}' unknown/not current={request.UnknownFrameAgeExplicitAndOldFrameNotCurrent} visual actions [{string.Join(", ", visualActions)}] material rows [{string.Join(" | ", materialRows)}] rule={request.MaterialRetentionSeparatedByRule} keep transcript '{keepTranscript}' record audio '{recordAudio}' material actions [{string.Join(", ", materialActions)}] done same session={request.DoneReturnsToSameSession} stop deletes={request.StoppingCaptureDeletesRetainedRecordingsOrNotes}. Saved notes heading '{savedHeading}' retention '{retention}' notes [{string.Join(" | ", savedNotes)}] rows [{string.Join(", ", noteRows)}] two columns={request.SavedNotesTwoColumnsWhereSpacePermits} empty '{emptyHeading}':'{emptyExplanation}' centred/directs={request.EmptyStateCentredDirectsToReviewAndSave} narrow grids one column={request.NarrowNoteAndSourceGridsOneColumn} wrap chips/capture={request.NarrowSourceChipsAndCaptureActionsWrap} typed input reachable={request.NarrowTypedInputReachable} properties control '{propertiesControl}' header '{propertiesHeader}' mobile inspector={request.MobileInspectorViaPropertiesPanelHeaderXMainBehind} identity preserved={request.DeviceModeLayoutChangesPreserveSameSessionAndConversation}. Validation certified; missing safeguards remain false.",
-            DateTimeOffset.UtcNow));
+            Message: savedNotes.Count == 0 ? emptyHeading : savedHeading,
+            DateTimeOffset.UtcNow);
     }
 
     private static List<string> Normalise(IReadOnlyList<string>? values, string[] fallback) =>
-        (values ?? fallback).Select(value => value.Trim()).Where(value => value.Length > 0).ToList();
+        (values ?? fallback).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).ToList();
 }

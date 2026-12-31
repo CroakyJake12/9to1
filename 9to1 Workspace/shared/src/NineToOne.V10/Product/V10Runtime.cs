@@ -346,10 +346,10 @@ public sealed class V10Runtime
         Train = new TrainService();
         TrainRun = new TrainRunService();
         TrainReviewFeedback = new TrainReviewFeedbackService();
-        VoiceVision = new VoiceVisionService();
+        VoiceVision = new VoiceVisionService(CapturePermissions);
         VoiceVisionModes = new VoiceVisionModesService();
-        VoiceVisionSources = new VoiceVisionSourcesService();
-        VoiceVisionContinuity = new VoiceVisionContinuityService();
+        VoiceVisionSources = new VoiceVisionSourcesService(CapturePermissions);
+        VoiceVisionContinuity = new VoiceVisionContinuityService(CapturePermissions);
         StandardCatalogue = new StandardCatalogueService();
         StandardCatalogueNavigation = new StandardCatalogueNavigationService();
         HavenHost = new HavenHostService();

@@ -55117,9 +55117,18 @@ public sealed class VerificationRunner
         async Task<VoiceVisionView> VoiceAsync(VoiceVisionRequest request) =>
             await rt.VoiceVision.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await VoiceAsync(new VoiceVisionRequest("OpenStart")).ConfigureAwait(false);
+        await rt.CapturePermissions.ConfigureAsync(new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", false), new("screen", false), new("retention", true)], "conversation-7"), owner)
+            .ConfigureAwait(false);
+        var session = new VoiceSessionSnapshot("voice-session-3", "conversation-7", VoicePhase.Listening,
+            RouteAvailable: true, Microphone: VoiceSourceState.Active, TranscriptRetained: true,
+            ProcessingLocality: "local", AttachedMaterial: ["File notes.md"]);
+        var all = await VoiceAsync(new VoiceVisionRequest("OpenLive", ConversationId: session.ConversationId,
+            SessionId: session.SessionId, VoiceRoute: "Local voice route", Voice: "Hannah",
+            ModelAvailability: "Qwen3.8 available", CaptionsVisible: true, DraftRevision: "draft-rev-4",
+            DraftText: "Check the second paragraph", Session: session)).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision entry, live session and capture" &&
-               all.Action == "OpenStart" && all.ConversationId == "conversation-7" &&
+               all.Action == "OpenLive" && all.ConversationId == "conversation-7" &&
                all.SessionId == "voice-session-3" && all.Mode == "Conversational" &&
                all.VoiceRoute == "Local voice route" && all.Voice == "Hannah" &&
                all.ModelAvailability == "Qwen3.8 available" &&
@@ -55150,7 +55159,7 @@ public sealed class VerificationRunner
                all.InspectorCards.SequenceEqual(
                    ["Session context", "Shared sources", "Keep this session with you"], StringComparer.Ordinal) &&
                all.SessionContextRows.SequenceEqual(
-                   ["Space Research", "Session voice-session-3", "Model route Qwen3.8 available",
+                   ["Session voice-session-3", "Model route Qwen3.8 available",
                     "Voice Hannah", "Capture state Listening"], StringComparer.Ordinal) &&
                all.SharedSourceRows.SequenceEqual(
                    ["File notes.md | Remove", "Add a source"], StringComparer.Ordinal) &&
@@ -55165,12 +55174,12 @@ public sealed class VerificationRunner
                all.CaptureControlOrder.SequenceEqual(
                    ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "Camera / screen", "End"],
                    StringComparer.Ordinal) &&
-               all.MuteLabel == "Mute" && all.CaptionsLabel == "Captions" &&
+               all.MuteLabel == "Mute" && all.CaptionsLabel == "Hide captions" &&
                all.PauseLabel == "Pause" && all.CamerasScreenLabel == "Camera / screen" &&
                all.EndLabel == "End" && all.CaptionsVisible && !all.Paused && !all.Stopping &&
                !all.SessionEnded && all.AfterEndMuteReplacedByStartSession &&
                all.SourceChipStates.SequenceEqual(
-                   ["Microphone: acknowledged active", "Camera: acknowledged off", "Screen: not selected"],
+                   ["Microphone: active", "Camera: off", "Screen: off"],
                    StringComparer.Ordinal) &&
                all.TypedInputLabel == "Type into this conversation" &&
                all.TypedInputPlaceholder == "Add a name, correction or message…" &&
@@ -55220,6 +55229,18 @@ public sealed class VerificationRunner
         Expect(wrong.ConversationId.Length == 0 && !voiceAll(wrong) && voiceNone(wrong),
             "Blank/partial Voice entry/live/capture fields or prohibited capture on open, silent checkbox coupling, missing heading/panel/inspector/chips, wrong control order/states, empty send enabled, draft loss on failure, retention implied by captions, overlay divergence or caption/reconnect side effects were treated as valid");
 
+        var entry = await VoiceAsync(new VoiceVisionRequest(ConversationId: session.ConversationId,
+            CaptionsVisible: true, DraftText: "   ")).ConfigureAwait(false);
+        Expect(entry.Action == "OpenStart" && entry.CurrentStateBadge == "Not started" &&
+               !entry.Controls.CanEnd && !entry.Controls.CanSend && !entry.Controls.Session.Recording &&
+               !entry.Controls.Session.TranscriptRetained && entry.SharedSourceRows.SequenceEqual(["Add a source"]) &&
+               entry.SourceChipStates.All(chip => chip.EndsWith("off", StringComparison.Ordinal)),
+            "Opening Voice or showing captions invented a session, recording, retention, file or sendable text");
+        var pending = await VoiceAsync(new VoiceVisionRequest("StartSession",
+            ConversationId: session.ConversationId, SessionId: session.SessionId)).ConfigureAwait(false);
+        Expect(pending.Controls.Session.Phase == VoicePhase.Starting && pending.Controls.CanEnd &&
+               pending.Controls.Session.Microphone == VoiceSourceState.Off, "Start simulated an acknowledged microphone");
+
         return "Voice & Vision entry, live session and capture: Starting Voice opens Start Voice & Vision with small Voice & Vision label above title/explanation, conversation as return destination, two equal rounded Session and Sources & retention cards; Session stacks full-width labelled Mode/Voice route/Voice selectors followed by Conversation and Model availability rows; Sources & retention stacks independent Microphone/Camera/Selected screen source/Keep transcript/Record audio checkboxes with Choose devices and exact sources below; Start session is filled primary with microphone icon and Return to conversation follows with left arrow; opening entry begins no capture and changing one checkbox never silently selects others. Live session is headed A live conversation with mode and session identity subtitle and left-arrow Conversation action at upper right; Session mode labelled selector, current-state badge and Devices & sources button share the row above broad left session panel and narrower right inspector; Microphone/Camera/Screen chips centre across panel top, current mode fills central content, live captions appear in separate inset block below with capture controls, typed input and processing/retention footer; inspector stacks Session context (Space/Session/Model route/Voice/Capture state rows), Shared sources (file icon/name/Remove plus Add a source) and Keep this session with you (Collapse to floating controls/Open Overlay/Saved notes) with same identity/config inspectable. Capture row reads Mute/Unmute, Captions/Hide captions (filled while visible), Pause/Resume (play Resume when paused), Camera / screen (opens exact source controls), End (square stop; Stopping… while awaiting ack; unavailable once stopping/ended; microphone Start session replaces mute after end); chips report acknowledged source states independently; typed input labelled Type into this conversation with Add a name, correction or message… placeholder and filled upward-arrow Send aligned right, disabled for empty draft and adding non-empty text to the same conversation; capture failure preserves draft/attachments; separate footer indicators report processing locality, Recording and Transcript retention; captions do not enable retention; full and overlay use same THR-01/AI-01 composer and acknowledged draft revision; captions/modality changes/reconnects never submit text or resume a modality whose grant is invalid. Validation certified";
     }
 
@@ -55241,7 +55262,28 @@ public sealed class VerificationRunner
         async Task<VoiceVisionModesView> ModesAsync(VoiceVisionModesRequest request) =>
             await rt.VoiceVisionModes.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await ModesAsync(new VoiceVisionModesRequest("OpenMode")).ConfigureAwait(false);
+        var example = new VoiceVisionModesRequest("OpenMode", SessionId: "voice-session-3",
+            ConversationId: "conversation-7", ConversationalHeading: "I’m listening.", ConversationalState: "Listening",
+            ConversationalTurns: ["User: What is condensation?", "Assistant: Water vapour becoming liquid water."],
+            MonologueObjective: "Explain the water cycle", MonologueProgress: "Section 2 of 5",
+            MonologuePlaybackPosition: "00:32", MonologueCurrentTitle: "Condensation",
+            MonologueOutline: ["Evaporation", "Condensation", "Precipitation", "Collection", "Review"],
+            MonologueNarration: "Water vapour cools and condenses into clouds.",
+            ExtractedNotes: ["Note: Evaporation happens earlier | Needs confirmation",
+                "Todo: Ask about precipitation | Needs confirmation"],
+            SaveNotesDestination: "Space Research / Saved notes",
+            LiveNotesActions: ["Save notes to Space Research / Saved notes", "Save reviewed notes", "Saved notes"],
+            SourceLanguage: "English (United Kingdom)", Direction: "Bidirectional",
+            TargetLanguages: ["French (France) fr-FR", "Welsh (United Kingdom) cy-GB"],
+            Glossary: "Course glossary rev-3", GlossaryState: "Selected", SpeakTranslatedOutput: true,
+            GlossaryDrawer: "Course glossary rev-3 — source/scope and entries",
+            GlossaryPropertyRows: ["Source: course glossary", "Scope: course", "Entry condensation = cyddwyo"],
+            PartialHypothesis: "Water cycle begins with evaporation",
+            CorrectedTextDraft: "The water cycle begins with evaporation.",
+            CommittedSourceText: "The water cycle begins with evaporation.",
+            CommittedOutputs: ["French (France): Le cycle de l’eau commence par l’évaporation.",
+                "Welsh (United Kingdom): Mae’r cylch dŵr yn dechrau gyda anweddiad."], TranslationAvailable: true);
+        var all = await ModesAsync(example).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision conversation modes" &&
                all.Action == "OpenMode" && all.SessionId == "voice-session-3" &&
                all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
@@ -55315,7 +55357,7 @@ public sealed class VerificationRunner
                all.CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession &&
                all.UncertainLanguageDetectionVisible && !all.TranslationChangesWidenPermissions &&
                all.PartialRecognitionLabel == "Partial recognition · replaceable" &&
-               all.PartialHypothesis == "Water cycle begins with evaporation" &&
+               all.PartialHypothesis.Length == 0 && all.TranslationState == "Committed" &&
                all.CorrectedTextLabel == "Correct recognised text before committing" &&
                all.CorrectedTextDraft == "The water cycle begins with evaporation." &&
                all.CommitActions.SequenceEqual(
@@ -55383,6 +55425,31 @@ public sealed class VerificationRunner
         Expect(wrong.SessionId.Length == 0 && !modesAll(wrong) && modesNone(wrong),
             "Blank/partial Voice conversation-mode fields or prohibited orb-only indicator, missing states/turns, interrupt receipt loss, replaced shared controls, monologue missing workspace/boundaries/lost position/hidden controls, listener missing draft/explanation/uncertainty converted/retention toggled, translate unlabelled/missing locales/widened permissions, or corrected translation partial not replaceable/commit skipping requirements/invented unsupported were treated as valid");
 
+        var commit = example with { Mode = "Live Translate", Action = "CommitCorrectedTurn" };
+        var unsupported = await ModesAsync(commit with { TranslationAvailable = false }).ConfigureAwait(false);
+        var pending = await ModesAsync(commit with { CommittedOutputs = null, GlossaryState = "None" }).ConfigureAwait(false);
+        var failed = await ModesAsync(commit with { TranslationFailure = "Unavailable" }).ConfigureAwait(false);
+        Expect(unsupported.TranslationState == "Unavailable" && !unsupported.CanCommitTranslation &&
+               !unsupported.SpeakTranslatedOutput && unsupported.CommittedOutputs.Count == 0 &&
+               pending.TranslationState == "Pending" && !pending.CanCommitTranslation &&
+               pending.CommittedSourceText.Length == 0 && pending.PartialHypothesis == commit.PartialHypothesis &&
+               !pending.CanInspectGlossary && pending.GlossaryPropertyRows.Count == 0 &&
+               failed.TranslationState == "Failed" && failed.CommittedOutputs.Count == 0 &&
+               failed.CorrectedTextDraft == commit.CorrectedTextDraft, "Unsupported or pending translation invented a result");
+        foreach (var invalid in new[] { commit with { TargetLanguages = [] }, commit with { CorrectedTextDraft = "  " },
+            commit with { CorrectedTextDraft = "A newer edit" }, commit with { TranslationChangesWidenPermissions = true },
+            commit with { CommittedOutputs = ["French (France): un", "French (France): deux"] } })
+        {
+            var rejected = await ModesAsync(invalid).ConfigureAwait(false);
+            Expect(rejected.CommittedOutputs.Count == 0 && rejected.CommittedSourceText.Length == 0 &&
+                   !rejected.PostCommitActions.Contains("Save translated note") && !rejected.TranslationChangesWidenPermissions,
+                "A missing target, blank source, stale or duplicate result was available for saving");
+        }
+        var one = await ModesAsync(commit with { TargetLanguages = ["fr-FR"], CommittedOutputs = ["fr-FR: Bonjour"] })
+            .ConfigureAwait(false);
+        Expect(one.TranslationState == "Committed" && one.CommittedOutputs.Count == 1 && one.PartialHypothesis.Length == 0,
+            "A single target should accept its own translation and replace partial recognition");
+
         return "Voice & Vision conversation modes: Conversational mode centres a large voice orb above a bold state heading with distinct Listening/UserSpeaking/Processing/AssistantSpeaking states, listening heading or microphone muted, concise instruction inviting speech/interruption/precise typing, recent recognised or typed turns as inset blocks with speaker labels belonging to the existing conversation, heading and source chips visible independent of the decorative orb, interruption stopping/ducking spoken output while accepting new input and retaining completed receipts, and shared captions/capture buttons/typed field remaining below. Monologue replaces the orb with left-aligned narration workspace: labelled Objective textarea, progress group with Section n of total/playback position/full-width bar, current bold title and narration, Previous/Next chevrons disabled at boundaries, note explaining pause retains position, Pause/Resume preserving section/position, deliberate section change resetting only that position while keeping objective and outline, and common capture/typed input below. Live Listener shows Live notes heading and Draft extraction badge, distinguishes provisional notes from retained audio, extracted entries with kind and Needs confirmation badges plus Edit note, opens right-aligned Review extracted note drawer with Close X, Note text, Still uncertain checkbox, Save note edit and Cancel, preserves uncertainty, offers Save notes to named destination beside Save reviewed notes/Saved notes, creates attributable note with destination/session/revision and never turns on recording or retention. Live Translate has side-by-side labelled Source language/Direction selectors with One way/Bidirectional/Multilingual, separately selectable locale-labelled target-language checkboxes, Glossary selector left and independent Speak translated output right, None glossary allowed and Inspect glossary enabled when selected opening identity/revision/source-scope/entries drawer, committed turn attaching languages/glossary revision/source session, uncertain language detection visibly uncertain, and presentation/target/speech changes not widening permissions. Corrected translation turns show tinted Partial recognition · replaceable block with hypothesis, labelled Correct recognised text before committing textarea, filled Commit corrected turn with Inspect glossary beside it disabled without glossary, commit requiring target language and non-empty source, committed result with Committed source label/reviewed text, distinct bold language headings/translations per target, Save translated note retaining reviewed source/translations, pre-result helper explaining captions do not enable transcript retention, unstable hypothesis replaced on commit and unsupported translation unavailable rather than invented. Validation certified";
     }
 
@@ -55408,7 +55475,16 @@ public sealed class VerificationRunner
         async Task<VoiceVisionSourcesView> SourcesAsync(VoiceVisionSourcesRequest request) =>
             await rt.VoiceVisionSources.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await SourcesAsync(new VoiceVisionSourcesRequest("OpenSessionSources")).ConfigureAwait(false);
+        await rt.CapturePermissions.ConfigureAsync(new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", true, "camera:0"), new("screen", false), new("retention", false)], "conversation-7"), owner)
+            .ConfigureAwait(false);
+        var all = await SourcesAsync(new VoiceVisionSourcesRequest("OpenSessionSources",
+            SessionId: "voice-session-3", ConversationId: "conversation-7",
+            MicrophoneDeviceHelp: "Built-in microphone available", CameraSource: "Integrated camera",
+            ScreenSource: "Selected window: browser", CameraSourceId: "camera:0", ScreenSourceId: "screen:win-42",
+            ShareCamera: true, ShareSelectedScreenSource: true, MaterialRows: ["Attached material: notes.md (file)", "Keep transcript", "Record audio"],
+            SavedNotes: ["Note: Water cycle summary | content: Evaporation begins the cycle | Note ID note-12 | Destination Research / Saved notes | Saved 2026-12-24T20:00Z | Session voice-session-3 | Note revision rev-2",
+                "Note: Condensation review | content: Vapour cools into clouds | Note ID note-13 | Destination Research / Saved notes | Saved 2026-12-24T20:05Z | Session voice-session-3 | Note revision rev-1"])).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision sources, retention and saved notes" &&
                all.Action == "OpenSessionSources" && all.SessionId == "voice-session-3" &&
                all.ConversationId == "conversation-7" && all.Heading == "Session sources" &&
@@ -55484,6 +55560,40 @@ public sealed class VerificationRunner
         Expect(wrong.SessionId.Length == 0 && !sourcesAll(wrong) && sourcesNone(wrong),
             "Blank/partial sources/retention/saved-notes fields or prohibited unknown frame presented current, capture stop deleting retained data, missing card order/selectors/value rows/actions, missing saved-note rows/columns/empty state/narrow layout/mobile Properties header or changed session identity were treated as valid");
 
+        var changedCamera = new VoiceVisionSourcesRequest(SessionId: "voice-session-3", ConversationId: "conversation-7",
+            CameraSource: "Another camera", CameraSourceId: "camera:1", ShareCamera: true, LatestFrameAge: "current");
+        var swapped = await SourcesAsync(changedCamera).ConfigureAwait(false);
+        Expect(!swapped.ShareCamera && swapped.LatestFrameAge == "unknown",
+            "The grant for one camera silently enabled another");
+        await ExpectV10Async(() => SourcesAsync(changedCamera with { ConversationId = "different" }),
+            "voice.session.mismatch", "moving capture to a different conversation").ConfigureAwait(false);
+        var other = await rt.RegisterAndAuthenticateAsync("user:verify-voice-other",
+            PrincipalKind.User, "Voice Other", "voice-other-pass").ConfigureAwait(false);
+        var choices = new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", false), new("screen", true, "screen:1"), new("retention", false)],
+            "conversation-7");
+        await ExpectV10Async(() => rt.CapturePermissions.ConfigureAsync(choices, other),
+            "capture.session_denied", "replacing another user's existing session").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.CapturePermissions.ConfigureAsync(choices with { ConversationId = "different" }, owner),
+            "capture.conversation_changed", "rebinding a capture permission to a different conversation").ConfigureAwait(false);
+        await rt.CapturePermissions.SetVoiceSessionAsync(choices.SessionId, true, owner).ConfigureAwait(false);
+        await rt.CapturePermissions.SetVoiceOverlayAsync(choices.SessionId, false, owner).ConfigureAwait(false);
+        var reconfigured = await rt.CapturePermissions.ConfigureAsync(choices, owner).ConfigureAwait(false);
+        var screen = await SourcesAsync(changedCamera with
+        {
+            ScreenSource = "Selected screen", ScreenSourceId = "screen:1", ShareSelectedScreenSource = true
+        }).ConfigureAwait(false);
+        Expect(!screen.ShareCamera && screen.ShareSelectedScreenSource && !reconfigured.OverlayOpen &&
+               reconfigured.VoiceSessionRunning && reconfigured.Indicator.Persistent,
+            "Selecting a screen restarted the overlay or discarded the independent Voice session");
+        await rt.CapturePermissions.StopAsync(choices.SessionId, null, owner).ConfigureAwait(false);
+
+        var empty = await SourcesAsync(new VoiceVisionSourcesRequest(ShareCamera: true, ShareSelectedScreenSource: true,
+            LatestFrameAge: "current")).ConfigureAwait(false);
+        Expect(empty.SavedNotes.Count == 0 && !empty.ShareCamera && !empty.ShareSelectedScreenSource &&
+               empty.LatestFrameAge == "unknown" && empty.Message == empty.EmptyStateHeading,
+            "Unselected devices fabricated a current frame, sharing or saved notes");
+
         return "Voice & Vision devices, sources, retention and saved notes: Devices & sources opens Session sources with left-arrow Back to session at upper right and two adjacent cards separating Devices & live sources from Material & retention. Left card vertically orders Voice route, Voice, Microphone with device-state help, Camera source, Share camera, Screen source and Share selected screen source; camera and screen source are separate selectors with display/window/region choices in the latter; Latest frame, Camera source ID and Screen source ID appear as label/value rows, unknown frame age remains explicitly unknown and old frames are not presented as current; card ends with Stop visual sources and Reconnect microphone. Right card lists attached material with file icons/add action, separates Keep transcript and Record audio by a rule with own checkbox/explanation, follows with Inspect saved notes, and filled Done beneath returns to the same session; stopping capture never deletes deliberately retained recordings or notes. Saved session notes places title and retention explanation above the saved-note collection with Back to session and left arrow; rounded note cards appear in two columns where space permits with title/readable content and label/value rows Note ID/Destination/Saved/Session/Note revision; empty state shows centred No saved notes heading/explanation directing to Live Listener or Live Translate; narrow layouts reduce note/source grids to one column, wrap source chips/capture actions and keep typed input reachable; mobile workspace inspector opens via sliders-marked Properties control with labelled header and X close while main session remains behind; device/mode/layout changes preserve the same underlying session/conversation. Validation certified";
     }
 
@@ -55503,13 +55613,22 @@ public sealed class VerificationRunner
         async Task<VoiceVisionContinuityView> ContinuityAsync(VoiceVisionContinuityRequest request) =>
             await rt.VoiceVisionContinuity.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await ContinuityAsync(new VoiceVisionContinuityRequest("OpenLive")).ConfigureAwait(false);
+        await rt.CapturePermissions.ConfigureAsync(new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", true, "camera:0"), new("screen", false), new("retention", false)], "conversation-7"), owner)
+            .ConfigureAwait(false);
+        var session = new VoiceSessionSnapshot("voice-session-3", "conversation-7", VoicePhase.Listening,
+            RouteAvailable: true, Microphone: VoiceSourceState.Denied, Camera: VoiceSourceState.Active,
+            DraftText: "  unsent correction  ", DraftRevision: "draft-2", AttachedMaterial: ["notes.md"]);
+        var open = new VoiceVisionContinuityRequest("OpenLive", SessionId: session.SessionId,
+            ConversationId: session.ConversationId, Voice: "Hannah", Session: session,
+            ExplicitSelectionBlock: ["Selected item title: Research notes", "Excerpt: Key paragraph from selected item"]);
+        var all = await ContinuityAsync(open).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision continuity, floating controls and Overlay" &&
                all.Action == "OpenLive" && all.SessionId == "voice-session-3" &&
                all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
                all.Voice == "Hannah" && all.StateBadge == "Source needs attention" &&
                all.SourceFailureKind == "Denied microphone access" &&
-               all.SourceFailureExplanation == "Microphone access was denied; other permitted modalities continue." &&
+               all.SourceFailureExplanation == "Microphone access was denied." && !all.Controls.CanReconnect &&
                all.DistinctFailureStates.SequenceEqual(
                    ["Denied microphone access", "Lost input", "Unavailable voice route", "Reconnecting"],
                    StringComparer.Ordinal) &&
@@ -55522,7 +55641,7 @@ public sealed class VerificationRunner
                all.LosingOneSourceDoesNotStopAnotherPermittedModality &&
                all.ReconnectRetainsSessionMaterialAndUnsentDraft &&
                all.UnavailableVoiceRouteBlocksReconnectUntilReplacedOrAvailable &&
-               all.EndButtonLabel == "Stopping…" && all.EndDisablesRepeatStopWhilePending &&
+               all.EndButtonLabel == "End" && all.EndDisablesRepeatStopWhilePending &&
                all.EndedAppearsOnlyAfterCaptureAndOutputStop && all.EndedExposesStartSession &&
                all.NonFaultExplanations.SequenceEqual(
                    ["Paused explanation in callout", "Stopping explanation in callout",
@@ -55536,7 +55655,7 @@ public sealed class VerificationRunner
                all.FloatingControls.SequenceEqual(
                    ["Mode button", "Mute/Unmute", "Captions/Hide captions", "Pause/Resume",
                     "End", "Sources", "Expand"], StringComparer.Ordinal) &&
-               all.PhaseLine == "Listening · microphone active · camera off · screen not selected" &&
+               all.PhaseLine == "Source needs attention · microphone denied · camera active · screen off" &&
                all.ModeDrawer == "Voice and session mode drawer" &&
                all.ModeDrawerFields.SequenceEqual(["Mode", "Voice", "Done"], StringComparer.Ordinal) &&
                all.ModeDrawerDone == "Done" &&
@@ -55552,7 +55671,7 @@ public sealed class VerificationRunner
                    StringComparer.Ordinal) &&
                all.AttachAction == "Attach selection to session" &&
                all.OverlayPropertyRows.SequenceEqual(
-                   ["Session: voice-session-3", "Mode: Conversational", "Microphone: active"],
+                   ["Session: voice-session-3", "Mode: Conversational", "Microphone: denied"],
                    StringComparer.Ordinal) &&
                all.OverlayCaptureControls.SequenceEqual(
                    ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "End"], StringComparer.Ordinal) &&
@@ -55606,6 +55725,64 @@ public sealed class VerificationRunner
             .ConfigureAwait(false);
         Expect(wrong.SessionId.Length == 0 && !continuityAll(wrong) && continuityNone(wrong),
             "Blank/partial continuity/source-failure/floating/overlay fields or prohibited fault conflation, lost chips, other modality stopped, reconnect context loss, unavailable route succeeding, double stop, early Ended, deleted notes, floating stops session/placement wrong/grip captures/drawer missing/wrap broken/expand lost/absent wrong, Overlay auto-widening, empty Send enabled, Full diverging, reopen restarting, fresh start unvalidated or background without indicator/Stop were treated as valid");
+
+        var lost = session with { Microphone = VoiceSourceState.Lost };
+        var paused = await ContinuityAsync(open with
+        {
+            Action = "Reconnect", Session = lost with { Phase = VoicePhase.Paused }
+        }).ConfigureAwait(false);
+        Expect(paused.StateBadge == "Paused" && !paused.Controls.CanReconnect,
+            "A reconnect action resumed a paused session");
+        var unavailable = await ContinuityAsync(open with
+        {
+            Action = "Reconnect", Session = lost with { RouteAvailable = false }
+        }).ConfigureAwait(false);
+        var reconnecting = await ContinuityAsync(open with { Action = "Reconnect", Session = lost }).ConfigureAwait(false);
+        var floating = await ContinuityAsync(open with { Action = "CloseOverlay", Session = reconnecting.Controls.Session })
+            .ConfigureAwait(false);
+        Expect(unavailable.SourceFailureKind == "Unavailable voice route" && !unavailable.Controls.CanReconnect &&
+               reconnecting.SourceFailureKind == "Reconnecting" && !reconnecting.Controls.CanReconnect &&
+               floating.Controls.FloatingVisible && floating.Controls.CanEnd && floating.Controls.CanSend &&
+               floating.Controls.Session.Camera == VoiceSourceState.Active &&
+               floating.Controls.Session.AttachedMaterial!.SequenceEqual(["notes.md"]) &&
+               floating.Controls.Session.DraftText == session.DraftText && floating.Controls.Session.DraftRevision == session.DraftRevision,
+            "Reconnect lost the draft or an independent camera, widened context or bypassed route availability");
+
+        var stop = await ContinuityAsync(open with { Action = "End", Session = floating.Controls.Session }).ConfigureAwait(false);
+        var early = await ContinuityAsync(open with
+        {
+            Session = stop.Controls.Session with { CaptureStopped = true, OutputStopped = true }
+        }).ConfigureAwait(false);
+        Expect(early.StateBadge == "Stopping…" && !early.Controls.Session.CaptureStopped,
+            "A stale completion bypassed the capture owner's active sources");
+        await rt.CapturePermissions.StopAsync(session.SessionId, null, owner).ConfigureAwait(false);
+        var waiting = await ContinuityAsync(open with
+        {
+            Action = "End", Session = stop.Controls.Session with { CaptureStopped = true }
+        }).ConfigureAwait(false);
+        var ended = await ContinuityAsync(open with
+        {
+            Action = "CloseOverlay", Session = waiting.Controls.Session with { OutputStopped = true }
+        }).ConfigureAwait(false);
+        var reopened = await rt.VoiceVision.ApplyAsync(new VoiceVisionRequest("OpenLive",
+            ConversationId: session.ConversationId, SessionId: session.SessionId, Session: ended.Controls.Session), owner)
+            .ConfigureAwait(false);
+        Expect(stop.StateBadge == "Stopping…" && stop.EndButtonLabel == "Stopping…" && !stop.Controls.CanEnd &&
+               stop.Controls.Session.Camera == VoiceSourceState.Active && waiting.StateBadge == "Stopping…" &&
+               waiting.Controls.Session.Camera == VoiceSourceState.Off && !waiting.Controls.CanReconnect &&
+               ended.StateBadge == "Ended" && !ended.Controls.FloatingVisible && !ended.Controls.CanEnd &&
+               reopened.SessionEnded && reopened.MuteLabel == "Start session" && reopened.DraftText == session.DraftText &&
+               reopened.DraftRevision == session.DraftRevision && reopened.SharedSourceRows.Contains("notes.md | Remove"),
+            "End did not wait for both acknowledgements, restarted capture or discarded unsent work");
+        var stale = await ContinuityAsync(open with
+        {
+            Session = session with { Microphone = VoiceSourceState.Active, Recording = true, TranscriptRetained = true }
+        }).ConfigureAwait(false);
+        Expect(stale.Controls.Session.Microphone != VoiceSourceState.Active &&
+               !stale.Controls.Session.Recording && !stale.Controls.Session.TranscriptRetained,
+            "A stale observation widened capture or retention after revocation");
+        await ExpectV10Async(() => ContinuityAsync(open with { ConversationId = "different" }),
+            "voice.session.mismatch", "continuity must not transfer a draft to a different conversation").ConfigureAwait(false);
 
         return "Voice & Vision continuity, floating controls and Overlay: live-session state badge stays beside Session mode during failure, pause and stopping; a source problem adds a full-width Source needs attention callout between that row and session panel with explanation left and Reconnect/Choose device actions right; denied microphone access, lost input, unavailable voice route and Reconnecting remain distinct; source chips keep identifying remaining modalities and losing one source never stops another permitted modality; Reconnect retains session/material/unsent draft and unavailable selected voice route must be replaced or restored first; End changes to Stopping… and disables repeat stop until pending completes, Ended appears only after capture/output stop and exposes Start session; Paused/Stopping/Ended explanations use the same callout position without source-fault framing and retained notes/selected retention are never silently deleted. Collapse to floating controls returns to originating app/Space keeping the same session active in a rounded shadowed lower-right panel with labelled Move voice controls grip, mode button with downward chevron, phase/microphone/camera/screen line, adjacent Mute/Unmute, Captions, Pause/Resume, square End, camera Sources and expand-corners Expand; mode button opens Voice and session mode drawer with Mode/Voice selectors and Done; grip moves within visible safe area with arrow-key movement from same handle without starting capture; narrow controls wrap into lower row above navigation; Expand restores full session; floating panel is absent after session end or when full session/entry/source page already provides controls. Voice Overlay page has heading/Close Overlay upper right and two adjacent cards: Foreground context with explicit selection title/excerpt and Attach selection, plus Session/Mode/Microphone rows; Continue the conversation has shared capture controls, Typed message textarea, Send disabled empty and Full Voice & Vision; attaching adds only exact authorised foreground selection and opening Overlay never widens context; Full expands same session; note explains Close Overlay leaves active session in floating controls while End terminates capture/output; narrow cards collapse to one reading column; reopening presentation never restarts ended capture; fresh Start revalidates and acquires new live admission; active background capture has actual indicator and reachable Stop. Validation certified";
     }

@@ -440,9 +440,10 @@ public interface IEffectivePermissionService
 /// separately. The active capture indicator always reflects actual active sources; Stop or
 /// End detaches the source; closing the Voice Overlay may keep a deliberately running
 /// Voice session with a persistent visible indicator; no active stream remains undisclosed.</summary>
-public sealed record CaptureSourceChoice(string Source, bool Chosen);
+public sealed record CaptureSourceChoice(string Source, bool Chosen, string? SourceId = null);
 
-public sealed record CapturePermissionRequest(string SessionId, IReadOnlyList<CaptureSourceChoice> Choices);
+public sealed record CapturePermissionRequest(string SessionId, IReadOnlyList<CaptureSourceChoice> Choices,
+    string? ConversationId = null);
 
 public sealed record CaptureSourceState(
     string Source,
@@ -450,7 +451,8 @@ public sealed record CaptureSourceState(
     bool PermissionGranted,
     string State,
     string PrincipalId,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    string? SourceId = null);
 
 public sealed record CaptureIndicator(
     string SessionId,
@@ -468,7 +470,8 @@ public sealed record CapturePermissionState(
     CaptureIndicator Indicator,
     bool OverlayOpen,
     bool VoiceSessionRunning,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    string? ConversationId = null);
 
 public sealed record CaptureStopResult(
     string Outcome,
