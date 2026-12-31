@@ -398,7 +398,7 @@
                       <Container Type="Vertical Stack" Padding="14" CellGap="10" CornerRadius="14" Background="{Resource CuiPanelBrush}">
                         <Text Text="Routes" FontWeight="650" />
                         <Repeat id="story-edges" Source="{Binding story.routes}" As="entry" Key="{Binding entry.key}">
-                          <Button Content="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Left" />
+                          <Button Content="{Binding entry.label}" Action="StoryEntry" Selected="{Binding entry.selected}" HorizontalAlignment="Left" />
                         </Repeat>
                         <If Condition="{Binding story.canConnect}">
                           <Container Type="Vertical Stack" CellGap="8">
@@ -406,7 +406,13 @@
                             <Text Text="Target step" />
                             <Input Type="Select" ItemsSource="{Binding story.targets}" SelectedIndex="{Binding story.target, mode=TwoWay, type=int}" AccessibleName="Target step" />
                             <Input Type="Select" IsVisible="{Binding story.choiceStep}" ItemsSource="{Binding story.conditions}" SelectedIndex="{Binding story.condition, mode=TwoWay, type=int}" AccessibleName="Show when" />
-                            <Button Content="Connect steps" Action="story.connect" HorizontalAlignment="Left" />
+                            <Container Type="Wrap" CellGap="8">
+                              <Button Content="{Binding story.routeLabel}" Action="story.connect" AccentRole="Primary" />
+                              <Button Content="Move earlier" Action="story.route-up" IsVisible="{Binding story.moveRouteUp}" />
+                              <Button Content="Move later" Action="story.route-down" IsVisible="{Binding story.moveRouteDown}" />
+                              <Button Content="Remove route" Action="story.disconnect" IsVisible="{Binding story.routeEditing}" />
+                              <Button Content="Cancel" Action="story.discard" IsVisible="{Binding story.routeEditing}" />
+                            </Container>
                           </Container>
                         </If>
                       </Container>

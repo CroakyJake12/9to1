@@ -69,6 +69,29 @@ public sealed record StorySequence(Guid Id, int Revision, string Title, Guid? St
         return Edit(step with { Routes = [.. step.Routes, new(Guid.NewGuid(), clean, target, requiresVisit)] });
     }
 
+    public StorySequence ChangeRoute(Guid source, Guid routeId, Guid target, string label, Guid? condition)
+    {
+        var step = Step(source);
+        var order = Array.FindIndex(step.Routes, route => route.Id == routeId);
+        if (order < 0) throw new InvalidOperationException("Choose a current route.");
+        var edited = Disconnect(source, routeId).Connect(source, target, label, condition);
+        var routes = step.Routes.ToArray();
+        routes[order] = edited.Step(source).Routes[^1] with { Id = routeId };
+        return Edit(step with { Routes = routes });
+    }
+
+    public StorySequence MoveRoute(Guid source, Guid routeId, int delta)
+    {
+        var step = Step(source);
+        var order = Array.FindIndex(step.Routes, route => route.Id == routeId);
+        var target = order + delta;
+        if (order < 0 || target < 0 || target >= step.Routes.Length)
+            throw new InvalidOperationException("Choose another choice position.");
+        var routes = step.Routes.ToArray();
+        (routes[target], routes[order]) = (routes[order], routes[target]);
+        return Edit(step with { Routes = routes });
+    }
+
     public StorySequence Disconnect(Guid source, Guid routeId)
     {
         var step = Step(source);
@@ -112,6 +135,35 @@ public sealed record StorySequence(Guid Id, int Revision, string Title, Guid? St
         Walk(first);
         if (Steps.FirstOrDefault(step => !visited.Contains(step.Id)) is { } missing)
             throw new InvalidOperationException($"Connect “{missing.Title}” to the story or remove it.");
+
+        // A structural path alone cannot prove a conditional route is playable.
+        // Merge histories only if every referenced visit flag agrees. Bound the
+        // work even for an imported draft with many independent branches.
+        var requiredVisits = Steps.SelectMany(step => step.Routes).Where(route => route.RequiresVisit.HasValue)
+            .Select(route => route.RequiresVisit!.Value).Distinct().Select((id, index) => (id, index))
+            .ToDictionary(pair => pair.id, pair => UInt128.One << pair.index);
+        if (requiredVisits.Count == 0) return;
+        var reached = new HashSet<Guid>();
+        var seen = new HashSet<(Guid Step, UInt128 Flags)>();
+        var byId = Steps.ToDictionary(step => step.Id);
+        void Explore(Guid id, UInt128 flags)
+        {
+            flags |= requiredVisits.GetValueOrDefault(id);
+            if (!seen.Add((id, flags))) return;
+            if (seen.Count > 8192)
+                throw new InvalidOperationException("Simplify the visit conditions before publishing this story.");
+            foreach (var route in byId[id].Routes)
+            {
+                if (route.RequiresVisit is Guid required && (flags & requiredVisits[required]) == UInt128.Zero) continue;
+                reached.Add(route.Id);
+                Explore(route.Target, flags);
+            }
+        }
+        Explore(first, UInt128.Zero);
+        foreach (var step in Steps)
+            foreach (var route in step.Routes)
+                if (!reached.Contains(route.Id))
+                    throw new InvalidOperationException($"“{route.Label}” in “{step.Title}” can never appear. Check the visit condition.");
     }
 }
 

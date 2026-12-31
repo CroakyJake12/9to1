@@ -11,7 +11,7 @@ public sealed partial class SpacesHomePage
     private sealed record StoryRow(string Key, string Label, string Command, Guid Id, bool Selected = false);
     private StoryRow[] _bookRows = [], _stepRows = [], _routeRows = [];
     private StoryAttempt? _reader;
-    private Guid? _bookId, _stepId;
+    private Guid? _bookId, _stepId, _routeId;
     private bool _storyOpen, _storyBusy, _preview, _confirmDelete, _reviewPublication, _confirmRestart;
     private string _storyName = "", _stepName = "", _storyBody = "", _choice = "", _storyStatus = "";
     private int _stepType, _targetIndex, _conditionIndex;
@@ -25,7 +25,21 @@ public sealed partial class SpacesHomePage
     private StoryBook? ActiveBook => _shelf?.Value.Books.FirstOrDefault(book => book.Draft.Id == _bookId);
     private StoryStep? ActiveStep => ActiveBook?.Draft.Steps.FirstOrDefault(step => step.Id == _stepId);
     private bool StoryDirty => _stepName != (ActiveStep?.Title ?? "") || _storyBody != (ActiveStep?.Body ?? "") ||
-        _choice.Length > 0;
+        RouteChanged;
+
+    private bool RouteChanged
+    {
+        get
+        {
+            if (_routeId == null) return _choice.Length > 0;
+            if (ActiveBook?.Draft is not { } draft || ActiveStep is not { } step ||
+                step.Routes.FirstOrDefault(item => item.Id == _routeId) is not { } existing ||
+                _targetIndex >= draft.Steps.Length || _conditionIndex > draft.Steps.Length) return true;
+            return existing.Target != draft.Steps[_targetIndex].Id ||
+                existing.RequiresVisit != (_conditionIndex == 0 ? (Guid?)null : draft.Steps[_conditionIndex - 1].Id) ||
+                step.Kind == StoryStepKind.Choice && _choice != existing.Label;
+        }
+    }
 
     private bool StoryValue(string path, out object? value)
     {
@@ -65,7 +79,12 @@ public sealed partial class SpacesHomePage
                 $"{step.Routes.Length} outgoing routes. Published versions stay unchanged.",
             "story.routes" => _routeRows,
             "story.routePanel" => step != null && step.Kind != StoryStepKind.Outcome,
-            "story.canConnect" => step != null && draft!.Steps.Length > 1 && (step.Kind == StoryStepKind.Choice || step.Routes.Length == 0),
+            "story.canConnect" => step != null && draft!.Steps.Length > 1 &&
+                (_routeId.HasValue || step.Kind == StoryStepKind.Choice && step.Routes.Length < 16 || step.Routes.Length == 0),
+            "story.routeLabel" => _routeId.HasValue ? "Save route" : "Connect steps",
+            "story.routeEditing" => _routeId.HasValue,
+            "story.moveRouteUp" => _routeId.HasValue && step != null && step.Routes[0].Id != _routeId,
+            "story.moveRouteDown" => _routeId.HasValue && step != null && step.Routes[^1].Id != _routeId,
             "story.choiceStep" => step?.Kind == StoryStepKind.Choice,
             "story.choice" => _choice,
             "story.targets" => targets,
@@ -112,6 +131,7 @@ public sealed partial class SpacesHomePage
 
     private void SelectStoryStep(Guid? id)
     {
+        _routeId = null;
         _stepId = id;
         _stepName = ActiveStep?.Title ?? "";
         _storyBody = ActiveStep?.Body ?? "";
@@ -135,9 +155,9 @@ public sealed partial class SpacesHomePage
                 new StoryRow(route.Id.ToString("N"), route.Label, "follow", route.Id)).ToArray();
         else
             _routeRows = ActiveStep?.Routes.Select(route => new StoryRow(route.Id.ToString("N"),
-                $"Remove “{route.Label}” → {draft!.Step(route.Target).Title}" +
+                $"“{route.Label}” → {draft!.Step(route.Target).Title}" +
                 (route.RequiresVisit is Guid condition ? $" · after {draft!.Step(condition).Title}" : ""),
-                "disconnect", route.Id)).ToArray() ?? [];
+                "route", route.Id, _routeId == route.Id)).ToArray() ?? [];
     }
 
     private async Task DispatchStoryAsync(DesktopOriginalWorkLifetime.Original original, string action, object? parameter, CancellationToken token)
@@ -158,7 +178,7 @@ public sealed partial class SpacesHomePage
         {
             original.RunAcceptedPublicationCallback(_bindings.Refresh);
             if (action == "cancel") { _confirmDelete = _reviewPublication = _confirmRestart = false; return; }
-            if (StoryDirty && action is not ("save" or "discard" or "connect" or "close" or "show"))
+            if (StoryDirty && action is not ("save" or "discard" or "connect" or "close" or "show" or "disconnect" or "route-up" or "route-down"))
                 throw new InvalidOperationException("Save or discard the current edits first.");
             if (action == "close") { _storyOpen = false; return; }
             if (action == "show")
@@ -212,7 +232,7 @@ public sealed partial class SpacesHomePage
                 case "new": SelectStoryStep(null); return;
                 case "discard": SelectStoryStep(_stepId); return;
                 case "save":
-                    if (_choice.Length > 0) throw new InvalidOperationException("Connect or clear the pending choice first.");
+                    if (RouteChanged) throw new InvalidOperationException("Connect or clear the pending choice first.");
                     var changed = draft.SaveStep(_stepId, (StoryStepKind)_stepType, _stepName, _storyBody);
                     await Save(book with { Draft = changed });
                     SelectStoryStep(_stepId ?? changed.Steps[^1].Id);
@@ -225,16 +245,32 @@ public sealed partial class SpacesHomePage
                     await Save(book with { Draft = draft.Remove(step.Id) });
                     SelectStoryStep(null);
                     return;
+                case "route" when step != null && selected is Guid route:
+                    var current = step.Routes.Single(item => item.Id == route);
+                    _routeId = current.Id;
+                    _targetIndex = Array.FindIndex(draft.Steps, item => item.Id == current.Target);
+                    _conditionIndex = Array.FindIndex(draft.Steps, item => item.Id == current.RequiresVisit) + 1;
+                    _choice = step.Kind == StoryStepKind.Choice ? current.Label : "";
+                    return;
                 case "connect" when step != null:
                     if (_stepName != step.Title || _storyBody != step.Body)
                         throw new InvalidOperationException("Save the step before adding a route.");
                     if (_targetIndex >= draft.Steps.Length || _conditionIndex > draft.Steps.Length)
                         throw new InvalidOperationException("Choose a target step.");
-                    await Save(book with { Draft = draft.Connect(step.Id, draft.Steps[_targetIndex].Id, _choice,
-                        _conditionIndex == 0 ? null : draft.Steps[_conditionIndex - 1].Id) });
+                    Guid? condition = _conditionIndex == 0 ? null : draft.Steps[_conditionIndex - 1].Id;
+                    var target = draft.Steps[_targetIndex].Id;
+                    await Save(book with { Draft = _routeId is Guid editing
+                        ? draft.ChangeRoute(step.Id, editing, target, _choice, condition)
+                        : draft.Connect(step.Id, target, _choice, condition) });
                     break;
-                case "disconnect" when step != null && selected is Guid route:
-                    await Save(book with { Draft = draft.Disconnect(step.Id, route) }); break;
+                case "disconnect" or "route-up" or "route-down" when step != null && _routeId is Guid edge:
+                    if (_stepName != step.Title || _storyBody != step.Body)
+                        throw new InvalidOperationException("Save or discard the step before changing its routes.");
+                    if (RouteChanged)
+                        throw new InvalidOperationException("Save or discard your route edits first.");
+                    await Save(book with { Draft = action == "disconnect" ? draft.Disconnect(step.Id, edge)
+                        : draft.MoveRoute(step.Id, edge, action == "route-up" ? -1 : 1) });
+                    break;
                 case "preview": _reader = StoryAttempt.Begin(draft); _preview = true; return;
                 case "validate": draft.ValidateForReading(); _storyStatus = "All steps connect to an outcome."; return;
                 case "review": draft.ValidateForReading(); _reviewPublication = true; return;
