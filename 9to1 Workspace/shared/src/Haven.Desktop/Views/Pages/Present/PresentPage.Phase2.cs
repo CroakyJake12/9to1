@@ -32,6 +32,7 @@ public sealed partial class PresentPage
         _route.AddTextRequested += OnAddTextRequested;
         _route.AddShapeRequested += OnAddShapeRequested;
         _route.SlideCanvas.ObjectClipboardRequested += OnObjectClipboard;
+        _route.StageFocusRequested += FocusSelectedSlide;
         _route.CopyRequested += OnCopyRequested;
         _route.PasteRequested += OnPasteRequested;
         _route.DeleteObjectRequested += OnDeleteObjectRequested;
@@ -350,6 +351,13 @@ public sealed partial class PresentPage
         if (_editor is null) return;
         _editor.AddCustomShape(_editor.Selection.SlideId, DocumentVectorShapes.CreateEditableStarter());
         PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Added"));
+    });
+
+    private void FocusSelectedSlide() => RunOriginalPresentEvent(() =>
+    {
+        if (_disposed || _busy || _closePreparing || _playback is not null || !IsEffectivelyVisible ||
+            _editor?.Selection.ElementIds.Count != 1 || _route.SlideCanvas.IsTextEditing) return;
+        PublishOriginalPresentSource(() => Scene.FocusElement(_route.SlideCanvas));
     });
 
     private void OnCopyRequested(object? sender, EventArgs e) => OnObjectClipboard(PresentClipboardCommand.Copy);
@@ -967,6 +975,7 @@ public sealed partial class PresentPage
         _route.MoveSlideLaterRequested -= OnMoveSlideLaterRequested;
         _route.AddTextRequested -= OnAddTextRequested; _route.AddShapeRequested -= OnAddShapeRequested;
         _route.SlideCanvas.ObjectClipboardRequested -= OnObjectClipboard;
+        _route.StageFocusRequested -= FocusSelectedSlide;
         _route.CopyRequested -= OnCopyRequested; _route.PasteRequested -= OnPasteRequested; _route.DeleteObjectRequested -= OnDeleteObjectRequested;
         _route.GroupRequested -= OnGroupRequested; _route.UngroupRequested -= OnUngroupRequested;
         _route.BringFrontRequested -= OnBringFrontRequested; _route.SendBackRequested -= OnSendBackRequested;

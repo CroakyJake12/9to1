@@ -46,6 +46,7 @@ internal sealed partial class PresentHavenScene
     public event EventHandler? DistributeHorizontalRequested;
     public event EventHandler? DistributeVerticalRequested;
     public event EventHandler? AiEditRequested;
+    public event Action? StageFocusRequested;
     public event Action<string?>? ShapeFillRequested;
     public event Action<string?>? ShapeStrokeRequested;
     public event Action<double>? ShapeStrokeWidthRequested;
@@ -868,7 +869,8 @@ internal sealed partial class PresentHavenScene
         _shapeEditPointsButton.SetState(HavenElementState.Selected, enable);
         _shapeEditPointsButton.Content = enable ? "Done" : "Edit points";
         _shapeEditPointsButton.Accessibility.AccessibleName = enable ? "Finish editing vector points" : "Edit vector points";
-        SetStatus(enable ? "Point editing · drag nodes and Bézier handles." : "Shape editing · drag to move, resize or rotate.");
+        SetStatus(enable ? "Drag a point or curve handle." : "Drag the shape to move it, or use the handles to resize or rotate.");
+        StageFocusRequested?.Invoke();
     }
 
     private void ShowShapeFillMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Shape fill",
