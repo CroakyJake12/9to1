@@ -2074,13 +2074,13 @@
                 <Container Type="Vertical Stack" CellGap="6">
                   <Text Text="Default address bar mode for new tabs" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <Repeat Source="{Binding AddressBarModes}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
-                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                    <Button id="home-settings-address-preset" Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
                   </Repeat>
                 </Container>
                 <Container Type="Vertical Stack" CellGap="6">
                   <Text Text="Tab bar height" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <Repeat Source="{Binding TabBarHeights}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
-                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                    <Button id="home-settings-tab-size-preset" Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
                   </Repeat>
                 </Container>
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
@@ -2114,7 +2114,7 @@
                 <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowResourceMonitor, fallback=true}">
                   <Text Text="Resource monitor refresh interval" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <Repeat Source="{Binding MonitorIntervals}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
-                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                    <Button id="home-settings-resource-refresh-preset" Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
                   </Repeat>
                 </Container>
               </Container>
@@ -2239,9 +2239,9 @@
                         <Image id="home-settings-narrow-entry-chevron" Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                       </Container>
                     </Button>
-                    <Button Action="ToggleSettingsSection" IsVisible="{Binding entry.Branch}" AccessibleName="{Binding entry.BranchName}" Tooltip="{Binding entry.BranchName}"
+                    <Button id="home-settings-narrow-branch" Action="ToggleSettingsSection" IsVisible="{Binding entry.Branch}" AccessibleName="{Binding entry.BranchName}" Tooltip="{Binding entry.BranchName}"
                             HorizontalAlignment="Right" VerticalAlignment="Center" Width="32" Height="32" MinHeight="32" MinWidth="32" Padding="7" Background="Transparent" BorderWidth="0" CornerRadius="16">
-                      <Image Source="{Binding entry.Chevron}" Width="14" Height="14" IsHitTestVisible="False" />
+                      <Image id="home-settings-narrow-branch-symbol" Source="{Binding entry.Chevron}" Width="14" Height="14" IsHitTestVisible="False" />
                     </Button>
                   </Container>
                 </Repeat>
