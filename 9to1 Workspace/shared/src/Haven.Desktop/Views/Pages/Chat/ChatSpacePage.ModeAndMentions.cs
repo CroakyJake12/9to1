@@ -218,7 +218,7 @@ public sealed partial class ChatSpacePage
             RebuildPresentationFromCoordination();
             if (_rosterConversationId is not null)
                 _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
-            else
+            else if (_catalogue is null)
                 _ = RefreshCatalogueForEmptyChatAsync();
         });
     }
@@ -316,7 +316,7 @@ public sealed partial class ChatSpacePage
         UpdateMentionSuggestions(state.Composer.Draft);
     }
 
-    private async Task RefreshCatalogueForEmptyChatAsync()
+    private async Task RefreshCatalogueForEmptyChatAsync(CancellationToken token = default)
     {
         var version = Interlocked.Increment(ref _rosterLoadVersion);
         AssistantCatalogueObservation? catalogue = null;
@@ -324,18 +324,19 @@ public sealed partial class ChatSpacePage
         try
         {
             if (_catalogueReader is not null)
-                catalogue = await _catalogueReader(CancellationToken.None).ConfigureAwait(false);
+                catalogue = await _catalogueReader(token).ConfigureAwait(false);
             else
-                notice = "The canonical Assistants catalogue is unavailable.";
+                notice = "Saved assistants are unavailable in this view.";
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            notice = error.Message;
+            notice = "Couldn’t load members. Close and reopen Members to try again.";
         }
+        token.ThrowIfCancellationRequested();
         if (Interlocked.Read(ref _rosterLoadVersion) != version) return;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (_work.IsRetiring || Interlocked.Read(ref _rosterLoadVersion) != version) return;
+            if (_work.IsRetiring || token.IsCancellationRequested || Interlocked.Read(ref _rosterLoadVersion) != version) return;
             if (_rosterConversationId is not null) return;
             if (catalogue is not null)
             {
@@ -1175,7 +1176,8 @@ public sealed partial class ChatSpacePage
             : _advancedEditorOpen ? "Saved teams"
             : _mode == ChatConversationMode.Swarm ? "Swarm members" : "Team members";
         var setupSummary = _modeNotice ?? (showingCatalogueNoticeInSummary ? _catalogueNotice :
-            _modelEditor?.Batch is not null
+            _catalogueReader is not null && _catalogue is null ? "Loading members…"
+            : _modelEditor?.Batch is not null
             ? "Set a quantity for each model. Each copy has its own context in this chat."
             : _modelEditor is { } edit
             ? edit.Original is null

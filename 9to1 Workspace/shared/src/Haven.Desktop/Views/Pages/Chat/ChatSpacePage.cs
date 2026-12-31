@@ -287,6 +287,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             lock (_gate) _initialized = !_controller.State.IsLoading && _controller.State.Status.Tone != ChatSpaceStatusTone.Error;
         }
         await RefreshTeamChoicesAsync(original, token).ConfigureAwait(false);
+        // An empty restored Team has no conversation or branch ID change
+        // to trigger the usual roster read. Load its actual Home catalogue
+        // before showing Members, even when the host supplied no mode hint.
+        if (_catalogueReader is not null && _controller.State.Conversation is null)
+            await original.AwaitAsync(InvokeOriginalSource(() => RefreshCatalogueForEmptyChatAsync(token))).ConfigureAwait(false);
         // The shared composer mounts its own scene; join its guarded initialization before the
         // host publishes/restores the conversation so no empty mount or late input race is
         // presented as a ready composer.
@@ -522,7 +527,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                     _rosterOpen = !_rosterOpen;
                     if (!_rosterOpen) _advancedEditorOpen = false;
                     _bindings.Refresh();
-                    if (_rosterOpen && (_coordination is null || _activeRoster is null) && _rosterConversationId is not null)
+                    if (_rosterOpen && _rosterConversationId is null && _catalogue is null)
+                        _ = RefreshCatalogueForEmptyChatAsync();
+                    else if (_rosterOpen && (_coordination is null || _activeRoster is null) && _rosterConversationId is not null)
                         _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
                 })).GetTask()).ConfigureAwait(false);
                 break;
@@ -726,7 +733,10 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 // the route key, which may also refer to a removed connection.
                 var found = snapshot.Models.FirstOrDefault(item => item.Name == model);
                 model = found?.DisplayName ?? (model.Contains(':') ? null : model);
-                if (model?.Contains(':') == true && model == found?.Name) model = null;
+                // A verified Ollama name can include a tag. Other providers
+                // may expose a qualified routing key instead of a label.
+                if (model?.Contains(':') == true && model == found?.Name &&
+                    found?.ProviderIdentity is not { ProviderId: "ollama", IsLocal: true }) model = null;
             }
             var byline = isAssistant && !string.IsNullOrWhiteSpace(model) &&
                 !string.Equals(model, speaker, StringComparison.OrdinalIgnoreCase)
