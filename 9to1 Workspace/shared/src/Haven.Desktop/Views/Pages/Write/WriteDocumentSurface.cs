@@ -75,6 +75,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     }
 
     public event EventHandler? SelectionChanged;
+    internal event Action? PageBreakRequested;
     public double Zoom => _userZoom;
     public string SelectedText => SelectedTableText ?? _editor?.SelectedDocumentText ?? string.Empty;
 
@@ -324,6 +325,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }
         if (modifiers.Control)
         {
+            if (key == HavenKey.Enter && !modifiers.Alt && !modifiers.Shift && _editor.AllowsDirectEdit)
+            { PageBreakRequested?.Invoke(); return true; }
             if (key == HavenKey.A) { _editor.SelectAllDocumentText(); SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; }
             if (!modifiers.Alt && key is HavenKey.B or HavenKey.I or HavenKey.U)
             {

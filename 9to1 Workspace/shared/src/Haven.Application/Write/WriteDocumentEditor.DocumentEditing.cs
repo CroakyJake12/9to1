@@ -162,6 +162,11 @@ public sealed partial class WriteDocumentEditor
             }, "Deleted text");
             return true;
         }
+        if (block.Paragraph.PageBreakBefore)
+        {
+            Mutate(() => block.Paragraph.PageBreakBefore = false, "Removed page break");
+            return true;
+        }
         if (index == 0) return false;
         var previous = blocks[index - 1];
         var previousText = EditableText(previous);
@@ -196,6 +201,11 @@ public sealed partial class WriteDocumentEditor
         }
         if (index >= blocks.Count - 1) return false;
         var next = blocks[index + 1];
+        if (next.Paragraph.PageBreakBefore)
+        {
+            Mutate(() => next.Paragraph.PageBreakBefore = false, "Removed page break");
+            return true;
+        }
         Mutate(() =>
         {
             JoinText(block, text.Length, next, 0);

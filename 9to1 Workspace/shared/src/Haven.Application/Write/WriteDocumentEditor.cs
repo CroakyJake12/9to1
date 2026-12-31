@@ -273,9 +273,38 @@ public sealed partial class WriteDocumentEditor
 
     public NotesBlock InsertPageBreak()
     {
-        var page = PageForSelection(); var index = SelectedBlock is { } selected ? page.Blocks.IndexOf(selected) + 1 : page.Blocks.Count;
-        var block = NotesBlock.CreateParagraph(); block.Paragraph.PageBreakBefore = true;
-        Mutate(() => { page.Blocks.Insert(Math.Clamp(index, 0, page.Blocks.Count), block); Renumber(page); SelectedBlockId = block.Id; ActiveRunIndex = 0; CaretIndex = SelectionStart = SelectionEnd = 0; }, "Inserted page break");
+        var block = NotesBlock.CreateParagraph();
+        Mutate(() =>
+        {
+            if (HasDocumentSelection) DeleteDocumentSelectionCore();
+            var page = PageForSelection();
+            var selected = SelectedBlock;
+            var index = selected is null ? page.Blocks.Count : page.Blocks.IndexOf(selected) + 1;
+            if (selected is not null && IsTextBlock(selected))
+            {
+                var offset = DocumentCaret.Offset;
+                if (offset == 0 && index > 1 && !selected.Paragraph.PageBreakBefore)
+                {
+                    selected.Paragraph.PageBreakBefore = true;
+                    SelectBlock(selected.Id);
+                    block = selected;
+                    return;
+                }
+                if (offset < EditableText(selected).Length)
+                {
+                    block.Kind = selected.Kind;
+                    block.StyleId = selected.StyleId;
+                    block.Paragraph = selected.Paragraph.Copy();
+                    block.Runs = DetachTail(selected, offset);
+                    FinishRuns(selected, new());
+                    FinishRuns(block, new());
+                }
+            }
+            block.Paragraph.PageBreakBefore = true;
+            page.Blocks.Insert(index, block);
+            Renumber(page);
+            SelectBlock(block.Id);
+        }, "Inserted page break");
         return block;
     }
 
