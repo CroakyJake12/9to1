@@ -153,7 +153,7 @@ internal static class Projector
                     blocks.Add(new RichBoardBlock { Id = block.Id, Kind = "tabber", Tabber =
                         new HavenTabber { SelectedPaneId = block.Tabber.SelectedPaneId, Panes = block.Tabber.Panes.ToList() } });
                     break;
-                case HavenRichBlockKind.Database when block.Database is not null:
+                case HavenRichBlockKind.DataLinked or HavenRichBlockKind.Database when block.Database is not null:
                     blocks.Add(new RichBoardBlock { Id = block.Id, Kind = "database", Database = block.Database });
                     break;
                 case HavenRichBlockKind.Table when block.Table is not null:
@@ -560,6 +560,8 @@ internal static class MergeDeltas
                 case "database":
                     viewBlock.Database?.Validate();
                     if (viewBlock.Database is null) throw new InvalidDataException("Database reference missing.");
+                    if ((viewBlock.Database.Placement is not null) != (contractBlock.Kind == HavenRichBlockKind.DataLinked))
+                        throw new InvalidDataException("Review this Data reference before changing its type.");
                     contractBlock.Database = viewBlock.Database;
                     break;
                 case "paragraph":
@@ -1027,7 +1029,8 @@ internal static class MergeDeltas
             {
                 var reference = viewBlock.Database ?? throw new InvalidDataException("The database reference is missing.");
                 reference.Validate();
-                var block = HavenRichNotesOps.ImportBlock(page, HavenRichBlockKind.Database, viewBlock.Id);
+                var block = HavenRichNotesOps.ImportBlock(page,
+                    reference.Placement is null ? HavenRichBlockKind.Database : HavenRichBlockKind.DataLinked, viewBlock.Id);
                 block.Database = reference;
                 break;
             }

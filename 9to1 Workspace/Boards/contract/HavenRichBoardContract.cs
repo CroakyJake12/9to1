@@ -282,14 +282,38 @@ public enum HavenRichBlockKind
     Graph = 8,
     Database = 9,
     Tabber = 10,
-    Drawing = 11
+    Drawing = 11,
+    DataLinked = 12
+}
+
+/// <summary>Placement metadata only. The Data source owns the records,
+/// permissions, view definition and any retained historical revision.</summary>
+public sealed record HavenBoardDataPlacement(string WorkbookName, string TableName, string ViewName,
+    int Version, Guid RevisionID, string? RetainedDigest = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Pinned => RetainedDigest is not null;
+
+    internal void Validate()
+    {
+        static bool Valid(string? value) => !string.IsNullOrWhiteSpace(value) &&
+            value.Length <= 512 && !value.Any(char.IsControl);
+        if (!Valid(WorkbookName) || !Valid(TableName) || !Valid(ViewName) ||
+            Version < 1 || RevisionID == Guid.Empty ||
+            RetainedDigest is { } digest && (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)))
+            throw new InvalidDataException("Choose a saved Data view and revision.");
+    }
 }
 
 /// <summary>A live Data reference. Record rows, field values and permissions remain owned by Data.</summary>
 public sealed record HavenBoardDatabaseReference(Guid StoreID, Guid WorkbookID, Guid TableID, Guid ViewID)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public HavenBoardDataPlacement? Placement { get; init; }
+
     public void Validate()
     {
+        Placement?.Validate();
         if (StoreID == Guid.Empty || WorkbookID == Guid.Empty || TableID == Guid.Empty || ViewID == Guid.Empty)
             throw new InvalidDataException("A database block requires stable Data store, workbook, table and view identities.");
     }
@@ -665,9 +689,11 @@ public static class HavenRichNotesValidator
         if (!Enum.IsDefined(block.Kind))
             throw new BoardsFailureException(BoardsFailureCode.UnsupportedBlockType, "Boards.Block.Validate", block.Id,
                 "Unsupported Board block kind.");
-        if (block.Kind == HavenRichBlockKind.Database)
+        if (block.Kind is HavenRichBlockKind.Database or HavenRichBlockKind.DataLinked)
         {
-            if (block.Database is null) throw new InvalidDataException("A database block has no Data reference.");
+            if (block.Database is null ||
+                (block.Database.Placement is not null) != (block.Kind == HavenRichBlockKind.DataLinked))
+                throw new InvalidDataException("The block and its Data reference do not match.");
             block.Database.Validate();
         }
         if (!HavenRichBlockLayouts.IsSupported(block.Layout))
@@ -804,7 +830,7 @@ public static class HavenRichNotesValidator
 public static partial class HavenRichNotesOps
 {
     public const string DataLinkedInsertionUnavailableReason =
-        "New database blocks have been retired. Data-linked insertion requires an authorised Data source picker, which is not available in this host.";
+        "Choose a workbook and saved view to link from Data.";
 
     public static HavenRichSection AddSection(HavenRichNotes notes, string? title = null)
     {
@@ -1559,7 +1585,7 @@ public static partial class HavenRichNotesOps
         var page = RequirePage(notes, pageId);
         // Keep the stored kind and ImportBlock path for existing references and
         // recovery. A new-authoring request must never turn into a paragraph.
-        if (kind == HavenRichBlockKind.Database)
+        if (kind is HavenRichBlockKind.Database or HavenRichBlockKind.DataLinked)
             throw new BoardsFailureException(BoardsFailureCode.UnsupportedBlockType, "Boards.Block.Add", pageId,
                 DataLinkedInsertionUnavailableReason);
         HavenRichBlock block = kind switch

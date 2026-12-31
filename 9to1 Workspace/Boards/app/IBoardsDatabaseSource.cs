@@ -15,4 +15,6 @@ public interface IBoardsDatabaseSource
 public interface IBoardsDataLibrary : IBoardsDatabaseSource
 {
     Task<IReadOnlyList<DataWorkbookSummary>> ListWorkbooksAsync(CancellationToken token);
+    Task<DataPinnedRevision> PinAsync(DataArtifactReference source, CancellationToken token);
+    Task<DataRecordSession> OpenPinnedAsync(DataPinnedRevision pin, CancellationToken token);
 }
