@@ -66,6 +66,9 @@ public sealed class MotionTimelineControl : Control
         base.Render(context);
         var foreground = Brush("CuiTextBrush"); var accent = Brush("CuiAccentBrush"); var surface = Brush("CuiPanelBrush");
         var width = Math.Max(1, Bounds.Width - LabelWidth); var duration = Duration;
+        // The space between ticks must also accept a pointer press.
+        if (Bounds.Width > LabelWidth)
+            context.DrawRectangle(Brushes.Transparent, null, new Rect(LabelWidth, 0, width, RulerHeight));
         var typeface = new Typeface(GetValue(TextBlock.FontFamilyProperty), FontStyle.Normal, FontWeight.Medium);
         var onAccent = Brush("CuiAccentForegroundBrush");
         void Text(string text, double x, double y, IBrush? ink = null) => context.DrawText(new FormattedText(

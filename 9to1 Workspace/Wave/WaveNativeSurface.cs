@@ -155,6 +155,9 @@ public sealed class WaveTimelineControl : Control
         base.Render(context); var project = _workspace.Project;
         var width = Math.Max(1, Bounds.Width - LabelWidth); var duration = Math.Max(1, _workspace.Duration);
         var foreground = Brush("CuiTextBrush"); var accent = Brush("CuiAccentBrush"); var panel = Brush("CuiPanelBrush"); var clipFill = Brush("CuiAccentSoftBrush");
+        // The space between ticks must also accept a pointer press.
+        if (Bounds.Width > LabelWidth && Ruler > 0)
+            context.DrawRectangle(Brushes.Transparent, null, new Rect(LabelWidth, 0, width, Ruler));
         var typeface = new Typeface(GetValue(TextBlock.FontFamilyProperty), FontStyle.Normal, FontWeight.Medium);
         void Text(string value, double x, double y) => context.DrawText(new FormattedText(value, CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight, typeface, 12, foreground), new(x, y));
