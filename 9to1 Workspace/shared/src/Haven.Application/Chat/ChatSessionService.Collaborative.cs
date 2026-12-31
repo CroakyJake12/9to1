@@ -650,7 +650,7 @@ public sealed partial class ChatSessionService
         var activitiesGate = new object();
         try
         {
-            return await collaboration.RunTurnAsync(
+            return await collaboration.RunTurnCoreAsync(
                 prompt,
                 async (request, token) =>
                 {
@@ -671,6 +671,7 @@ public sealed partial class ChatSessionService
                 directedParticipantIds,
                 directedToAllAgents,
                 cancellationToken: cancellationToken,
+                taskId: null, keepCompletedChatReplies: team is not null,
                 onMessageCommitted: async (message, token) =>
                 {
                     IReadOnlyList<ToolActivity>? activities = null;

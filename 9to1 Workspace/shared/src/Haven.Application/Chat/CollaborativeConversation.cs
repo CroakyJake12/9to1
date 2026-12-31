@@ -651,7 +651,7 @@ public sealed class CollaborativeConversation
     /// participant receives the intersection of its own permissions and the conversation grant.
     /// Cancelling one participant's run records that participant as cancelled; siblings complete.
     /// </summary>
-    public async Task<CollaborativeTurnOutcome> RunTurnAsync(
+    public Task<CollaborativeTurnOutcome> RunTurnAsync(
         string userContent,
         Func<CollaborativeRunRequest, CancellationToken, Task<CollaborativeReply?>> executor,
         IReadOnlySet<string>? conversationToolGrant = null,
@@ -659,7 +659,16 @@ public sealed class CollaborativeConversation
         bool directedToAllAgents = true,
         string? taskId = null,
         CancellationToken cancellationToken = default,
-        Func<CollaborativeMessage, CancellationToken, Task>? onMessageCommitted = null)
+        Func<CollaborativeMessage, CancellationToken, Task>? onMessageCommitted = null) =>
+        RunTurnCoreAsync(userContent, executor, conversationToolGrant, directedParticipantIds,
+            directedToAllAgents, taskId, cancellationToken, onMessageCommitted, keepCompletedChatReplies: false);
+
+    internal async Task<CollaborativeTurnOutcome> RunTurnCoreAsync(
+        string userContent,
+        Func<CollaborativeRunRequest, CancellationToken, Task<CollaborativeReply?>> executor,
+        IReadOnlySet<string>? conversationToolGrant, IEnumerable<string>? directedParticipantIds,
+        bool directedToAllAgents, string? taskId, CancellationToken cancellationToken,
+        Func<CollaborativeMessage, CancellationToken, Task>? onMessageCommitted, bool keepCompletedChatReplies)
     {
         ArgumentNullException.ThrowIfNull(executor);
         var trigger = PostTurnUserMessage(userContent, directedParticipantIds, directedToAllAgents, taskId, cancellationToken);
@@ -691,13 +700,27 @@ public sealed class CollaborativeConversation
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     { return (participantId, (CollaborativeReply?)null, true); }
                 }).ToArray();
-                var results = await Task.WhenAll(tasks).ConfigureAwait(false);
-                for (var i = 0; i < results.Length; i++)
+                var roundTask = Task.WhenAll(tasks);
+                AggregateException? providerFailure = null;
+                try { await roundTask.ConfigureAwait(false); }
+                catch (Exception) when (keepCompletedChatReplies && onMessageCommitted is not null &&
+                    taskId is null && round == 1 && !cancellationToken.IsCancellationRequested &&
+                    roundTask.Exception is { } errors && IsTransportFailure(errors))
                 {
-                    var (participantId, reply, wasCancelled) = results[i];
+                    // A listed provider may go offline during a parallel turn.
+                    // Only the other participants' completed user-facing replies
+                    // can pass through the normal, branch-bound writer.
+                    providerFailure = errors;
+                }
+                foreach (var task in tasks)
+                {
+                    if (!task.IsCompletedSuccessfully) continue;
+                    var (participantId, reply, wasCancelled) = task.Result;
                     if (wasCancelled) { cancelled.Add(participantId); continue; }
                     lock (_gate) _responded.Add((participantId, trigger.MessageId));
                     if (reply?.Content is null or { Length: 0 }) { declined.Add(participantId); continue; }
+                    if (providerFailure is not null &&
+                        (reply.DirectedToAllAgents || reply.DirectedParticipantIds is { Count: > 0 })) continue;
                     responded.Add(participantId);
                     var kind = reply.DirectedParticipantIds is { Count: > 0 } || reply.DirectedToAllAgents
                         ? CollaborativeMessageKind.AssistantToAssistant
@@ -712,10 +735,20 @@ public sealed class CollaborativeConversation
                     }
                     var message = AppendReply(participantId, kind, reply, trigger, taskId);
                     newMessages.Add(message);
-                    if (onMessageCommitted is not null) await onMessageCommitted(message, cancellationToken).ConfigureAwait(false);
+                    if (onMessageCommitted is not null)
+                    {
+                        try { await onMessageCommitted(message, cancellationToken).ConfigureAwait(false); }
+                        catch (Exception persistenceFailure) when (providerFailure is not null)
+                        {
+                            throw new AggregateException(providerFailure, persistenceFailure);
+                        }
+                    }
                     if (repeated) stopped = true;
                 }
-                if (results.Length > 0 && results.All(r => r.Item2?.Content is null or { Length: 0 }))
+                // Never turn a failed provider into a decline, a successful
+                // turn, or an instruction to start another round.
+                if (providerFailure is not null) throw providerFailure;
+                if (tasks.Length > 0 && tasks.All(task => task.Result.Item2?.Content is null or { Length: 0 }))
                     break; // quiescence: nobody had anything to say
             }
             if (stopped) break;
@@ -725,6 +758,15 @@ public sealed class CollaborativeConversation
         }
         return new(newMessages, responded, declined, cancelled, stopped, newMessages.Count(m => m.Kind != CollaborativeMessageKind.User));
     }
+
+    // Scope, permission, storage and unknown failures must still abort the
+    // round. Only transport faults from participant execution qualify.
+    private static bool IsTransportFailure(Exception cause) => cause switch
+    {
+        System.Net.Http.HttpRequestException or TimeoutException => true,
+        AggregateException group => group.InnerExceptions.Count > 0 && group.InnerExceptions.All(IsTransportFailure),
+        _ => false
+    };
 
     /// <summary>User-facing projection. All: every shared message. Relevant: user messages,
     /// assistant-to-user messages, relevant assistant-to-assistant messages, assignments,

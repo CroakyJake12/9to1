@@ -687,7 +687,7 @@ public sealed partial class ChatSpaceController
                 overlay[message.Id] = new(message.Id, message.Role, message.Content,
                     message.Role == MessageRole.User ? "You" : message.AgentName ?? "Haven",
                     message.CreatedAt.LocalDateTime.ToString("g"), message.ModelName, [], [],
-                    ChatTranscriptMetadata.ReadToolActivities(message), message.Role == MessageRole.Assistant)
+                    ChatTranscriptMetadata.ReadToolActivities(message), message.Role == MessageRole.Assistant && submission.Team is null)
                 {
                     InlineChips = ChatInlineInput.Read(message),
                     Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
