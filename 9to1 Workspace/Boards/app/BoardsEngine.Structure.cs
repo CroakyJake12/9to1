@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CakeOS.Apps.Boards.Contract;
+using Haven.Core;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -70,6 +71,20 @@ internal static partial class BoardsEngine
             op = "editBlocks", page = page.Id, rows, edit = new { action = "delete", id }
         }, remaining, ct).ConfigureAwait(false) : remaining;
         return order.Length == 0 ? null : order[Math.Min(index, order.Length - 1)];
+    }
+
+    internal static async Task<IReadOnlyList<Guid>> UndatedAsync(DataRecordViewSnapshot view, CancellationToken ct)
+    {
+        if (!Supported || view.View.Kind != DataRecordViewKind.Timeline ||
+            view.View.StartFieldID is null || view.RevisionID == Guid.Empty)
+            throw new BoardEngineException("Choose a calendar view with a date field.");
+        var events = view.Rows.Select(row => new
+        {
+            id = row.RecordID.ToString("D"), timestamp = row.Start?.ToUnixTimeSeconds()
+        }).ToArray();
+        var order = await OrderAsync(new { op = "undated", events },
+            events.Where(row => row.timestamp is null).Select(row => row.id), ct).ConfigureAwait(false);
+        return order.Select(id => Guid.ParseExact(id, "D")).ToArray();
     }
 
     internal static async Task<int> PageIndexAsync(string parent, string[] ids, string page, int to, CancellationToken ct)
