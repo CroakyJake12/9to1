@@ -1,4 +1,3 @@
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Haven.Application;
 using Haven.Core;
@@ -77,7 +76,6 @@ internal sealed partial class HomeSettingsDestinationPage
         };
         _bindings.Set("ModelRuleWantsText", label.Length > 0);
         _bindings.Set("ModelRuleField", label);
-        AutomationProperties.SetName(_modelRuleMatch, label);
         HomeSettingsInputs.SetChoices(_bindings, "ModelRuleTargets", Enum.GetValues<ModelPermissionTargetKind>()
             .Select(target => new Dictionary<string, object?>
             {

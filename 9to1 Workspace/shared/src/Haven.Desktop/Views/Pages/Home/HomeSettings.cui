@@ -592,7 +592,7 @@
                         <Button Action="ModelRule.UseSaved" Content="Use saved chat model" MinHeight="36" Padding="12 7"
                                 IsVisible="{Binding ModelRuleCanUseSaved, fallback=false}" />
                       </Container>
-                      <Input id="model-rule-match" Type="Text" MinHeight="38" HorizontalAlignment="Stretch" />
+                      <Input id="model-rule-match" Type="Text" AccessibleName="{Binding ModelRuleField}" MinHeight="38" HorizontalAlignment="Stretch" />
                     </Container>
                     <Text Text="Actions to block" FontSize="13" FontWeight="650" />
                     <Container Type="Wrap" CellGap="8">
