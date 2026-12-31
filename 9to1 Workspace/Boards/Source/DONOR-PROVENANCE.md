@@ -2,6 +2,8 @@
 
 ## Linux x64 document worker, 31 December 2026
 
+The 31 December client gitlink at `Source/AppFlowy-Client` preserves [the exact client snapshot](https://github.com/CroakyJake12/donor-appflowy/commit/29c9b46d7ef019b53fc223a4e63730665d1522dd). Older installations may already have a private source directory at `Source/AppFlowy`. Leave it untouched. The maintained AGPL folder and database fork and its reconstruction instructions are in [the worker](../engine/THIRD-PARTY.md). The build stages all modified Rust files and records their hashes.
+
 The [headless engine](../engine/THIRD-PARTY.md) uses the exact Rust Collab revision in the 0.14.11 frontend lock. `AppFlowyBoard` below is the historical widget. The newer Rust dependency supplies document, folder and table operations. The canonical Board session still owns the user file, permission checks and undo history. The Flutter presentation and external network services are excluded from the worker.
 
 Initialise only the required source from the repository root.

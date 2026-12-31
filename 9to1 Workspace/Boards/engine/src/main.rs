@@ -1,4 +1,6 @@
 use collab::core::collab::Collab;
+use collab_database::fields::date_type_option::DateCellData;
+use collab_database::rows::Cell;
 use collab_database::template::csv::CSVTemplate;
 use collab_document::blocks::{Block, DocumentData, DocumentMeta};
 use collab_document::document::Document;
@@ -8,6 +10,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
+
+#[path = "../fork/frontend/rust-lib/flowy-database2/src/services/database/calendar_query.rs"]
+mod calendar_query;
+#[path = "../fork/frontend/rust-lib/flowy-folder/src/workspace_query.rs"]
+mod workspace_query;
 
 const LIMIT: usize = 4 * 1024 * 1024;
 
@@ -22,6 +29,9 @@ enum Request {
         text: String,
         separator: char,
     },
+    Undated {
+        events: Vec<CalendarRow>,
+    },
     MovePage {
         parent: String,
         ids: Vec<String>,
@@ -33,6 +43,13 @@ enum Request {
         rows: Vec<Row>,
         edit: Edit,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CalendarRow {
+    id: String,
+    timestamp: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +104,7 @@ fn run() -> Result<Value, Box<dyn std::error::Error>> {
             serde_json::to_value(document.get_document_data()?)?
         }
         Request::ImportTable { text, separator } => import_table(text, separator)?,
+        Request::Undated { events } => undated(events)?,
         Request::MovePage {
             parent,
             ids,
@@ -139,6 +157,26 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control)
 }
 
+fn undated(events: Vec<CalendarRow>) -> Outcome {
+    let mut seen = HashSet::new();
+    if events.len() > 4096
+        || events.iter().any(|row| !valid_id(&row.id) || !seen.insert(&row.id))
+    {
+        return Err("Invalid calendar rows".into());
+    }
+    // Only the selected view's record ids and optional dates cross this boundary.
+    // Do not copy names or other Data fields into the calendar worker.
+    let ids = calendar_query::get_no_date_calendar_events_handler(
+        events,
+        |row| {
+            let date = row.timestamp.map(DateCellData::from_timestamp).unwrap_or_default();
+            DateCellData::from(&Cell::from(&date)).timestamp
+        },
+        |row| row.id,
+    );
+    Ok(json!({"order": ids}))
+}
+
 fn move_page(parent: String, ids: Vec<String>, from: usize, to: usize) -> Outcome {
     if !valid_id(&parent)
         || ids.len() > 4096
@@ -168,12 +206,24 @@ fn move_page(parent: String, ids: Vec<String>, from: usize, to: usize) -> Outcom
         .move_view(&ids[from], from as u32, to as u32)
         .ok_or("Unknown view")?;
     folder.validate()?;
-    let ordered: Vec<_> = folder
-        .get_views_belong_to(&parent)
-        .iter()
-        .map(|v| v.id.clone())
-        .collect();
-    Ok(json!({"order":ordered}))
+    let current = folder.get_workspace_id().ok_or("No workspace")?;
+    let workspace = folder.get_workspace_info(&current).ok_or("Unknown workspace")?;
+    let workspaces = workspace_query::get_all_workspace_handler(
+        (&parent, actor),
+        (&current, actor),
+        workspace,
+        |item| &item.id,
+    )
+    .ok_or("The workspace changed")?;
+    let workspace = workspaces.first().ok_or("Missing workspace")?;
+    let ordered = folder.get_views_belong_to(&workspace.id);
+    if !workspace.child_views.items.iter().map(|child| &child.id)
+        .eq(ordered.iter().map(|child| &child.id))
+    {
+        return Err("Incomplete workspace".into());
+    }
+    let ids: Vec<_> = ordered.iter().map(|item| &item.id).collect();
+    Ok(json!({"order":ids}))
 }
 
 fn block(id: String, kind: String, parent: String) -> Block {

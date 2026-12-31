@@ -20,6 +20,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BOARDS = ROOT / "9to1 Workspace/Boards"
 ENGINE = BOARDS / "engine"
 SOURCE = BOARDS / "Source/AppFlowy-Collab"
+CLIENT = BOARDS / "Source/AppFlowy-Client"
+CLIENT_REVISION = "29c9b46d7ef019b53fc223a4e63730665d1522dd"
+LICENCE = "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef"
 REVISION = "4dfccefb9e4fd35240107b93fb4b5966295b452e"
 TARBALL = "e205326d701121073b0bea8758d8cabcd40b4652cf7699228577eb122a0cd5f1"
 TARGET = "x86_64-unknown-linux-gnu"
@@ -43,8 +46,12 @@ def inputs():
     pin = subprocess.check_output(
         ["git", "rev-parse", "HEAD:" + str(SOURCE.relative_to(ROOT))], cwd=ROOT, text=True).strip()
     require(pin == REVISION, "Boards gitlink and Rust source revisions differ")
+    client = subprocess.check_output(
+        ["git", "rev-parse", "HEAD:" + str(CLIENT.relative_to(ROOT))], cwd=ROOT, text=True).strip()
+    require(client == CLIENT_REVISION, "AppFlowy handler source differs from the selected revision")
     files = [ENGINE / "Cargo.toml", ENGINE / "Cargo.lock", ENGINE / "THIRD-PARTY.md",
-             Path(__file__).resolve(), *sorted((ENGINE / "src").rglob("*.rs"))]
+             Path(__file__).resolve(), *sorted((ENGINE / "src").rglob("*.rs")),
+             *sorted((ENGINE / "fork").rglob("*.rs"))]
     return {str(f.relative_to(ROOT)): identity(f) for f in files}
 
 
@@ -98,7 +105,8 @@ def main():
         receipt = PACKAGE / "source-build.json"
         identity(receipt)
         record = json.loads(receipt.read_bytes())
-        require(record["target"] == TARGET and record["upstream"] == REVISION and record["inputs"] == contract,
+        require(record["target"] == TARGET and record["upstream"] == REVISION
+                and record["client"] == CLIENT_REVISION and record["inputs"] == contract,
                 "Boards inputs changed. Rebuild the native worker.")
         require(record["outputs"] == outputs(PACKAGE), "Boards package differs from the source build.")
         if args.published:
@@ -136,10 +144,11 @@ def main():
         staged = work / "package"
         staged.mkdir()
         shutil.copy2(OUT / "cargo" / TARGET / "release/nine-boards", staged / "nine-boards")
+        require(identity(source / "LICENSE") == LICENCE, "The shared AGPL licence changed")
         shutil.copyfile(source / "LICENSE", staged / "AppFlowy-LICENSE")
         shutil.copyfile(ENGINE / "THIRD-PARTY.md", staged / "THIRD-PARTY.md")
         shutil.copyfile(ENGINE / "Cargo.lock", staged / "Cargo.lock")
-        result = {"target": TARGET, "upstream": REVISION, "inputs": contract,
+        result = {"target": TARGET, "upstream": REVISION, "client": CLIENT_REVISION, "inputs": contract,
                   "rustc": version.splitlines(), "outputs": outputs(staged)}
         (staged / "source-build.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
         require(PACKAGE.resolve() == PACKAGE, "Invalid Boards package folder")
