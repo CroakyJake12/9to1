@@ -66,7 +66,7 @@ public sealed partial class WorkspaceEditorPage
         }
         try
         {
-            var capabilities = await AdvancedCode.GetCapabilitiesAsync(_file.Root, _file.RelativePath, CancellationToken.None);
+            var capabilities = await AdvancedCode.GetCapabilitiesAsync(_file.Root, _file.RelativePath, _lifetime.Token);
             SetCapabilities(capabilities, "Language-server capabilities negotiated from the active server.");
             if (capabilities.SemanticTokens) await RefreshSemanticTokensAsync(true);
         }
@@ -100,21 +100,9 @@ public sealed partial class WorkspaceEditorPage
 
     internal static int OffsetAt(string text, CodePosition position)
     {
-        if (position.Line < 0 || position.Character < 0) throw new InvalidOperationException("The language server returned a negative position.");
-        var line = 0;
-        var lineStart = 0;
-        while (line < position.Line)
-        {
-            var next = text.IndexOf('\n', lineStart);
-            if (next < 0) throw new InvalidOperationException("The language server returned a line outside the editor document.");
-            lineStart = next + 1;
-            line++;
-        }
-        var lineBreak = text.IndexOf('\n', lineStart);
-        var lineEnd = lineBreak < 0 ? text.Length : lineBreak;
-        if (lineEnd > lineStart && text[lineEnd - 1] == '\r') lineEnd--;
-        if (lineStart + position.Character > lineEnd) throw new InvalidOperationException("The language server returned a character outside the editor line.");
-        return lineStart + position.Character;
+        if (!HavenOS.Apps.Dev.DeveloperTextNavigation.TryResolve(text, $"{(long)position.Line + 1}:{(long)position.Character + 1}", out var offset))
+            throw new InvalidOperationException("The requested position is outside the document.");
+        return offset;
     }
 
     private async Task GoToDefinitionAsync()
@@ -122,7 +110,7 @@ public sealed partial class WorkspaceEditorPage
         if (AdvancedCode is null) return;
         try
         {
-            var results = await AdvancedCode.GetDefinitionAsync(_file.Root, _file.RelativePath, Content, PositionAt(Content, _caretOffset), CancellationToken.None);
+            var results = await AdvancedCode.GetDefinitionAsync(_file.Root, _file.RelativePath, Content, PositionAt(Content, _caretOffset), _lifetime.Token);
             ReplaceLocations(Definitions, results);
             LanguageFeatureStatus = results.Count == 0 ? "The language server returned no definition at this position." : $"Language server returned {results.Count} definition location(s).";
             if (results.Count == 1 && results[0].IsInWorkspace) await _navigateCode(results[0]);
@@ -135,7 +123,7 @@ public sealed partial class WorkspaceEditorPage
         if (AdvancedCode is null) return;
         try
         {
-            var results = await AdvancedCode.FindReferencesAsync(_file.Root, _file.RelativePath, Content, PositionAt(Content, _caretOffset), CancellationToken.None);
+            var results = await AdvancedCode.FindReferencesAsync(_file.Root, _file.RelativePath, Content, PositionAt(Content, _caretOffset), _lifetime.Token);
             ReplaceLocations(References, results);
             LanguageFeatureStatus = results.Count == 0 ? "The language server returned no references at this position." : $"Language server returned {results.Count} reference location(s).";
         }
@@ -147,11 +135,14 @@ public sealed partial class WorkspaceEditorPage
         if (AdvancedCode is null) return;
         try
         {
-            var result = await AdvancedCode.RenameSymbolAsync(_file.Root, _file.RelativePath, Content, PositionAt(Content, _caretOffset), RenameDraft, CancellationToken.None);
-            await RecordLanguageMutationAsync(result);
-            RenameDraft = string.Empty;
-            LanguageFeatureStatus = $"{result.Summary} through workspace transaction {result.TransactionId:N}; {result.Files.Count} file(s) changed.";
-            await RefreshAdvancedLanguageFeaturesAsync();
+            if (IsDirty || !CanEdit) return;
+            var proposal = await AdvancedCode.PreviewRenameSymbolAsync(_file.Root, RelativePath, Content,
+                PositionAt(Content, _caretOffset), RenameDraft, _lifetime.Token);
+            CodeActions.Clear();
+            if (proposal.IsApplicable) CodeActions.Add(new CodeActionItemViewModel(proposal, ApplyCodeActionAsync));
+            LanguageFeatureStatus = proposal.IsApplicable
+                ? "Review the rename and choose it to apply. Files: " + string.Join(", ", proposal.Files.Select(file => file.RelativePath))
+                : proposal.UnavailableReason ?? "This rename has no changes.";
         }
         catch (Exception ex) { LanguageFeatureStatus = FeatureFailure("Rename", ex); }
     }
@@ -161,19 +152,24 @@ public sealed partial class WorkspaceEditorPage
         if (AdvancedCode is null) return;
         try
         {
-            var results = await AdvancedCode.GetCompletionsAsync(_file.Root, _file.RelativePath, Content, PositionAt(Content, _caretOffset), CancellationToken.None);
+            var snapshot = Content;
+            var caret = _caretOffset;
+            var results = await AdvancedCode.GetCompletionsAsync(_file.Root, RelativePath, snapshot, PositionAt(snapshot, caret), _lifetime.Token);
+            if (Content != snapshot || _disposed) return;
             Completions.Clear();
-            foreach (var item in results.Take(200)) Completions.Add(new CodeCompletionItemViewModel(item, ApplyCompletionAsync));
+            foreach (var item in results.Take(200)) Completions.Add(new CodeCompletionItemViewModel(item, choice => ApplyCompletionAsync(choice, snapshot, caret)));
             LanguageFeatureStatus = results.Count == 0 ? "The language server returned no completions at this position." : $"Loaded {Math.Min(results.Count, 200)} protocol completion item(s).";
         }
         catch (Exception ex) { LanguageFeatureStatus = FeatureFailure("Completion", ex); }
     }
 
-    private Task ApplyCompletionAsync(LanguageServerCompletion completion)
+    private Task ApplyCompletionAsync(LanguageServerCompletion completion, string snapshot, int caret)
     {
         try
         {
-            Content = ApplyCompletionToText(Content, _caretOffset, completion);
+            if (!CanEdit || Content != snapshot || caret != _caretOffset)
+                throw new InvalidOperationException("The selection changed. Request a new completion.");
+            Content = ApplyCompletionToText(snapshot, caret, completion);
             LanguageFeatureStatus = $"Inserted language-server completion '{completion.Label}' using its protocol edit range. Save to record the file version.";
             return Task.CompletedTask;
         }
@@ -191,7 +187,7 @@ public sealed partial class WorkspaceEditorPage
         {
             var start = PositionAt(Content, _selectionStart);
             var end = PositionAt(Content, _selectionEnd);
-            var results = await AdvancedCode.GetCodeActionsAsync(_file.Root, _file.RelativePath, Content, new CodeRange(start, end), CancellationToken.None);
+            var results = await AdvancedCode.GetCodeActionsAsync(_file.Root, _file.RelativePath, Content, new CodeRange(start, end), _lifetime.Token);
             CodeActions.Clear();
             foreach (var item in results.Take(100)) CodeActions.Add(new CodeActionItemViewModel(item, ApplyCodeActionAsync));
             LanguageFeatureStatus = results.Count == 0 ? "The language server returned no code actions for this range." : $"Loaded {Math.Min(results.Count, 100)} server code action(s); unsafe command-only actions stay unavailable.";
@@ -204,10 +200,11 @@ public sealed partial class WorkspaceEditorPage
         if (AdvancedCode is null) return;
         try
         {
+            if (!CanEdit || IsDirty || !action.IsApplicable) return;
             var result = await AdvancedCode.ApplyCodeActionAsync(_file.Root, action, CancellationToken.None);
             await RecordLanguageMutationAsync(result);
             LanguageFeatureStatus = $"Applied '{action.Title}' through workspace transaction {result.TransactionId:N}.";
-            await RefreshAdvancedLanguageFeaturesAsync();
+            if (!_disposed) await RefreshAdvancedLanguageFeaturesAsync();
         }
         catch (Exception ex) { LanguageFeatureStatus = FeatureFailure("Code action", ex); }
     }
@@ -217,7 +214,7 @@ public sealed partial class WorkspaceEditorPage
         if (AdvancedCode is null || !_languageCapabilities.SemanticTokens) return;
         try
         {
-            var tokens = await AdvancedCode.GetSemanticTokensAsync(_file.Root, _file.RelativePath, Content, CancellationToken.None);
+            var tokens = await AdvancedCode.GetSemanticTokensAsync(_file.Root, _file.RelativePath, Content, _lifetime.Token);
             SemanticTokens.Clear();
             foreach (var token in tokens.Take(5_000)) SemanticTokens.Add(new SemanticTokenItemViewModel(token));
             RaisePropertyChanged(nameof(SemanticTokenSummary));
@@ -282,13 +279,18 @@ public sealed partial class WorkspaceEditorPage
     private static string FeatureFailure(string feature, Exception exception) => exception is NotSupportedException ? $"{feature} unavailable: {exception.Message}" : $"{feature} failed: {exception.Message}";
     private static string FormatPosition(CodePosition position) => $"Ln {position.Line + 1}, Col {position.Character + 1}";
 
-    private static CodePosition PositionAt(string text, int offset)
+    internal static CodePosition PositionAt(string text, int offset)
     {
         offset = Math.Clamp(offset, 0, text.Length);
         var line = 0;
         var lineStart = 0;
         for (var index = 0; index < offset; index++)
-            if (text[index] == '\n') { line++; lineStart = index + 1; }
+        {
+            if (text[index] is not ('\r' or '\n')) continue;
+            if (text[index] == '\r' && index + 1 < offset && text[index + 1] == '\n') index++;
+            line++;
+            lineStart = index + 1;
+        }
         return new CodePosition(line, offset - lineStart);
     }
 
