@@ -19,6 +19,28 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
     private Dictionary<Guid, PcmWaveformRange> _peaks = [];
     private bool _playing;
     private long _playhead;
+    private (long First, long Last)? _loop;
+    private int _tempo;
+    int IWaveTimelineSource.BeatsPerMinute => _tempo;
+    (long First, long Last)? IWaveTimelineSource.Loop => _loop;
+
+    private async Task ToggleLoopAsync(CancellationToken token)
+    {
+        if (_loop is not null)
+        {
+            await StopAsync(false);
+            _loop = null;
+            InvalidateTimeline();
+            return;
+        }
+        var first = (long)Math.Round(Number("loopStart", "Start", 0, 1800) * Rate);
+        var last = (long)Math.Round(Number("loopEnd", "End", 0, 1800) * Rate);
+        if (last > Duration || last - first < Rate / 4)
+            throw new ArgumentException("Choose at least a quarter of a second inside the mix.");
+        await StopAsync(false);
+        _loop = (first, last);
+        await SeekAsync(first, token);
+    }
     private int _seekRevision;
     private event PropertyChangedEventHandler? TimelineChanged;
     event PropertyChangedEventHandler? INotifyPropertyChanged.PropertyChanged
@@ -60,9 +82,14 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
     private async Task SeekAsync(long frame, CancellationToken token)
     {
         _seekRevision++;
+        if (_loop is { } loop && (frame < loop.First || frame >= loop.Last))
+        {
+            await StopAsync(false);
+            _loop = null;
+        }
         if (_player is not null)
         {
-            var changed = await _player.SeekAsync(MediaTimebase.SamplesPerSecond(Rate).At(frame), token);
+            var changed = await _player.SeekAsync(MediaTimebase.SamplesPerSecond(Rate).At(frame - (_loop?.First ?? 0)), token);
             if (!changed.IsSuccess) throw new InvalidOperationException("This output could not seek. Stop playback and retry.");
         }
         _playhead = frame;
@@ -84,9 +111,11 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
         }
         if (_player is null)
         {
-            var position = _playhead >= Duration ? 0 : _playhead;
-            _player = await _engine.OpenAudioPreviewAsync((path, ct) => _store.Render(project, path, ct), token);
-            if (position > 0)
+            var first = _loop?.First ?? 0;
+            var last = _loop?.Last ?? Duration;
+            var position = _playhead >= last || _playhead < first ? first : _playhead;
+            _player = await _engine.OpenAudioPreviewAsync((path, ct) => _store.Render(project, path, first, last - first, ct), token);
+            if (position > first)
             {
                 var prepared = await _player.SetStateAsync(MediaPlaybackState.Paused, token);
                 if (!prepared.IsSuccess) throw new InvalidOperationException("The output could not prepare the mix.");
@@ -101,10 +130,10 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
                 }
                 await SeekAsync(position, token);
             }
-            else _playhead = 0;
+            else _playhead = first;
         }
         var started = await _player.SetStateAsync(MediaPlaybackState.Playing, token);
-        if (!started.IsSuccess) throw new InvalidOperationException("GStreamer could not start playback. Try exporting WAV.");
+        if (!started.IsSuccess) throw new InvalidOperationException("Playback could not start. Check your audio output.");
         _lastAdvance = Stopwatch.GetTimestamp();
         _playing = true;
         _poll.Start();
@@ -124,13 +153,18 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
         try
         {
             var read = await actual.GetPositionAsync();
-            if (!_playing || actual != _player || revision != _seekRevision || !_active) return;
+            if (_busy || !_playing || actual != _player || revision != _seekRevision || !_active) return;
             if (read.IsSuccess)
             {
-                var frame = read.Value.ConvertTo(MediaTimebase.SamplesPerSecond(Rate)).Ticks;
+                var frame = read.Value.ConvertTo(MediaTimebase.SamplesPerSecond(Rate)).Ticks + (_loop?.First ?? 0);
                 if (frame != _playhead) _lastAdvance = Stopwatch.GetTimestamp();
                 _playhead = Math.Clamp(frame, 0, Duration);
                 InvalidateTimeline();
+                if (_loop is { } loop && _playhead >= loop.Last - 1)
+                {
+                    await SeekAsync(loop.First, _life.Token);
+                    return;
+                }
                 if (_playhead >= Duration - 1)
                 {
                     await StopAsync(reset: false);
@@ -164,7 +198,7 @@ internal sealed partial class WaveGenerator : IWaveTimelineSource
             await player.DisposeAsync();
             if (ReferenceEquals(_player, player)) _player = null;
         }
-        if (reset) _playhead = 0;
+        if (reset) _playhead = _loop?.First ?? 0;
         if (_active) InvalidateTimeline();
     }
 }

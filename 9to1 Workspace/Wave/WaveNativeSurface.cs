@@ -124,6 +124,8 @@ public interface IWaveTimelineSource : System.ComponentModel.INotifyPropertyChan
     long Duration { get; }
     Guid? SelectedClipId { get; }
     long Playhead { get; }
+    int BeatsPerMinute => 0;
+    (long First, long Last)? Loop => null;
     void Select(Guid trackId, Guid? clipId, long frame);
     void SynchronizeOriginalWaveforms();
     Haven.Infrastructure.Media.PcmWaveformRange? ObserveOriginalWaveform(WaveClip clip);
@@ -183,6 +185,29 @@ public sealed class WaveTimelineControl : Control
                 }
                 else if (clipWidth > 100) Text(_workspace.ObserveOriginalWaveformStatus(clip), x + 5, top + 13);
             }
+        }
+        if (_workspace.BeatsPerMinute is >= 30 and <= 300)
+        {
+            var spacing = width * project.SampleRate * 60d / (_workspace.BeatsPerMinute * (double)duration);
+            var stride = 1L;
+            while (spacing * stride < 12 && stride < (1L << 54)) stride *= 4;
+            var weak = new Pen(Brush("CuiTextSoftBrush"), .5);
+            var strong = new Pen(accent, 1);
+            for (long beat = 0; beat * spacing < width; beat += stride)
+            {
+                var x = LabelWidth + beat * spacing;
+                context.DrawLine(beat % 4 == 0 ? strong : weak, new(x, 0), new(x, 6));
+                if (beat % (stride * 4) == 0) Text((1 + beat / 4).ToString(CultureInfo.CurrentCulture), x + 2, 4);
+            }
+        }
+        if (_workspace.Loop is { } loop)
+        {
+            var left = LabelWidth + width * loop.First / duration;
+            var right = LabelWidth + width * loop.Last / duration;
+            var line = new Pen(accent, 2);
+            context.DrawLine(line, new(left, 1), new(right, 1));
+            context.DrawLine(line, new(left, 0), new(left, Bounds.Height));
+            context.DrawLine(line, new(right, 0), new(right, Bounds.Height));
         }
         foreach (var marker in project.Markers)
         {

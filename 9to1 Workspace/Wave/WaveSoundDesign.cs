@@ -60,13 +60,16 @@ public static class WaveSoundDesign
         return samples;
     }
 
-    public static void SaveMono(string destination, float[] samples, CancellationToken token)
+    public static void SaveMono(string destination, float[] samples, CancellationToken token) =>
+        SaveMono(destination, samples, token, normalize: true);
+
+    internal static void SaveMono(string destination, float[] samples, CancellationToken token, bool normalize)
     {
         if (samples.Length == 0 || samples.Length > SampleRate * 181 || samples.Any(x => !float.IsFinite(x)))
             throw new InvalidDataException("The generated audio is empty, too long or invalid.");
         var peak = samples.Max(value => Math.Abs(value));
-        if (peak < 0.00001f) throw new InvalidDataException("The generator returned only silence.");
-        var scale = Math.Min(.88f / peak, 6f);
+        if (normalize && peak < 0.00001f) throw new InvalidDataException("The generator returned only silence.");
+        var scale = normalize ? Math.Min(.88f / peak, 6f) : 1f;
         using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536);
         using var writer = new BinaryWriter(file, Encoding.ASCII, leaveOpen: true);
         var bytes = checked(samples.Length * 2);

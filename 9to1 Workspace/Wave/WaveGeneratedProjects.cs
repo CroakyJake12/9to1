@@ -5,7 +5,7 @@ using Reader = Haven.Infrastructure.Media.PcmWaveformReader;
 
 namespace HavenOS.Apps.Wave;
 
-/// <summary>Private generated sources. Never admits a path from a picker, media provider
+/// <summary>Profile-owned mix sources. Never stores a path from a picker, media provider
 /// or project outside the active profile. WaveProjectStore owns the editable state.</summary>
 public sealed class WaveGeneratedProjects
 {
@@ -100,7 +100,7 @@ public sealed class WaveGeneratedProjects
         CheckFolder(folder);
         var updated = await Task.Run(() =>
         {
-            WaveSoundDesign.SaveMono(file, samples, token);
+            WaveSoundDesign.SaveMono(file, samples, token, normalize: generation.Kind != "import");
             var project = current is null ? original : WaveProjectEdits.AddTrack(original, original.Revision, name);
             var at = mix ? 0 : original.Tracks.SelectMany(t => t.Clips)
                 .Select(c => c.TimelineStartFrame + c.FrameCount).DefaultIfEmpty().Max();
@@ -117,8 +117,8 @@ public sealed class WaveGeneratedProjects
             await PublishAsync(updated, -1, token).ConfigureAwait(false);
             return new WaveEditSession(updated, PublishAsync);
         }
-        current.Apply("Add generated track", source => source.ProjectId == original.ProjectId && source.Revision == original.Revision
-            ? updated : throw new InvalidOperationException("Wave changed during generation. Reopen the project."));
+        current.Apply(generation.Kind == "import" ? "Import track" : "Add generated track", source => source.ProjectId == original.ProjectId && source.Revision == original.Revision
+            ? updated : throw new InvalidOperationException("Wave changed while adding a track. Reopen the project."));
         await current.SaveAsync(token).ConfigureAwait(false);
         return current;
     }
@@ -138,9 +138,33 @@ public sealed class WaveGeneratedProjects
         return peaks;
     }, token);
 
-    public void Render(WaveProject project, string destination, CancellationToken token)
+    public void VerifyRevision(WaveProject project, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var saved = Read(project.ProjectId);
+        if (saved.Revision != project.Revision || saved.ModifiedAt != project.ModifiedAt ||
+            !saved.Tracks.SelectMany(t => t.Clips).SequenceEqual(project.Tracks.SelectMany(t => t.Clips)))
+            throw new InvalidDataException("The mix changed. Reopen it to export the updated revision.");
+        foreach (var clip in saved.Tracks.SelectMany(t => t.Clips))
+        {
+            token.ThrowIfCancellationRequested();
+            using var source = File.OpenRead(clip.SourcePath);
+            if (!Convert.ToHexString(SHA256.HashData(source)).Equals(clip.SourceSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Audio changed during export. Reopen the project.");
+        }
+    }
+
+    public void Render(WaveProject project, string destination, CancellationToken token) =>
+        Render(project, destination, 0, null, token);
+
+    public void Render(WaveProject project, string destination, long start, long? count, CancellationToken token)
     {
         ValidateLocal(project);
-        WaveProjectExporter.ExportPcm16(project, destination, token);
+        if (count is null) { WaveProjectExporter.ExportPcm16(project, destination, token); return; }
+        var end = project.Tracks.Max(t => checked(t.Clips[0].TimelineStartFrame + t.Clips[0].FrameCount));
+        if (start < 0 || count.Value < 1 || start > end - count.Value)
+            throw new ArgumentException("Choose a range inside the mix.");
+        var ranged = WaveTimelineAnnotations.AddRegion(project, project.Revision, start, count.Value, "Playback range");
+        WaveProjectExporter.ExportRegionPcm16(ranged, ranged.Regions[^1].RegionId, destination, token);
     }
 }
