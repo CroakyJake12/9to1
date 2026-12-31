@@ -1,0 +1,280 @@
+using Avalonia.Threading;
+using Haven.Application;
+using Haven.Desktop.Services;
+
+namespace Haven.Desktop.Views.Pages.Spaces;
+
+public sealed partial class SpacesHomePage
+{
+    private HavenLayoutPreferences<StoryShelf>? _stories;
+    private HavenLayoutPreferences<StoryShelf>.Snapshot? _shelf;
+    private sealed record StoryRow(string Key, string Label, string Command, Guid Id, bool Selected = false);
+    private StoryRow[] _bookRows = [], _stepRows = [], _routeRows = [];
+    private StoryAttempt? _reader;
+    private Guid? _bookId, _stepId;
+    private bool _storyOpen, _storyBusy, _preview, _confirmDelete, _reviewPublication, _confirmRestart;
+    private string _storyName = "", _stepName = "", _storyBody = "", _choice = "", _storyStatus = "";
+    private int _stepType, _targetIndex, _conditionIndex;
+
+    internal void AttachStories(IVersionedSettingsStore store, string profileId, Func<CancellationToken, Task<bool>> admit) =>
+        _stories = new(store, profileId, "stories", admit, admit, new(1, []), shelf => shelf.IsValid());
+
+    private bool StorySelected => _stories != null && _controller.State.Selection is { IsBuiltIn: true } selection &&
+        selection.Id == SpaceRegistry.StorySequencesSpaceId && !_controller.State.IsManaging;
+    private bool StoryVisible => StorySelected && _storyOpen;
+    private StoryBook? ActiveBook => _shelf?.Value.Books.FirstOrDefault(book => book.Draft.Id == _bookId);
+    private StoryStep? ActiveStep => ActiveBook?.Draft.Steps.FirstOrDefault(step => step.Id == _stepId);
+    private bool StoryDirty => _stepName != (ActiveStep?.Title ?? "") || _storyBody != (ActiveStep?.Body ?? "") ||
+        _choice.Length > 0;
+
+    private bool StoryValue(string path, out object? value)
+    {
+        var book = ActiveBook;
+        var draft = book?.Draft;
+        var step = ActiveStep;
+        var reader = _reader;
+        var targets = path is "story.targets" or "story.conditions"
+            ? draft?.Steps.Select((item, index) => $"{index + 1}. {item.Title}").ToArray() ?? [] : Array.Empty<string>();
+        var position = step == null ? -1 : Array.IndexOf(draft!.Steps, step);
+        value = path switch
+        {
+            "story.selected" => StorySelected,
+            "story.visible" => StoryVisible,
+            "story.ready" => !_storyBusy,
+            "story.status" => _storyStatus,
+            "story.hasNotice" => _storyStatus.Length > 0,
+            "story.library" => reader == null && book == null,
+            "story.books" => _bookRows,
+            "story.name" => _storyName,
+            "story.editor" => reader == null && book != null,
+            "story.heading" => draft == null ? "" : $"{draft.Title} · Draft {draft.Revision}",
+            "story.steps" => _stepRows,
+            "story.types" => Enum.GetNames<StoryStepKind>(),
+            "story.kind" => _stepType,
+            "story.adding" => step == null,
+            "story.editing" => step != null,
+            "story.stepName" => _stepName,
+            "story.body" => _storyBody,
+            "story.stepHeading" => step == null ? "New step" : $"Edit {step.Kind.ToString().ToLowerInvariant()}",
+            "story.canMoveUp" => position > 0,
+            "story.canMoveDown" => position >= 0 && position + 1 < draft!.Steps.Length,
+            "story.canStart" => step != null && step.Id != draft?.Start,
+            "story.deleting" => _confirmDelete,
+            "story.deleteImpact" => step == null ? "" : $"Delete “{step.Title}”? " +
+                $"{draft!.Steps.Sum(s => s.Routes.Count(r => r.Target == step.Id || r.RequiresVisit == step.Id))} incoming references, " +
+                $"{step.Routes.Length} outgoing routes. Published versions stay unchanged.",
+            "story.routes" => _routeRows,
+            "story.routePanel" => step != null && step.Kind != StoryStepKind.Outcome,
+            "story.canConnect" => step != null && draft!.Steps.Length > 1 && (step.Kind == StoryStepKind.Choice || step.Routes.Length == 0),
+            "story.choiceStep" => step?.Kind == StoryStepKind.Choice,
+            "story.choice" => _choice,
+            "story.targets" => targets,
+            "story.conditions" => new[] { "Always available" }.Concat(targets.Select(name => "After visiting " + name)).ToArray(),
+            "story.condition" => _conditionIndex,
+            "story.target" => _targetIndex,
+            "story.review" => _reviewPublication,
+            "story.publication" => draft?.Start is Guid first
+                ? $"Publish revision {draft.Revision} to this profile? It starts at “{draft!.Step(first).Title}”. Existing attempts keep their version." : "",
+            "story.published" => book?.Published != null,
+            "story.readLabel" => book?.Attempt == null ? "Start reading" : $"Resume version {book.Attempt.Publication.Revision}",
+            "story.canRestart" => book?.Attempt != null,
+            "story.restartReview" => _confirmRestart,
+            "story.reading" => reader != null,
+            "story.readerHeading" => reader == null ? "" :
+                $"{(_preview ? "Preview" : "Reading")} · {reader.Publication.Title} · Version {reader.Publication.Revision}",
+            "story.progress" => reader == null ? "" :
+                $"{reader.Path.Length} visited · {reader.Path.Count(id => reader.Publication.Step(id).Kind == StoryStepKind.Checkpoint)} checkpoints",
+            "story.readerTitle" => reader?.Current().Title ?? "",
+            "story.readerBody" => reader?.Current().Body ?? "",
+            "story.finished" => reader?.Current().Kind == StoryStepKind.Outcome,
+            "story.preview" => _preview && reader != null,
+            _ => null
+        };
+        return value is not null;
+    }
+
+    private bool SetStoryValue(string path, object? value)
+    {
+        if (_storyBusy || !StoryVisible || _reader != null) return false;
+        switch (path, value)
+        {
+            case ("story.name", string name): _storyName = name; break;
+            case ("story.stepName", string name): _stepName = name; break;
+            case ("story.body", string body): _storyBody = body; break;
+            case ("story.choice", string label): _choice = label; break;
+            case ("story.kind", int kind) when kind >= 0 && kind < Enum.GetValues<StoryStepKind>().Length: _stepType = kind; break;
+            case ("story.target", int target) when target >= 0: _targetIndex = target; break;
+            case ("story.condition", int condition) when condition >= 0: _conditionIndex = condition; break;
+            default: return false;
+        }
+        return true;
+    }
+
+    private void SelectStoryStep(Guid? id)
+    {
+        _stepId = id;
+        _stepName = ActiveStep?.Title ?? "";
+        _storyBody = ActiveStep?.Body ?? "";
+        _stepType = (int)(ActiveStep?.Kind ?? StoryStepKind.Information);
+        _targetIndex = ActiveBook?.Draft.Steps is { Length: > 1 } steps && steps[0].Id == id ? 1 : 0;
+        _conditionIndex = 0;
+        _choice = "";
+        _confirmDelete = _reviewPublication = _confirmRestart = false;
+    }
+
+    private void StoryRows()
+    {
+        _bookRows = _shelf?.Value.Books.Select(book => new StoryRow(book.Draft.Id.ToString("N"),
+            $"{book.Draft.Title} · {book.Draft.Steps.Length} steps", "open", book.Draft.Id)).ToArray() ?? [];
+        var draft = ActiveBook?.Draft;
+        _stepRows = draft?.Steps.Select((step, index) => new StoryRow(step.Id.ToString("N"),
+            $"{index + 1}. {step.Kind} · {step.Title}" + (draft!.Start == step.Id ? " · Start" : ""),
+            "select", step.Id, step.Id == _stepId)).ToArray() ?? [];
+        if (_reader is { } reader)
+            _routeRows = reader.Current().Routes.Where(reader.Available).Select(route =>
+                new StoryRow(route.Id.ToString("N"), route.Label, "follow", route.Id)).ToArray();
+        else
+            _routeRows = ActiveStep?.Routes.Select(route => new StoryRow(route.Id.ToString("N"),
+                $"Remove “{route.Label}” → {draft!.Step(route.Target).Title}" +
+                (route.RequiresVisit is Guid condition ? $" · after {draft!.Step(condition).Title}" : ""),
+                "disconnect", route.Id)).ToArray() ?? [];
+    }
+
+    private async Task DispatchStoryAsync(DesktopOriginalWorkLifetime.Original original, string action, object? parameter, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_stories is not { } store || _storyBusy || !StorySelected) return;
+        if (action == "row")
+        {
+            if (parameter is not StoryRow row || !_bookRows.Concat(_stepRows).Concat(_routeRows).Any(r => ReferenceEquals(r, row))) return;
+            action = row.Command;
+        }
+        var selected = (parameter as StoryRow)?.Id;
+        original.DemandPublication();
+        token.ThrowIfCancellationRequested();
+        _storyBusy = true;
+        _storyStatus = "";
+        try
+        {
+            original.RunAcceptedPublicationCallback(_bindings.Refresh);
+            if (action == "cancel") { _confirmDelete = _reviewPublication = _confirmRestart = false; return; }
+            if (StoryDirty && action is not ("save" or "discard" or "connect" or "close" or "show"))
+                throw new InvalidOperationException("Save or discard the current edits first.");
+            if (action == "close") { _storyOpen = false; return; }
+            if (action == "show")
+            {
+                _storyOpen = true;
+                if (_shelf != null) return;
+            }
+            if (action is "show" or "reload")
+            {
+                var loaded = await original.AwaitAsync(InvokeOriginalSource(() => store.ReadAsync(token)));
+                original.DemandPublication();
+                _shelf = loaded;
+                _bookId = null;
+                _reader = null;
+                SelectStoryStep(null);
+                return;
+            }
+            if (_shelf is not { } shelf) throw new InvalidOperationException("Reload your stories to continue.");
+            var book = ActiveBook;
+            var draft = book?.Draft;
+            var step = ActiveStep;
+            async Task Save(StoryBook next)
+            {
+                StoryBook[] books = book == null ? [.. shelf.Value.Books, next] :
+                    shelf.Value.Books.Select(item => item == book ? next : item).ToArray();
+                var updated = shelf.Value with { Books = books };
+                var result = await original.AwaitAsync(InvokeOriginalSource(() => store.SaveAsync(shelf, updated, token)));
+                original.DemandPublication();
+                if (!result.Saved)
+                    throw new InvalidOperationException(result.Current.Serialized != shelf.Serialized
+                        ? "Stories changed in another window. Keep a copy of your edits, then discard and reload."
+                        : "Couldn’t save this change. Check storage access or shorten the story.");
+                _shelf = result.Current;
+                _bookId = next.Draft.Id;
+                _storyStatus = "Saved to this profile.";
+            }
+            switch (action)
+            {
+                case "library": _reader = null; _bookId = null; SelectStoryStep(null); return;
+                case "open": _bookId = selected; SelectStoryStep(ActiveBook?.Draft.Start); return;
+                case "create" when book == null:
+                    await Save(new(StorySequence.Create(_storyName), null, null));
+                    _storyName = "";
+                    SelectStoryStep(null);
+                    return;
+            }
+            if (book == null || draft == null) return;
+            switch (action)
+            {
+                case "select": SelectStoryStep(selected); return;
+                case "new": SelectStoryStep(null); return;
+                case "discard": SelectStoryStep(_stepId); return;
+                case "save":
+                    if (_choice.Length > 0) throw new InvalidOperationException("Connect or clear the pending choice first.");
+                    var changed = draft.SaveStep(_stepId, (StoryStepKind)_stepType, _stepName, _storyBody);
+                    await Save(book with { Draft = changed });
+                    SelectStoryStep(_stepId ?? changed.Steps[^1].Id);
+                    return;
+                case "start" when step != null: await Save(book with { Draft = draft.SetStart(step.Id) }); break;
+                case "up" or "down" when step != null:
+                    await Save(book with { Draft = draft.Move(step.Id, action == "up" ? -1 : 1) }); break;
+                case "delete" when step != null: _confirmDelete = true; return;
+                case "remove" when step != null && _confirmDelete:
+                    await Save(book with { Draft = draft.Remove(step.Id) });
+                    SelectStoryStep(null);
+                    return;
+                case "connect" when step != null:
+                    if (_stepName != step.Title || _storyBody != step.Body)
+                        throw new InvalidOperationException("Save the step before adding a route.");
+                    if (_targetIndex >= draft.Steps.Length || _conditionIndex > draft.Steps.Length)
+                        throw new InvalidOperationException("Choose a target step.");
+                    await Save(book with { Draft = draft.Connect(step.Id, draft.Steps[_targetIndex].Id, _choice,
+                        _conditionIndex == 0 ? null : draft.Steps[_conditionIndex - 1].Id) });
+                    break;
+                case "disconnect" when step != null && selected is Guid route:
+                    await Save(book with { Draft = draft.Disconnect(step.Id, route) }); break;
+                case "preview": _reader = StoryAttempt.Begin(draft); _preview = true; return;
+                case "validate": draft.ValidateForReading(); _storyStatus = "All steps connect to an outcome."; return;
+                case "review": draft.ValidateForReading(); _reviewPublication = true; return;
+                case "publish" when _reviewPublication:
+                    draft.ValidateForReading();
+                    await Save(book with { Published = draft });
+                    _storyStatus = $"Version {draft.Revision} published to this profile.";
+                    break;
+                case "restart": _confirmRestart = true; return;
+                case "read" or "replace" when book.Published != null:
+                    if (action == "replace" && !_confirmRestart) return;
+                    var attempt = action == "read" ? book.Attempt : null;
+                    if (attempt == null)
+                    {
+                        attempt = StoryAttempt.Begin(book.Published);
+                        await Save(book with { Attempt = attempt });
+                    }
+                    _reader = attempt;
+                    _preview = _confirmRestart = false;
+                    return;
+                case "follow" when _reader != null && selected is Guid answer:
+                    var next = _reader.Follow(answer);
+                    if (!_preview) await Save(book with { Attempt = next });
+                    _reader = next;
+                    return;
+                case "reset" when _preview: _reader = StoryAttempt.Begin(draft); return;
+                case "edit": _reader = null; _preview = false; return;
+                default: return;
+            }
+            SelectStoryStep(_stepId);
+        }
+        catch (InvalidOperationException error) { _storyStatus = error.Message; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _storyStatus = "Couldn’t open or save the current profile’s stories. Reopen this Space and try again.";
+        }
+        finally
+        {
+            _storyBusy = false;
+            original.RunAcceptedPublicationCallback(() => { StoryRows(); _bindings.Refresh(); });
+        }
+    }
+}

@@ -132,6 +132,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         var snapshot = _snapshot;
         value = path switch
         {
+            "story.selected" or "story.visible" => false,
             "spaces.canMutate" => true, // The native owner overrides this with its actual reversible admission gate.
             // The domain surface has no mounted Space workspace. The native Haven owner overrides
             // this with the real authored `space-app-content` state so the rail and a Space chat,

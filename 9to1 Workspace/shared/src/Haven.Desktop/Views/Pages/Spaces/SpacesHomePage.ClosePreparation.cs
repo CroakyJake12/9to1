@@ -51,7 +51,7 @@ public sealed partial class SpacesHomePage
         {
             _work.DemandAdmission();
             if (_homeCloseLease is not null) return _homePreparation!;
-            if (_controller.State.PendingRenameSpaceId.HasValue || _editorOperationCount != 0)
+            if (_controller.State.PendingRenameSpaceId.HasValue || _editorOperationCount != 0 || StoryDirty)
                 return Task.FromResult<HomeClosePreparation?>(null);
             var lease = new HomeClosePreparation(this);
             _homeCloseLease = lease; // Mutation admission, independent of presentation lifetime.
