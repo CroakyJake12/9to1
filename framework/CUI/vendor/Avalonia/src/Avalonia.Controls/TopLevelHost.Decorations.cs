@@ -69,7 +69,10 @@ internal partial class TopLevelHost
             // control visibility of individual decoration elements in the theme.
             _decorations.EnabledParts = enabledParts;
             if (_resizeGrips != null)
+            {
                 _resizeGrips.IsVisible = enabledParts.HasFlag(DrawnWindowDecorationParts.ResizeGrips);
+                UpdateResizeGripThickness();
+            }
         }
         else
         {
@@ -181,7 +184,18 @@ internal partial class TopLevelHost
 
         var frame = _decorations.FrameThickness;
         var shadow = _decorations.ShadowThickness;
-        // Grips strictly cover frame + shadow area, never client area
+        // A platform can request only the resize grips and leave the entire
+        // frame to a custom title bar. Keep the target inside the outermost
+        // four logical pixels without reserving space for a second title row.
+        if (_topLevel is Window { WindowDecorations: WindowDecorations.BorderOnly } &&
+            _decorations.EnabledParts == DrawnWindowDecorationParts.ResizeGrips &&
+            frame == default && shadow == default)
+        {
+            _resizeGrips.GripThickness = new Thickness(4);
+            return;
+        }
+
+        // Decorated windows keep their grips on the frame and shadow.
         _resizeGrips.GripThickness = new Thickness(
             frame.Left + shadow.Left,
             frame.Top + shadow.Top,

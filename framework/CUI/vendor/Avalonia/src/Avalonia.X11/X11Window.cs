@@ -326,8 +326,6 @@ namespace Avalonia.X11
 
             if (_popup || _windowDecorations == WindowDecorations.None)
                 decorations = 0;
-            else if (_windowDecorations == WindowDecorations.BorderOnly)
-                decorations = MotifDecorations.Border | MotifDecorations.ResizeH;
 
             var isDisabled = !IsEnabled;
 
@@ -1221,8 +1219,13 @@ namespace Avalonia.X11
         
         public void SetWindowDecorations(WindowDecorations enabled)
         {
+            var hadGrips = NeedsClientResizeGrips;
             _requestedWindowDecorations = enabled;
             UpdateEffectiveSystemDecorations();
+            // A hosted caption may replace the native title after Show().
+            // Let the existing TopLevelHost install or retire its resize layer.
+            if (hadGrips != NeedsClientResizeGrips)
+                ExtendClientAreaToDecorationsChanged?.Invoke(IsClientAreaExtendedToDecorations);
         }
 
         private void UpdateEffectiveSystemDecorations()
@@ -1608,7 +1611,12 @@ namespace Avalonia.X11
         }
 
         private bool _extendingClientAreaToDecorations;
-        private bool UseManagedDecorations => _extendingClientAreaToDecorations || _platform.Options.ForceDrawnDecorationsInternal;
+        // Some window managers draw a full title even for a Motif border-only
+        // request. Use the framework's existing edge grips for custom captions.
+        private bool NeedsClientResizeGrips => !_popup && !_overrideRedirect &&
+            _requestedWindowDecorations == WindowDecorations.BorderOnly;
+        private bool UseManagedDecorations => NeedsClientResizeGrips ||
+            _extendingClientAreaToDecorations || _platform.Options.ForceDrawnDecorationsInternal;
 
         public void SetExtendClientAreaToDecorationsHint(bool extendIntoClientAreaHint)
         {
@@ -1708,6 +1716,7 @@ namespace Avalonia.X11
         public bool NeedsManagedDecorations => UseManagedDecorations;
 
         public PlatformRequestedDrawnDecoration RequestedDrawnDecorations =>
+            NeedsClientResizeGrips ? PlatformRequestedDrawnDecoration.ResizeGrips :
             UseManagedDecorations
                 ? PlatformRequestedDrawnDecoration.Border
                   | PlatformRequestedDrawnDecoration.ResizeGrips
