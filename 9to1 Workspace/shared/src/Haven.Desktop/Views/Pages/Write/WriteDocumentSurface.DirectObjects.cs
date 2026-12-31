@@ -155,10 +155,11 @@ internal sealed partial class WriteDocumentSurface
         if (_editor is null) return false;
         if (HitTableCell(input.LocalPosition) is { } tableHit)
         {
-            _editor.SelectBlock(tableHit.Block.Id);
+            _editor.SelectTableCell(tableHit.Block.Id, tableHit.Cell.Id);
             _activeTableCellId = tableHit.Cell.Id;
             _tableCellSelection = null;
             _tableCellCaret = CaretForCellPoint(tableHit, input.LocalPosition);
+            if (input.ClickCount >= 2) SelectCellText(tableHit.Cell, notify: false);
             _pointerSelecting = false;
             _objectDragMode = WriteObjectDragMode.None;
             Accessibility.Description = $"Editing table cell {tableHit.Row + 1}, {tableHit.Column + 1}. Tab moves between cells.";
@@ -272,28 +273,93 @@ internal sealed partial class WriteDocumentSurface
         return true;
     }
 
+    private void SelectCellText(NotesTableCell cell, bool notify = true)
+    {
+        _tableCellCaret = cell.Text.Length;
+        _tableCellSelection = _tableCellCaret == 0 ? null : (cell.Id, 0, _tableCellCaret);
+        if (!notify) return;
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+    }
+
+    private void MoveCellCaret(NotesTableCell cell, int offset, bool extend)
+    {
+        var anchor = _tableCellCaret;
+        if (extend && _tableCellSelection is { } selection && selection.CellId == cell.Id)
+            anchor = selection.Start == _tableCellCaret ? selection.Start + selection.Length : selection.Start;
+        anchor = Math.Clamp(anchor, 0, cell.Text.Length);
+        _tableCellCaret = Math.Clamp(offset, 0, cell.Text.Length);
+        _tableCellSelection = !extend || anchor == _tableCellCaret ? null :
+            (cell.Id, Math.Min(anchor, _tableCellCaret), Math.Abs(anchor - _tableCellCaret));
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+    }
+
     private bool TryTableKeyDown(HavenKey key, HavenInputModifiers modifiers)
     {
-        if (_editor is null || ActiveTableCell() is not { } cell || modifiers.Control) return false;
+        if (_editor is null || ActiveTableCell() is not { } cell) return false;
+        _tableCellCaret = Math.Clamp(_tableCellCaret, 0, cell.Text.Length);
+        // Keep the cell selected for Ctrl+A and editing keys. The editor's fallback
+        // document caret may refer to a completely unrelated paragraph.
+        if (modifiers.Control && key == HavenKey.A)
+        {
+            SelectCellText(cell);
+            return true;
+        }
+        if (modifiers.Control && key is not (HavenKey.Left or HavenKey.Right or HavenKey.Home or
+            HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Up or HavenKey.Down)) return false;
+        int Boundary(bool forward)
+        {
+            var offsets = System.Globalization.StringInfo.ParseCombiningCharacters(cell.Text);
+            var index = Array.BinarySearch(offsets, _tableCellCaret);
+            var next = index < 0 ? ~index : index;
+            if (forward && index >= 0) next++;
+            if (!forward) next--;
+            if (modifiers.Control)
+            {
+                if (forward)
+                {
+                    while (next < offsets.Length && !char.IsWhiteSpace(cell.Text, offsets[next])) next++;
+                    while (next < offsets.Length && char.IsWhiteSpace(cell.Text, offsets[next])) next++;
+                }
+                else
+                {
+                    while (next > 0 && char.IsWhiteSpace(cell.Text, offsets[next])) next--;
+                    while (next > 0 && !char.IsWhiteSpace(cell.Text, offsets[next - 1])) next--;
+                }
+            }
+            return next < 0 ? 0 : next >= offsets.Length ? cell.Text.Length : offsets[next];
+        }
         switch (key)
         {
+            case HavenKey.Escape:
+                if (!CollapseTableCellSelection(toEnd: true))
+                {
+                    _activeTableCellId = null;
+                    _tableCellSelection = null;
+                    SelectionChanged?.Invoke(this, EventArgs.Empty);
+                    Invalidate();
+                }
+                return true;
             case HavenKey.Left:
-                if (CollapseTableCellSelection(toEnd: false)) return true;
-                _tableCellCaret = Math.Max(0, _tableCellCaret - 1); Invalidate(); return true;
             case HavenKey.Right:
-                if (CollapseTableCellSelection(toEnd: true)) return true;
-                _tableCellCaret = Math.Min(cell.Text.Length, _tableCellCaret + 1); Invalidate(); return true;
-            case HavenKey.Home: _tableCellSelection = null; _tableCellCaret = 0; Invalidate(); return true;
-            case HavenKey.End: _tableCellSelection = null; _tableCellCaret = cell.Text.Length; Invalidate(); return true;
+                if (!modifiers.Shift && CollapseTableCellSelection(key == HavenKey.Right)) return true;
+                MoveCellCaret(cell, Boundary(key == HavenKey.Right), modifiers.Shift);
+                return true;
+            case HavenKey.Home:
+            case HavenKey.End:
+                MoveCellCaret(cell, key == HavenKey.Home ? 0 : cell.Text.Length, modifiers.Shift);
+                return true;
             case HavenKey.Backspace:
                 if (DeleteTableCellSelection()) return true;
                 if (_tableCellCaret <= 0) return true;
-                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(_tableCellCaret - 1, 1));
-                _tableCellCaret--; InvalidateDocument(); return true;
+                var previous = Boundary(false);
+                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(previous, _tableCellCaret - previous));
+                _tableCellCaret = previous; InvalidateDocument(); return true;
             case HavenKey.Delete:
                 if (DeleteTableCellSelection()) return true;
                 if (_tableCellCaret >= cell.Text.Length) return true;
-                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(_tableCellCaret, 1));
+                _editor.UpdateTableCell(cell.Id, cell.Text.Remove(_tableCellCaret, Boundary(true) - _tableCellCaret));
                 InvalidateDocument(); return true;
             case HavenKey.Enter: return TryTableTextInput("\n");
             case HavenKey.Tab: return MoveTableCell(modifiers.Shift ? -1 : 1);
@@ -312,6 +378,7 @@ internal sealed partial class WriteDocumentSurface
         var next = Math.Clamp(index + delta, 0, cells.Length - 1);
         _tableCellSelection = null;
         _activeTableCellId = cells[next].Id;
+        _editor.SelectTableCell(_editor.SelectedBlock!.Id, cells[next].Id);
         _tableCellCaret = Math.Min(_tableCellCaret, cells[next].Text.Length);
         SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate();
         return true;
@@ -329,6 +396,7 @@ internal sealed partial class WriteDocumentSurface
             var target = table.Rows[targetRow].Cells[Math.Min(cellIndex, table.Rows[targetRow].Cells.Count - 1)];
             _tableCellSelection = null;
             _activeTableCellId = target.Id;
+            _editor.SelectTableCell(_editor.SelectedBlock!.Id, target.Id);
             _tableCellCaret = Math.Min(_tableCellCaret, target.Text.Length);
             SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate();
             return true;
