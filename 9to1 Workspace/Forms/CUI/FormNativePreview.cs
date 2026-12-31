@@ -67,6 +67,12 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
     public void Register(CuiControlRegistry registry)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        registry.RegisterObjectRenderer("forms.page-title", component =>
+        {
+            if (component.Name is not { } name || !name.StartsWith("title-", StringComparison.Ordinal)
+                || !Guid.TryParseExact(name[6..], "N", out var id)) throw new InvalidDataException("Preview page identity is missing.");
+            return FormControls.Label(_project.Pages.Single(page => page.PageID == id).Title);
+        });
         registry.RegisterObjectRenderer("forms.page-columns", component =>
         {
             if (component.Name is not { } name || !name.StartsWith("page-", StringComparison.Ordinal)
@@ -110,7 +116,10 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
                 writer.WriteAttributeString("CellGap", page.Layout.Gap.ToString(CultureInfo.InvariantCulture));
                 if (page.Layout.MinimumWidth is { } minimum) writer.WriteAttributeString("min-width", minimum.ToString(CultureInfo.InvariantCulture));
                 if (page.Layout.MaximumWidth is { } maximum) writer.WriteAttributeString("max-width", maximum.ToString(CultureInfo.InvariantCulture));
-                writer.WriteStartElement("Text"); writer.WriteAttributeString("text", page.Title); writer.WriteEndElement();
+                writer.WriteStartElement("Object");
+                writer.WriteAttributeString("id", "title-" + page.PageID.ToString("N"));
+                writer.WriteAttributeString("Type", "forms.page-title");
+                writer.WriteEndElement();
                 if (page.Layout.Columns > 1)
                 {
                     writer.WriteStartElement("Object"); writer.WriteAttributeString("id", "page-" + page.PageID.ToString("N"));
@@ -118,11 +127,11 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
                 }
                 else
                 {
-                foreach (var child in page.Children)
-                {
-                    writer.WriteStartElement("Object"); writer.WriteAttributeString("id", "field-" + child.ID.ToString("N"));
-                    writer.WriteAttributeString("type", "forms.answer"); writer.WriteEndElement();
-                }
+                    foreach (var child in page.Children)
+                    {
+                        writer.WriteStartElement("Object"); writer.WriteAttributeString("id", "field-" + child.ID.ToString("N"));
+                        writer.WriteAttributeString("type", "forms.answer"); writer.WriteEndElement();
+                    }
                 }
                 writer.WriteEndElement();
             }
@@ -134,7 +143,7 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
             writer.WriteStartElement("Text"); writer.WriteAttributeString("text", "{Binding Score}"); writer.WriteEndElement();
             writer.WriteEndElement(); writer.WriteEndElement();
         }
-        return new CuiRichParser().Parse(text.ToString(), "Forms interactive preview");
+        return new CuiRichParser().Parse(text.ToString(), "FormsPreview.cui");
     }
 
     private Control CreateField(Guid fieldID)
@@ -214,7 +223,7 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
             "PreviewWidth" => PreviewWidth, "ViewportLabel" => (SampleAnswers ? "Sample answers · No Data writes · " : "Preview · ") + Viewport,
             "CanAdvance" => IsActionAvailable("9to1.Forms.Preview.Advance"), "CanSubmit" => IsActionAvailable("9to1.Forms.Preview.Submit"),
             "Status" => ValidationCode is not null ? "Check your answers before continuing." : response.State == FormResponseState.Submitted ? "Preview submitted" : "Preview in progress",
-            "Score" => response.AwardedPoints is { } score ? $"{score} / {response.MaximumPoints}" : "Results are not released yet",
+            "Score" => _project.ModeDefinition.Kind == FormModeKind.Form ? "" : response.AwardedPoints is { } score ? $"{score} / {response.MaximumPoints}" : "Results are not released yet",
             _ => null
         };
         return path is "CanAdvance" or "CanSubmit" or "Status" or "Score" or "PreviewWidth" or "ViewportLabel";

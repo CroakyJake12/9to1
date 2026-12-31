@@ -62,7 +62,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
         registry.RegisterObjectRenderer("forms.response", _ => CreateControl());
     }
     public CuiDocument CreateDocument() => new CuiRichParser().Parse(
-        "<Cui><Object id=\"durable-response\" type=\"forms.response\" /></Cui>", "Forms response");
+        "<Cui><Object id=\"durable-response\" type=\"forms.response\" /></Cui>", "FormsResponse.cui");
 
     private Control CreateControl()
     {
