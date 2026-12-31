@@ -46,7 +46,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     public CuiThemePreferenceContext? ThemePreference { get; init; }
     public bool RequiresFilesSetup { get; init; }
     public Func<string, CancellationToken, Task<HomePermissionRequestState>>? ReviewInHome { get; init; }
-    public bool CanClose => !_busy && _pending is null && _textDrafts.Count == 0;
+    public bool CanClose => !_busy && _pending is null && _textDrafts.Count == 0 && !NewBlockPending;
 
     public SitesNativeAuthoringSurface(SiteNativeAuthoringSession session, AuthenticatedResourceActor originalActor,
         ICuiSceneReadiness readiness, CancellationToken hostLifetime)
@@ -110,17 +110,19 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     private bool Editing => Available && _pending is null && _page is not null;
     public bool? IsActionAvailable(string action) => action switch
     {
-        "9to1.Sites.Drafts" or "9to1.Sites.OpenDraft" or "9to1.Sites.DiscardDraft" => Editing && _textDrafts.Count > 0,
+        "9to1.Sites.Drafts" or "9to1.Sites.OpenDraft" or "9to1.Sites.DiscardDraft" => Editing && !NewBlockPending && _textDrafts.Count > 0,
+        "9to1.Sites.NewBlock" => Editing && SelectedPage is not null && !AddingBlock,
+        "9to1.Sites.DiscardBlock" => Editing && NewBlockPending,
         "9to1.Sites.SelectProject" or "9to1.Sites.SelectPage" or "9to1.Sites.SelectComponent" => Editing,
         "9to1.Sites.MoveUp" => Editing && Position > 0,
         "9to1.Sites.MoveDown" => Editing && Position >= 0 && Position + 1 < SelectedPage!.RootComponentIds.Count,
         "9to1.Sites.Move" => Editing && Position >= 0 && _destination >= 0 && _destination != Position,
-        "9to1.Sites.Route" => Editing && DraftRoute is { } route && _route.Trim() != route.Pattern && _route.Trim().Length > 0,
+        "9to1.Sites.Route" => Editing && !NewBlockPending && DraftRoute is { } route && _route.Trim() != route.Pattern && _route.Trim().Length > 0,
         "9to1.Sites.ActualSize" => Editing && SelectedPage is not null,
-        "9to1.Sites.Refresh" => Available && _pending is null,
-        "9to1.Sites.CreateProject" => Editing && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
-        "9to1.Sites.CreatePage" => Editing && Project is not null && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
-        "9to1.Sites.AddHeading" or "9to1.Sites.AddText" => Editing && Project is not null && SelectedPage is not null,
+        "9to1.Sites.Refresh" => Editing && !NewBlockPending,
+        "9to1.Sites.CreateProject" => Editing && !NewBlockPending && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
+        "9to1.Sites.CreatePage" => Editing && !NewBlockPending && Project is not null && !string.IsNullOrWhiteSpace(_name) && !string.IsNullOrWhiteSpace(_path),
+        "9to1.Sites.AddHeading" or "9to1.Sites.AddText" => Editing && AddingBlock && !string.IsNullOrWhiteSpace(_text),
         "9to1.Sites.SaveText" => Editing && TryTextDraftKey(out var key) && _textDrafts.ContainsKey(key) && SavedTextForReview().Length == 0,
         "9to1.Sites.Preview" => Editing && Project is not null && SelectedPage is not null,
         "9to1.Sites.InspectDesktop" => Editing && Project is not null && SelectedPage is not null,
@@ -174,6 +176,27 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     }
     public ValueTask DispatchAsync(string action, object? parameter, CancellationToken token = default)
     {
+        if (action is "9to1.Sites.NewBlock" or "9to1.Sites.DiscardBlock")
+        {
+            token.ThrowIfCancellationRequested();
+            if (parameter is not null || IsActionAvailable(action) != true) return ValueTask.CompletedTask;
+            PublishNativeChange(() =>
+            {
+                if (action == "9to1.Sites.DiscardBlock" && !_discardBlock) _discardBlock = true;
+                else
+                {
+                    _discardBlock = false;
+                    _selected = null;
+                    _unavailableTextTarget = null;
+                    _text = "";
+                    _maximumWidth = "";
+                    _responsiveEvidence = null;
+                    _status = action == "9to1.Sites.DiscardBlock" ? "New text discarded." : "Enter your new block in Content.";
+                }
+                Changed();
+            });
+            return ValueTask.CompletedTask;
+        }
         if (action == "9to1.Sites.ActualSize" && parameter is null)
         {
             token.ThrowIfCancellationRequested();
@@ -183,7 +206,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         if (action is "9to1.Sites.Drafts" or "9to1.Sites.OpenDraft" or "9to1.Sites.DiscardDraft")
         {
             token.ThrowIfCancellationRequested();
-            if (Editing) PublishNativeChange(() => ManageDraft(action, parameter));
+            if (IsActionAvailable(action) == true) PublishNativeChange(() => ManageDraft(action, parameter));
             return ValueTask.CompletedTask;
         }
         if (action is "9to1.Sites.SelectProject" or "9to1.Sites.SelectPage" or "9to1.Sites.SelectComponent")
@@ -239,7 +262,14 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             if (IsActionAvailable(action) != true) return;
             _busy = true; Changed(); await RequireReadyAsync(linked.Token); Retained();
             if (action is "9to1.Sites.CancelReview")
-            { _session.RetireReview(_pending!); _pending = null; _pendingTarget = null; SyncComponentText(); _status = "Change cancelled before execution."; return; }
+            {
+                _session.RetireReview(_pending!);
+                _pending = null;
+                _pendingTarget = null;
+                if (!NewBlockPending) SyncComponentText();
+                _status = "Change cancelled. Your draft is unchanged.";
+                return;
+            }
             if (action == "9to1.Sites.Preview")
             {
                 var rendered = await _session.PreviewAsync(originalPage!, project!, selectedPage!, _actor, linked.Token);
@@ -358,7 +388,11 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
                 else if (addedComponent is not null)
                     selection = selection with { Component = addedComponent, OutlinePath = null };
             }
+            var unsavedBlock = receipt is null && NewBlockPending ? _text : null;
             RestoreSelection(fresh, selection, retain);
+            if (unsavedBlock is not null && AddingBlock && SelectedPage?.PageId == selectedPage?.PageId)
+                _text = unsavedBlock;
+            _discardBlock = false;
             RequireAlive(linked.Token);
             if (retainResponsive && Project is { } current && SelectedPage is { } currentPage && Component is { } currentComponent)
             {

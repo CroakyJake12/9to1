@@ -88,8 +88,9 @@ public sealed partial class SitesNativeAuthoringSurface
     {
         _outline = Project is { } project && SelectedPage is { } page ? BuildOutline(project, page) : [];
         var issues = _outline.Where(row => row.Issue is not null).Select(row => row.Issue).Distinct().ToArray();
+        var count = _outline.Count(row => row.Component is not null);
         _outlineStatus = SelectedPage is null ? "Select a page to inspect its source components." :
-            $"{_outline.Count(row => row.Component is not null)} components · saved revision {Project?.Revision}." +
+            (count == 1 ? "1 component" : $"{count} components") +
             (issues.Length == 0 ? "" : " " + string.Join(" ", issues));
         _selected = null;
         _view++;
@@ -164,7 +165,7 @@ public sealed partial class SitesNativeAuthoringSurface
         ? row.Component is not null
             ? row.Breadcrumb
             : row.Issue ?? "Select a source component."
-        : _unavailableTextTarget is { } unavailable ? unavailable.Description + " · source component unavailable" : "Select a component from the page outline.";
+        : _unavailableTextTarget is { } unavailable ? unavailable.Description + " · source component unavailable" : "Enter a heading or paragraph, or select an existing block.";
 
     private string DescribeComponentSource() => Component?.SourceMapping is { } mapping
         ? mapping.RelativePath + (mapping.StartLine is { } line ? $" · line {line}" : "") : "";

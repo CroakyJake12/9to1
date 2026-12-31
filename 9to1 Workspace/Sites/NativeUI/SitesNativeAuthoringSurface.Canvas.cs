@@ -15,6 +15,9 @@ public sealed partial class SitesNativeAuthoringSurface
 {
     private bool _narrow;
     private bool _actualSize;
+    private bool _discardBlock;
+    private bool AddingBlock => SelectedPage is not null && _selected is null && _unavailableTextTarget is null;
+    private bool NewBlockPending => AddingBlock && _text.Length != 0;
     private double _canvasSpace = 720;
     private bool HasWidthPreview => _responsiveBreakpoint is not null &&
         SiteResponsiveLayout.IsMaximumWidth(_maximumWidth.Trim());
@@ -37,6 +40,8 @@ public sealed partial class SitesNativeAuthoringSurface
             case "Route" when text.Length <= 256 && DraftRoute is not null: _route = text; break;
             case "WidthDraft" when text.Length <= 32 && CanEditResponsiveWidth: _maximumWidth = text; break;
             case "ContentDraft" when text.Length <= 65536:
+                if (_text == text) return true;
+                _discardBlock = false;
                 _text = text;
                 CaptureTextDraft();
                 break;
@@ -54,6 +59,14 @@ public sealed partial class SitesNativeAuthoringSurface
     {
         value = path switch
         {
+            "AddingBlock" => AddingBlock,
+            "NewBlockPending" => Editing && NewBlockPending,
+            "DiscardBlockLabel" => _discardBlock ? "Confirm discard" : "Discard text",
+            "CanStartBlock" => IsActionAvailable("9to1.Sites.NewBlock"),
+            "HasTextNotice" => DescribeTextDraft().Length > 0,
+            "HasTextConflict" => SavedTextForReview().Length > 0,
+            "HasComponentSource" => DescribeComponentSource().Length > 0,
+            "InvalidWidth" => _maximumWidth.Length > 0 && !HasWidthPreview,
             "HasDrafts" => _textDrafts.Count > 0,
             "DraftCount" => $"Unsaved text ({_textDrafts.Count})",
             "ShowDrafts" => _showDrafts && _textDrafts.Count > 0,
@@ -150,6 +163,12 @@ public sealed partial class SitesNativeAuthoringSurface
     {
         var index = Resolve(key);
         if (index < 0 || !Editing) return;
+        if (NewBlockPending)
+        {
+            _status = "Add or discard your new text first.";
+            Changed();
+            return;
+        }
         if (action == "9to1.Sites.SelectProject" && _page?.Projects.ElementAtOrDefault(index) is { } project)
         {
             Project = project;
