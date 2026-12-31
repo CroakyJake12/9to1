@@ -107,6 +107,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _dulche = dulche;
         _work = new(StopAsync, CleanupAsync);
         _drawerMotion = new(this, _source.Context, PaintDrawer);
+        _directoryMotion = new(this, _source.Context, PaintDirectory);
+        _directoryMotion.Set(true, animate: false);
         if (_dulche is not null)
         {
             _external = new(_dulche, RunAuthorizedAsync);
@@ -158,6 +160,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             throw new InvalidDataException("Home Settings could not be rendered: " + string.Join("; ",
                 loaded.Diagnostics.Select(item => item.Code + " " + item.Message)));
         _loader.WireBindings(loaded.Root);
+        BindDirectory(loaded.Root);
         // Keep the live coordinator and its focus in the page's own host as
         // Settings replaces the active navigation/content subtree.
         _assistantSlot.Margin = new Avalonia.Thickness(12, 8, 18, 16);
@@ -530,6 +533,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsAccessibilityShortcuts" => _category == "accessibility",
         "SettingsInterfaceScaleApply" => CanApplyInterfaceScale,
         "SettingsInterfaceScaleRevert" => CanRevertInterfaceScale,
+        "SettingsToggleNavigation" => _narrowLayout == false,
         "SettingsNarrowNavigation" => _active && IsAlive && _narrowLayout == true,
         "SettingsNarrowClose" => _active && IsAlive && _narrowNavOpen,
         _ when command.StartsWith("Memory.", StringComparison.Ordinal) => MemoryAvailable(command),
@@ -622,6 +626,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                     new(NavigateHomeAsync!(dashboard, cancellationToken));
             case "SettingsClearSearch":
                 ClearSearch();
+                return ValueTask.CompletedTask;
+            case "SettingsToggleNavigation":
+                _directoryCollapsed = !_directoryCollapsed;
+                _peekDirectory = false;
+                AnimateDirectory();
                 return ValueTask.CompletedTask;
             case "SettingsNarrowNavigation":
                 _narrowNavOpen = true;
@@ -871,7 +880,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsNarrowLayout", narrow);
         SetDrawerVisible(narrow && _narrowNavOpen);
         _bindings.Set("SettingsCategoriesVisible", !narrow);
-        _bindings.Set("SettingsColumns", narrow ? "1fr" : width >= 1120 ? "278 1fr" : "240 1fr");
+        _directoryWidthLimit = Math.Clamp(width * .42, 240, 460);
+        _directoryDefaultWidth = width >= 1120 ? 278 : 240;
+        _directoryMotion.Set(narrow || !_directoryCollapsed || _peekDirectory, animate: false);
+        PaintDirectory();
         _bindings.Set("SettingsRows", narrow ? "Auto 1fr" : "1fr");
         _bindings.Set("SettingsContentRow", narrow ? 1 : 0);
         _bindings.Set("SettingsContentColumn", narrow ? 0 : 1);
@@ -957,6 +969,24 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     private static string SearchText(HomeSettingsCatalog.Destination item) => $"{item.Label} {item.Keywords} {item.Description}";
 
+    private bool ShowDestination(HomeSettingsCatalog.Destination item)
+    {
+        if (item.App is { } app) return _nativeApps.ContainsKey(app);
+        return item.Key switch
+        {
+            "global-general" or "extensions" or "site-permissions" => false,
+            "contextual-agents" => V10ContextualAgents != null,
+            "active-work" => V10ActiveWork != null,
+            "scheduled-work" => V10ScheduledWork != null,
+            "context-compaction" => V10Compaction != null && _compactionConversation.HasValue,
+            "ai-voice" => LocalPreferences?.CustomVoiceProfiles != null || _nativeApps.ContainsKey("voice-vision"),
+            "create" or "develop" or "organise" or "coordinate" => HomeSettingsCatalog.Children(item.Key).Any(ShowDestination),
+            "haven-services" or "haven-model-memory" => _dulche != null,
+            "advanced" => DebugPreferences != null,
+            _ => true
+        };
+    }
+
     private void PublishCategory()
     {
         var rows = new List<CategoryRow>();
@@ -967,19 +997,20 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         {
             var sections = new List<CategoryRow>();
             var groupMatches = Includes(group.Label);
-            foreach (var section in HomeSettingsCatalog.Children(group.Key))
+            foreach (var section in HomeSettingsCatalog.Children(group.Key).Where(ShowDestination))
             {
                 var includeSectionChildren = groupMatches || Includes(section.Label);
                 var sectionMatches = includeSectionChildren || Includes(SearchText(section));
-                var children = HomeSettingsCatalog.Children(section.Key)
+                var children = HomeSettingsCatalog.Children(section.Key).Where(ShowDestination)
                     .Where(child => includeSectionChildren || Includes($"{section.Label} {SearchText(child)}")).ToArray();
                 if (!sectionMatches && children.Length == 0) continue;
                 sections.Add(DestinationRow(section));
                 sections.AddRange(children.Select(DestinationRow));
             }
             if (sections.Count == 0) continue;
-            var expanded = terms.Length > 0 || IsGroupExpanded(group.Key);
-            rows.Add(new(group.Key, null, group.Label, group.Subtitle, null, expanded, false));
+            var expanded = IsGroupExpanded(group.Key);
+            var icon = group.Key switch { "apps" => "icon:apps", "local" => "icon:window", _ => "icon:settings" };
+            rows.Add(new(group.Key, null, group.Label, group.Subtitle, icon, expanded, false));
             if (expanded) rows.AddRange(sections);
         }
         _categoryRows = rows.ToArray();
@@ -1009,7 +1040,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsNoMatches", rows.Count == 0);
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
         SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
-        _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
+        PaintDirectory();
         _bindings.Set("SettingsShowsAppearance", _category == "theme");
         _bindings.Set("SettingsAccessibilitySelected", _category == "accessibility");
         _bindings.Set("SettingsLayoutSelected", _category == "layout");
@@ -1052,7 +1083,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 #endif
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
         SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
-        _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
+        PaintDirectory();
         RefreshLocalGeneralBindings();
         MaybeScheduleLocalGeneralLoad();
         RefreshV10SandboxBindings();
@@ -1068,7 +1099,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         MaybeScheduleV10ScheduledWorkLoad();
         RefreshV10AgentBindings();
         MaybeScheduleV10AgentLoad();
-        _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null && !PersonalPage && !MemoryPage &&
+        var debugging = DebugPreferences?.Current?.Value.Enabled == true;
+        _bindings.Set("SettingsHasCatalogAvailability", debugging && item.Availability is not null && !PersonalPage && !MemoryPage &&
             !(_dulche is not null && IsDulcheLifecyclePage) &&
             !HasNativeSection(_category) &&
             !(V10Compaction is not null && _category == "context-compaction") &&
@@ -1076,8 +1108,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             !(V10ScheduledWork is not null && _category == "scheduled-work") &&
             !(V10ContextualAgents is not null && _category == "contextual-agents"));
         _links = BrowserDestinations(item.Key)
-            .Concat(HomeSettingsCatalog.Children(item.Key).Select(child => HomeSettingsCatalog.Related(child.Key)))
-            .Concat(item.Actions ?? []).ToArray();
+            .Concat(HomeSettingsCatalog.Children(item.Key).Where(ShowDestination).Select(child => HomeSettingsCatalog.Related(child.Key)))
+            .Concat(item.Actions ?? [])
+            .Where(link => link.Category == null || ShowDestination(HomeSettingsCatalog.Get(link.Category)))
+            .Where(link => debugging || LinkIsAvailable(link))
+            .DistinctBy(link => (link.Category, link.Label, link.Address, link.Owner, link.App)).ToArray();
         _bindings.Set("SettingsHasCatalogLinks", _links.Count > 0);
         _bindings.Set("SettingsCatalogLinks", _links.Select((link, index) =>
         {
@@ -1454,7 +1489,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 #endif
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
         SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
-        _bindings.Set("SettingsCategoriesVisible", _narrowLayout != true);
+        PaintDirectory();
         RefreshLocalGeneralBindings();
         MaybeScheduleLocalGeneralLoad();
         RefreshV10SandboxBindings();
@@ -1517,6 +1552,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         DeactivateAdditionalOwners();
         RetireInterfaceScale();
         _drawerMotion.Dispose();
+        _directoryMotion.Dispose();
         RetireLiveDisplay();
         RetireAccessibilitySwitches();
         _source.Changed -= OnSourceChanged;

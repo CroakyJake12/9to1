@@ -43,21 +43,24 @@
                    Padding="{Binding SettingsNavPadding, fallback=12 10}" CellGap="{Binding SettingsNavGap, fallback=10}">
           <Container id="home-settings-nav-header" Type="Grid" ColumnSizes="{Binding SettingsNavHeaderColumns, fallback=1fr}"
                      RowSizes="{Binding SettingsNavHeaderRows, fallback=Auto Auto}" CellGap="{Binding SettingsNavGap, fallback=10}">
-            <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="Auto Auto 1fr Auto" CellGap="8" Padding="4 0 8 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
-              <Button id="home-settings-back" Column="0" Action="SettingsBack" AccessibleName="Back to Home" Tooltip="Back to Home"
-                      Width="32" Height="32" MinWidth="32" MinHeight="32" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="6" VerticalAlignment="Center">
-                <Image id="home-settings-back-icon" Source="icon:chevron-left" Width="16" Height="16" />
-              </Button>
-              <Image Column="1" Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
-              <Text id="home-settings-nav-title" Column="2" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center"
-                    IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
-              <Container id="home-settings-narrow-actions" Column="3" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+            <Container id="home-settings-nav-heading" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" Padding="4 0 8 0" MinHeight="{Binding SettingsNavTitleHeight}" VerticalAlignment="Center">
+              <Container Type="Horizontal Stack" CellGap="8" IsVisible="{Binding SettingsDirectoryExpanded, fallback=true}">
+                <Image Source="icon:settings" Width="20" Height="20" VerticalAlignment="Center" />
+                <Text id="home-settings-nav-title" Text="Settings" FontSize="19" FontRole="SectionTitle" VerticalAlignment="Center"
+                      IsVisible="{Binding SettingsNavShowTitle, fallback=true}" />
+              </Container>
+              <Container id="home-settings-narrow-actions" Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
+                <Button id="home-settings-collapse" Action="SettingsToggleNavigation" IsVisible="{Binding SettingsDirectoryDesktop, fallback=false}"
+                        AccessibleName="{Binding SettingsDirectoryHint}" Tooltip="{Binding SettingsDirectoryHint}"
+                        Width="32" Height="32" MinWidth="32" MinHeight="32" Background="Transparent" BorderWidth="0" Padding="6">
+                  <Image Source="{Binding SettingsDirectoryIcon}" Width="16" Height="16" />
+                </Button>
                 <Button id="home-settings-narrow-navigation" Action="SettingsNarrowNavigation" Content="Navigation"
                         IsVisible="{Binding SettingsNarrowLayout, fallback=false}" AccessibleName="Open settings navigation"
                         MinHeight="36" Padding="12 6" />
               </Container>
             </Container>
-            <Container id="home-settings-nav-search-row" Type="Grid" CompoundFocus="True" Class="cui-tint-focus" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"
+            <Container id="home-settings-nav-search-row" IsVisible="{Binding SettingsDirectoryExpanded, fallback=true}" Type="Grid" CompoundFocus="True" Class="cui-tint-focus" ColumnSizes="Auto 1fr Auto" CellGap="8" Padding="11 0" CornerRadius="10"
                        Background="{Resource CuiInputSurfaceBrush}" Row="{Binding SettingsNavSearchRow, fallback=1}"
                        Column="{Binding SettingsNavSearchColumn, fallback=0}" VerticalAlignment="Center">
               <Image Source="icon:search" Width="16" Height="16" VerticalAlignment="Center" />
@@ -101,9 +104,11 @@
           </Container>
           <Container Row="2" Type="Grid" ColumnSizes="1fr" HorizontalAlignment="Stretch"
                      IsVisible="{Binding SettingsAssistantDocked, fallback=false}">
-            <Container id="home-settings-assistant-dock" Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Container id="home-settings-assistant-dock" IsVisible="{Binding SettingsDirectoryExpanded, fallback=true}" Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Container>
         </Container>
+        <Container id="settings-resize-edge" Type="Overlay" Width="7" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="Transparent"
+                   IsVisible="{Binding SettingsResizeVisible, fallback=false}" AccessibleName="Resize settings sidebar" Tooltip="Drag to resize. Double-click to reset." />
         <Container Type="Overlay" Row="{Binding SettingsContentRow}" Column="{Binding SettingsContentColumn}" Background="{Resource CuiPageCanvasBrush}">
           <Container id="home-settings-catalog-page" Type="Vertical Stack" IsVisible="{Binding SettingsCatalogSelected}"
                      MaxWidth="1040" FollowContentWidth="True" Padding="{Binding SettingsOptionsPadding}" VerticalScrolling="True" HorizontalScrolling="False" CellGap="20">

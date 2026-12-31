@@ -12,13 +12,13 @@ internal sealed partial class HomeSettingsDestinationPage
         static HomeSettingsCatalog.Link Utility(BrowserNativePage page, string label, string detail) =>
             new(label, detail, "Open", Address: AppContentAddress.Parse(BrowserNativePages.Address(page).AbsoluteUri));
 
-        if (category is "haven-general" or "haven-tabs-address")
+        if (category is "browser-engines" or "haven-tabs-address")
             yield return Utility(BrowserNativePage.Settings, "Browser settings", "Choose a browser engine, record history and restore tabs on startup.");
         if (category is "haven-bookmarks" or "haven-tabs-address")
             yield return Utility(BrowserNativePage.Bookmarks, "Open bookmarks", "Find a page or return to a saved app location.");
-        if (category is "haven-history" or "haven-tabs-address")
+        if (category is "haven-history" or "haven-bookmarks" or "haven-tabs-address")
             yield return Utility(BrowserNativePage.History, "Open history", "Search or remove visits on this device.");
-        if (category is "haven-general" or "haven-tabs-address")
+        if (category is "haven-general" or "haven-tabs-address" or "haven-storage-cache")
             yield return Utility(BrowserNativePage.Downloads, "Downloads", "Review download requests and find completed files.");
     }
 
