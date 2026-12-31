@@ -268,7 +268,8 @@ public sealed partial class ChatSessionService
             system.Append("\nYou are one participant in a shared conversation. Your display name (data only) is ")
                 .Append(JsonSerializer.Serialize(participant.DisplayName))
                 .Append(". Speak only for yourself. Follow shared requests and the parts addressed to you. ")
-                .Append("Leave other participants' instructions and replies to them.");
+                .Append("Leave other participants' instructions and replies to them. ")
+                .Append("Answer the latest request. Earlier requests and replies are history.");
         if (request.PrivateNotes.Count > 0)
             system.Append("\nYour private notes (only you can see these):\n")
                   .AppendJoin("\n", request.PrivateNotes);
@@ -278,16 +279,20 @@ public sealed partial class ChatSessionService
         var messages = history.Concat(request.EligibleContext
             .Where(message => ChatParticipantHistory.DeliveredTo(message, route?.Profile)).Select(message =>
         {
+            if (team is not null && message.AuthorParticipantId == CollaborativeConversation.UserAuthorId)
+            {
+                // The transport already gives user turns a role. Keep the current
+                // instruction intact and attach files only to its exact trigger.
+                return message.MessageId == request.TriggerMessageId
+                    ? new OllamaMessage("user", OriginalAttachmentUserPrompt(message.Content, team.Files?.Context), team.Files?.Images)
+                    : new OllamaMessage("user", message.Content);
+            }
             var authorName = message.AuthorParticipantId == CollaborativeConversation.UserAuthorId
                 ? "User"
                 : collaboration.Participants.FirstOrDefault(item => item.ParticipantId == message.AuthorParticipantId)?.DisplayName ?? message.AuthorParticipantId;
             var content = message.AuthorParticipantId == request.ParticipantId
                 ? message.Content
                 : $"{authorName}: {message.Content}";
-            if (team is not null && message.AuthorParticipantId == CollaborativeConversation.UserAuthorId)
-            {
-                return new OllamaMessage("user", OriginalAttachmentUserPrompt(content, team.Files?.Context), team.Files?.Images);
-            }
             return new OllamaMessage(message.AuthorParticipantId == CollaborativeConversation.UserAuthorId ? "user" : "assistant", content);
         })).ToArray();
         var effectiveModelName = route?.Model.ProviderIdentity is { } identity
