@@ -71,6 +71,8 @@ internal sealed partial class ChromiumConnection : IChromiumEndpoint
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+        if (Environment.GetEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE") == "1")
+            start.ArgumentList.Add("--disable-gpu");
         var display = await LinuxBrowserDisplay.CurrentAsync(cancellationToken).ConfigureAwait(false);
         if (display != null)
             start.ArgumentList.Add("--force-device-scale-factor=" + display.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture));

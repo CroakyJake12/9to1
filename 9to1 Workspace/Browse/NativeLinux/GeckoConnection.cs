@@ -361,7 +361,7 @@ internal sealed partial class GeckoConnection : IGeckoEndpoint
         start.ArgumentList.Add("--remote-debugging-port");
         start.ArgumentList.Add("0");
         start.ArgumentList.Add("about:blank");
-        ApplyMinimalEnvironment(start, _runtime);
+        ApplyMinimalEnvironment(start, _runtime, mapped);
         var display = await LinuxBrowserDisplay.CurrentAsync(cancellationToken).ConfigureAwait(false);
         if (display != null)
         {
@@ -538,10 +538,20 @@ internal sealed partial class GeckoConnection : IGeckoEndpoint
     private Task CleanSnapProfileAsync() =>
         _snapProfiles?.CleanupAsync(_privateSession, CancellationToken.None) ?? Task.CompletedTask;
 
-    private static void ApplyMinimalEnvironment(ProcessStartInfo start, FirefoxRuntime runtime)
+    private static void ApplyMinimalEnvironment(ProcessStartInfo start, FirefoxRuntime runtime, string profile)
     {
         start.Environment.Clear();
-        var home = FirefoxRuntime.RealUserHome();
+        // Only Snap requires the login home for confinement. A bundled
+        // renderer's auxiliary browser data belongs to the same tab profile,
+        // including the private profile owner's cleanup boundary.
+        var home = runtime.IsSnap ? FirefoxRuntime.RealUserHome() : profile;
+        if (Environment.GetEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE") == "1")
+        {
+            start.Environment["LIBGL_ALWAYS_SOFTWARE"] = "1";
+            start.Environment["VK_DRIVER_FILES"] = "/dev/null";
+            start.Environment["NVIDIA_VISIBLE_DEVICES"] = "none";
+            start.Environment["CUDA_VISIBLE_DEVICES"] = "-1";
+        }
         if (!string.IsNullOrWhiteSpace(home)) start.Environment["HOME"] = home;
         start.Environment["PATH"] = runtime.IsSnap ? "/snap/bin:/usr/bin:/bin" : "/usr/bin:/bin";
         foreach (var key in new[] { "LANG", "LC_ALL", "LC_CTYPE" })
