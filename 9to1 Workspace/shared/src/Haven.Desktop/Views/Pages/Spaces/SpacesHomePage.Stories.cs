@@ -161,6 +161,7 @@ public sealed partial class SpacesHomePage
     private bool SetStoryValue(string path, object? value)
     {
         if (_storyBusy || !StoryVisible || _reader != null) return false;
+        var previous = (_storyName, _stepName, _storyBody, _choice, _stepType, _targetIndex, _conditionIndex);
         switch (path, value)
         {
             case ("story.name", string name): _storyName = name; break;
@@ -172,7 +173,20 @@ public sealed partial class SpacesHomePage
             case ("story.condition", int condition) when condition >= 0: _conditionIndex = condition; break;
             default: return false;
         }
+        if (previous != (_storyName, _stepName, _storyBody, _choice, _stepType, _targetIndex, _conditionIndex))
+        {
+            _storyGeneration++;
+            StoryNotice(StoryDirty ? "Unsaved changes" : "");
+        }
         return true;
+    }
+
+    private void StoryNotice(string text)
+    {
+        if (_storyStatus == text) return;
+        _storyStatus = text;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("story.status"));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("story.hasNotice"));
     }
 
     private void SelectStoryStep(Guid? id)

@@ -627,6 +627,13 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 if (IsSavedDraftSourceRefusal(command, parameter)) return ValueTask.CompletedTask;
                 throw new InvalidOperationException($"Spaces Home command '{command}' is unavailable.");
             }
+            if (StoryVisible && StoryDirty && command is ("spaces.open" or "spaces.select" or "spaces.new-chat" or
+                "spaces.open-conversation" or "spaces.open-manager" or "spaces.manage" or "spaces.settings" or
+                "spaces.open-sidebar-item" or "spaces.open-groups" or "spaces.open-specialists"))
+            {
+                StoryNotice("Save or discard the current edits before leaving the story.");
+                return ValueTask.CompletedTask;
+            }
             if (command.StartsWith("story.", StringComparison.Ordinal))
                 parameter = new StoryInvocation(_storyGeneration, _controller.State.Selection, parameter);
             var generation = _generation;
