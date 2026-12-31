@@ -10,7 +10,7 @@ namespace Haven.Desktop.Views.Pages.Terminal;
 
 /// <summary>Specialised cell renderer in the authored CUI container. All surrounding
 /// controls, layout and actions belong to Terminal.cui.</summary>
-internal sealed class TerminalViewport : CuiContainerControl
+internal sealed class TerminalViewport : CuiDrawingSurface
 {
     private readonly Action<TerminalViewport> _activate;
     private readonly Typeface _face;
@@ -34,10 +34,10 @@ internal sealed class TerminalViewport : CuiContainerControl
         _selection = null;
         _anchor = _end = -1;
         SelectionChanged?.Invoke();
-        InvalidateVisual();
+        InvalidateFrame();
     }
 
-    public TerminalViewport(string family, Action<TerminalViewport> activate) : base("Overlay")
+    public TerminalViewport(string family, Action<TerminalViewport> activate)
     {
         Focusable = true;
         ClipToBounds = true;
@@ -47,8 +47,8 @@ internal sealed class TerminalViewport : CuiContainerControl
         _width = Math.Max(1, sample.WidthIncludingTrailingWhitespace);
         _height = Math.Ceiling(sample.Height + 2);
         SizeChanged += (_, _) => ResizeScreen();
-        GotFocus += (_, _) => { _activate(this); InvalidateVisual(); };
-        LostFocus += (_, _) => InvalidateVisual();
+        GotFocus += (_, _) => { _activate(this); InvalidateFrame(); };
+        LostFocus += (_, _) => InvalidateFrame();
         PointerPressed += (_, e) =>
         {
             Focus();
@@ -69,7 +69,7 @@ internal sealed class TerminalViewport : CuiContainerControl
                 SelectionChanged?.Invoke();
             }
             _end = LineAt(point);
-            InvalidateVisual();
+            InvalidateFrame();
         };
         PointerReleased += (_, e) =>
         {
@@ -107,7 +107,7 @@ internal sealed class TerminalViewport : CuiContainerControl
             ClearSelection();
             _screen = value;
             ResizeScreen();
-            InvalidateVisual();
+            InvalidateFrame();
         }
     }
 
@@ -129,9 +129,8 @@ internal sealed class TerminalViewport : CuiContainerControl
         return _palette[argb] = new SolidColorBrush(Color.FromUInt32(argb));
     }
 
-    public override void Render(DrawingContext context)
+    protected override void DrawFrame(DrawingContext context)
     {
-        base.Render(context);
         if (_screen is not { Readable: true } screen) return;
         screen.Snapshot();
         var ink = this.TryFindResource("CuiTextBrush", out var text) && text is IBrush fg ? fg : Brushes.White;

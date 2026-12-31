@@ -354,8 +354,8 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
     private void Changed()
     {
         if (_closed) return;
-        _primary.InvalidateVisual();
-        _secondary.InvalidateVisual();
+        _primary.InvalidateFrame();
+        _secondary.InvalidateFrame();
         if (_active.Screen is { Live: false } && Equals(_state.Get("Live"), true))
         {
             Report("The shell disconnected. Scrollback remains available.");

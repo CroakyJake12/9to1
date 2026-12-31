@@ -10,7 +10,7 @@ using HavenOS.Apps.MiniComputer;
 
 namespace Haven.Desktop.Views.Pages.MiniComputer;
 
-internal sealed class GuestDisplay : CuiContainerControl
+internal sealed class GuestDisplay : CuiDrawingSurface
 {
     private readonly Dictionary<Key, uint> _keys = [];
     private readonly Action _lost;
@@ -21,7 +21,7 @@ internal sealed class GuestDisplay : CuiContainerControl
     private int _x, _y;
     private int _pending;
 
-    public GuestDisplay(Action lost) : base("Overlay")
+    public GuestDisplay(Action lost)
     {
         _lost = lost;
         ClipToBounds = true;
@@ -67,7 +67,7 @@ internal sealed class GuestDisplay : CuiContainerControl
         Focusable = false;
         _image?.Dispose();
         _image = null;
-        InvalidateVisual();
+        InvalidateFrame();
     }
 
     public void Publish(GuestFramebuffer viewer, int width, int height, byte[] pixels)
@@ -84,7 +84,7 @@ internal sealed class GuestDisplay : CuiContainerControl
             for (var y = 0; y < height; y++)
                 Marshal.Copy(pixels, y * width * 4, output.Address + y * output.RowBytes, width * 4);
         }
-        InvalidateVisual();
+        InvalidateFrame();
     }
 
     private Rect Destination
@@ -100,9 +100,8 @@ internal sealed class GuestDisplay : CuiContainerControl
         }
     }
 
-    public override void Render(DrawingContext context)
+    protected override void DrawFrame(DrawingContext context)
     {
-        base.Render(context);
         if (_image is not null && !_token.IsCancellationRequested) context.DrawImage(_image, Destination);
     }
 
