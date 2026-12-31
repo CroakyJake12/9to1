@@ -14,7 +14,9 @@ namespace Haven.Desktop.Services.Freefall;
 internal abstract record Command
 {
     internal sealed record Observe : Command;
-    internal sealed record PointAt(Point? At, string Label, string? Hint = null, string? Answer = null) : Command;
+    internal enum Shape { Arrow, Circle, Highlight }
+    internal sealed record Mark(Shape Shape, Point Start, Point End, double Radius = 0);
+    internal sealed record PointAt(Point? At, string Label, string? Hint = null, string? Answer = null, Mark? Drawing = null) : Command;
     internal sealed record Clear : Command;
     internal sealed record Draw(Point[] Points) : Command;
     internal sealed record Scroll(Vector Delta) : Command;
@@ -58,6 +60,24 @@ internal abstract record Command
                 Only("x", "y", key);
                 var positioned = call.Arguments.ContainsKey("x") || call.Arguments.ContainsKey("y");
                 return new PointAt(positioned ? Position("x", "y") : null, Text(key, positioned ? 120 : 320));
+            case "arrow":
+            case "highlight":
+                Only("x", "y", "x2", "y2");
+                var first = Position("x", "y");
+                var last = Position("x2", "y2");
+                var arrow = TextArg(call, "action") == "arrow";
+                if (first == last || !arrow && (first.X == last.X || first.Y == last.Y))
+                    throw new ArgumentException("Use distinct endpoints for an arrow or opposite corners for a highlight.");
+                return new PointAt(null, "", Drawing: new Mark(arrow ? Shape.Arrow : Shape.Highlight, first, last));
+            case "circle":
+                Only("x", "y", "radius");
+                var center = Position("x", "y");
+                if (IntArg(call, "radius") is not int radius || radius is < 1 or > Grid)
+                    throw new ArgumentException("Choose a positive circle radius up to 1000.");
+                var pixels = Math.Max(1, Math.Round(radius / (double)Grid * Math.Round((frame.Width + frame.Height) / 2)));
+                if (pixels >= Math.Max(frame.Width, frame.Height))
+                    throw new ArgumentException("Use a smaller radius inside the current surface.");
+                return new PointAt(null, "", Drawing: new Mark(Shape.Circle, center, center, pixels));
             case "step":
                 Only("x", "y", "step", "value");
                 if (IntArg(call, "step") is not int number || number is < 1 or > 99)

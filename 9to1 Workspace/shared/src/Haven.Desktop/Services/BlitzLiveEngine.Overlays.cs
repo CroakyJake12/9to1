@@ -1,7 +1,9 @@
 #if !ANDROID
 using System.ComponentModel;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using CakeOS.Cui;
@@ -48,10 +50,53 @@ internal sealed partial class BlitzLiveEngine
     {
         var note = new Binding(SensitiveTextRedactor.Redact(point.Label, 600), null,
             point.Hint == null ? null : SensitiveTextRedactor.Redact(point.Hint, 600),
-            point.Answer == null ? null : SensitiveTextRedactor.Redact(point.Answer, 4000));
-        var annotation = await MountAsync(session, target, point.Answer == null ? Feedback : AnswerCard, note, point.At, token);
+            point.Answer == null ? null : SensitiveTextRedactor.Redact(point.Answer, 4000),
+            point.Drawing == null ? null : DrawMark(session.Surface, point.Drawing));
+        var markup = point.Drawing != null ? Markup : point.Answer == null ? Feedback : AnswerCard;
+        var annotation = await MountAsync(session, target, markup, note, point.At, token);
         ClearAnnotation();
         _annotation = annotation;
+    }
+
+    private IImage DrawMark(Control surface, Command.Mark mark)
+    {
+        IBrush? Brush(string key) => _banner?.Brush(key) ??
+            (surface.TryFindResource(key, out var resource) ? resource as IBrush : null);
+        if (Brush("CuiAccentBrush") is not { } ink || Brush("CuiPanelBrush") is not { } outline)
+            throw new InvalidOperationException("The annotation colours are unavailable on this surface.");
+        var drawing = new DrawingGroup();
+        using (var context = drawing.Open())
+        {
+            void Paint(Pen pen)
+            {
+                var a = mark.Start;
+                var b = mark.End;
+                switch (mark.Shape)
+                {
+                    case Command.Shape.Circle:
+                        context.DrawEllipse(null, pen, a, mark.Radius, mark.Radius);
+                        break;
+                    case Command.Shape.Highlight:
+                        context.DrawRectangle(null, pen, new Rect(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y),
+                            Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y)), 4, 4);
+                        break;
+                    case Command.Shape.Arrow:
+                        var dx = b.X - a.X;
+                        var dy = b.Y - a.Y;
+                        var length = Math.Sqrt(dx * dx + dy * dy);
+                        var scale = Math.Min(16, length * 0.45) / length;
+                        var tail = new Point(b.X - dx * scale, b.Y - dy * scale);
+                        var offset = new Vector(dy * scale * 0.5, -dx * scale * 0.5);
+                        context.DrawLine(pen, a, b);
+                        context.DrawLine(pen, tail + offset, b);
+                        context.DrawLine(pen, tail - offset, b);
+                        break;
+                }
+            }
+            Paint(new Pen(outline, 6));
+            Paint(new Pen(ink, 3));
+        }
+        return new DrawingImage(drawing) { Viewbox = new Rect(surface.Bounds.Size) };
     }
 
     private async Task<Overlay> MountAsync(Session session, string target, string markup, Binding binding,
@@ -68,6 +113,14 @@ internal sealed partial class BlitzLiveEngine
             MaxHeight = Math.Max(1, surface.Bounds.Height - 16),
             Margin = markup == Feedback || markup == AnswerCard ? new Thickness(8, 64, 8, 8) : new Thickness(8)
         };
+        if (markup == Markup)
+        {
+            host.HorizontalAlignment = HorizontalAlignment.Stretch;
+            host.VerticalAlignment = VerticalAlignment.Stretch;
+            host.MaxWidth = host.MaxHeight = double.PositiveInfinity;
+            host.Margin = default;
+            host.ClipToBounds = true;
+        }
         var overlay = new Overlay(layer, host);
         try
         {
@@ -93,6 +146,8 @@ internal sealed partial class BlitzLiveEngine
 
     private sealed class Overlay(AdornerLayer layer, CuiSceneHost host) : IDisposable
     {
+        internal IBrush? Brush(string key) => host.TryFindResource(key, out var resource) ? resource as IBrush : null;
+
         public void Dispose()
         {
             layer.Children.Remove(host);
@@ -101,7 +156,7 @@ internal sealed partial class BlitzLiveEngine
         }
     }
 
-    private sealed class Binding(string text, Action<string>? onAction, string? hint = null, string? answer = null)
+    private sealed class Binding(string text, Action<string>? onAction, string? hint = null, string? answer = null, IImage? image = null)
         : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
     {
         private bool _hintVisible, _answerVisible;
@@ -117,6 +172,7 @@ internal sealed partial class BlitzLiveEngine
             value = path switch
             {
                 "Feedback" => text,
+                "Mark" => image,
                 "HasHint" => hint != null,
                 "Hint" => _hintVisible ? hint ?? "" : "",
                 "Answer" => _answerVisible ? answer ?? "" : "",
@@ -188,6 +244,14 @@ internal sealed partial class BlitzLiveEngine
               <Text Text="{Binding Hint}" IsVisible="{Binding HintVisible}" TextWrapping="Wrap" />
               <Text Text="{Binding Answer}" IsVisible="{Binding AnswerVisible}" TextWrapping="Wrap" />
             </Container>
+          </Page>
+        </Cui>
+        """;
+
+    private const string Markup = """
+        <Cui id="blitz.drawing" version="1">
+          <Page id="blitz-drawing-root" AccessibleName="Temporary Blitz annotation" OwnsBackdrop="False">
+            <Image Source="{Binding Mark}" Stretch="Fill" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
           </Page>
         </Cui>
         """;
