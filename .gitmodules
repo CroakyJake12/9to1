@@ -19,12 +19,9 @@
 [submodule "9to1 Workspace/Browse/Source/FirefoxGecko"]
 	path = 9to1 Workspace/Browse/Source/FirefoxGecko
 	url = https://github.com/CroakyJake12/gecko-dev.git
-[submodule "9to1 Workspace/Write/Source/LibreOffice"]
-	path = 9to1 Workspace/Write/Source/LibreOffice
-	url = https://github.com/CroakyJake12/libreoffice.git
-[submodule "9to1 Workspace/Present/Source/LibreOffice"]
-	path = 9to1 Workspace/Present/Source/LibreOffice
-	url = https://github.com/CroakyJake12/libreoffice.git
+[submodule "9to1 Workspace/shared/Source/LibreOffice"]
+	path = 9to1 Workspace/shared/Source/LibreOffice
+	url = https://github.com/LibreOffice/core.git
 [submodule "9to1 Workspace/Data/Source/LibreOffice"]
 	path = 9to1 Workspace/Data/Source/LibreOffice
 	url = https://github.com/CroakyJake12/libreoffice.git
