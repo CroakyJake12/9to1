@@ -419,11 +419,27 @@ public sealed partial class StackEngine
                 if (change.RenameTo is { } destination) EnsureRootEditable(state, domain, destination);
             }
 
+            if (observation is not null && changeSelection is not null)
+            {
+                var ordered = StackWorkingSelection.Related(domain.WorkingChanges.Values, selected);
+                if (!new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase).SetEquals(ordered))
+                    throw Failure(StackFailureCode.RevisionConflict, "Stage the rename and all related edits together.", domainId);
+                selected = ordered;
+            }
+
             foreach (string path in selected)
             {
                 StackMutation change = domain.WorkingChanges[path];
                 domain.WorkingChanges.Remove(path);
                 domain.LocalChanges[path] = change;
+            }
+
+            if (observation is not null && changeSelection is not null)
+            {
+                var reviewed = observation.Tree.Files;
+                var projected = BuildEffectiveTree(state, domainId);
+                if (reviewed.Count != projected.Count || reviewed.Any(pair => !Equivalent(pair.Value, projected.GetValueOrDefault(pair.Key))))
+                    throw Failure(StackFailureCode.RevisionConflict, "The effective files changed. Refresh and review the staged files again.", domainId, retryable: true);
             }
 
             StackRevision revision = NewRevision(state, domain, actor, message.Trim(), selected);
@@ -460,21 +476,14 @@ public sealed partial class StackEngine
 
     private static StackDomainChanges DescribeDomainChanges(StackDomainRecord domain, IReadOnlyDictionary<string, StackResource> effective)
     {
-        int added = 0, deleted = 0, modified = 0;
-        foreach (string path in domain.BaseTree.Keys.Union(effective.Keys, StringComparer.OrdinalIgnoreCase))
-        {
-            domain.BaseTree.TryGetValue(path, out StackResource? before);
-            effective.TryGetValue(path, out StackResource? after);
-            if (Equivalent(before, after)) continue;
-            if (before is null && after is not null) added++;
-            else if (before is not null && after is null) deleted++;
-            else if (before is not null && after is not null) modified++;
-        }
+        var owned = new Dictionary<string, StackMutation>(domain.LocalChanges, StringComparer.OrdinalIgnoreCase);
+        foreach (var mutation in domain.WorkingChanges.Values) owned[mutation.Path] = mutation;
+        var totals = StackOwnedDeltaCalculator.Compute(domain.BaseTree,
+            effective.ToDictionary(pair => pair.Key, pair => (StackResource?)pair.Value, StringComparer.OrdinalIgnoreCase), owned);
         StackMutation[] changes = domain.LocalChanges.Values.Concat(domain.WorkingChanges.Values)
             .OrderBy(static mutation => mutation.Path, StringComparer.OrdinalIgnoreCase)
             .Select(mutation => mutation with { Resource = mutation.Resource?.Copy() }).ToArray();
-        return new StackDomainChanges(added, deleted, modified,
-            changes.Count(static mutation => mutation.Kind == StackMutationKind.Rename), changes);
+        return new StackDomainChanges(totals.Added, totals.Deleted, totals.Modified, totals.Renamed, changes);
     }
 
     public async Task<IReadOnlyList<StackConflict>> GetConflictsAsync(Guid? domainId, StackActor actor, CancellationToken cancellationToken = default)

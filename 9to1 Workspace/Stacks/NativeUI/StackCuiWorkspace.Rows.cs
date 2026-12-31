@@ -91,6 +91,9 @@ public sealed partial class StackCuiWorkspace
             var working = domain.WorkingChanges.FirstOrDefault(item =>
                 string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(item.RenameTo, path, StringComparison.OrdinalIgnoreCase));
+            if (RenamedAway(path)) suffix = " · moved";
+            else if (_tab.Changes!.Changes.Any(item => item.Kind == StackMutationKind.Rename &&
+                string.Equals(item.RenameTo, path, StringComparison.OrdinalIgnoreCase))) suffix = " · renamed";
             if (working is not null) suffix += _staged.Contains(working.Path) ? " · staged" : " · uncommitted";
             if (ProtectedPath(path)) suffix += " · protected";
             if (current?.IsBinary == true || before?.IsBinary == true) suffix += " · binary";

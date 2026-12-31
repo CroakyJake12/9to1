@@ -200,7 +200,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     private bool HasBuildReadableSource => _openSelectedInBuild is not null && _diff?.IsText == true &&
         _tab is { Observation: { } observed, SelectedPath: { } path } && observed.ContainsEffectiveFile(path);
     private bool CanEditSelection => CanContribute && _diff?.IsText == true &&
-        (_tab?.SelectedPath is not { } path || !ProtectedPath(path));
+        (_tab?.SelectedPath is not { } path || !ProtectedPath(path) && !RenamedAway(path));
     private bool CanEditText => !_busy && !IsRetiring && CanEditSelection;
     public bool TrySetValue(string path, object? value)
     {
@@ -357,7 +357,9 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 break;
             case "9to1.Stacks.StageFile":
                 var selectedPath = WorkingFile!.Path;
-                if (!_staged.Remove(selectedPath)) _staged.Add(selectedPath);
+                var linked = StackWorkingSelection.Related(_tab!.Domain!.WorkingChanges, [selectedPath]);
+                if (_staged.Contains(selectedPath)) _staged.ExceptWith(linked);
+                else _staged.UnionWith(linked);
                 break;
             case "9to1.Stacks.StageAll":
                 _staged.UnionWith(_tab!.Domain!.WorkingChanges.Where(Eligible).Select(item => item.Path));
@@ -425,6 +427,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         tab.Observation = observed.Source;
         tab.PendingProposals = proposals;
         tab.Tree = tree; tab.Changes = changes; tab.Domains = observed.Domains; tab.Domain = domain; tab.Conflicts = conflicts;
+        ObserveEligibleChanges(domain);
         _snapshot = new();
         if (tab.NavigationIndex < 0) { tab.Navigation.Add(domain.Id); tab.NavigationIndex = 0; }
         if (tab.SelectedPath is { } path && (tree.Files.ContainsKey(path) || domain.BaseTree.ContainsKey(path))) SelectFile(path);
@@ -443,7 +446,15 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         var tab = _tab!; tab.SelectedPath = path; tab.DiffPage = 0;
         _status = path;
         tab.Domain!.BaseTree.TryGetValue(path, out var before); tab.Tree!.Files.TryGetValue(path, out var current);
-        _diff = StackNativeSourceDiff.Read(before, current);
+        var renamed = tab.Changes!.Changes.Where(edit => edit.Kind == StackMutationKind.Rename &&
+            string.Equals(edit.RenameTo, path, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (current is not null && before is null && renamed is [var move] &&
+            tab.Domain!.BaseTree.GetValueOrDefault(move.Path) is { } original)
+        {
+            var comparison = StackNativeSourceDiff.Read(original, current);
+            _diff = comparison with { Description = $"Renamed from {move.Path} · {comparison.Description}" };
+        }
+        else _diff = StackNativeSourceDiff.Read(before, current);
         UpdateDiff();
         _fields["SourcePath"] = path; _fields["SourceText"] = _loadedText = _diff.CurrentText ?? "";
     }

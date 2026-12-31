@@ -20,8 +20,23 @@ public sealed partial class StackCuiWorkspace
         state.ProtectedPaths.Any(root => StackPath.IsWithin(path, root)) ||
         _tab!.Conflicts.Any(item => !item.IsResolved && string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));
 
-    private bool Eligible(StackMutation mutation) =>
-        !ProtectedPath(mutation.Path) && (mutation.RenameTo is null || !ProtectedPath(mutation.RenameTo));
+    private readonly HashSet<string> _eligible = new(StringComparer.OrdinalIgnoreCase);
+    private bool Eligible(StackMutation mutation) => _eligible.Contains(mutation.Path);
+
+    private void ObserveEligibleChanges(StackDomainSnapshot domain)
+    {
+        _eligible.Clear();
+        if (!CanContribute) return;
+        var edits = domain.WorkingChanges;
+        var blocked = edits.Where(edit => ProtectedPath(edit.Path) ||
+            edit.RenameTo is { } destination && ProtectedPath(destination)).Select(edit => edit.Path);
+        _eligible.UnionWith(edits.Select(edit => edit.Path));
+        _eligible.ExceptWith(StackWorkingSelection.Related(edits, blocked));
+    }
+
+    private bool RenamedAway(string path) => _tab?.Tree is { } tree && !tree.Files.ContainsKey(path)
+        && _tab.Changes!.Changes.Any(edit => edit.Kind == StackMutationKind.Rename &&
+            string.Equals(edit.Path, path, StringComparison.OrdinalIgnoreCase));
 
     private StackMutation? WorkingFile => _tab?.SelectedPath is { } path
         ? _tab.Domain?.WorkingChanges.FirstOrDefault(item =>
@@ -70,12 +85,18 @@ public sealed partial class StackCuiWorkspace
             "CanAddChild" => CanManageDomains && _tab?.Domain?.Kind != StackDomainKind.Leaf,
             "CanRename" => CanManageDomains && _tab?.Domain?.Kind != StackDomainKind.Main,
             "CanStageFile" => CanContribute && !HasDraft && WorkingFile is { } selected && Eligible(selected),
-            "StageFileLabel" => WorkingFile is { } change && _staged.Contains(change.Path) ? "Unstage file" : "Stage file",
+            "StageFileLabel" => WorkingFile is { } change && _tab?.Domain is { } selectedDomain
+                ? (_staged.Contains(change.Path) ? "Unstage " : "Stage ") +
+                    (StackWorkingSelection.Related(selectedDomain.WorkingChanges, [change.Path]).Length > 1
+                        ? "linked changes" : "file")
+                : "",
             "HasWork" => CanContribute && _tab?.Domain?.WorkingChanges.Count > 0,
             "CanStageAll" => IsActionAvailable("9to1.Stacks.StageAll"),
             "HasStage" => CanContribute && _staged.Count > 0,
             "StageSummary" => $"{_staged.Count} of {_tab?.Domain?.WorkingChanges.Count ?? 0} working changes staged",
-            "StageList" => string.Join("\n", _staged.Order(StringComparer.OrdinalIgnoreCase)),
+            "StageList" => _tab?.Domain is not { } stagedDomain ? "" : string.Join("\n",
+                stagedDomain.WorkingChanges.Where(change => _staged.Contains(change.Path)).Select(change =>
+                    change.RenameTo is { } destination ? $"{change.Path} → {destination}" : change.Path)),
             "CanChooseDomain" => !_registeredProjectId.HasValue && _tab?.Domain is { IsDeleted: false } domain && domain.Id != ActiveDomainId,
             "Unresolved" => _tab is null ? "" : string.Join("\n", _tab.Conflicts.Where(item => !item.IsResolved)
                 .Select(item => "Conflict · " + item.Path)),
