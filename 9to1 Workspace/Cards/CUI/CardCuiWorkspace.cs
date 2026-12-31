@@ -969,7 +969,7 @@ public sealed class CardCuiWorkspace(
         if (committed is null || committed.SetId != original.SetId
             || committed.Revision != receipt.CommittedRevision)
         {
-            _status = "Save acknowledged; reopen the canonical revision to refresh";
+            _status = "Save acknowledged. Reload the set to see the latest changes.";
             return;
         }
         CardSetOperations.Validate(committed);
@@ -1007,7 +1007,7 @@ public sealed class CardCuiWorkspace(
         CardSet? saved = await sets.OpenCurrentAsync(token);
         if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
         {
-            _status = "Save acknowledged; reopen the canonical revision to refresh";
+            _status = "Save acknowledged. Reload the set to see the latest changes.";
             return;
         }
         CardSetOperations.Validate(saved);
@@ -1171,7 +1171,7 @@ public sealed class CardCuiWorkspace(
             "ReviewNotPending" when !receipt.Committed => "No rating is pending.",
             _ when rating is { } value => CardReviewStatusPresentation.Describe(value,
                 new CardReviewWriteSummary(receipt.Committed, receipt.Code, receipt.StudyState)),
-            _ => "The review owner did not return the captured rating.",
+            _ => "Check review history to confirm this rating.",
         };
 
 
@@ -1233,7 +1233,7 @@ public sealed class CardCuiWorkspace(
         var saved = await sets.OpenCurrentAsync(token);
         if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
         {
-            _status = "Bulk save acknowledged; reopen the canonical revision to refresh";
+            _status = "Save acknowledged. Reload to see the latest changes.";
             return;
         }
         CardSetOperations.Validate(saved);
@@ -1396,7 +1396,7 @@ public sealed class CardCuiWorkspace(
             || saved.Cards.Count < set.Cards.Count + validRows.Length)
         {
             foreach (var row in attempted) row.State = "Pending";
-            _status = "Bulk create acknowledged; reopen the canonical revision to confirm which cards were created.";
+            _status = "Reload to check which cards were created.";
             return;
         }
         CardSetOperations.Validate(saved);
@@ -1480,7 +1480,7 @@ public sealed class CardCuiWorkspace(
         var saved = await sets.OpenCurrentAsync(token);
         if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
         {
-            _status = "Bulk text acknowledged; reopen the canonical revision to refresh";
+            _status = "Reload to see the latest text.";
             return;
         }
         CardSetOperations.Validate(saved);

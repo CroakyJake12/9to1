@@ -361,7 +361,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
         "9to1.Flow.InsertPlacement" => CanInsertPlacement,
         "9to1.Flow.TogglePlacementPolicy" => CanTogglePlacement,
         "9to1.Flow.Find" => CanFind,
-        "9to1.Flow.ExportNative" => CanExport,
+        "9to1.Flow.ExportNative" => CanExport && host.ExportBudget is not null,
         "9to1.Flow.ExportHtml" => CanExport,
         "9to1.Flow.ApplyPlacementLayout" => CanApplyPlacementLayout,
         "9to1.Flow.RefreshPlacements" => CanRefreshPlacements,
@@ -526,7 +526,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
                     {
                         if (host.ExportBudget is not { } budget)
                         {
-                            _status = "Native export unavailable: this host supplies no export byte budget.";
+                            _status = "Native export is unavailable.";
                             break;
                         }
                         TransferText = System.Text.Encoding.UTF8.GetString(
