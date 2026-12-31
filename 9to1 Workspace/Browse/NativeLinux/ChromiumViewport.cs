@@ -35,9 +35,16 @@ internal sealed record ChromiumViewport(int Width, int Height, double Scale)
         var width = image.Width * scale; var height = image.Height * scale;
         return new((bounds.Width - width) / 2, (bounds.Height - height) / 2, width, height);
     }
+    // The renderer rounds CSS sizes and physical pixels separately. Resolve
+    // that rounding once, for painting, clipped updates and pointer input alike.
+    internal Rect Destination(Size bounds) =>
+        Math.Abs(bounds.Width - Width) < 1 && Math.Abs(bounds.Height - Height) < 1
+            ? new Rect(bounds)
+            : Fit(new Size(Width, Height), bounds);
+
     internal Point MapPoint(Point point, Size bounds)
     {
-        var frame = Fit(new Size(Width, Height), bounds);
+        var frame = Destination(bounds);
         if (frame.Width <= 0 || frame.Height <= 0) return point;
         return new(Math.Clamp((point.X - frame.X) * Width / frame.Width, 0, Width),
             Math.Clamp((point.Y - frame.Y) * Height / frame.Height, 0, Height));

@@ -132,7 +132,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         EnsureTopLevel();
         if (!_attached || Bounds.Width <= 0 || Bounds.Height <= 0) return;
         var next = ChromiumViewport.From(Bounds.Size, _topLevel?.RenderScaling ?? 1);
-        if (_topLevel?.Screens?.ScreenFromVisual(this) is { } screen && screen.Scaling > 0)
+        if (_topLevel?.Screens?.ScreenFromVisual(this) is { } screen && screen.Scaling > 0 && double.IsFinite(screen.Scaling))
         {
             next = next with
             {
@@ -368,7 +368,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
                                 Math.Abs(image.PixelSize.Width - region.Width * _frameViewport.Displayed.Scale) > 1 ||
                                 Math.Abs(image.PixelSize.Height - region.Height * _frameViewport.Displayed.Scale) > 1) return;
                             decoded = null;
-                            var target = ChromiumViewport.Fit(_current.Size, Bounds.Size);
+                            var target = _frameViewport.Displayed.Destination(Bounds.Size);
                             var x = target.Width / _frameViewport.Displayed.Width;
                             var y = target.Height / _frameViewport.Displayed.Height;
                             _region.Replace(image, new Rect(target.X + region.X * x, target.Y + region.Y * y,
@@ -518,7 +518,9 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
             _reportedImageRender = true;
             EmitDiagnostic($"surface render image width={image.Size.Width} height={image.Size.Height} boundsW={Bounds.Width} boundsH={Bounds.Height} attached={_attached}");
         }
-        var target = ChromiumViewport.Fit(image.Size, Bounds.Size);
+        var target = _frameViewport.CanAcceptInput
+            ? _frameViewport.Displayed.Destination(Bounds.Size)
+            : ChromiumViewport.Fit(image.Size, Bounds.Size);
         context.DrawImage(image, new Rect(image.Size), target);
     }
 

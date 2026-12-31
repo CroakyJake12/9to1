@@ -1066,9 +1066,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 }
                 // Old compositor frames, including screenshot resizes, must
                 // never replace the last correctly sized, interactive frame.
-                if (expected != surface.RequestedViewport || MatchScreencastViewport(parameters, expected) == null) return;
-                var frame = data.GetBytesFromBase64();
-                if (!FitsViewport(frame, expected, stream: true))
+                if (expected != surface.RequestedViewport) return;
+                var frame = MatchScreencastViewport(parameters, expected) == null ? null : data.GetBytesFromBase64();
+                if (frame is null || !FitsViewport(frame, expected, stream: true))
                 {
                     lock (_gate)
                     {
@@ -1127,7 +1127,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             !metadata.TryGetProperty("deviceHeight", out var height) || height.ValueKind != JsonValueKind.Number ||
             !width.TryGetDouble(out var w) || !height.TryGetDouble(out var h) ||
             !double.IsFinite(w) || !double.IsFinite(h) ||
-            Math.Abs(w - expected.Width) > .5 || Math.Abs(h - expected.Height) > .5) return null;
+            // Metadata is the physical compositor size divided by its device
+            // scale. Allow a pixel of rounding. PNG dimensions are checked too.
+            w <= 0 || h <= 0 || Math.Abs(w - expected.Width) * expected.Scale > 1.01 ||
+            Math.Abs(h - expected.Height) * expected.Scale > 1.01) return null;
         return expected;
     }
 
