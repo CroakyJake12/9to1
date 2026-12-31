@@ -20,7 +20,7 @@ namespace Haven.Desktop.Services;
 internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatformToolProvider, IDisposable
 {
     private sealed record Session(Guid Conversation, Guid Branch, Control Owner, Control Surface, Window Window,
-        string Name, BlitzPreferences Policy, CancellationTokenSource Lifetime)
+        string Name, BlitzPreferences Policy, CancellationTokenSource Lifetime, BlitzWorkReference? Reference)
     {
         public string Target { get; private set; } = Guid.NewGuid().ToString("N");
         private Size _frame = Surface.Bounds.Size;
@@ -60,7 +60,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
 
     public IReadOnlyList<PlatformToolDescriptor> Tools { get; } =
     [
-        new(Def("blitz_start_session", "Start on this Chat or its visible split Canvas tab. Use surface:canvas or surface:chat followed by a goal.",
+        new(Def("blitz_start_session", "Start on this Chat or a visible attached Work tab. Begin goal with surface:chat, surface:write, surface:present, surface:canvas, surface:data or surface:boards. Append #2 for the second attachment of that type.",
             new() { ["goal"] = Str("Surface and goal.") }, "goal"), true, RestrictedModelCapability.ComputerUse),
         new(Def("blitz_status", "Observe the current surface and obtain its latest target token.", new()), false, RestrictedModelCapability.ComputerUse),
         new(Def("blitz_action", "Send one action on the latest target. Coordinates use 0 to 1000 across each axis. Drag requests a permanent Canvas line for Home review. Type only fills an empty Chat draft.",
@@ -111,8 +111,13 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             }
             if (call.Name == "blitz_start_session")
             {
-                Start(context, policy, RequiredTextArg(call, "goal").Trim());
-                try { await ShowBannerAsync(DemandLive(context), token); }
+                await StartAsync(context, policy, RequiredTextArg(call, "goal").Trim(), token);
+                try
+                {
+                    if (_settings != store || store.Current?.Value != policy)
+                        throw new UnauthorizedAccessException("Blitz permissions changed.");
+                    await ShowBannerAsync(DemandLive(context), token);
+                }
                 catch { Retire(); throw; }
             }
 
@@ -125,6 +130,15 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                 if (_current == session) Retire();
             }));
             token.ThrowIfCancellationRequested();
+            if (session.Reference is { } source)
+            {
+                try
+                {
+                    await source.RevalidateAsync(token);
+                    DemandFrame(session, session.Target, token);
+                }
+                catch { Retire(); throw; }
+            }
             session.UpdateFrame();
             if (call.Name == "blitz_invoke_ritz")
             {
@@ -157,6 +171,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                         throw new UnauthorizedAccessException("Annotation declined.");
                     if (store != _settings || (await store.ReadAsync(token)).Value != policy)
                         throw new UnauthorizedAccessException("Blitz permissions changed.");
+                    if (session.Reference is { } original) await original.RevalidateAsync(token);
                     DemandFrame(session, target, token);
                     await ShowAnnotationAsync(session, target, point, token);
                     outcome = "Feedback displayed";
@@ -195,6 +210,9 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             return Ok(call.Name, outcome, JsonSerializer.Serialize(new
             {
                 kind = "InAppSurface", target = session.Target, surface = session.Name, active = true, mode = policy.Mode,
+                attached = session.Owner is NewChatPage chat
+                    ? chat.BlitzAttachments.Select(item => item.App).ToArray() : Array.Empty<string>(),
+                canvasNavigation = policy.Mode == "On" && canvas is not null,
                 session.Surface.Bounds.Width, session.Surface.Bounds.Height, zoom = canvas?.ViewZoom,
                 panX = canvas?.ViewPan.X, panY = canvas?.ViewPan.Y, annotationVisible = _annotation is not null,
                 keyboard = policy.Mode == "On" && policy.VirtualKeyboard && session.Surface is NewChatPage,
@@ -204,12 +222,16 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
         finally { _busy = false; }
     }
 
-    private void Start(PlatformToolInvocation context, BlitzPreferences policy, string goal)
+    private async Task StartAsync(PlatformToolInvocation context, BlitzPreferences policy, string goal, CancellationToken token)
     {
         var prefix = goal.Split(' ', 2)[0].ToLowerInvariant();
-        if (prefix.StartsWith("vm:", StringComparison.Ordinal) ||
-            prefix.StartsWith("surface:", StringComparison.Ordinal) && prefix is not ("surface:canvas" or "surface:chat"))
-            throw new InvalidOperationException("Choose the visible Chat or Canvas surface.");
+        var parts = prefix.StartsWith("surface:", StringComparison.Ordinal) ? prefix[8..].Split('#') : new[] { "chat" };
+        var app = parts[0];
+        var index = 1;
+        if (prefix.StartsWith("vm:", StringComparison.Ordinal) || parts.Length > 2 ||
+            parts.Length == 2 && (!int.TryParse(parts[1], out index) || index < 1) ||
+            app == "chat" && index != 1)
+            throw new InvalidOperationException("Choose Chat or an attached Work tab.");
         var window = (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
             .Windows.FirstOrDefault(w => w.IsActive && w.IsVisible) ?? throw new InvalidOperationException("No active 9to1 window.");
         Control Unique(Func<Control, bool> matches)
@@ -217,14 +239,28 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             var candidates = window.GetVisualDescendants().OfType<Control>()
                 .Where(c => c.IsEffectivelyVisible && matches(c)).Take(2).ToArray();
             return candidates.Length == 1 ? candidates[0] :
-                throw new InvalidOperationException("Keep this Chat open and show one Canvas in a split tab for Canvas work.");
+                throw new InvalidOperationException("Show one matching Chat and keep the selected document visible beside it.");
         }
         var owner = Unique(c => MatchesChat(c, context.ConversationId, context.BranchId));
-        var canvas = prefix == "surface:canvas";
-        var surface = canvas ? Unique(c => c is CanvasNativeViewport && c.FindAncestorOfType<CanvasNativeCuiSurface>() is not null) : owner;
+        Control surface = owner;
+        BlitzWorkReference? reference = null;
+        if (app != "chat")
+        {
+            if (owner is not NewChatPage page || page.BlitzAttachments.Where(item => item.App == app)
+                .ElementAtOrDefault(index - 1) is not { } attachment)
+                throw new InvalidOperationException("Attach the Work tab to this turn and keep it visible beside Chat.");
+            await attachment.RevalidateAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (!page.BlitzAttachments.Contains(attachment) || !MatchesChat(owner, context.ConversationId, context.BranchId) ||
+                attachment.View() is not { } view || TopLevel.GetTopLevel(view) != window || !window.IsActive)
+                throw new InvalidOperationException("Show the attached Work tab beside Chat.");
+            reference = attachment;
+            surface = app == "canvas" ? Unique(c => c is CanvasNativeViewport &&
+                c.FindAncestorOfType<CanvasNativeCuiSurface>() is not null && c.GetVisualAncestors().Contains(view)) : view;
+        }
         if (_current is not null) DemandLive(context);
         Retire();
-        _current = new(context.ConversationId, context.BranchId, owner, surface, window, canvas ? "canvas" : "chat", policy, new());
+        _current = new(context.ConversationId, context.BranchId, owner, surface, window, app, policy, new(), reference);
         window.Deactivated += OnDeactivated;
         surface.DetachedFromVisualTree += OnDetached;
         if (owner != surface) owner.DetachedFromVisualTree += OnDetached;
@@ -242,7 +278,9 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
     private static bool StillVisible(Session session) => session.Window is { IsVisible: true, IsActive: true } &&
         session.Surface.IsEffectivelyVisible && TopLevel.GetTopLevel(session.Surface) == session.Window &&
         session.Owner.IsEffectivelyVisible && TopLevel.GetTopLevel(session.Owner) == session.Window &&
-        MatchesChat(session.Owner, session.Conversation, session.Branch);
+        MatchesChat(session.Owner, session.Conversation, session.Branch) &&
+        (session.Reference is null || session.Owner is NewChatPage page && page.BlitzAttachments.Contains(session.Reference) &&
+            session.Reference.View() is { } root && (root == session.Surface || session.Surface.GetVisualAncestors().Contains(root)));
 
     private Session DemandLive(PlatformToolInvocation context)
     {

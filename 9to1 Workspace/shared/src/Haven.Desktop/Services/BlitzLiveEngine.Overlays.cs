@@ -25,7 +25,7 @@ internal sealed partial class BlitzLiveEngine
 
     private async Task ShowBannerAsync(Session session, CancellationToken token)
     {
-        var title = session.Name == "canvas" ? "Canvas" : "Chat";
+        var title = char.ToUpperInvariant(session.Name[0]) + session.Name[1..];
         _banner = await MountAsync(session, session.Target, Banner, new($"Blitz · {title} · {session.Policy.Mode}", action =>
         {
             if (action == "blitz.stop" && _current == session) Dispatcher.UIThread.Post(() =>
