@@ -104,7 +104,11 @@ public sealed partial class CanvasHostSurface
             var selected = await _originalWork.ObserveOriginalAsync(Original(() => preparation.Picker = picker.OpenFilePickerAsync(new()
             {
                 Title = pdf is null ? "Import drawing" : "Choose PDF", AllowMultiple = false,
-                FileTypeFilter = pdf is null ? [new("Rnote or Xournal++ drawing") { Patterns = ["*.rnote", "*.xopp"] }]
+                FileTypeFilter = pdf is null ? [
+                    new("Canvas, drawings and pictures") { Patterns = ["*.9to1c", "*.rnote", "*.xopp", "*.png", "*.jpg", "*.jpeg", "*.svg"] },
+                    new("Drawings") { Patterns = ["*.9to1c", "*.rnote", "*.xopp"] },
+                    new("Pictures") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.svg"] }
+                ]
                     : [new("PDF document") { Patterns = ["*.pdf", "*.PDF"] }]
             })));
             preparation.Files = selected.ToArray();
@@ -123,8 +127,8 @@ public sealed partial class CanvasHostSurface
             if (string.IsNullOrWhiteSpace(sourceName) || sourceName.Length > 1024)
             { await RefuseImportAsync(preparation, "The selected drawing has no supported file name."); return; }
             var format = Path.GetExtension(sourceName).TrimStart('.').ToLowerInvariant();
-            if (pdf is null ? format is not ("rnote" or "xopp") : format != "pdf")
-            { await RefuseImportAsync(preparation, pdf is null ? "Choose a .rnote or .xopp drawing." : "Choose a PDF file."); return; }
+            if (pdf is null ? format is not ("9to1c" or "rnote" or "xopp" or "png" or "jpg" or "jpeg" or "svg") : format != "pdf")
+            { await RefuseImportAsync(preparation, pdf is null ? "Choose a Canvas, Rnote or Xournal++ drawing, or a PNG, JPEG or SVG picture." : "Choose a PDF file."); return; }
             var name = Path.GetFileNameWithoutExtension(sourceName).Trim();
             if (name.Length == 0) name = "Imported canvas";
             if (name.Length > 256) name = name[..256];
@@ -153,18 +157,26 @@ public sealed partial class CanvasHostSurface
             {
                 _model.Set("ImportName", name);
                 _model.Set("ImportSource", sourceName);
-                _model.Set("ImportFormat", pdf is null ? report.SourceFormat == "xopp" ? "Xournal++ (.xopp)" : "Rnote (.rnote)"
-                    : pdf.First == 0 ? "PDF · All pages" : pdf.First == pdf.Last ? $"PDF · Page {pdf.First}"
+                _model.Set("ImportFormat", pdf is null ? format switch
+                {
+                    "9to1c" => "Canvas (.9to1c)",
+                    "rnote" => "Rnote (.rnote)",
+                    "xopp" => "Xournal++ (.xopp)",
+                    _ => format.ToUpperInvariant() + " picture"
+                } : pdf.First == 0 ? "PDF · All pages" : pdf.First == pdf.Last ? $"PDF · Page {pdf.First}"
                     : $"PDF · Pages {pdf.First}–{pdf.Last}");
                 _model.Set("ImportDestination", "Files · " + metadata.Name);
-                _model.Set("ImportCompatibility", pdf is null
-                    ? "Add new ink over this drawing. Imported items stay together in the copy."
-                    : report.Issues.Single().Reason);
+                _model.Set("ImportCompatibility", format switch
+                {
+                    "9to1c" => "The copy keeps the drawing and its layers. Sharing and undo history start fresh.",
+                    "rnote" or "xopp" => "You can add ink over this drawing. Imported items stay together in the copy.",
+                    _ => report.Issues.First().Reason
+                });
                 _importPreview.Content = viewport;
                 preparation.ReviewReady = true;
                 return true;
             });
-            SetStatus("Choose Create copy to save this drawing.");
+            SetStatus("");
         }
         catch (Exception failure)
         {
@@ -206,7 +218,7 @@ public sealed partial class CanvasHostSurface
         if (!ReferenceEquals(_create, create) || !ReferenceEquals(_files, files))
             throw new UnauthorizedAccessException("The Canvas creation owner changed. Review the import again.");
         SetStatus(await RequestAsync(CanvasCreateIntent.ActionId, intent.Scopes, intent.Arguments,
-            "Create the reviewed native Canvas copy in " + destination.FolderName + ". The imported source remains unchanged.", async (capability, cancel) =>
+            "Save “" + name + "” in " + destination.FolderName + ". The original file will stay unchanged.", async (capability, cancel) =>
             {
                 await DemandImportDestinationAsync(destination, cancel);
                 var committed = await Original(() => create.ExecuteAsync(intent, capability, cancel));
@@ -307,6 +319,14 @@ public sealed partial class CanvasHostSurface
     {
         try
         {
+            if (format == "9to1c")
+            {
+                try { return new(CanvasRnoteDocument.ImportCopy(bytes), null); }
+                catch (Exception error) when (error is CanvasArtifactFormatException or NotSupportedException
+                    or FormatException or System.Text.Json.JsonException)
+                { return new(null, new InvalidDataException("This drawing is damaged or needs a newer version of Canvas.", error)); }
+            }
+            if (format is "png" or "jpg" or "jpeg") CuiRasterAsset.Inspect(bytes, decode: true);
             return new(pdf is null ? CanvasRnoteDocument.Import(bytes, format, name)
                 : CanvasRnoteDocument.ImportPdf(bytes, pdf, name), null);
         }

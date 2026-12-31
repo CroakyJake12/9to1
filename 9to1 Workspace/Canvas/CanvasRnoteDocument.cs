@@ -111,6 +111,18 @@ public sealed class CanvasRnoteDocument : IDisposable
         return new CanvasRnoteDocument(artifact, engine, report);
     }
 
+    /// <summary>The imported copy starts an independent Files identity and
+    /// history. Strokes, layers, page objects and exact engine bindings stay together.</summary>
+    public static CanvasRnoteDocument ImportCopy(byte[] bytes)
+    {
+        var copy = CanvasArtifactCodec.Deserialize(bytes);
+        copy.ArtifactId = Guid.NewGuid();
+        copy.RevisionId = Guid.NewGuid();
+        copy.SemanticHistory = null;
+        copy.CollaborationMetadata = new CanvasCollaborationMetadata();
+        return Open(CanvasArtifactCodec.Serialize(copy));
+    }
+
     public static CanvasRnoteDocument Open(byte[] nativeArtifact)
     {
         var artifact = CanvasArtifactCodec.Deserialize(nativeArtifact);

@@ -929,6 +929,7 @@ public sealed partial class CanvasHostSurface : ContentControl
                     throw new UnauthorizedAccessException("This Canvas source changed. Open its current version from Files.");
                 }
                 _content.Content = retained;
+                SetStatus("");
             }
             else if (action == "canvas.host.search") await RefreshAsync(null, ct, proof);
             else if (action == "canvas.host.refresh") await RefreshAsync(null, ct, proof);

@@ -54,7 +54,7 @@
             <Container Type="Wrap" CellGap="10">
               <Input id="canvas-host-new-name" accessible-name="New canvas name" Type="Text" Value="{Binding NewName, Mode=TwoWay}" placeholdertext="e.g. Architecture sketch" min-width="240" Interactive="{Binding CanCreate}" />
               <Button id="canvas-create" content="Create canvas" action="canvas.host.create" padding="18,10" min-height="40" corner-radius="20" AccentRole="Primary" Active="{Binding CanCreate}" Interactive="{Binding CanCreate}" />
-              <Button id="canvas-import" content="Import drawing" action="canvas.host.import" padding="18,10" Active="{Binding CanImport}" Interactive="{Binding CanImport}" corner-radius="20" min-height="40" />
+              <Button id="canvas-import" content="Import drawing or picture" action="canvas.host.import" padding="18,10" Active="{Binding CanImport}" Interactive="{Binding CanImport}" corner-radius="20" min-height="40" />
               <Button id="canvas-pdf" content="Import PDF" action="TogglePdfOptions" padding="18,10" Active="{Binding CanImport}" Interactive="{Binding CanImport}" Selected="{Binding ShowPdfOptions}" corner-radius="20" min-height="40" />
             </Container>
             <Container Type="Vertical Stack" CellGap="10" Active="{Binding ShowPdfOptions}" Padding="16" CornerRadius="16" Background="{Resource CuiPanelBrush}">
@@ -77,10 +77,11 @@
             <Text text="{Binding ImportFormat}" />
             <Text text="Your original file will stay unchanged." text-wrapping="Wrap" />
             <Text text="{Binding ImportCompatibility}" text-wrapping="Wrap" />
-            <Container id="canvas-import-preview" accessible-name="Unsaved imported drawing preview" Type="Overlay" height="360" />
-            <Text text="Save a copy in" text-wrapping="Wrap" />
+            <Text text="Scroll over the preview to zoom." font-size="12" foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="canvas-import-preview" accessible-name="Unsaved drawing preview" Type="Overlay" height="312" Background="{Resource CuiBackgroundBrush}" CornerRadius="8" />
+            <Text text="Save a copy in" font-weight="SemiBold" />
             <Text text="{Binding ImportDestination}" text-wrapping="Wrap" />
-            <Input id="canvas-import-name" accessible-name="Native copy name" Type="Text" Value="{Binding ImportName, Mode=TwoWay}" max-width="420" Interactive="{Binding CanCreateImportedCopy}" />
+            <Input id="canvas-import-name" accessible-name="Native copy name" Type="Text" Value="{Binding ImportName, Mode=TwoWay}" width="300" horizontal-alignment="Left" Interactive="{Binding CanCreateImportedCopy}" />
             <Container Type="Wrap" CellGap="10">
               <Button id="canvas-import-create-copy" content="Create copy" action="canvas.host.createImportedCopy" AccentRole="Primary" Interactive="{Binding CanCreateImportedCopy}" />
               <Button id="canvas-import-cancel" content="Cancel import" action="canvas.host.cancelImport" Interactive="{Binding CanCancelImport}" />
