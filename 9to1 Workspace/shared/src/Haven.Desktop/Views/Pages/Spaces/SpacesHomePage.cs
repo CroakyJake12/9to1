@@ -625,13 +625,17 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 // refusal is already explained by the authored Context notice.
                 // It admits no original and must not fault the loader's settlement.
                 if (IsSavedDraftSourceRefusal(command, parameter)) return ValueTask.CompletedTask;
+                if (command.StartsWith("story.", StringComparison.Ordinal) &&
+                    (_storyBusy || !StorySelected || !StoryVisible)) return ValueTask.CompletedTask;
                 throw new InvalidOperationException($"Spaces Home command '{command}' is unavailable.");
             }
-            if (StoryVisible && StoryDirty && command is ("spaces.open" or "spaces.select" or "spaces.new-chat" or
+            if (StoryVisible && (StoryDirty || _storyBusy) && command is ("spaces.open" or "spaces.select" or "spaces.new-chat" or
                 "spaces.open-conversation" or "spaces.open-manager" or "spaces.manage" or "spaces.settings" or
                 "spaces.open-sidebar-item" or "spaces.open-groups" or "spaces.open-specialists"))
             {
-                StoryNotice("Save or discard the current edits before leaving the story.");
+                StoryNotice(_storyBusy ? "Wait for this change to finish." :
+                    _storyName.Length != 0 ? "Create the story or clear its title first." :
+                    "Save or discard the current edits before leaving the story.");
                 return ValueTask.CompletedTask;
             }
             if (command.StartsWith("story.", StringComparison.Ordinal))

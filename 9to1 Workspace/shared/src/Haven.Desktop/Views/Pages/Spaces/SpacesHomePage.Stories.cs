@@ -18,6 +18,13 @@ public sealed partial class SpacesHomePage
     private sealed record StoryRow(string Key, string Label, string Command, Guid Id, bool Selected = false);
     private StoryRow[] _bookRows = [], _stepRows = [], _routeRows = [];
     private StoryAttempt? _reader;
+    private StoryRow[] _previousRows = [];
+    private bool _historical;
+    private int? _visitedIndex;
+    private bool ReadOnlyStep => _historical || _visitedIndex.HasValue;
+    private int DisplayedIndex => _visitedIndex ?? (_reader?.Path.Length ?? 1) - 1;
+    private StoryStep? DisplayedStep => _reader?.Publication.Step(_reader.Path[DisplayedIndex]);
+    private bool WideStory => _sidebarViewportWidth >= 1000;
     private Guid? _bookId, _stepId, _routeId;
     private bool _storyOpen, _storyBusy, _preview, _confirmDelete, _reviewPublication, _confirmRestart;
     private string _storyName = "", _stepName = "", _storyBody = "", _choice = "", _storyStatus = "";
@@ -32,7 +39,7 @@ public sealed partial class SpacesHomePage
     private bool StoryVisible => StorySelected && _storyOpen;
     private StoryBook? ActiveBook => _shelf?.Value.Books.FirstOrDefault(book => book.Draft.Id == _bookId);
     private StoryStep? ActiveStep => ActiveBook?.Draft.Steps.FirstOrDefault(step => step.Id == _stepId);
-    private bool StoryDirty => _stepName != (ActiveStep?.Title ?? "") || _storyBody != (ActiveStep?.Body ?? "") ||
+    private bool StoryDirty => _storyName.Length != 0 || _stepName != (ActiveStep?.Title ?? "") || _storyBody != (ActiveStep?.Body ?? "") ||
         RouteChanged;
 
     private bool RouteChanged
@@ -55,7 +62,8 @@ public sealed partial class SpacesHomePage
     private double GraphWidth()
     {
         var (rail, sidebar) = ResponsiveSidebarTracks();
-        return Math.Clamp((double.IsFinite(_sidebarViewportWidth) ? _sidebarViewportWidth : 800) - rail - sidebar - 112, 240, 800);
+        var available = (double.IsFinite(_sidebarViewportWidth) ? _sidebarViewportWidth : 1000) - rail - sidebar - 60;
+        return Math.Clamp(available * (WideStory ? 0.4 : 1) - 40, 200, 800);
     }
 
     private ChatActionGraphPalette? StoryPalette()
@@ -93,8 +101,21 @@ public sealed partial class SpacesHomePage
             "story.selected" => StorySelected,
             "story.visible" => StoryVisible,
             "story.ready" => !_storyBusy,
-            "story.status" => _storyBusy ? "Updating story…" : _storyStatus,
-            "story.hasNotice" => _storyBusy || _storyStatus.Length > 0,
+            "story.status" => _storyBusy ? "Updating story…" : _storyStatus.Length > 0 ? _storyStatus :
+                reader != null ? _preview ? "Preview only. Your saved progress stays unchanged." :
+                    ReadOnlyStep ? "Reviewing a visited step. Your progress stays unchanged." : "Reading the published version." :
+                book == null ? "Open a story or give a new one a title." : "Select a step to edit its content and routes.",
+            "story.editorColumns" => WideStory ? "2fr 3fr" : "1fr",
+            "story.editorRows" => WideStory ? "Auto" : "Auto Auto",
+            "story.inspectorColumn" => WideStory ? 1 : 0,
+            "story.inspectorRow" => WideStory ? 0 : 1,
+            "story.named" => !string.IsNullOrWhiteSpace(_storyName),
+            "story.hasName" => _storyName.Length != 0,
+            "story.hasPrevious" => _previousRows.Length > 0,
+            "story.previous" => _previousRows,
+            "story.needsTarget" => draft?.Steps.Length == 1,
+            "story.canBack" => reader != null && DisplayedIndex > 0,
+            "story.canForward" => reader != null && DisplayedIndex + 1 < reader.Path.Length,
             "story.library" => reader == null && book == null,
             "story.canCreate" => _shelf?.Value.Books.Length < 64,
             "story.books" => _bookRows,
@@ -147,12 +168,12 @@ public sealed partial class SpacesHomePage
             "story.restartReview" => _confirmRestart,
             "story.reading" => reader != null,
             "story.readerHeading" => reader == null ? "" :
-                $"{(_preview ? "Preview" : "Reading")} · {reader.Publication.Title} · Version {reader.Publication.Revision}",
+                $"{(_preview ? "Preview" : _historical ? "Previous attempt" : "Reading")} · {reader.Publication.Title} · Version {reader.Publication.Revision}",
             "story.progress" => reader == null ? "" :
                 $"{reader.Path.Length} visited · {reader.Path.Count(id => reader.Publication.Step(id).Kind == StoryStepKind.Checkpoint)} checkpoints",
-            "story.readerTitle" => reader?.Current().Title ?? "",
-            "story.readerBody" => reader?.Current().Body ?? "",
-            "story.finished" => reader?.Current().Kind == StoryStepKind.Outcome,
+            "story.readerTitle" => DisplayedStep?.Title ?? "",
+            "story.readerBody" => DisplayedStep?.Body ?? "",
+            "story.finished" => DisplayedStep?.Kind == StoryStepKind.Outcome,
             "story.preview" => _preview && reader != null,
             _ => null
         };
@@ -184,10 +205,10 @@ public sealed partial class SpacesHomePage
 
     private void StoryNotice(string text)
     {
-        if (_storyStatus == text) return;
         _storyStatus = text;
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("story.status"));
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("story.hasNotice"));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("story.named"));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("story.hasName"));
     }
 
     private void SelectStoryStep(Guid? id)
@@ -207,13 +228,16 @@ public sealed partial class SpacesHomePage
     {
         _storyGraphImage = null;
         _bookRows = _shelf?.Value.Books.Select(book => new StoryRow(book.Draft.Id.ToString("N"),
-            $"{book.Draft.Title} · {book.Draft.Steps.Length} steps", "open", book.Draft.Id)).ToArray() ?? [];
+            $"{book.Draft.Title} · {book.Draft.Steps.Length} {(book.Draft.Steps.Length == 1 ? "step" : "steps")}", "open", book.Draft.Id)).ToArray() ?? [];
+        _previousRows = ActiveBook?.Previous.Select((attempt, index) => new StoryRow(attempt.Id.ToString("N"),
+            $"Attempt {index + 1} · Version {attempt.Publication.Revision} · {attempt.Current().Title}",
+            "history", attempt.Id)).Reverse().ToArray() ?? [];
         var draft = ActiveBook?.Draft;
         _stepRows = draft?.Steps.Select((step, index) => new StoryRow(step.Id.ToString("N"),
             $"{index + 1}. {step.Kind} · {step.Title}" + (draft!.Start == step.Id ? " · Start" : ""),
             "select", step.Id, step.Id == _stepId)).ToArray() ?? [];
         if (_reader is { } reader)
-            _routeRows = reader.Current().Routes.Where(reader.Available).Select(route =>
+            _routeRows = ReadOnlyStep ? [] : reader.Current().Routes.Where(reader.Available).Select(route =>
                 new StoryRow(route.Id.ToString("N"), route.Label, "follow", route.Id)).ToArray();
         else
             _routeRows = ActiveStep?.Routes.Select(route => new StoryRow(route.Id.ToString("N"),
@@ -231,7 +255,7 @@ public sealed partial class SpacesHomePage
         parameter = invocation.Argument;
         if (action == "row")
         {
-            if (parameter is not StoryRow row || !_bookRows.Concat(_stepRows).Concat(_routeRows).Any(r => ReferenceEquals(r, row))) return;
+            if (parameter is not StoryRow row || !_bookRows.Concat(_stepRows).Concat(_routeRows).Concat(_previousRows).Any(r => ReferenceEquals(r, row))) return;
             action = row.Command;
         }
         var selected = (parameter as StoryRow)?.Id;
@@ -248,7 +272,7 @@ public sealed partial class SpacesHomePage
             if (action == "zoom-out") { _storyZoom = Math.Max(0.5, _storyZoom - 0.25); return; }
             if (action == "fit") { _storyZoom = 1; return; }
             if (action == "cancel") { _confirmDelete = _reviewPublication = _confirmRestart = false; return; }
-            if (StoryDirty && action is not ("save" or "discard" or "connect" or "close" or "show" or "disconnect" or "route-up" or "route-down"))
+            if (StoryDirty && action is not ("create" or "clear-title" or "save" or "discard" or "connect" or "close" or "show" or "disconnect" or "route-up" or "route-down"))
                 throw new InvalidOperationException("Save or discard the current edits first.");
             if (action == "close")
             {
@@ -294,6 +318,7 @@ public sealed partial class SpacesHomePage
             {
                 case "library": _reader = null; _bookId = null; SelectStoryStep(null); return;
                 case "open": _bookId = selected; SelectStoryStep(ActiveBook?.Draft.Start); return;
+                case "clear-title" when book == null: _storyName = ""; return;
                 case "create" when book == null:
                     await Save(new(StorySequence.Create(_storyName), null, null));
                     _storyName = "";
@@ -346,7 +371,25 @@ public sealed partial class SpacesHomePage
                     await Save(book with { Draft = action == "disconnect" ? draft.Disconnect(step.Id, edge)
                         : draft.MoveRoute(step.Id, edge, action == "route-up" ? -1 : 1) });
                     break;
-                case "preview": _reader = StoryAttempt.Begin(draft); _preview = true; return;
+                case "preview":
+                    _reader = StoryAttempt.Begin(draft);
+                    _visitedIndex = null;
+                    _historical = false;
+                    _preview = true;
+                    return;
+                case "history" when selected is Guid previous:
+                    if (book.Previous.FirstOrDefault(item => item.Id == previous) is not { } prior) return;
+                    _reader = prior;
+                    _visitedIndex = null;
+                    _historical = true;
+                    _preview = false;
+                    return;
+                case "back" when _reader != null && DisplayedIndex > 0:
+                    _visitedIndex = DisplayedIndex - 1;
+                    return;
+                case "forward" when _reader != null && DisplayedIndex + 1 < _reader.Path.Length:
+                    _visitedIndex = DisplayedIndex + 2 == _reader.Path.Length ? null : DisplayedIndex + 1;
+                    return;
                 case "validate": draft.ValidateForReading(); _storyStatus = "All steps connect to an outcome."; return;
                 case "review": draft.ValidateForReading(); _reviewPublication = true; return;
                 case "publish" when _reviewPublication:
@@ -361,18 +404,23 @@ public sealed partial class SpacesHomePage
                     if (attempt == null)
                     {
                         attempt = StoryAttempt.Begin(book.Published);
-                        await Save(book with { Attempt = attempt });
+                        await Save(book with
+                        {
+                            Attempt = attempt,
+                            Previous = book.Attempt is null ? book.Previous : [.. book.Previous, book.Attempt]
+                        });
                     }
                     _reader = attempt;
-                    _preview = _confirmRestart = false;
+                    _visitedIndex = null;
+                    _historical = _preview = _confirmRestart = false;
                     return;
-                case "follow" when _reader != null && selected is Guid answer:
+                case "follow" when _reader != null && !ReadOnlyStep && selected is Guid answer:
                     var next = _reader.Follow(answer);
                     if (!_preview) await Save(book with { Attempt = next });
                     _reader = next;
                     return;
-                case "reset" when _preview: _reader = StoryAttempt.Begin(draft); return;
-                case "edit": _reader = null; _preview = false; return;
+                case "reset" when _preview: _reader = StoryAttempt.Begin(draft); _visitedIndex = null; return;
+                case "edit": _reader = null; _visitedIndex = null; _preview = _historical = false; return;
                 default: return;
             }
             SelectStoryStep(_stepId);

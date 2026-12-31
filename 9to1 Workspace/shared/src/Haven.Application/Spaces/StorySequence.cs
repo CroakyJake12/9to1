@@ -187,7 +187,12 @@ public sealed record StoryAttempt(Guid Id, StorySequence Publication, Guid[] Pat
     }
 }
 
-public sealed record StoryBook(StorySequence Draft, StorySequence? Published, StoryAttempt? Attempt);
+public sealed record StoryBook(StorySequence Draft, StorySequence? Published, StoryAttempt? Attempt)
+{
+    // A fresh start keeps earlier responses pinned to the exact publication.
+    // Older shelves without this member start with an empty history.
+    public StoryAttempt[] Previous { get; init; } = [];
+}
 public sealed record StoryShelf(int Version, StoryBook[] Books)
 {
     public bool IsValid()
@@ -199,6 +204,7 @@ public sealed record StoryShelf(int Version, StoryBook[] Books)
             foreach (var book in Books)
             {
                 if (book?.Draft is not { } draft || !draft.IsValid() || !ids.Add(draft.Id)) return false;
+                if (book.Previous is null || book.Attempt is null && book.Previous.Length != 0) return false;
                 if (book.Published is not { } published)
                 {
                     if (book.Attempt != null) return false;
@@ -206,17 +212,22 @@ public sealed record StoryShelf(int Version, StoryBook[] Books)
                 }
                 published.ValidateForReading();
                 if (published.Id != draft.Id || published.Revision > draft.Revision) return false;
-                if (book.Attempt is not { } attempt) continue;
-                if (attempt.Id == Guid.Empty || attempt.Publication is null || attempt.Publication.Id != draft.Id ||
-                    attempt.Publication.Revision > published.Revision || attempt.Path is not { Length: > 0 and <= 128 } ||
-                    attempt.Answers is null || attempt.Answers.Length != attempt.Path.Length - 1) return false;
-                var cursor = StoryAttempt.Begin(attempt.Publication);
-                if (cursor.Path[0] != attempt.Path[0]) return false;
-                foreach (var target in attempt.Path.Skip(1))
+                if (book.Attempt is not { } current) continue;
+                var attempts = new HashSet<Guid>();
+                foreach (var attempt in book.Previous.Append(current))
                 {
-                    var route = cursor.Current().Routes.FirstOrDefault(r => r.Target == target && r.Id == attempt.Answers[cursor.Answers.Length] && cursor.Available(r));
-                    if (route is null) return false;
-                    cursor = cursor.Follow(route.Id);
+                    if (attempt is null || !attempts.Add(attempt.Id)) return false;
+                    if (attempt.Id == Guid.Empty || attempt.Publication is null || attempt.Publication.Id != draft.Id ||
+                        attempt.Publication.Revision > published.Revision || attempt.Path is not { Length: > 0 and <= 128 } ||
+                        attempt.Answers is null || attempt.Answers.Length != attempt.Path.Length - 1) return false;
+                    var cursor = StoryAttempt.Begin(attempt.Publication);
+                    if (cursor.Path[0] != attempt.Path[0]) return false;
+                    foreach (var target in attempt.Path.Skip(1))
+                    {
+                        var route = cursor.Current().Routes.FirstOrDefault(r => r.Target == target && r.Id == attempt.Answers[cursor.Answers.Length] && cursor.Available(r));
+                        if (route is null) return false;
+                        cursor = cursor.Follow(route.Id);
+                    }
                 }
             }
             return true;
