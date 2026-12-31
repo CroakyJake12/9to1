@@ -1495,6 +1495,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.SiteBlock":
                     if (parameter is SiteRule rule && _chrome.State.SelectedTabId == rule.Tab &&
                         _chrome.State.SelectedTab.Address.Value == rule.Address &&
+                        _chrome.CanSetSitePermission(rule.Kind, _chrome.State.SelectedTab.Engine) &&
                         _chrome.SelectedPermission(rule.Kind) == rule.Decision)
                     {
                         var decision = command switch

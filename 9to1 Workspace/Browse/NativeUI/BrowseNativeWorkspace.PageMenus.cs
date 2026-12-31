@@ -107,7 +107,9 @@ public sealed partial class BrowseNativeWorkspace
         var tab = _snapshot.SelectedTab;
         if (!IsReady || !_profileMenuOpen || !_toolsOpen || !_engineOptionsOpen || !tab.Address.IsWeb ||
             _chrome.State.SelectedTabId != tab.Id || _chrome.State.SelectedTab.Address != tab.Address) return [];
-        return Enum.GetValues<BrowserSitePermissionKind>().Select(kind => new SiteRule(tab.Id, tab.Address.Value,
+        return Enum.GetValues<BrowserSitePermissionKind>()
+            .Where(kind => _chrome.CanSetSitePermission(kind, tab.Engine))
+            .Select(kind => new SiteRule(tab.Id, tab.Address.Value,
             kind, kind switch
             {
                 BrowserSitePermissionKind.Geolocation => "Location",

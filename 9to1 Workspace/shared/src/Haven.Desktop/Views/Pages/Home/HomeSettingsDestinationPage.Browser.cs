@@ -104,6 +104,9 @@ internal sealed partial class HomeSettingsDestinationPage
                 {
                     ["Key"] = item.Origin + "/" + item.Kind, ["Target"] = item,
                     ["Name"] = item.Origin, ["Permission"] = PermissionLabel(item.Kind),
+                    ["Supported"] = browser.CanSetSitePermission(item.Kind),
+                    ["StoredOnly"] = !browser.CanSetSitePermission(item.Kind),
+                    ["Existing"] = item.Decision == BrowserSitePermissionDecision.Allow ? "Previously allowed" : "Previously blocked",
                     ["Allowed"] = item.Decision == BrowserSitePermissionDecision.Allow,
                     ["Blocked"] = item.Decision == BrowserSitePermissionDecision.Deny
                 }).ToArray();
@@ -205,6 +208,7 @@ internal sealed partial class HomeSettingsDestinationPage
                             "Browser.Block" => BrowserSitePermissionDecision.Deny,
                             _ => BrowserSitePermissionDecision.Ask
                         };
+                        if (decision != BrowserSitePermissionDecision.Ask && !browser.CanSetSitePermission(site.Kind)) return;
                         await browser.SaveSitePermissionAsync(site.Origin, site.Kind, decision, token);
                         break;
                     case "Browser.ImportChromium":

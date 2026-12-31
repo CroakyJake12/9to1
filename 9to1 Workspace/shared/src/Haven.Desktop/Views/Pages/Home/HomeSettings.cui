@@ -231,9 +231,10 @@
                       <Text Text="{Binding permission.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
                       <Text Text="{Binding permission.Permission}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
                       <Container Type="Wrap" CellGap="6">
+                        <Text Text="{Binding permission.Existing}" IsVisible="{Binding permission.StoredOnly}" FontSize="13" VerticalAlignment="Center" />
                         <Button Action="BrowserAsk" Content="Ask each time" CornerRadius="18" />
-                        <Button Action="BrowserAllow" Content="Allow" Selected="{Binding permission.Allowed}" SelectionRole="Navigation" CornerRadius="18" />
-                        <Button Action="BrowserBlock" Content="Block" Selected="{Binding permission.Blocked}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserAllow" IsVisible="{Binding permission.Supported}" Content="Allow" Selected="{Binding permission.Allowed}" SelectionRole="Navigation" CornerRadius="18" />
+                        <Button Action="BrowserBlock" IsVisible="{Binding permission.Supported}" Content="Block" Selected="{Binding permission.Blocked}" SelectionRole="Navigation" CornerRadius="18" />
                       </Container>
                     </Container>
                   </Repeat>
