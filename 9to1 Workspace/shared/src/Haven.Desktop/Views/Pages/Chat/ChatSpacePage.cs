@@ -784,10 +784,11 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 ShowEdit: isUser || message.CanEdit, CanEdit: canEdit && message.CanEdit,
                 ShowReadAloud: false, CanReadAloud: false, ReadAloudTooltip: null,
                 ShowRegenerate: message.CanRegenerate, CanRegenerate: canRegenerate && message.CanRegenerate,
-                ShowBranch: isUser || isAssistant, CanBranch: canBranch && !message.IsStreaming,
+                ShowBranch: !message.IsUncommitted && (isUser || isAssistant),
+                CanBranch: canBranch && !message.IsStreaming && !message.IsUncommitted,
                 ShowSources: false, CanSources: false,
-                ShowDelete: true, CanDelete: canDelete && !message.IsStreaming,
-                ShowForget: true, CanForget: canForget && !message.IsStreaming)
+                ShowDelete: !message.IsUncommitted, CanDelete: canDelete && !message.IsStreaming && !message.IsUncommitted,
+                ShowForget: !message.IsUncommitted, CanForget: canForget && !message.IsStreaming && !message.IsUncommitted)
             {
                 InlineChips = message.InlineChips,
                 ActivityStatus = terminalStatus,

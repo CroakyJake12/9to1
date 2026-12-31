@@ -575,6 +575,17 @@ public sealed partial class ChatSpaceController
                                 _ => "Couldn’t send this message. Review the members and their models, then try again."
                             };
                 }
+                if (item.Team is not null && hasAcceptedInput && !acknowledged && !token.IsCancellationRequested)
+                {
+                    // A failed participant does not undo the input or a
+                    // sibling's completed reply. Restore their actual title,
+                    // attachments and authorship from the current branch.
+                    try { await RefreshAsync(item.View, failureStatus, token).ConfigureAwait(false); }
+                    catch (Exception refreshFailure) when (refreshFailure is not OperationCanceledException)
+                    {
+                        failureStatus += " Reopen this chat to check its saved messages.";
+                    }
+                }
                 var failureTone = exception is OperationCanceledException && !acknowledged && partialPersistenceFailure is null
                     ? ChatSpaceStatusTone.Neutral
                     : ChatSpaceStatusTone.Error;
@@ -599,7 +610,8 @@ public sealed partial class ChatSpaceController
                             }
                         if (state.Conversation is { } current && current.Id == conversationId)
                         {
-                            var messages = current.Messages.Select(message => queue.Overlay.GetValueOrDefault(message.Id) ?? message).ToList();
+                            var messages = current.Messages.Select(message =>
+                                message.IsStreaming ? queue.Overlay.GetValueOrDefault(message.Id) ?? message : message).ToList();
                             messages.AddRange(queue.Overlay.Values.Where(message => !current.Messages.Any(existing => existing.Id == message.Id)));
                             state = state with { Conversation = current with { Messages = messages } };
                         }
@@ -687,7 +699,8 @@ public sealed partial class ChatSpaceController
                 overlay[message.Id] = new(message.Id, message.Role, message.Content,
                     message.Role == MessageRole.User ? "You" : message.AgentName ?? "Haven",
                     message.CreatedAt.LocalDateTime.ToString("g"), message.ModelName, [], [],
-                    ChatTranscriptMetadata.ReadToolActivities(message), message.Role == MessageRole.Assistant && submission.Team is null)
+                    ChatTranscriptMetadata.ReadToolActivities(message), message.Role == MessageRole.Assistant && submission.Team is null,
+                    CanEdit: message.Role == MessageRole.User)
                 {
                     InlineChips = ChatInlineInput.Read(message),
                     Progress = message.Role == MessageRole.Assistant ? ChatResponseProgress.For(message) : default
@@ -696,7 +709,7 @@ public sealed partial class ChatSpaceController
             else if (value.Kind == ChatStreamEventKind.AssistantStarted && value.MessageId is { } started)
                 overlay[started] = new(started, MessageRole.Assistant, string.Empty, value.Agent ?? "Haven", "Now", value.Model,
                     [], [], [], false, IsStreaming: true, ProgressLabel: "Preparing response…")
-                { Progress = value.DisplayProgress?.Read(started, string.Empty) ?? default };
+                { IsUncommitted = submission.Team is not null, Progress = value.DisplayProgress?.Read(started, string.Empty) ?? default };
             else if (value.Kind == ChatStreamEventKind.AssistantUpdate)
             {
                 if (value.Updates is not { } updates || value.MessageId != updates.MessageId ||

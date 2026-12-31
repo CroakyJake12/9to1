@@ -28,6 +28,9 @@ public sealed record ChatSpaceMessage(
     bool AvatarVisible = false,
     string? AvatarSource = null)
 {
+    // A streamed preview may not have a message row yet. It cannot be
+    // branched, deleted or forgotten until the writer acknowledges it.
+    public bool IsUncommitted { get; init; }
     public IReadOnlyList<ChatInlineChip> InlineChips { get; init; } = [];
     public ChatResponseProgress Progress { get; init; }
     public bool HasThinking => !string.IsNullOrWhiteSpace(Thinking);
