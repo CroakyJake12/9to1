@@ -8,7 +8,7 @@ using Haven.Core;
 
 namespace Haven.Infrastructure;
 
-public sealed class PresentPptxExportService : IPresentReportExportService
+public sealed partial class PresentPptxExportService : IPresentReportExportService
 {
     private const double EmuPerInch = 914_400d;
     private static readonly XNamespace P = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -95,7 +95,7 @@ public sealed class PresentPptxExportService : IPresentReportExportService
 
             foreach (var element in slide.Elements.Where(item => item.Visible))
             {
-                if (element.Kind != PresentElementKind.Text && !NativeShape(element))
+                if (element.Kind is not (PresentElementKind.Text or PresentElementKind.Table) && !NativeShape(element))
                 {
                     Add(PresentCompatibilitySeverity.Warning, "object-type", element.Id,
                         $"The {element.Kind} object is represented by explanatory text; its interactive or visual behavior is not preserved.");
@@ -256,7 +256,11 @@ public sealed class PresentPptxExportService : IPresentReportExportService
         {
             if (element.Kind == PresentElementKind.Text && string.IsNullOrEmpty(element.Text)
                 && !string.Equals(element.Role, PresentElementRoles.Title, StringComparison.OrdinalIgnoreCase)) continue;
-            tree.Add(ElementShape(id++, $"Element {element.Id:N}", element, document.Theme, slideWidth, slideHeight));
+            if (element.Kind == PresentElementKind.Table)
+                tree.Add(TableFrame(id, element, document.Theme, slideWidth, slideHeight));
+            else
+                tree.Add(ElementShape(id, $"Element {id}", element, document.Theme, slideWidth, slideHeight));
+            id++;
         }
         // ii.4 inheritance mirrors the canvas: slide > master > theme.
         var masterColor = slide.Background.Kind == PresentBackgroundKind.Theme
@@ -307,29 +311,52 @@ public sealed class PresentPptxExportService : IPresentReportExportService
                     ? new XElement(P + "ph", new XAttribute("type", "title")) : null)), properties);
         var text = element.Kind == PresentElementKind.Text || nativeShape ? element.Text : ExportText(element);
         if (!nativeShape || !string.IsNullOrEmpty(text))
-            result.Add(TextBody(text, style, theme, element.Opacity));
+            result.Add(TextBody(text, style, theme, element.Opacity, element.TextRuns));
         return result;
     }
 
-    private static XElement TextBody(string text, PresentTextStyle style, PresentTheme theme, double opacity = 1)
+    private static XElement TextBody(string text, PresentTextStyle style, PresentTheme theme,
+        double opacity = 1, IReadOnlyList<PresentTextRunData>? runs = null)
     {
         var alignment = style.HorizontalAlignment switch
         { PresentTextHorizontalAlignment.Center => "ctr", PresentTextHorizontalAlignment.Right => "r", PresentTextHorizontalAlignment.Justify => "just", _ => "l" };
         var anchor = style.VerticalAlignment switch
         { PresentTextVerticalAlignment.Middle => "ctr", PresentTextVerticalAlignment.Bottom => "b", _ => "t" };
-        var size = (int)Math.Round(Math.Clamp(style.FontSizePoints, 1, 400) * 100);
-        XElement RunProperties(XName name) => new(name, new XAttribute("lang", "en-GB"), new XAttribute("sz", size),
-            new XAttribute("b", style.Bold ? "1" : "0"), new XAttribute("i", style.Italic ? "1" : "0"),
-            new XAttribute("u", style.Underline ? "sng" : "none"), SolidFill(style.Color, theme.Colors.Foreground, opacity),
-            new XElement(A + "latin", new XAttribute("typeface", string.IsNullOrWhiteSpace(style.FontFamily) ? theme.BodyFontFamily : style.FontFamily)));
-        return new XElement(P + "txBody",
+        XElement Marks(XName name, PresentTextStyle current) => new(name, new XAttribute("lang", "en-GB"),
+            new XAttribute("sz", (int)Math.Round(Math.Clamp(current.FontSizePoints, 1, 400) * 100)),
+            new XAttribute("b", current.Bold ? "1" : "0"), new XAttribute("i", current.Italic ? "1" : "0"),
+            new XAttribute("u", current.Underline ? "sng" : "none"), SolidFill(current.Color, theme.Colors.Foreground, opacity),
+            new XElement(A + "latin", new XAttribute("typeface", string.IsNullOrWhiteSpace(current.FontFamily)
+                ? theme.BodyFontFamily : current.FontFamily)));
+        var body = new XElement(P + "txBody",
             new XElement(A + "bodyPr", new XAttribute("wrap", "square"), new XAttribute("anchor", anchor),
                 new XAttribute("lIns", 0), new XAttribute("rIns", 0), new XAttribute("tIns", 0), new XAttribute("bIns", 0)),
-            new XElement(A + "lstStyle"),
-            (text ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').Select(line =>
-                new XElement(A + "p", new XElement(A + "pPr", new XAttribute("algn", alignment)),
-                    new XElement(A + "r", RunProperties(A + "rPr"), new XElement(A + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), line)),
-                    RunProperties(A + "endParaRPr"))));
+            new XElement(A + "lstStyle"));
+        XElement Paragraph() => new(A + "p", new XElement(A + "pPr", new XAttribute("algn", alignment)));
+        var paragraph = Paragraph();
+        if (runs is not { Count: > 0 } || string.Concat(runs.Select(run => run.Text)) != text)
+            runs = [new PresentTextRunData { Text = text, Style = style }];
+        var last = style;
+        foreach (var run in runs)
+        {
+            var lines = run.Text.ReplaceLineEndings("\n").Split('\n');
+            for (var n = 0; n < lines.Length; n++)
+            {
+                if (n != 0)
+                {
+                    paragraph.Add(Marks(A + "endParaRPr", last));
+                    body.Add(paragraph);
+                    paragraph = Paragraph();
+                }
+                if (lines[n].Length > 0)
+                    paragraph.Add(new XElement(A + "r", Marks(A + "rPr", run.Style),
+                        new XElement(A + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), lines[n])));
+                last = run.Style;
+            }
+        }
+        paragraph.Add(Marks(A + "endParaRPr", last));
+        body.Add(paragraph);
+        return body;
     }
 
     private static XElement SolidFill(string? value, string fallback, double opacity = 1)
