@@ -46,7 +46,39 @@ public sealed partial class CanvasHostSurface
 
     private bool ImportReviewAvailable => _importPreparation is { ReviewReady: true, Retiring: false };
 
-    private async Task PrepareImportAsync(CancellationToken token)
+    private bool TryReadPdfOptions(out CanvasPdfPages pages)
+    {
+        pages = new();
+        var range = (_model.Get("PdfRange") as string ?? "").Trim().Replace('–', '-');
+        if (range.Length > 0)
+        {
+            var values = range.Split('-', StringSplitOptions.TrimEntries);
+            if (values.Length > 2 || !int.TryParse(values[0], out var first) || first <= 0 ||
+                !int.TryParse(values[^1], out var last) || last < first)
+            {
+                SetStatus("Enter a page number or a range such as 2–5. Leave it blank for all pages.");
+                return false;
+            }
+            pages = new(first, last);
+        }
+        if (_model.Get("PdfBorders") is false)
+        {
+            pages = pages with { ShowBorders = false };
+            return true;
+        }
+        var color = (_model.Get("PdfBorderColour") as string ?? "").Trim();
+        if (color.StartsWith('#')) color = color[1..];
+        if (color.Length != 6 || !uint.TryParse(color, System.Globalization.NumberStyles.AllowHexSpecifier,
+            System.Globalization.CultureInfo.InvariantCulture, out var rgb))
+        {
+            SetStatus("Enter a six-digit border colour such as #63778E.");
+            return false;
+        }
+        pages = pages with { BorderRgba = (rgb << 8) | 255u };
+        return true;
+    }
+
+    private async Task PrepareImportAsync(CancellationToken token, CanvasPdfPages? pdf = null)
     {
         if (_embeddedTarget is not null || _embeddedChooser || !WriteAvailable() || _importPreparation is not null)
             throw new InvalidOperationException("Import is available from the standalone Canvas start page.");
@@ -68,11 +100,12 @@ public sealed partial class CanvasHostSurface
             await DemandImportReviewAsync(preparation, token);
             var picker = NativePicker;
             if (!picker.CanOpen) throw new NotSupportedException("This native host cannot open an import picker.");
-            SetStatus("Choose a Rnote or Xournal++ drawing to review. The source remains unchanged.");
+            SetStatus(pdf is null ? "Choose a drawing to preview." : "Choose a PDF to annotate.");
             var selected = await _originalWork.ObserveOriginalAsync(Original(() => preparation.Picker = picker.OpenFilePickerAsync(new()
             {
-                Title = "Import a Canvas native copy", AllowMultiple = false,
-                FileTypeFilter = [new("Rnote or Xournal++ drawing") { Patterns = ["*.rnote", "*.xopp"] }]
+                Title = pdf is null ? "Import drawing" : "Choose PDF", AllowMultiple = false,
+                FileTypeFilter = pdf is null ? [new("Rnote or Xournal++ drawing") { Patterns = ["*.rnote", "*.xopp"] }]
+                    : [new("PDF document") { Patterns = ["*.pdf", "*.PDF"] }]
             })));
             preparation.Files = selected.ToArray();
             token.ThrowIfCancellationRequested();
@@ -90,8 +123,8 @@ public sealed partial class CanvasHostSurface
             if (string.IsNullOrWhiteSpace(sourceName) || sourceName.Length > 1024)
             { await RefuseImportAsync(preparation, "The selected drawing has no supported file name."); return; }
             var format = Path.GetExtension(sourceName).TrimStart('.').ToLowerInvariant();
-            if (format is not ("rnote" or "xopp"))
-            { await RefuseImportAsync(preparation, "This import accepts .rnote and .xopp drawings. Other import adapters are unavailable here."); return; }
+            if (pdf is null ? format is not ("rnote" or "xopp") : format != "pdf")
+            { await RefuseImportAsync(preparation, pdf is null ? "Choose a .rnote or .xopp drawing." : "Choose a PDF file."); return; }
             var name = Path.GetFileNameWithoutExtension(sourceName).Trim();
             if (name.Length == 0) name = "Imported canvas";
             if (name.Length > 256) name = name[..256];
@@ -101,11 +134,12 @@ public sealed partial class CanvasHostSurface
             await DemandImportReviewAsync(preparation, token);
             if (read.Refusal is { } refusal) { await RefuseImportAsync(preparation, refusal); return; }
             var bytes = read.Payload!;
+            SetStatus(pdf is null ? "Preparing your drawing…" : "Preparing PDF pages…");
             // Native import has no cancellation port. Retain and await this actual task;
             // retirement must acquire/dispose its late document, never detach its work.
             _nativeOwnerAcquired = true;
             var decoded = await _originalWork.ObserveOriginalAsync(Original(() => preparation.Parse = Task.Run(
-                () => DecodeImportedDrawing(bytes, format, name), CancellationToken.None)));
+                () => DecodeImportedDrawing(bytes, format, name, pdf), CancellationToken.None)));
             preparation.Document = decoded.Document;
             await DemandImportReviewAsync(preparation, token);
             if (decoded.Refusal is { } invalid) { await RefuseImportAsync(preparation, invalid.Message); return; }
@@ -119,15 +153,18 @@ public sealed partial class CanvasHostSurface
             {
                 _model.Set("ImportName", name);
                 _model.Set("ImportSource", sourceName);
-                _model.Set("ImportFormat", report.SourceFormat == "xopp" ? "Xournal++ (.xopp)" : "Rnote (.rnote)");
+                _model.Set("ImportFormat", pdf is null ? report.SourceFormat == "xopp" ? "Xournal++ (.xopp)" : "Rnote (.rnote)"
+                    : pdf.First == 0 ? "PDF · All pages" : pdf.First == pdf.Last ? $"PDF · Page {pdf.First}"
+                    : $"PDF · Pages {pdf.First}–{pdf.Last}");
                 _model.Set("ImportDestination", "Files · " + metadata.Name);
-                _model.Set("ImportCompatibility", string.Join(Environment.NewLine, report.Issues.Select(issue =>
-                    issue.Feature + ": " + issue.Disposition + ". " + issue.Reason)));
+                _model.Set("ImportCompatibility", pdf is null
+                    ? "Add new ink over this drawing. Imported items stay together in the copy."
+                    : report.Issues.Single().Reason);
                 _importPreview.Content = viewport;
                 preparation.ReviewReady = true;
                 return true;
             });
-            SetStatus("Review the imported drawing and its limits, then choose Create native copy. Nothing has been saved.");
+            SetStatus("Choose Create copy to save this drawing.");
         }
         catch (Exception failure)
         {
@@ -266,9 +303,13 @@ public sealed partial class CanvasHostSurface
         }
     }
 
-    private static ImportDecoded DecodeImportedDrawing(byte[] bytes, string format, string name)
+    private static ImportDecoded DecodeImportedDrawing(byte[] bytes, string format, string name, CanvasPdfPages? pdf)
     {
-        try { return new(CanvasRnoteDocument.Import(bytes, format, name), null); }
+        try
+        {
+            return new(pdf is null ? CanvasRnoteDocument.Import(bytes, format, name)
+                : CanvasRnoteDocument.ImportPdf(bytes, pdf, name), null);
+        }
         // The existing managed codec's payload/expansion validation is an explicit
         // source refusal; any acquired engine is disposed by its owning constructor.
         // Generic native ABI, runtime, IO and cleanup failures remain real faults.

@@ -92,6 +92,9 @@ public sealed partial class CanvasHostSurface : ContentControl
         controls.BindAuthoredControl("canvas-home-approvals", _ => _approvals);
         _shell = new(controls, IsSettledNoEffectActionFailure);
         _model.Set("NewName", "Untitled canvas");
+        _model.Set("PdfRange", "");
+        _model.Set("PdfBorders", true);
+        _model.Set("PdfBorderColour", "#63778E");
         _model.Set("SearchQuery", "");
         Content = _shell;
         AddHandler(KeyDownEvent, OnCanvasKey, RoutingStrategies.Tunnel);
@@ -807,7 +810,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             throw new InvalidOperationException("This Canvas action is unavailable.");
         var startOnly = action is "canvas.host.openItem" or "canvas.host.selectItem" or "canvas.host.open" or "canvas.host.create" or
             "canvas.host.search" or "canvas.host.page" or "canvas.host.previous" or "canvas.host.next" or
-            "canvas.host.setup" or "canvas.host.reviewOwnership" or "canvas.host.import" or "canvas.host.createImportedCopy" or "canvas.host.cancelImport";
+            "canvas.host.setup" or "canvas.host.reviewOwnership" or "canvas.host.import" or "canvas.host.pdf" or "canvas.host.createImportedCopy" or "canvas.host.cancelImport";
         if (startOnly && _launchSurface?.IsEffectivelyVisible != true ||
             action == "canvas.host.resume" && _launchSurface?.IsEffectivelyVisible != true ||
             action == "canvas.host.start" && _workspaceSurface?.IsEffectivelyVisible != true)
@@ -830,7 +833,7 @@ public sealed partial class CanvasHostSurface : ContentControl
             throw new InvalidOperationException("This embedded Canvas chooser is only accepting an existing Canvas selection.");
         if (_embeddedChooser && (action is "canvas.host.create" or "canvas.host.selectItem") && _embeddedChoice.Task.IsCompleted)
             throw new InvalidOperationException("This embedded Canvas choice has already been completed or cancelled.");
-        if ((action is "canvas.host.import" or "canvas.host.createImportedCopy" or "canvas.host.cancelImport") &&
+        if ((action is "canvas.host.import" or "canvas.host.pdf" or "canvas.host.createImportedCopy" or "canvas.host.cancelImport") &&
             (_embeddedTarget is not null || _embeddedChooser))
             throw new InvalidOperationException("Native copy import is available only in standalone Canvas.");
         CanvasEmbeddedArtifactTarget? completedEmbeddedChoice = null;
@@ -906,6 +909,10 @@ public sealed partial class CanvasHostSurface : ContentControl
             else if (action == "canvas.host.createImportedCopy") await CreateImportedCopyAsync(ct);
             else if (_importPreparation is not null) throw new InvalidOperationException("Create the reviewed native copy or cancel its import first.");
             else if (action == "canvas.host.import") await PrepareImportAsync(ct);
+            else if (action == "canvas.host.pdf")
+            {
+                if (TryReadPdfOptions(out var pages)) await PrepareImportAsync(ct, pages);
+            }
             else if (action == "canvas.host.start")
             {
                 // Navigation retains the same canonical document and its native
