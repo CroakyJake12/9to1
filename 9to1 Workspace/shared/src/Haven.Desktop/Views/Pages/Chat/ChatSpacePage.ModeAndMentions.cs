@@ -122,8 +122,7 @@ public sealed partial class ChatSpacePage
     private bool _rosterOpen;
     private bool _autoOpenRosterOnLoad;
     private bool _advancedEditorOpen;
-    private bool _compactModeWidth = true;
-    private bool _stackedModeWidth = true;
+    private int _headerWidth;
     private bool _savingCoordination;
     private Guid? _rosterConversationId;
     private Guid? _rosterBranchId;
@@ -262,14 +261,28 @@ public sealed partial class ChatSpacePage
         _ = RefreshCoordinationAsync(_rosterConversationId, _rosterBranchId);
     }
 
+    // Creating a branch or changing models can change the controls without a resize.
+    // Reserve the label width and stack the controls before they crowd the switcher.
+    private (bool ShowModel, bool HasBranches, bool Compact, bool Stacked) MeasureModeHeader()
+    {
+        var showModel = _hostedNavigation is null ||
+            string.IsNullOrEmpty(_controller.State.Composer.SelectedModelName) && _controller.State.Models.Count > 0;
+        var hasBranches = _controller.State.Conversation is { Branches.Count: > 1 };
+        var controls = (showModel ? 164 : 0) + (hasBranches ? 240 : 0) +
+            (_mode != ChatConversationMode.SingleModel ? 132 : 0);
+        return (showModel, hasBranches, _headerWidth < Math.Max(880, 310 + 2 * controls),
+            _headerWidth < Math.Max(540, 310 + controls));
+    }
+
     private void UpdateModeHeaderWidth(double width)
     {
         var logical = width <= 0 ? 0 : width / Math.Max(0.5, _transcriptView.InterfaceScale);
-        var compact = logical <= 0 || logical < 880;
-        var stacked = logical <= 0 || logical < (_hostedNavigation is null ? 690 : 540);
-        if (_compactModeWidth == compact && _stackedModeWidth == stacked) return;
-        _compactModeWidth = compact;
-        _stackedModeWidth = stacked;
+        // The standalone recent list occupies its own 220 column and gap.
+        var available = (int)Math.Max(0, logical - (_hostedNavigation is null && width >= 720 ? 232 : 0));
+        if (_headerWidth == available) return;
+        var previous = MeasureModeHeader();
+        _headerWidth = available;
+        if (previous == MeasureModeHeader()) return;
         _bindings.Refresh();
     }
 
@@ -1203,12 +1216,13 @@ public sealed partial class ChatSpacePage
                     : "The coordinator replies by default. Use @name to ask a worker directly."
                 : _draftParticipantIds.Count == 0 ? "Add at least two members. Each gets its own context in this chat."
                     : "Everyone replies unless you @mention someone.");
-        var columns = _stackedModeWidth ? "1fr" : _compactModeWidth ? "1fr Auto" : "1fr Auto 1fr";
-        var rows = _stackedModeWidth ? "Auto Auto" : "Auto";
-        var modeColumn = _compactModeWidth ? 0 : 1;
+        var (showModel, hasBranches, compact, stacked) = MeasureModeHeader();
+        var columns = stacked ? "1fr" : compact ? "1fr Auto" : "1fr Auto 1fr";
+        var rows = stacked ? "Auto Auto" : "Auto";
+        var modeColumn = compact ? 0 : 1;
         var modeRow = 0;
-        var controlsColumn = _stackedModeWidth ? 0 : _compactModeWidth ? 1 : 2;
-        var controlsRow = _stackedModeWidth ? 1 : 0;
+        var controlsColumn = stacked ? 0 : compact ? 1 : 2;
+        var controlsRow = stacked ? 1 : 0;
         var showPanel = isCollaborative && _rosterOpen;
         var hasNoMessages = _controller.State.Conversation is null || _controller.State.Conversation.Messages.Count == 0;
         var hasUnsavedDraftChanges = _draftDirty && hasRoster && aligned;
@@ -1229,12 +1243,11 @@ public sealed partial class ChatSpacePage
             "Header.ModeRow" => modeRow,
             "Header.ControlsColumn" => controlsColumn,
             "Header.ControlsRow" => controlsRow,
-            "Header.ShowTitle" => !_compactModeWidth,
-            "Header.ModeAlignment" => _compactModeWidth && !_stackedModeWidth ? "Left" : "Center",
-            "Header.ShowModel" => _hostedNavigation is null ||
-                string.IsNullOrEmpty(_controller.State.Composer.SelectedModelName) && _controller.State.Models.Count > 0,
+            "Header.ShowTitle" => !compact,
+            "Header.ModeAlignment" => compact && !stacked ? "Left" : "Center",
+            "Header.ShowModel" => showModel,
             "Header.NoModels" => _controller.State.Models.Count == 0,
-            "Header.NoBranches" => _controller.State.Conversation is not { Branches.Count: > 1 },
+            "Header.NoBranches" => !hasBranches,
             "Mode.IsSingleModel" => _mode == ChatConversationMode.SingleModel,
             "Mode.IsTeam" => _mode == ChatConversationMode.Team,
             "Mode.IsSwarm" => _mode == ChatConversationMode.Swarm,

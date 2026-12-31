@@ -41,7 +41,7 @@
             <Button id="mode-swarm" action="ModeSwarm" content="Swarm" Selected="{Binding Mode.IsSwarm}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Swarm mode" Tooltip="One coordinator replies and assigns work" />
           </Container>
 
-          <Container id="conversation-header-controls" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" Type="Horizontal Stack" CellGap="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Container id="conversation-header-controls" Column="{Binding Header.ControlsColumn}" Row="{Binding Header.ControlsRow}" Type="Wrap" CellGap="4" HorizontalAlignment="Right" VerticalAlignment="Center">
             <If Condition="{Binding Header.ShowModel}">
             <If Condition="!{Binding Header.NoModels}">
               <Input id="model-choice" Type="Select" ItemsSource="{Binding Models}" SelectedIndex="{Binding Composer.SelectedModelIndex}"
@@ -52,7 +52,7 @@
             </If>
           </If>
           <If Condition="!{Binding Header.NoBranches}">
-              <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" MinWidth="64" MaxWidth="96" VerticalAlignment="Center" accessible-name="Choose conversation branch" />
+              <Input id="branch-choice" Type="Select" ItemsSource="{Binding Conversation.Branches}" SelectedIndex="{Binding SelectedBranchIndex}" MinWidth="112" MaxWidth="236" VerticalAlignment="Center" Tooltip="{Binding Conversation.CurrentBranchName}" accessible-name="Choose conversation branch" />
             </If>
             <If Condition="{Binding Mode.IsCollaborative}">
               <Container id="conversation-header-collab-actions" Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
