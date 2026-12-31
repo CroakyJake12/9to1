@@ -81,11 +81,47 @@ public sealed class PersistedChatInputIntent
     [System.Text.Json.Serialization.JsonIgnore]
     public bool TitleFirstMessage { get; init; }
 
-    public static string InitialTitle(string prompt)
+    public static string InitialTitle(string prompt) => InitialTitle(prompt, null);
+
+    public static string InitialTitle(string prompt, IReadOnlyList<ChatInlineChip>? chips)
     {
-        var line = prompt.Trim().Replace('\r', ' ').Replace('\n', ' ');
-        if (line.Length == 0) return "New chat";
-        return line.Length > 56 ? line[..(char.IsHighSurrogate(line[52]) ? 52 : 53)] + "…" : line;
+        // Recover only public tool names. Keep file names, tabs and private
+        // labels out of Recent chats. Never change the stored input or prompt.
+        var title = new System.Text.StringBuilder(58);
+        var space = false;
+        void Append(ReadOnlySpan<char> text)
+        {
+            foreach (var c in text)
+            {
+                if (title.Length > 56) break;
+                if (char.IsWhiteSpace(c) || char.IsControl(c)) { space = title.Length > 0; continue; }
+                if (space && c is not ('.' or ',' or '?' or '!' or ')' or ']')) title.Append(' ');
+                space = false;
+                title.Append(c);
+            }
+        }
+
+        var offset = 0;
+        if (chips is not null)
+        {
+            foreach (var chip in chips)
+            {
+                if (title.Length > 56) break;
+                if (chip.Position.Kind != "capability" || chip.Position.Offset < offset ||
+                    !chip.Position.IsValidFor(prompt) || CapabilityRegistryCatalog.BuiltIns.FirstOrDefault(
+                        tool => tool.Id == chip.Position.Id) is not { } known) continue;
+                Append(prompt.AsSpan(offset, chip.Position.Offset - offset));
+                Append(" ");
+                Append(known.Name);
+                Append(" ");
+                offset = chip.Position.Offset;
+            }
+        }
+        Append(prompt.AsSpan(offset));
+        if (title.Length == 0) return "New chat";
+        if (title.Length <= 56) return title.ToString();
+        var length = char.IsHighSurrogate(title[52]) ? 52 : 53;
+        return title.ToString(0, length).TrimEnd() + "…";
     }
 
     // A proposed root is a reservation only. Neither IDs nor a deserialized

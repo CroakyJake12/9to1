@@ -2275,7 +2275,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 await AcknowledgeOriginalPersistedInputAttachmentsAsync(acceptedSend, exact);
             await RetireCommittedSendDraftAsync(acceptedSend);
             var titled = titleFirst && firstChatInput is null && exact is not null &&
-                exact.Conversation.Title == PersistedChatInputIntent.InitialTitle(committedInput.Content);
+                exact.Conversation.Title == PersistedChatInputIntent.InitialTitle(committedInput.Content, ChatInlineInput.Read(committedInput));
             if (becameDurable || titled || inlineForSend is not null)
             {
                 var owner = RequireChatOriginal();
@@ -2507,7 +2507,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         var now = DateTimeOffset.UtcNow;
         if (_messages.Count == 0 && admittedPersistedInput is null)
         {
-            var title = PersistedChatInputIntent.InitialTitle(instruction);
+            var title = PersistedChatInputIntent.InitialTitle(instruction, inlineForSend?.Items);
             _conversation = _conversation with { Title = title, UpdatedAt = now };
             originalConversation = _conversation;
         }

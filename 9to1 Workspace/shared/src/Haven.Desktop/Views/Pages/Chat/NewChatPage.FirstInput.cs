@@ -44,7 +44,7 @@ public sealed partial class NewChatPage
 
         // This is only a proposed title. Keep the visible page and history
         // unchanged until storage acknowledges the actual message and turn.
-        var title = PersistedChatInputIntent.InitialTitle(prompt);
+        var title = PersistedChatInputIntent.InitialTitle(prompt, inline?.Items);
         var intent = _sessions.ReserveFirstChatInput(_conversations, host.Source, chat with { Title = title }, prompt, inline);
         return new(intent, generation, _effortOverride ?? _preferences.DefaultEffort);
     }

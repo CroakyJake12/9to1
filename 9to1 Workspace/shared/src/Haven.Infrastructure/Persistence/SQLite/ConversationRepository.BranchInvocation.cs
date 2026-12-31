@@ -208,7 +208,7 @@ public sealed partial class ConversationRepository
             first.Parameters.AddWithValue("$input", message.Id.ToString());
             first.Parameters.AddWithValue("$turn", turnId.ToString());
             if (await first.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is 1L)
-                firstTitle = PersistedChatInputIntent.InitialTitle(message.Content);
+                firstTitle = PersistedChatInputIntent.InitialTitle(message.Content, ChatInlineInput.Read(message));
         }
         // Never replay stale title/pin/archive/scope/compaction metadata from a page.
         var now = DateTimeOffset.UtcNow;
