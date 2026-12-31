@@ -229,7 +229,8 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
                     Background = Brushes.Transparent,
                     Cursor = new Cursor(corner switch { "nw" => StandardCursorType.TopLeftCorner, "se" => StandardCursorType.BottomRightCorner, "ne" => StandardCursorType.TopRightCorner, _ => StandardCursorType.BottomLeftCorner })
                 };
-                var glyph = new TextBlock { Text = corner == "se" ? "◢" : corner == "sw" ? "◣" : corner == "ne" ? "◥" : "◤", Foreground = _accentBrush, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+                var glyph = new TextBlock { Text = corner == "se" ? "◢" : corner == "sw" ? "◣" : corner == "ne" ? "◥" : "◤", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+                glyph.Bind(TextBlock.ForegroundProperty, glyph.GetResourceObservable("CuiAccentTextForegroundBrush"));
                 handle.Child = glyph;
                 AutomationProperties.SetName(handle, $"Resize {TitleOf(anchor)} {corner} corner");
                 var capturedCorner = corner;
@@ -267,24 +268,22 @@ public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
                     Content = TitleOf(tool),
                     Template = new Avalonia.Controls.Templates.FuncControlTemplate<Button>((owner, _) =>
                     {
-                        var pill = new Border
+                        // The workspace stays mounted while the user changes the shared theme.
+                        var fill = new Border { CornerRadius = new CornerRadius(18), IsHitTestVisible = false };
+                        fill.Bind(Border.BackgroundProperty, fill.GetResourceObservable(isActive ? "CuiPanel2Brush" : "CuiPanelBrush"));
+                        if (!isActive)
+                            fill.Bind(IsVisibleProperty, owner.GetObservable(IsPointerOverProperty));
+                        var pill = new Panel { Background = Brushes.Transparent };
+                        pill.Children.Add(fill);
+                        pill.Children.Add(new TextBlock
                         {
-                            CornerRadius = new CornerRadius(18),
-                            Padding = new Thickness(13, 8),
-                            Child = new TextBlock
-                            {
-                                Text = TitleOf(tool), FontSize = 13,
-                                FontWeight = isActive ? FontWeight.Bold : FontWeight.Medium,
-                                VerticalAlignment = VerticalAlignment.Center
-                            }
-                        };
-                        void Paint() => pill.Background = isActive ? _panel2Brush : owner.IsPointerOver ? _panelBrush : Brushes.Transparent;
-                        Paint();
-                        owner.PointerEntered += (_, _) => Paint();
-                        owner.PointerExited += (_, _) => Paint();
+                            Text = TitleOf(tool), FontSize = 13, Margin = new Thickness(13, 8),
+                            FontWeight = isActive ? FontWeight.Bold : FontWeight.Medium,
+                            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+                        });
                         return pill;
                     }),
-                    Background = isActive ? _panel2Brush : Brushes.Transparent,
+                    Background = Brushes.Transparent,
                     CornerRadius = new CornerRadius(14),
                     FontSize = 12.5,
                     FontWeight = isActive ? FontWeight.Bold : FontWeight.Medium,
