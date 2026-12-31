@@ -5,7 +5,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseHistorySource, IBrowseH
     private readonly Guid _historySource = Guid.NewGuid();
 
     public Task ReloadIgnoringCacheAsync(CancellationToken token) =>
-        SendVoidAsync("Page.reload", new Dictionary<string, object?> { ["ignoreCache"] = true }, token);
+        _websiteRefusal != null ? ReloadAsync(token) : SendVoidAsync("Page.reload", new Dictionary<string, object?> { ["ignoreCache"] = true }, token);
 
     public async Task<IReadOnlyList<BrowseHistoryStep>> ReadStepsAsync(bool forward, CancellationToken token)
     {
@@ -37,6 +37,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseHistorySource, IBrowseH
         if (!Uri.TryCreate(step.Address, UriKind.Absolute, out var uri) ||
             !ChromiumNavigationPolicy.Assess(uri).IsAllowed || !admit(uri))
             throw new InvalidOperationException("Check the selected tab and site engine before opening this page.");
+        if (_websites?.Check(uri) is { } rule && (rule.Refusal != null || rule.Destination != uri))
+        {
+            await NavigateAsync(uri, token).ConfigureAwait(false);
+            return;
+        }
         await SendVoidAsync("Page.navigateToHistoryEntry",
             new Dictionary<string, object?> { ["entryId"] = step.EntryId }, token).ConfigureAwait(false);
     }

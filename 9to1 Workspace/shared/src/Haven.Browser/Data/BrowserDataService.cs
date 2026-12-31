@@ -535,6 +535,8 @@ public sealed partial class BrowserDataService : IDisposable
             Logins = data.Logins ?? [],
             Extensions = data.Extensions ?? [],
             ContentPackages = data.ContentPackages ?? [],
+            WebsiteRules = (data.WebsiteRules ?? []).Where(rule => rule != null &&
+                rule.Profile != null && !string.IsNullOrWhiteSpace(rule.Domain)).Take(512).ToArray(),
             Settings = data.Settings ?? BrowserSettings.Default,
             Research = NormalizeResearch(data.Research ?? BrowserResearchSessionState.Empty)
         };
@@ -714,6 +716,7 @@ public sealed partial class BrowserDataService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _usageWriter.Dispose();
         _gate.Dispose();
     }
 
@@ -726,6 +729,7 @@ public sealed partial class BrowserDataService : IDisposable
     {
         public IReadOnlyList<BrowserClosedTabState> ClosedTabs { get; init; } = [];
         public IReadOnlyList<BrowserContentPackage> ContentPackages { get; init; } = [];
+        public IReadOnlyList<BrowserWebsiteRule> WebsiteRules { get; init; } = [];
         /// <summary>
         /// Gets or updates empty, the bindable or domain state represented by this property.
         /// </summary>

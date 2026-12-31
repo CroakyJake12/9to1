@@ -15,6 +15,8 @@ public sealed partial class BrowseChrome
 {
     private bool _changingExtension;
 
+    public bool BrowserExtensionsEnabled => _data.Settings.EnableExtensions;
+
     public bool CanManageBrowserExtensions => OperatingSystem.IsLinux() &&
         SelectedRuntime() is { Privacy: BrowserTabPrivacy.Standard } tab && tab.ProfileId == _homeProfileId;
 
@@ -26,6 +28,15 @@ public sealed partial class BrowseChrome
 
     private BrowseEngineTabRequest PrepareEngineRequest(BrowseEngineTabRequest request, string profile)
     {
+        var id = request.TabId;
+        bool IsSelected()
+        {
+            lock (_nativeSourceGate) return !_disposed && !_nativeRetiring && _selectedTabId == id;
+        }
+        request = request with
+        {
+            WebsitePolicy = new BrowseWebsitePolicy(_data, profile, request.Privacy == BrowserTabPrivacy.Private, IsSelected)
+        };
         if (request.Privacy != BrowserTabPrivacy.Standard || !OperatingSystem.IsLinux() ||
             profile != _homeProfileId || !_data.Settings.EnableExtensions) return request;
         lock (_nativeSourceGate)

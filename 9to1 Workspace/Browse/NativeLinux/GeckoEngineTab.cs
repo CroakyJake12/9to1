@@ -51,6 +51,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         ArgumentNullException.ThrowIfNull(request);
         _initialAddress = request.InitialAddress;
+        _websites = request.WebsitePolicy;
         _lease = lease ?? throw new ArgumentNullException(nameof(lease));
         _connection = _lease.Connection;
         _surface = new ChromiumEngineSurface();
@@ -99,6 +100,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             _frames = CapturePumpAsync(_lifetime.Token);
             Publish(_state with { Status = "Firefox page is ready." });
             await NavigateCoreAsync(_initialAddress, cancellationToken).ConfigureAwait(false);
+            _websiteClock = _websites?.ObserveAsync(() => _pageVisible ? CompletedMainFrame : null,
+                RestrictWebsiteAsync, _lifetime.Token);
         }
         catch
         {
@@ -212,6 +215,16 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private async Task NavigateCoreAsync(Uri address, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
+        if (_websites?.Check(address) is { } decision)
+        {
+            if (decision.Refusal != null)
+            {
+                await LeaveRestrictedWebsiteAsync(decision, address).ConfigureAwait(false);
+                return;
+            }
+            address = decision.Destination;
+        }
+        _websiteRefusal = null;
         Interlocked.Increment(ref _documentGeneration);
         lock (_gate)
         {
@@ -281,6 +294,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 expected.Scheme is not ("http" or "https") || expected.UserInfo.Length != 0 ||
                 !GeckoNavigationPolicy.Assess(expected).IsAllowed || step != null && admit?.Invoke(expected) != true)
                 throw new InvalidOperationException("Check the selected tab and site engine before opening this page.");
+            if (_websites?.Check(expected) is { } rule && (rule.Refusal != null || rule.Destination != expected))
+            {
+                await NavigateCoreAsync(expected, cancellationToken).ConfigureAwait(false);
+                return;
+            }
             Interlocked.Increment(ref _documentGeneration);
             await SendVoidAsync("browsingContext.traverseHistory", new Dictionary<string, object?>
             {
@@ -326,6 +344,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         ThrowIfDisposed();
         await Enqueue(async () =>
         {
+            if (_websiteRefusal != null && State.Address is { } address)
+            {
+                await NavigateCoreAsync(address, cancellationToken).ConfigureAwait(false);
+                return;
+            }
             lock (_gate) _state = _state with { IsLoading = true, Status = "Loading…" };
             Publish(State);
             try
@@ -411,6 +434,15 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             _presentationGeneration++;
             _surface.InvalidateDocument();
         }
+        if (uri.Scheme == "about" && _websiteRefusal != null) return;
+        if (_websites?.Check(uri) is { } decision && (decision.Refusal != null || decision.Destination != uri))
+        {
+            var generation = Interlocked.Read(ref _documentGeneration);
+            FireAndForget(() => generation == Interlocked.Read(ref _documentGeneration)
+                ? LeaveRestrictedWebsiteAsync(decision, uri) : Task.CompletedTask);
+            return;
+        }
+        _websiteRefusal = null;
         var allowed = GeckoNavigationPolicy.Assess(uri).IsAllowed;
         if (!allowed)
         {
@@ -429,6 +461,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         if (!parameters.TryGetProperty("url", out var urlEl) || urlEl.ValueKind != JsonValueKind.String) return;
         if (!Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out var uri)) return;
+        if (uri.Scheme == "about" && _websiteRefusal != null) return;
+        if (_websites?.Check(uri) is { } decision && (decision.Refusal != null || decision.Destination != uri)) return;
         if (!GeckoNavigationPolicy.Assess(uri).IsAllowed)
         {
             if (uri.Scheme is "file" or "9to1" or "browse" or "cui")
@@ -449,6 +483,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         var located = await EvaluateStringAsync("location.href", _lifetime.Token).ConfigureAwait(false);
         if (!Uri.TryCreate(located, UriKind.Absolute, out var address) || !GeckoNavigationPolicy.Assess(address).IsAllowed ||
             generation != Interlocked.Read(ref _documentGeneration) || !GeckoNavigationPolicy.Assess(eventUri).IsAllowed) return;
+        if (_websites?.Check(address) is { } rule && (rule.Refusal != null || rule.Destination != address))
+        {
+            await LeaveRestrictedWebsiteAsync(rule, address).ConfigureAwait(false);
+            return;
+        }
         BrowserSnapshot snapshot;
         lock (_gate)
         {
@@ -1176,6 +1215,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         var failures = new List<Exception>();
         _connection.Event -= OnBiDiEvent;
         _lifetime.Cancel();
+        if (_websiteClock != null)
+        {
+            try { await _websiteClock.ConfigureAwait(false); }
+            catch (Exception error) { failures.Add(error); }
+        }
         if (_frames is { } frames)
         {
             try { await frames.ConfigureAwait(false); }

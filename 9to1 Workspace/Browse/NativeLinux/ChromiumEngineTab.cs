@@ -147,6 +147,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         _view = engineView ?? new ChromiumEngineSurface();
         if ((downloadTransport is null) != (nativeDownloads is null)) throw new ArgumentException("The same transport and approval owner are required together.");
         _downloadTransport = downloadTransport; _nativeDownloads = nativeDownloads;
+        _websites = request.WebsitePolicy;
         _private = request.Privacy == BrowserTabPrivacy.Private;
         _state = new BrowserSnapshot(request.InitialAddress, request.InitialAddress.Host, false, false, false, "Chromium is connecting.");
         if (_view is ChromiumEngineSurface surface)
@@ -218,7 +219,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             await SendVoidAsync("Fetch.enable", new Dictionary<string, object?>
             {
                 ["patterns"] = new object[] {
-                    new { urlPattern = "*", requestStage = "Request" },
+                    new { urlPattern = "*", resourceType = "Document", requestStage = "Request" },
                     new { urlPattern = "*", resourceType = "Document", requestStage = "Response" }
                 },
                 ["handleAuthRequests"] = false
@@ -272,6 +273,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             Publish(_state with { Status = "Chromium page is ready." });
             _stage = "navigate";
             await NavigateAsync(_initialAddress, cancellationToken).ConfigureAwait(false);
+            _websiteClock = _websites?.ObserveAsync(() => _pageVisible ? CompletedMainFrame : null,
+                RestrictWebsiteAsync, _settledCaptureLifetime.Token);
         }
         catch
         {
@@ -518,6 +521,16 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         ThrowIfDisposed();
         var assessment = ChromiumNavigationPolicy.Assess(address);
         if (!assessment.IsAllowed) throw new ArgumentException(assessment.Reason, nameof(address));
+        if (_websites?.Check(address) is { } decision)
+        {
+            if (decision.Refusal != null)
+            {
+                await LeaveRestrictedWebsiteAsync(decision.Refusal, address).ConfigureAwait(false);
+                return;
+            }
+            address = decision.Destination;
+        }
+        _websiteRefusal = null;
         lock (_gate) _loadingMainFrame = _completedMainFrame = null;
         Publish(State with { Address = address, Title = address.Host, IsLoading = true, Status = "Loading…" });
         var result = await SendCommandAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = address.AbsoluteUri }, cancellationToken).ConfigureAwait(false);
@@ -542,12 +555,22 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             Publish(State with { Status = delta < 0 ? "No previous page." : "No forward page." });
             return;
         }
+        if (!Uri.TryCreate(entries[target].GetProperty("url").GetString(), UriKind.Absolute, out var expected) ||
+            !ChromiumNavigationPolicy.Assess(expected).IsAllowed || expected.Scheme is not ("http" or "https"))
+            throw new InvalidOperationException("This history entry is unavailable.");
+        if (_websites?.Check(expected) is { } rule && (rule.Refusal != null || rule.Destination != expected))
+        {
+            await NavigateAsync(expected, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var entryId = entries[target].GetProperty("id").GetInt32();
         _ = await SendCommandAsync("Page.navigateToHistoryEntry", new Dictionary<string, object?> { ["entryId"] = entryId }, cancellationToken).ConfigureAwait(false);
         Publish(State with { CanGoBack = target > 0, CanGoForward = target < entries.GetArrayLength() - 1 });
     }
 
-    public Task ReloadAsync(CancellationToken cancellationToken) => SendVoidAsync("Page.reload", null, cancellationToken);
+    public Task ReloadAsync(CancellationToken cancellationToken) =>
+        _websiteRefusal != null && State.Address is { } address
+            ? NavigateAsync(address, cancellationToken) : SendVoidAsync("Page.reload", null, cancellationToken);
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
@@ -676,6 +699,21 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             return;
         }
 
+        if (uri.Scheme == "about" && _websiteRefusal != null) return;
+        if (_websites?.Check(uri) is { } decision)
+        {
+            if (decision.Refusal != null)
+            {
+                _ = QueueInputAsync(() => LeaveRestrictedWebsiteAsync(decision.Refusal, uri));
+                return;
+            }
+            if (decision.Destination != uri)
+            {
+                _ = QueueInputAsync(() => NavigateAsync(decision.Destination, CancellationToken.None));
+                return;
+            }
+        }
+        _websiteRefusal = null;
         _navigationBlocked = false;
         _mainFrameId = frame.TryGetProperty("id", out var id) ? id.GetString() : null;
         _committedAddress = uri;
@@ -986,7 +1024,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             FailFetch(requestId, "AccessDenied");
             return;
         }
-        ContinueFetch(requestId);
+        if (!ApplyRequestRule(parameters, uri, requestId)) ContinueFetch(requestId);
     }
 
     private void ContinueFetch(string requestId) =>
@@ -1060,7 +1098,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 ChromiumFrameStamp? stamp;
                 lock (_gate)
                 {
-                    if (!_pageVisible || _retiring || _disposed) return;
+                    if (!_pageVisible || _retiring || _disposed || _websiteRefusal != null) return;
                     expected = _frameViewport;
                     stamp = ObserveFrameLocked(expected);
                 }
@@ -1237,7 +1275,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
 
     private bool SettledCaptureCanRun()
     {
-        lock (_gate) return !_retiring && !_disposed && _pageVisible;
+        lock (_gate) return !_retiring && !_disposed && _pageVisible && _websiteRefusal == null;
     }
 
     private void ReportSettledFailure(string kind)
@@ -1867,6 +1905,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         // Cancel a pending settled-frame screenshot before joining sources so a slow
         // compositor never delays tab retirement.
         try { _settledCaptureLifetime.Cancel(); } catch (ObjectDisposedException) { }
+
+        await Join(_websiteClock);
 
         // A failed original transfer retirement keeps its real endpoint and view
         // attached; do not destroy its source while merely retaining an exception.
