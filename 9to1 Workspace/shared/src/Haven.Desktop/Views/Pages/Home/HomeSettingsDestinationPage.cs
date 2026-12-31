@@ -525,7 +525,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsOptionsAccent" or "SettingsOptionsAccessibility" => _category == "theme-options",
         "SettingsPaletteBack" => _category == "theme" && _themePage == ThemePage.Palette,
         "SettingsOptionsCreateTheme" => _category == "theme-options" && !IsBusy && !_unavailable,
-        "Shortcut.Save" or "Shortcut.Reset" or "Shortcut.Automations" or "Shortcut.Reload" => CanEditShortcuts,
+        "Shortcut.Choose" or "Shortcut.ResetAll" or "Shortcut.Import" or "Shortcut.Export" or "Shortcut.Accept" or
+        "Shortcut.Cancel" or "Shortcut.Save" or "Shortcut.Reset" or "Shortcut.Automations" or "Shortcut.Reload" => CanEditShortcuts,
         _ when command.StartsWith("Sidebar.", StringComparison.Ordinal) => SidebarAvailable(command),
         _ when command.StartsWith("Toolbar.", StringComparison.Ordinal) => ToolbarAvailable(command),
         "SettingsLayoutOpenNewTab" => _category == "layout" && LinkIsAvailable(LayoutNewTabLink),
@@ -570,6 +571,17 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             return ValueTask.CompletedTask;
         if (command.StartsWith("Browser.", StringComparison.Ordinal))
             return IsActionAvailable(command) == true ? new(ChangeBrowserAsync(command, parameter, cancellationToken)) : ValueTask.CompletedTask;
+        if (command == "Shortcut.Choose")
+        {
+            if (CanEditShortcuts && _keymapReview == null) ChooseShortcut(parameter);
+            return ValueTask.CompletedTask;
+        }
+        if (command == "Shortcut.Cancel" && CanEditShortcuts)
+        {
+            CancelKeymapReview();
+            ShortcutFeedback("");
+            return ValueTask.CompletedTask;
+        }
         if (command.StartsWith("Shortcut.", StringComparison.Ordinal))
             return IsActionAvailable(command) == true ? new(HandleShortcutAsync(command, cancellationToken)) : ValueTask.CompletedTask;
 #if !ANDROID
@@ -1231,7 +1243,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 #if !ANDROID
         if (changed) InvalidateLibraryReview();
 #endif
-        if (changed) ResetBrowserReview();
+        if (changed) { ResetBrowserReview(); CancelKeymapReview(); }
         _category = category;
         _themePage = page;
         _narrowNavOpen = false;

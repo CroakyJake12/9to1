@@ -18,6 +18,7 @@
     <Action name="SideEditItem" command="Sidebar.Select" parameter="{Binding item.Key}" />
     <Action name="SideAddChoice" command="Sidebar.Choose" parameter="{Binding item.Key}" />
     <Action name="SideChangeIcon" command="Sidebar.Icon" parameter="{Binding symbol.Key}" />
+    <Action name="ChooseShortcutRow" command="Shortcut.Choose" parameter="{Binding mapping.Key}" />
     <Action name="ChooseDropdown" command="Toolbar.GroupChoose" parameter="{Binding menu.Key}" />
     <Action name="ChooseDropdownIcon" command="Toolbar.GroupIcon" parameter="{Binding symbol.Key}" />
     <Action name="ChooseDropdownSection" command="Toolbar.GroupSection" parameter="{Binding part.Index}" />
