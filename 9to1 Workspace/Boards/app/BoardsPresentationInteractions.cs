@@ -466,6 +466,9 @@ public sealed class BoardsTextAndKeyboardOwner : IDisposable
     private void HandleCanonicalUndoRedo(KeyEventArgs e)
     {
         if (_disposed || e.Handled) return;
+        if (Environment.GetEnvironmentVariable("BOARDS_DIAG") == "1" &&
+            e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.S or Key.C)
+            Console.Error.WriteLine($"[Boards] Document shortcut received from {e.Source?.GetType().Name}.");
         if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.C or Key.V or Key.X &&
             _viewModel.RouteBlockClipboard(e))
         {

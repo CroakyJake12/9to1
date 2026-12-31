@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using HavenOS.Apps.Canvas;
@@ -87,7 +88,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             owner.FocusBlock(block.Id);
             if (IsDrawing)
             {
-                root.Focus();
+                FocusDrawing(root, NavigationMethod.Pointer);
                 args.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
@@ -104,10 +105,13 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
                     // its menu. Keep the keyboard on the selected drawing unless
                     // a field, popup or another page has acquired it since.
                     if (_lifetime is null || !root.IsEffectivelyVisible || !owner.IsEditMode || owner.IsDrawMode ||
-                        owner.SelectedBlockId != block.Id || TopLevel.GetTopLevel(root) is not Window { IsActive: true } window ||
-                        window.FocusManager?.GetFocusedElement() is not null) return;
-                    root.Focus();
-                }, DispatcherPriority.Input);
+                        owner.SelectedBlockId != block.Id || TopLevel.GetTopLevel(root) is not Window { IsActive: true } window)
+                        return;
+                    var focus = window.FocusManager?.GetFocusedElement() as Control;
+                    if (focus is not null && !ReferenceEquals(focus, window) && focus.IsAttachedToVisualTree() &&
+                        focus.IsEffectivelyVisible && focus.IsEffectivelyEnabled) return;
+                    FocusDrawing(root, NavigationMethod.Unspecified);
+                }, DispatcherPriority.Background);
         };
         root.DetachedFromVisualTree += (_, _) =>
         {
@@ -126,6 +130,16 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             loader.Dispose();
         };
         return root;
+    }
+
+    private static void FocusDrawing(Control root, NavigationMethod method)
+    {
+        var accepted = root.Focus(method);
+        if (Environment.GetEnvironmentVariable("BOARDS_DIAG") == "1")
+        {
+            var focus = TopLevel.GetTopLevel(root)?.FocusManager?.GetFocusedElement();
+            Console.Error.WriteLine($"[Boards] Drawing focus {method}, accepted={accepted}, target={focus?.GetType().Name}.");
+        }
     }
 
     private async Task LoadAsync(CancellationToken token)
@@ -248,6 +262,8 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             "Alignment" => _picture.Alignment switch { "center" => "Center", "right" => "Right", _ => "Left" },
             "Fit" => _picture.FitMode switch { "cover" => "UniformToFill", "fill" => "Fill", _ => "Uniform" },
             "Pixels" => _pixels,
+            "ReservedHeight" => _pixels is not null || _error is not null ? 0d :
+                Math.Clamp(_picture.DisplaySize?.Height ?? (IsDrawing ? block.Height : _picture.Height), 0, 720),
             "DisplayWidth" => DisplaySize.Width,
             "DisplayHeight" => DisplaySize.Height,
             "Rotation" => _picture.RotationDegrees,
