@@ -206,7 +206,8 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         if (!_options.Enabled) return [];
         try
         {
-            return await StartOriginal(ct => ObserveEndpointBodyAsync(ct, ProjectCatalogue), token).ConfigureAwait(false);
+            return await StartOriginalCore(ct => ObserveEndpointBodyAsync(ct, ProjectCatalogue), token,
+                externalLive: false, out _, callerStop: token).ConfigureAwait(false);
         }
         catch (Exception cause) when (!token.IsCancellationRequested && cause is IOException or SocketException)
         { throw new HttpRequestException("The actual local model catalogue is unavailable.", cause); }
@@ -269,7 +270,8 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             try { await ProduceOriginalStreamAsync(request, channel.Writer, ct).ConfigureAwait(false); return true; }
             catch (Exception cause) { failed = cause; throw; }
             finally { channel.Writer.TryComplete(failed); }
-        }, turn.Token, externalLive: true, out work); }
+        }, turn.Token, externalLive: true, out work,
+            callerStop: request.ExecutionContext is null ? token : default); }
         catch { turn.Dispose(); throw; }
         IAsyncEnumerator<string>? reader = null; Task<bool>? move = null;
         Task? readerClose = null; Task? cancel = null;
@@ -325,7 +327,10 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
                     && cleanup.Count == 0 && work.SynchronousErrors.Count == 0
                     && !work.Sources.Any(actual => actual.IsFaulted);
                 work.ExternalLive = false;
-                foreach (var cause in errors) Add(_errors, cause);
+                work.ReaderJoined = knownCanceled && work.ProducerStopped && move is not null &&
+                    work.StoppedReads.Contains(move) && !_closing && work.CallerStop.IsCancellationRequested;
+                if (!work.ReaderJoined)
+                    foreach (var cause in errors) Add(_errors, cause);
             }
             // Classification is based on actual original statuses and successful cleanup;
             // every independent canceled cause remains in the owner/source ledger.
@@ -359,7 +364,18 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         foreach (var cause in cleanup) Add(errors, cause);
         // The body is a genuine canceled original. Faulted/synchronous OCE was enveloped
         // at its source; cleanup failure never becomes provider cancellation success.
-        ThrowOriginal(errors, body?.IsCanceled == true && token.IsCancellationRequested && cleanup.Count == 0);
+        // Stop may arrive during model verification, before an SSE body exists.
+        // Only a witnessed caller-cancelled read can account for that case.
+        var stoppedBeforeBody = false;
+        if (body is null && errors is [OperationCanceledException canceled] && canceled.CancellationToken == token)
+        {
+            var work = CurrentOriginalWork();
+            lock (_sync) stoppedBeforeBody = work.CallerStop.IsCancellationRequested &&
+                work.StoppedReads.Count != 0 && !_closing && work.SynchronousErrors.Count == 0 &&
+                !work.Sources.Any(source => source.IsFaulted);
+        }
+        ThrowOriginal(errors, (body?.IsCanceled == true || stoppedBeforeBody) &&
+            token.IsCancellationRequested && cleanup.Count == 0);
     }
 
     // The streaming readiness check must observe actual public text from
@@ -377,7 +393,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
             idle.CancelAfter(activity.Remaining);
             string? line;
-            try { line = await ObserveOriginalAsync(() => reader.ReadLineAsync(idle.Token)).ConfigureAwait(false); }
+            try { line = await ObserveOriginalAsync(() => reader.ReadLineAsync(idle.Token), readToken: idle.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && idle.IsCancellationRequested)
             { throw new TimeoutException("The local model stopped sending data."); }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -956,7 +972,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
                 idle.CancelAfter(ProviderStreamDeadline.Idle);
                 read = AcquireOriginalTask(() => stream.ReadAsync(buffer.AsMemory(), idle.Token).AsTask());
                 int n;
-                try { n = await ObserveAcquiredAsync(read).ConfigureAwait(false); }
+                try { n = await ObserveAcquiredAsync(read, readToken: idle.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 { token.ThrowIfCancellationRequested(); throw; }
                 catch (OperationCanceledException) when (body.IsCancellationRequested)
@@ -1108,14 +1124,15 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         StartOriginalCore(body, token, externalLive: false, out _);
     private Task<T> StartOriginalCore<T>(Func<CancellationToken, Task<T>> body, CancellationToken token,
         bool externalLive, out OriginalWork work, IInferenceEngineOriginalSourceScope? originalScope = null,
-        bool captureRuntimeMetadata = false)
+        bool captureRuntimeMetadata = false, CancellationToken callerStop = default)
     {
         token.ThrowIfCancellationRequested();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); Task<T> whole;
         lock (_sync)
         {
             DemandOpen(); PrepareCapacityLocked(); work = new() { ExternalLive = externalLive,
-                OriginalSourceScope = originalScope, CaptureRuntimeMetadata = captureRuntimeMetadata };
+                OriginalSourceScope = originalScope, CaptureRuntimeMetadata = captureRuntimeMetadata,
+                CallerStop = callerStop, ReaderToken = token, ReaderJoined = !externalLive };
             whole = RunOriginalAsync(gate.Task, work, body, token); work.Whole = whole; _work.Add(work);
         }
         try { InvokePhysical(() => { originalScope?.RetainOriginalTask(whole); return true; }); }
@@ -1140,7 +1157,8 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             if (work.PublicationFailure is { } publicationFailure)
                 ExceptionDispatchInfo.Capture(FaultEnvelope(publicationFailure)).Throw();
             InvokePhysical(() => { lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token); return true; });
-            actual = AcquireOriginalTask(() => body(lifetime!.Token), work);
+            work.BodyToken = lifetime!.Token;
+            actual = AcquireOriginalTask(() => body(lifetime.Token), work);
             result = await ObserveAcquiredAsync(actual, work).ConfigureAwait(false);
         }
         catch (Exception cause) { AddTask(errors, actual, cause); }
@@ -1192,13 +1210,20 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
             if (lifetime is not null) { try { InvokePhysical(() => { lifetime.Dispose(); return true; }, cleanup: true); } catch (Exception cause) { Add(cleanup, FaultEnvelope(cause)); } }
             foreach (var cause in cleanup) Add(errors, cause);
             phase.Live = false; _executing.Value = prior;
-            lock (_sync) foreach (var cause in errors) Add(_errors, cause);
         }
         bool knownCanceled;
-        lock (_sync) knownCanceled = actual?.IsCanceled == true && lifetime?.IsCancellationRequested == true
-            && cleanup.Count == 0 && work.SynchronousErrors.Count == 0
-            && work.Sources.Any(raw => !ReferenceEquals(raw, actual) && raw.IsCanceled)
-            && !work.Sources.Any(raw => raw.IsFaulted);
+        lock (_sync)
+        {
+            knownCanceled = actual?.IsCanceled == true && lifetime?.IsCancellationRequested == true
+                && cleanup.Count == 0 && work.SynchronousErrors.Count == 0
+                && work.Sources.Any(raw => !ReferenceEquals(raw, actual) && raw.IsCanceled)
+                && !work.Sources.Any(raw => raw.IsFaulted);
+            work.ProducerStopped = knownCanceled && !_closing && work.OriginalSourceScope is null &&
+                work.CallerStop.IsCancellationRequested && errors is [OperationCanceledException] &&
+                work.StoppedReads.Contains(actual!) && work.StoppedReads.Any(raw => !ReferenceEquals(raw, actual));
+            if (!work.ProducerStopped)
+                foreach (var cause in errors) Add(_errors, cause);
+        }
         ThrowOriginal(errors, knownCanceled); return result!;
     }
     private OriginalWork CurrentOriginalWork() => _executing.Value is { Live: true } phase && ReferenceEquals(phase.Owner, this)
@@ -1256,20 +1281,41 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     { lock (_sync) { work.Reservations--; Add(work.SynchronousErrors, cause); } }
     private void RetainReserved(OriginalWork work, Task actual)
     { lock (_sync) { work.Reservations--; if (!work.Sources.Any(known => ReferenceEquals(known, actual))) work.Sources.Add(actual); } }
-    private async Task<T> ObserveAcquiredAsync<T>(Task<T> actual, OriginalWork? work = null)
+    // Record only an actual cancelled task observed under the user's cancelled
+    // catalogue or stream token. A cancellation raised by shutdown, a timeout,
+    // a foreign token, a synchronous throw or a faulted Task never qualifies.
+    private void ObserveStop(OriginalWork work, Task actual, OperationCanceledException cause,
+        CancellationToken readToken = default)
+    {
+        var used = cause.CancellationToken;
+        lock (_sync)
+        {
+            if (_closing || !actual.IsCanceled || !work.CallerStop.IsCancellationRequested ||
+                !used.IsCancellationRequested || work.OriginalSourceScope is not null) return;
+            if (used == work.BodyToken || used == work.ReaderToken || used == readToken)
+                work.StoppedReads.Add(actual);
+        }
+    }
+
+    private async Task<T> ObserveAcquiredAsync<T>(Task<T> actual, OriginalWork? work = null,
+        CancellationToken readToken = default)
     {
         work ??= CurrentOriginalWork();
         try { return await AwaitOriginal(actual).ConfigureAwait(false); }
+        catch (OperationCanceledException cause) { ObserveStop(work, actual, cause, readToken); throw; }
         finally { lock (_sync) work.Observed.Add(actual); }
     }
     private async Task ObserveAcquiredAsync(Task actual, OriginalWork? work = null)
     {
         work ??= CurrentOriginalWork();
         try { await actual.ConfigureAwait(false); }
+        catch (OperationCanceledException cause) when (actual.IsCanceled) { ObserveStop(work, actual, cause); throw; }
         catch (Exception cause) { if (actual.IsFaulted) ThrowOriginal(actual.Exception!.InnerExceptions, false); ExceptionDispatchInfo.Capture(cause).Throw(); }
         finally { lock (_sync) work.Observed.Add(actual); }
     }
-    private Task<T> ObserveOriginalAsync<T>(Func<Task<T>> factory, bool cleanup = false) => ObserveAcquiredAsync(AcquireOriginalTask(factory, cleanup: cleanup));
+    private Task<T> ObserveOriginalAsync<T>(Func<Task<T>> factory, bool cleanup = false,
+        CancellationToken readToken = default) =>
+        ObserveAcquiredAsync(AcquireOriginalTask(factory, cleanup: cleanup), readToken: readToken);
     private Task ObserveOriginalAsync(Func<Task> factory, bool cleanup = false) => ObserveAcquiredAsync(AcquireOriginalTask(factory, cleanup: cleanup));
     private Task StartOwnedCancellation(OriginalWork work, CancellationTokenSource source)
     {
@@ -1286,9 +1332,16 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     }
     private static Exception FaultEnvelope(Exception cause) => cause is OperationCanceledException
         ? new AggregateException("A synchronous local source fault returned no canceled original Task.", cause) : cause;
+    // The caller still receives cancellation. Only a fully joined, cleanly
+    // stopped read can retire without becoming a second failure at app exit.
+    private static bool SettledStop(OriginalWork work) => work.ProducerStopped && work.ReaderJoined &&
+        !work.ExternalLive && work.Whole.IsCanceled && work.Reservations == 0 && work.SynchronousErrors.Count == 0 &&
+        work.Sources.All(task => task.IsCompletedSuccessfully || task.IsCanceled &&
+            work.Observed.Contains(task) && work.StoppedReads.Contains(task));
+
     private void PrepareCapacityLocked()
     {
-        _work.RemoveAll(work => !work.ExternalLive && work.Whole.IsCompletedSuccessfully && work.SynchronousErrors.Count == 0
+        _work.RemoveAll(work => SettledStop(work) || !work.ExternalLive && work.Whole.IsCompletedSuccessfully && work.SynchronousErrors.Count == 0
             && work.Reservations == 0 && work.Sources.All(actual => actual.IsCompletedSuccessfully || work.ExpectedPending.Contains(actual)));
         if (_capacityRefusal is not null || _work.Count >= Capacity)
         { var cause = _capacityRefusal ??= new InvalidOperationException("Original local provider custody is full."); Add(_errors, cause); throw cause; }
@@ -1382,14 +1435,25 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
         OriginalWork[] tasks; lock (_sync) tasks = _work.ToArray();
         foreach (var work in tasks)
         {
-            try { await work.Whole.ConfigureAwait(false); } catch (Exception cause) { AddTask(errors, work.Whole, cause); }
-            Task[] raw; lock (_sync) { raw = work.Sources.ToArray(); foreach (var cause in work.SynchronousErrors) Add(errors, cause); }
+            Exception? terminal = null;
+            try { await work.Whole.ConfigureAwait(false); } catch (Exception cause) { terminal = cause; }
+            bool stopped;
+            Task[] raw;
+            lock (_sync)
+            {
+                stopped = terminal is OperationCanceledException && SettledStop(work);
+                raw = work.Sources.ToArray();
+                if (terminal is not null && !stopped) AddTask(errors, work.Whole, terminal);
+                foreach (var cause in work.SynchronousErrors) Add(errors, cause);
+            }
             foreach (var actual in raw)
             {
                 // Expected-pending Starting witnesses are still fully joined (terminal state observed) but are
                 // NOT genuine retained faults: they never poison CloseAndDrain.
                 if (work.ExpectedPending.Contains(actual)) { try { await actual.ConfigureAwait(false); } catch { } }
-                else try { await actual.ConfigureAwait(false); } catch (Exception cause) { AddTask(errors, actual, cause); }
+                else try { await actual.ConfigureAwait(false); }
+                catch (OperationCanceledException) when (stopped && actual.IsCanceled && work.StoppedReads.Contains(actual)) { }
+                catch (Exception cause) { AddTask(errors, actual, cause); }
             }
         }
         try { InvokePhysical(() => { _http.Dispose(); return true; }); } catch (Exception error) { Add(errors, error); }
@@ -1420,6 +1484,9 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
     private sealed record Peer(int Pid, string Start, string BinarySha);
     private sealed class OriginalWork
     { public Task Whole = null!; public bool ExternalLive; public int Reservations; public Exception? Refusal; public Exception? PublicationFailure;
+      public CancellationToken CallerStop, ReaderToken, BodyToken;
+      public bool ProducerStopped, ReaderJoined;
+      public readonly HashSet<Task> StoppedReads = new(ReferenceEqualityComparer.Instance);
       public IInferenceEngineOriginalSourceScope? OriginalSourceScope; public bool CaptureRuntimeMetadata;
       public readonly List<Task> Sources = []; public readonly HashSet<Task> Observed = []; public readonly List<Exception> SynchronousErrors = [];
       public readonly List<(Task Connect, string SocketPath)> PhysicalConnects = []; public readonly HashSet<Task> ExpectedPending = []; }
@@ -1457,7 +1524,7 @@ public sealed partial class LlamaCppModelProvider : IOriginalPrivateContextModel
                     if (_eof) return line.Length == 0 ? null : line.ToString().TrimEnd('\r');
                     // Capture the actual raw response-stream Task before any async text-reader
                     // wrapper could normalize a faulted OCE into a canceled proxy.
-                    var bytes = await owner.ObserveOriginalAsync(() => reader.BaseStream.ReadAsync(_bytes.AsMemory(), token).AsTask()).ConfigureAwait(false);
+                    var bytes = await owner.ObserveOriginalAsync(() => reader.BaseStream.ReadAsync(_bytes.AsMemory(), token).AsTask(), readToken: token).ConfigureAwait(false);
                     _eof = bytes == 0;
                     _count = _decoder.GetChars(_bytes.AsSpan(0, bytes), _buffer.AsSpan(), flush: _eof);
                     _position = 0;
