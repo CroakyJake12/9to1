@@ -78,7 +78,7 @@ public sealed class GuestFramebuffer : IAsyncDisposable
         _full = true;
     }
 
-    public async Task ReadFrameAsync(Action<int, int, ReadOnlyMemory<byte>> consume, CancellationToken token)
+    public async Task ReadFrameAsync(Action<int, int, ReadOnlyMemory<byte>> consume, CancellationToken token, bool incremental = true)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
         token = linked.Token;
@@ -87,7 +87,7 @@ public sealed class GuestFramebuffer : IAsyncDisposable
         {
             var request = new byte[10];
             request[0] = 3;
-            request[1] = _full ? (byte)0 : (byte)1;
+            request[1] = _full || !incremental ? (byte)0 : (byte)1;
             Put16(request, 6, _width);
             Put16(request, 8, _height);
             await WriteAsync(request, token).ConfigureAwait(false);
