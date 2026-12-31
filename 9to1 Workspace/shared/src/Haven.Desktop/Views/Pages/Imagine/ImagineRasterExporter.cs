@@ -1,5 +1,6 @@
 using System.Globalization;
 using Haven.Core;
+using Haven.Application;
 using SkiaSharp;
 
 namespace Haven.Desktop.Views.Pages.Imagine;
@@ -63,17 +64,40 @@ internal static class ImagineRasterExporter
         canvas.Translate(centerX, centerY);
         if (Math.Abs(transform.RotationDegrees) > .01) canvas.RotateDegrees((float)transform.RotationDegrees);
         var rect = new SKRect(-width / 2, -height / 2, width / 2, height / 2);
+        var properties = FrameLayerProperties.Read(item);
+        using var composite = new SKPaint
+        {
+            Color = SKColors.White.WithAlpha((byte)Math.Round(properties.Opacity * 255d / 100)),
+            BlendMode = properties.Blend switch
+            {
+                FrameBlend.Multiply => SKBlendMode.Multiply,
+                FrameBlend.Screen => SKBlendMode.Screen,
+                FrameBlend.Overlay => SKBlendMode.Overlay,
+                FrameBlend.Darken => SKBlendMode.Darken,
+                FrameBlend.Lighten => SKBlendMode.Lighten,
+                _ => SKBlendMode.SrcOver
+            }
+        };
+        var isolated = properties.Opacity != 100 || properties.Blend != FrameBlend.Normal;
+        if (isolated) canvas.SaveLayer(composite);
+        if (properties.Mask != FrameMask.None)
+        {
+            using var mask = new SKPath();
+            mask.AddOval(rect);
+            canvas.ClipPath(mask, properties.Mask == FrameMask.Oval ? SKClipOperation.Intersect : SKClipOperation.Difference, true);
+        }
         switch (item.Kind)
         {
             case ImagineObjectKind.Image: DrawImage(canvas, project, item, rect); break;
             case ImagineObjectKind.Ellipse:
                 using (var paint = Paint(item.Fill)) canvas.DrawOval(rect, paint);
                 break;
-            case ImagineObjectKind.Text: DrawText(canvas, item, rect); break;
+            case ImagineObjectKind.Text: DrawText(canvas, item, rect, properties.TextSize); break;
             default:
                 using (var paint = Paint(item.Fill)) canvas.DrawRoundRect(rect, 8, 8, paint);
                 break;
         }
+        if (isolated) canvas.Restore();
         canvas.Restore();
     }
 
@@ -90,11 +114,11 @@ internal static class ImagineRasterExporter
         canvas.DrawBitmap(bitmap, fitted);
     }
 
-    private static void DrawText(SKCanvas canvas, ImagineEditableObject item, SKRect rect)
+    private static void DrawText(SKCanvas canvas, ImagineEditableObject item, SKRect rect, int size)
     {
         using var paint = Paint(item.Fill);
         using var typeface = SKTypeface.FromFamilyName("Segoe UI", SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
-        using var font = new SKFont(typeface, 26);
+        using var font = new SKFont(typeface, size);
         var baseline = rect.Top - font.Metrics.Ascent;
         canvas.DrawText(item.Text ?? string.Empty, rect.Left, baseline, SKTextAlign.Left, font, paint);
     }

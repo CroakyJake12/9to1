@@ -19,6 +19,18 @@
     <Action name="Fit" command="frame.fit"/>
     <Action name="Zoom" command="frame.zoom"/>
     <Action name="Colour" command="frame.colour"/>
+    <Action name="Import" command="frame.import"/>
+    <Action name="Rectangle" command="frame.rectangle"/>
+    <Action name="Ellipse" command="frame.ellipse"/>
+    <Action name="Lock" command="frame.lock"/>
+    <Action name="Raise" command="frame.raise"/>
+    <Action name="Lower" command="frame.lower"/>
+    <Action name="Duplicate" command="frame.duplicate"/>
+    <Action name="Remove" command="frame.remove"/>
+    <Action name="Crop" command="frame.crop"/>
+    <Action name="Apply" command="frame.apply"/>
+    <Action name="Preview" command="frame.preview"/>
+    <Action name="Restore" command="frame.restore"/>
   </Actions>
   <Theme Name="user_preference">
     <Page id="frame-page" Role="main" AccessibleName="Frame" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
@@ -40,14 +52,14 @@
               <Container Type="Vertical Stack" IsVisible="{Binding empty}" MaxWidth="430" HorizontalAlignment="Center" VerticalAlignment="Center" CellGap="12" Padding="8">
                 <Image Source="icon:image" Width="42" Height="42" HorizontalAlignment="Center"/>
                 <Text Text="Create an image" FontSize="22" FontRole="SectionTitle" TextAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"/>
-                <Text Text="Describe a scene to generate a new 512 × 512 image. Every result is saved as a separate project." Foreground="{Resource CuiTextSoftBrush}" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                <Text Text="Open a PNG or JPEG, or generate an image from a description." Foreground="{Resource CuiTextSoftBrush}" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
               </Container>
               <Image id="frame-artwork" Stretch="Uniform" MaxWidth="{Binding imageLimit}" MaxHeight="{Binding imageLimit}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" AccessibleName="Frame canvas" IsVisible="{Binding hasImage}"/>
             </Container>
             <Container Row="1" Type="Wrap" CellGap="7" VerticalAlignment="Center" IsVisible="{Binding hasImage}">
               <Button Action="Fit" Content="Fit" Selected="{Binding fit}" Background="Transparent" BorderWidth="0" FontSize="13" CornerRadius="16" Padding="12 6"/>
               <Button Action="Zoom" Content="100%" Selected="{Binding actual}" Background="Transparent" BorderWidth="0" FontSize="13" CornerRadius="16" Padding="12 6"/>
-              <Text Text="512 × 512   ·   RGB" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" Margin="8 0"/>
+              <Text Text="{Binding dimensions}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" VerticalAlignment="Center" Margin="8 0"/>
               <Text Text="{Binding origin}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
             </Container>
           </Container>
@@ -57,6 +69,7 @@
               <Button Action="Edit" Content="Layers" Selected="{Binding editing}" IsEnabled="{Binding hasImage}" Background="Transparent" BorderWidth="0" FontSize="13" FontWeight="650" MinHeight="34" CornerRadius="17" Padding="15 7"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding composing}">
+              <Button Action="Import" Content="Import image" IsVisible="{Binding empty}" IsEnabled="{Binding idle}" Padding="15 9" CornerRadius="18"/>
               <Text Text="Image prompt" FontSize="16" FontRole="SectionTitle"/>
               <Input Type="Text" Value="{Binding prompt, mode=TwoWay}" IsEnabled="{Binding idle}" PlaceholderText="A green lighthouse at golden hour, cut paper illustration…" AccessibleName="Image prompt" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="130" MaxHeight="240" Padding="15 14"/>
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsEnabled="{Binding idle}">
@@ -74,6 +87,11 @@
             </Container>
             <Container Type="Vertical Stack" CellGap="11" IsVisible="{Binding editing}" IsEnabled="{Binding idle}">
               <Text Text="Layers" FontSize="17" FontRole="SectionTitle"/>
+              <Container Type="Wrap" CellGap="6" IsEnabled="{Binding notPreviewing}">
+                <Button Action="Import" Content="+ Image" Padding="12 7" CornerRadius="16"/>
+                <Button Action="Rectangle" Content="+ Rectangle" Padding="12 7" CornerRadius="16"/>
+                <Button Action="Ellipse" Content="+ Ellipse" Padding="12 7" CornerRadius="16"/>
+              </Container>
               <Repeat Source="{Binding layers}" As="layer" Key="{Binding layer.id}">
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="7">
                   <Button Action="SelectLayer" Selected="{Binding layer.selected}" Content="{Binding layer.title}" AccessibleName="{Binding layer.title}" CornerRadius="14" Padding="13 9" HorizontalContentAlignment="Left"/>
@@ -81,9 +99,71 @@
                 </Container>
               </Repeat>
               <Container Type="Wrap" CellGap="6">
-                <Button Action="Rotate" Content="Rotate 90°" CornerRadius="16" Padding="12 7" FontSize="13"/>
+                <Button Action="Lock" Content="{Binding lockLabel}" IsVisible="{Binding selectedLayer}" CornerRadius="16" Padding="12 7" FontSize="13"/>
                 <Button Action="Previous" Content="Undo" IsEnabled="{Binding canUndo}" CornerRadius="16" Padding="12 7" FontSize="13"/>
                 <Button Action="Next" Content="Redo" IsEnabled="{Binding canRedo}" CornerRadius="16" Padding="12 7" FontSize="13"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="9" IsVisible="{Binding editable}">
+                <Container Type="Wrap" CellGap="6" IsEnabled="{Binding notPreviewing}">
+                  <Button Action="Raise" Content="Move up" IsVisible="{Binding higher}" CornerRadius="16" Padding="10 7"/>
+                  <Button Action="Lower" Content="Move down" IsVisible="{Binding lower}" CornerRadius="16" Padding="10 7"/>
+                  <Button Action="Duplicate" Content="Duplicate" CornerRadius="16" Padding="10 7"/>
+                  <Button Action="Remove" Content="Remove layer" CornerRadius="16" Padding="10 7"/>
+                  <Button Action="Rotate" Content="Rotate 90°" CornerRadius="16" Padding="10 7"/>
+                  <Button Action="Crop" Content="Crop to layer" CornerRadius="16" Padding="10 7"/>
+                </Container>
+                <Text Text="Properties" FontSize="16" FontRole="SectionTitle"/>
+                <Container Type="Wrap" CellGap="7">
+                  <Container Type="Vertical Stack" CellGap="5">
+                    <Text Text="Layer name" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding layerName, mode=TwoWay}" Width="210" AccessibleName="Layer name" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding textLayer}">
+                    <Text Text="Text" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding layerText, mode=TwoWay}" Width="210" AccessibleName="Text" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding textLayer}">
+                    <Text Text="Size (px)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding fontSize, mode=TwoWay}" Width="82" AccessibleName="Size (px)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding canFill}">
+                    <Text Text="Fill (#RRGGBB)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding fill, mode=TwoWay}" Width="125" AccessibleName="Fill (#RRGGBB)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5">
+                    <Text Text="X (px)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding x, mode=TwoWay}" Width="85" AccessibleName="X (px)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5">
+                    <Text Text="Y (px)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding y, mode=TwoWay}" Width="85" AccessibleName="Y (px)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5">
+                    <Text Text="Width (px)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding w, mode=TwoWay}" Width="95" AccessibleName="Width (px)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5">
+                    <Text Text="Height (px)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding h, mode=TwoWay}" Width="95" AccessibleName="Height (px)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5">
+                    <Text Text="Rotation (°)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding angle, mode=TwoWay}" Width="100" AccessibleName="Rotation (°)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="5">
+                    <Text Text="Opacity (%)" FontSize="12" FontWeight="650"/>
+                    <Input Type="Text" Value="{Binding alpha, mode=TwoWay}" Width="110" AccessibleName="Opacity (%)" Padding="10 7" MinHeight="34"/>
+                  </Container>
+                </Container>
+                <Text Text="Blend" FontWeight="650" FontSize="13"/>
+                <Input Type="Select" ItemsSource="{Binding blends}" SelectedIndex="{Binding blend, mode=TwoWay}" AccessibleName="Layer blend" MinHeight="35"/>
+                <Text Text="Layer mask" FontWeight="650" FontSize="13"/>
+                <Input Type="Select" ItemsSource="{Binding masks}" SelectedIndex="{Binding mask, mode=TwoWay}" AccessibleName="Layer mask" MinHeight="35"/>
+                <Container Type="Wrap" CellGap="7">
+                  <Button Action="Preview" Content="Preview" CornerRadius="16" Padding="12 7"/>
+                  <Button Action="Apply" Content="Apply" AccentRole="Primary" CornerRadius="16" Padding="12 7"/>
+                  <Button Action="Restore" Content="Discard" CornerRadius="16" Padding="12 7"/>
+                </Container>
               </Container>
               <Text Text="Caption" FontWeight="650" FontSize="14" Margin="0 8 0 0"/>
               <Input Type="Text" Value="{Binding caption, mode=TwoWay}" PlaceholderText="Add a short line of text" AccessibleName="Caption" MinHeight="38" Padding="13 9"/>
@@ -91,7 +171,7 @@
                 <Button Action="Colour" Content="{Binding ink}" CornerRadius="17" Padding="14 7"/>
                 <Button Action="AddText" Content="Add text" AccentRole="Primary" CornerRadius="17" Padding="14 7"/>
               </Container>
-              <Text Text="Each change is saved to this project. The generated source stays intact." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+              <Text Text="Apply saves layer properties to this project. Original images stay intact." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding gallery}" IsEnabled="{Binding idle}">
               <Text Text="Recent projects" FontSize="17" FontRole="SectionTitle"/>

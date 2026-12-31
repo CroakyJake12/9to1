@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using CakeOS.Cui;
@@ -20,7 +21,7 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Imagine;
 
-internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher
+internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher
 {
     private readonly HomeNativeWindowsComposition _home;
     private readonly AuthenticatedResourceActor _actor;
@@ -32,7 +33,7 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
     private readonly ImagineGenerationCommand _generate;
     private readonly CuiControlLoader _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
     private readonly CuiViewModel _vm = new();
-    private readonly Image _art = new();
+    private readonly Image _art;
     private Bitmap? _bitmap;
     private byte[]? _png;
     private CancellationTokenSource? _operation;
@@ -63,8 +64,8 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         _loader.SetSurface("Frame");
         _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
-        _loader.BindAuthoredControl("frame-artwork", _ => _art);
-        _art.ClipToBounds = true;
+        Set("blends", Enum.GetNames<FrameBlend>());
+        Set("masks", new[] { "No mask", "Oval", "Inverted oval" });
         Set("prompt", ""); Set("seed", ""); Set("caption", ""); Status("");
         Adapt(); Present();
         using var resource = GetType().Assembly.GetManifestResourceStream("Haven.Desktop.Frame.cui")
@@ -80,6 +81,8 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
             _loader.Dispose();
             throw new InvalidDataException("Could not open Frame.");
         }
+        _art = view.Root.GetLogicalDescendants().OfType<Image>().Single(image => image.Name == "frame-artwork");
+        _art.ClipToBounds = true;
         _loader.WireBindings(view.Root);
         _vm.PropertyChanged += (_, change) =>
         {
@@ -97,24 +100,26 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         Set("bodyRows", narrow ? "2fr 3fr" : "1fr");
         Set("sideRow", narrow ? 1 : 0);
         Set("sideColumn", narrow ? 0 : 1);
-        if (!_fit) Set("imageLimit", 512d / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
+        if (!_fit) Set("imageLimit", Math.Max(Project?.CanvasWidth ?? 512, Project?.CanvasHeight ?? 512) / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
     }
 
     private void Present()
     {
         if (_disposed) return;
+        Properties();
+        Set("dimensions", Project is { } doc ? $"{doc.CanvasWidth:0} × {doc.CanvasHeight:0} · RGB" : "");
         Set("title", Project?.Name ?? "New image");
         Set("idle", !_busy);
         Set("ready", _ready); Set("needsFiles", !_ready);
         Set("cancellable", _operation is not null && !_operation.IsCancellationRequested);
         Set("availability", _ready ? "Installed · 512 × 512 · Local" :
-            _operation is not null ? "Installing local image model…" : "Local image model · Download required");
+            "Local image model · Download required");
         Set("composing", _panel == "compose"); Set("editing", _panel == "edit");
         Set("gallery", _panel == "gallery"); Set("noRecent", _recent.Count == 0);
         Set("canUndo", _session?.CanUndo == true); Set("canRedo", _session?.CanRedo == true);
         Set("empty", _bitmap is null); Set("hasImage", _bitmap is not null);
         Set("fit", _fit); Set("actual", !_fit); Set("origin", _origin);
-        Set("imageLimit", _fit ? 16384d : 512d / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
+        Set("imageLimit", _fit ? 16384d : Math.Max(Project?.CanvasWidth ?? 512, Project?.CanvasHeight ?? 512) / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1));
         Set("ink", _white ? "White text" : "Black text");
         Set("recentImages", _recent.Select(item => new Row
         {
@@ -123,8 +128,7 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         }).ToArray());
         Set("layers", Project?.Objects.OrderByDescending(o => o.ZIndex).Select(layer => new Row
         {
-            ["id"] = layer.Id, ["title"] = layer.Kind == ImagineObjectKind.Image ? "Generated image" :
-                layer.Name.Length <= 23 ? layer.Name : layer.Name[..22] + "…",
+            ["id"] = layer.Id, ["title"] = layer.Name,
             ["selected"] = Project.Selection.TargetId == layer.Id, ["visibility"] = layer.IsVisible ? "Hide" : "Show"
         }).ToArray() ?? []);
     }
@@ -185,8 +189,23 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         {
             await DemandAsync(token);
             Status("");
+            if (_preview && command is not ("frame.preview" or "frame.apply" or "frame.restore"))
+            { Status("Apply or discard the preview first."); return; }
             switch (command)
             {
+                case "frame.import": await ImportImageAsync(token); break;
+                case "frame.preview" when Project is { } current:
+                    var draft = new ImagineProjectSession(current);
+                    ApplyProperties(draft);
+                    await DisplayAsync(draft.Project, token);
+                    _preview = true;
+                    Status("Preview only. Apply to save or discard to return to the saved layer.");
+                    break;
+                case "frame.restore" when Project is { } original:
+                    await DisplayAsync(original, token);
+                    _preview = false;
+                    _inspecting = null;
+                    break;
                 case "frame.install" or "frame.generate": await GenerateOrInstallAsync(command == "frame.install", token); break;
                 case "frame.new":
                     _fit = true;
@@ -198,7 +217,14 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
                 case "frame.open" when parameter is Guid id && _recent.Any(p => p.Id == id):
                     await OpenAsync(await _projects.GetAsync(id, token) ?? throw new InvalidDataException("This project is missing."), token);
                     break;
-                case "frame.export": await ExportAsync(token); break;
+                case "frame.export":
+                    using (var job = CancellationTokenSource.CreateLinkedTokenSource(token))
+                    {
+                        _operation = job;
+                        try { Present(); await ExportAsync(job.Token); }
+                        finally { _operation = null; }
+                    }
+                    break;
                 case "frame.random": Set("seed", RandomNumberGenerator.GetInt32(int.MaxValue).ToString(CultureInfo.InvariantCulture)); break;
                 case "frame.fit" or "frame.zoom": _fit = command == "frame.fit"; break;
                 case "frame.colour": _white = !_white; break;
@@ -258,47 +284,46 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
     private async Task LoadRecentAsync(CancellationToken token)
     {
         var all = await Task.Run(() => _projects.GetRecentAsync(200, token), token);
-        _recent = all.Where(Generated).ToArray();
+        _recent = all.Where(Supported).ToArray();
     }
 
-    private static bool Generated(ImagineProject project)
+    private static bool Supported(ImagineProject project)
     {
-        if (project.Assets is not [{ Kind: ImagineMediaKind.Image } asset] || project.CanvasWidth != 512 ||
-            project.CanvasHeight != 512 || project.Objects is null) return false;
+        if (project.Id == Guid.Empty || project.Assets is not [{ Kind: ImagineMediaKind.Image } asset, ..] || project.Assets.Length > 16 ||
+            project.Objects is null || project.Tracks is not { Length: 0 } ||
+            !double.IsFinite(project.CanvasWidth) || !double.IsFinite(project.CanvasHeight) ||
+            project.CanvasWidth is < 1 or > 8192 || project.CanvasHeight is < 1 or > 8192 ||
+            project.CanvasWidth * project.CanvasHeight > 16_777_216) return false;
         try
         {
             using var meta = JsonDocument.Parse(asset.MetadataJson);
             return meta.RootElement.ValueKind == JsonValueKind.Object &&
-                meta.RootElement.TryGetProperty("source", out var source) && source.ValueEquals("generated-image");
+                meta.RootElement.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String &&
+                (source.ValueEquals("generated-image") || source.ValueEquals("frame-image"));
         }
         catch (JsonException) { return false; }
     }
 
     private async Task OpenAsync(ImagineProject project, CancellationToken token)
     {
-        if (!Generated(project)) throw new InvalidDataException("Select a generated Frame project.");
-        var asset = project.Assets.Single();
+        if (!Supported(project)) throw new InvalidDataException("Select a Frame project.");
+        var asset = project.Assets[0];
         using var json = JsonDocument.Parse(asset.MetadataJson);
-        var prompt = json.RootElement.GetProperty("prompt").GetString() ?? "";
-        var seed = json.RootElement.GetProperty("seed").GetInt32();
+        var generated = json.RootElement.GetProperty("source").ValueEquals("generated-image");
+        var prompt = generated ? json.RootElement.GetProperty("prompt").GetString() ?? "" : "";
+        var seed = generated ? json.RootElement.GetProperty("seed").GetInt32().ToString(CultureInfo.InvariantCulture) : "";
         await DisplayAsync(project, token);
         _session = new ImagineProjectSession(project);
-        _panel = "compose"; _fit = true; _saved = project.UpdatedAt;
-        _origin = "Seed " + seed + " · Local";
-        Set("prompt", prompt); Set("seed", seed.ToString(CultureInfo.InvariantCulture)); Set("caption", "");
+        _panel = generated ? "compose" : "edit"; _fit = true; _saved = project.UpdatedAt;
+        _origin = generated ? "Seed " + seed + " · Local" : asset.Name;
+        Set("prompt", prompt); Set("seed", seed); Set("caption", "");
     }
 
     private async Task DisplayAsync(ImagineProject project, CancellationToken token)
     {
         var png = await Task.Run(async () =>
         {
-            var asset = project.Assets.Single();
-            var path = Path.Combine(_paths.DataDirectory, "Imagine", "Assets", project.Id.ToString("N"), asset.Id.ToString("N") + ".png");
-            if (path != asset.ManagedPath || new FileInfo(path) is not { Exists: true, LinkTarget: null, Length: > 0 and < 16777216 })
-                throw new InvalidDataException("The saved image is missing or its location changed.");
-            await using var file = File.OpenRead(path);
-            if (!Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The saved image failed verification.");
+            await VerifyAsync(project, token);
             return ImagineRasterExporter.Png(project, token);
         }, token);
         await DemandAsync(token);
@@ -318,30 +343,54 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
         if (_session is not { } session) return;
         var prior = session.Project;
         if (command == "frame.select" && parameter is Guid select) { session.SelectObject(select); return; }
+        session = session.DraftFrameEdit();
         if ((await _projects.GetAsync(prior.Id, token))?.UpdatedAt != _saved)
             throw new InvalidOperationException("This project changed. Reopen it from Recent before editing.");
         try
         {
             switch (command)
             {
+                case "frame.imported" when parameter is ImagineMediaAsset asset: session.AddImportedAsset(asset); break;
+                case "frame.rectangle": session.AddRectangle(0, 0, prior.CanvasWidth / 2, prior.CanvasHeight / 2); break;
+                case "frame.ellipse": session.AddEllipse(0, 0, prior.CanvasWidth / 2, prior.CanvasHeight / 2); break;
+                case "frame.lock" when Selected is { } target: session.ToggleObjectLock(target.Id); break;
+                case "frame.raise" when Selected is { } up: session.MoveObjectLayer(up.Id, 1); break;
+                case "frame.lower" when Selected is { } down: session.MoveObjectLayer(down.Id, -1); break;
+                case "frame.duplicate" when Selected is { IsLocked: false }: session.DuplicateSelected(); break;
+                case "frame.remove" when Selected is { IsLocked: false }: session.DeleteSelected(); break;
+                case "frame.crop" when Selected is { IsLocked: false }:
+                    if (!session.CropCanvasToSelection()) throw new ArgumentException("Select a visible layer inside the canvas.");
+                    break;
+                case "frame.apply": ApplyProperties(session); break;
                 case "frame.visibility" when parameter is Guid id: session.ToggleObjectVisibility(id); break;
                 case "frame.caption":
                     if (Field("caption").Length is < 1 or > 28) throw new ArgumentException("Use a caption of 1 to 28 characters.");
-                    session.AddText(Field("caption"), 25, 452, _white ? "#FFFFFF" : "#111111"); break;
+                    session.AddText(Field("caption"), Math.Min(25, prior.CanvasWidth / 10), Math.Max(0, prior.CanvasHeight - 60), _white ? "#FFFFFF" : "#111111"); break;
                 case "frame.rotate": session.RotateSelected(90); break;
                 case "frame.undo": session.Undo(); break;
                 case "frame.redo": session.Redo(); break;
                 default: return;
             }
-            if (session.Project == prior) return;
+            if (session.Project == prior)
+            {
+                if (_preview) await DisplayAsync(prior, token);
+                _preview = false;
+                return;
+            }
             await DisplayAsync(session.Project, token);
+            if ((await _projects.GetAsync(prior.Id, token))?.UpdatedAt != _saved)
+                throw new InvalidOperationException("This project changed. Reopen it from Recent before editing.");
+            await DemandAsync(token);
             await _projects.SaveAsync(session.Project, token);
+            _session = session;
+            _preview = false;
             _saved = session.Project.UpdatedAt;
             Status("Layer change saved.");
         }
         catch
         {
-            _session = new ImagineProjectSession(prior);
+            if (ReferenceEquals(prior, session.Project)) throw;
+            _preview = false;
             await DisplayAsync(prior, CancellationToken.None);
             throw;
         }
@@ -367,19 +416,33 @@ internal sealed class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICui
             throw new InvalidOperationException("Select a local .png destination.");
         await DemandAsync(token);
         if (File.Exists(path)) throw new InvalidOperationException("Choose a new filename. The existing file was kept.");
+        Status("Checking source images…");
+        var rendered = await Task.Run(async () =>
+        {
+            await VerifyAsync(project, token);
+            return ImagineRasterExporter.Png(project, token);
+        }, token);
+        if (!rendered.AsSpan().SequenceEqual(image)) throw new InvalidDataException("Reopen the project to refresh its preview.");
+        Status("Writing PNG…");
+        var created = false;
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".partial";
         try
         {
             await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-                await output.WriteAsync(image.AsMemory(), token);
-            token.ThrowIfCancellationRequested();
+            {
+                created = true;
+                await output.WriteAsync(rendered.AsMemory(), token);
+                await output.FlushAsync(token);
+            }
+            await DemandAsync(token);
             File.Move(temp, path, overwrite: false);
-            Status("Exported " + Path.GetFileName(path));
+            created = false;
+            Status($"PNG · {Math.Round(project.CanvasWidth)} × {Math.Round(project.CanvasHeight)} · {path}");
         }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        finally { if (created) File.Delete(temp); }
     }
 
-    bool ILocalWorkspaceContent.CanLeave => !_busy && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
+    bool ILocalWorkspaceContent.CanLeave => !_preview && !_busy && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
     Task ILocalWorkspaceContent.FinishAsync() => _loader.WhenActionsIdleAsync();
     public void Deactivate() { _active = false; _operation?.Cancel(); }
     public void Dispose()
