@@ -62,6 +62,14 @@ public sealed partial class StackCuiWorkspace
     {
         lock (_originalGate)
         {
+            // An input dispatched in the frame before the workspace visibly
+            // locks has acquired no access or operation. Keep the original in
+            // charge and never replay a click against a refreshed selection.
+            if (_busy && _initialized && !_failed && !IsRetiring && command is
+                ("9to1.Stacks.SelectFile" or "9to1.Stacks.SelectDomain" or "9to1.Stacks.OpenProject" or
+                 "9to1.Stacks.History" or "9to1.Stacks.FilterChanges" or "9to1.Stacks.FilterDiff" or
+                 "9to1.Stacks.Refresh" or "9to1.Stacks.Back" or "9to1.Stacks.Forward"))
+                return Task.CompletedTask;
             if (IsActionAvailable(command) != true) return Task.FromException(new InvalidOperationException("This Stacks action is currently unavailable."));
             if (command == "9to1.Stacks.OpenProject") _ = DemandRow<ProjectTarget>(parameter);
             else if (command == "9to1.Stacks.SelectDomain") _ = DemandRow<DomainTarget>(parameter);

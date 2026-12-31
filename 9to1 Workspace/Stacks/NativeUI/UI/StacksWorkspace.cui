@@ -11,7 +11,7 @@
     <Action name="MergeConflict" command="9to1.Stacks.ConflictMerge" parameter="{Binding ConflictReviewTarget}" />
   </Actions>
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
-    <Container id="StacksRoot" Type="Grid" ColumnSizes="252 1fr" RowSizes="Auto 1fr Auto" Background="{Resource CuiWorkspaceBrush}" AccessibleName="Stacks workspace">
+    <Container id="StacksRoot" IsEnabled="{Binding ReadyForInput}" Type="Grid" ColumnSizes="252 1fr" RowSizes="Auto 1fr Auto" Background="{Resource CuiWorkspaceBrush}" AccessibleName="Stacks workspace">
       <Container id="StacksHeader" Type="Grid" Column="0" ColumnSpan="2" Row="0" ColumnSizes="Auto 1fr Auto" CellGap="16" Padding="14 10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 1 0">
         <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center">
           <Container Type="Grid" Width="34" Height="34" CornerRadius="10" Background="{Resource CuiAccentSoftBrush}">
@@ -23,14 +23,14 @@
           </Container>
         </Container>
         <Container Column="1" Type="Wrap" CellGap="4" HorizontalAlignment="Left" VerticalAlignment="Center" HorizontalScrolling="False">
-          <Button name="StacksHome" Action="9to1.Stacks.Home" AccessibleName="Stacks Home" MinHeight="34" Padding="13 6" CornerRadius="17" FontSize="13" FontWeight="650" Selected="{Binding IsHome}">
+          <Button name="StacksHome" Action="9to1.Stacks.Home" IsEnabled="{Binding CanNavigate}" AccessibleName="Stacks Home" MinHeight="34" Padding="13 6" CornerRadius="17" FontSize="13" FontWeight="650" Selected="{Binding IsHome}">
             <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
               <Image Source="icon:home" Width="15" Height="15" VerticalAlignment="Center" id="stacks-icon-2" />
               <Text Text="Home" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
             </Container>
           </Button>
           <Repeat Source="{Binding Tabs}" As="tab" Key="{Binding tab.Key}">
-            <Button Selected="{Binding tab.Selected}" SelectionRole="Navigation" Action="OpenTab" AccessibleName="{Binding tab.Label}" MinHeight="34" Padding="13 6" CornerRadius="17" FontSize="13" FontWeight="650">
+            <Button Selected="{Binding tab.Selected}" SelectionRole="Navigation" Action="OpenTab" IsEnabled="{Binding CanNavigate}" AccessibleName="{Binding tab.Label}" MinHeight="34" Padding="13 6" CornerRadius="17" FontSize="13" FontWeight="650">
               <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
                 <Image Source="icon:folder" Width="14" Height="14" VerticalAlignment="Center" id="stacks-icon-3" />
                 <Text Text="{Binding tab.Label}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
@@ -39,13 +39,13 @@
           </Repeat>
         </Container>
         <Container Column="2" Type="Wrap" CellGap="6" VerticalAlignment="Center" HorizontalAlignment="Right">
-          <Button name="StacksBack" Action="9to1.Stacks.Back" AccessibleName="Back to previous domain" Tooltip="Back" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17">
+          <Button name="StacksBack" IsEnabled="{Binding CanNavigateBack}" Action="9to1.Stacks.Back" AccessibleName="Back to previous domain" Tooltip="Back" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17">
             <Image Source="icon:chevron-left" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" id="stacks-icon-4" />
           </Button>
-          <Button name="StacksForward" Action="9to1.Stacks.Forward" AccessibleName="Forward to next domain" Tooltip="Forward" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17">
+          <Button name="StacksForward" IsEnabled="{Binding CanNavigateForward}" Action="9to1.Stacks.Forward" AccessibleName="Forward to next domain" Tooltip="Forward" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17">
             <Image Source="icon:chevron-right" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" id="stacks-icon-5" />
           </Button>
-          <Button name="StacksRefresh" Action="9to1.Stacks.Refresh" AccessibleName="Refresh Stacks project" Tooltip="Refresh" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17">
+          <Button name="StacksRefresh" IsEnabled="{Binding CanReload}" Action="9to1.Stacks.Refresh" AccessibleName="Refresh Stacks project" Tooltip="Refresh" MinHeight="34" Width="34" MinWidth="34" Padding="0" CornerRadius="17">
             <Image Source="icon:refresh" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" id="stacks-icon-6" />
           </Button>
           <Button name="StacksOpenInBuild" action="OpenInBuild" IsVisible="{Binding CanOfferBuildRead}" Interactive="{Binding CanOpenInBuild}" AccessibleName="Open this Stacks source in Build" MinHeight="34" Padding="13 6" CornerRadius="17" AccentRole="Primary">
@@ -60,13 +60,13 @@
       <Container id="StacksSidebar" Type="Sidebar Stack" Column="0" Row="1" CellGap="12" Padding="14 14" VerticalScrolling="True" HorizontalScrolling="False">
         <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding IsHome}">
           <Text Text="Projects" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
-          <Button Action="9to1.Stacks.Home" AccessibleName="Projects" MinHeight="38" Padding="12 7" CornerRadius="12" HorizontalContentAlignment="Left" Selected="{Binding IsProjectsPage}">
+          <Button Action="9to1.Stacks.Home" IsEnabled="{Binding CanNavigate}" AccessibleName="Projects" MinHeight="38" Padding="12 7" CornerRadius="12" HorizontalContentAlignment="Left" Selected="{Binding IsProjectsPage}">
             <Container Type="Horizontal Stack" CellGap="9" IsHitTestVisible="False">
               <Image Source="icon:folder" Width="16" Height="16" VerticalAlignment="Center" id="stacks-icon-8" />
               <Text Text="All projects" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
             </Container>
           </Button>
-          <Button Action="9to1.Stacks.About" AccessibleName="About Stacks" MinHeight="38" Padding="12 7" CornerRadius="12" HorizontalContentAlignment="Left" Selected="{Binding IsAboutPage}">
+          <Button Action="9to1.Stacks.About" IsEnabled="{Binding CanNavigate}" AccessibleName="About Stacks" MinHeight="38" Padding="12 7" CornerRadius="12" HorizontalContentAlignment="Left" Selected="{Binding IsAboutPage}">
             <Container Type="Horizontal Stack" CellGap="9" IsHitTestVisible="False">
               <Image Source="icon:info" Width="16" Height="16" VerticalAlignment="Center" id="stacks-icon-9" />
               <Text Text="About Stacks" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
@@ -75,7 +75,7 @@
           <Container Type="Vertical Stack" CellGap="6" Margin="0 8 0 0">
             <Text Text="AUTHORISED PROJECTS" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
             <Repeat Source="{Binding Projects}" As="project" Key="{Binding project.Key}">
-              <Button Action="OpenProject" AccessibleName="{Binding project.Label}" MinHeight="38" Padding="12 7" CornerRadius="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+              <Button Action="OpenProject" IsEnabled="{Binding CanNavigate}" AccessibleName="{Binding project.Label}" MinHeight="38" Padding="12 7" CornerRadius="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                 <Container Type="Horizontal Stack" CellGap="9" IsHitTestVisible="False">
                   <Image Source="icon:layers" Width="15" Height="15" VerticalAlignment="Center" id="stacks-icon-10" />
                   <Text Text="{Binding project.Label}" FontSize="13" FontWeight="650" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -115,7 +115,7 @@
             <Container MaxHeight="220" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
               <Container Type="Vertical Stack" CellGap="3">
                 <Repeat Source="{Binding Domains}" As="domain" Key="{Binding domain.Key}">
-                  <Button Selected="{Binding domain.Selected}" SelectionRole="Navigation" Action="SelectDomain" AccessibleName="{Binding domain.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="{Binding domain.HierarchyMargin}">
+                  <Button Selected="{Binding domain.Selected}" SelectionRole="Navigation" Action="SelectDomain" IsEnabled="{Binding CanNavigate}" AccessibleName="{Binding domain.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="{Binding domain.HierarchyMargin}">
                     <Text Text="{Binding domain.Label}" FontSize="12" FontWeight="600" TextTrimming="CharacterEllipsis" />
                   </Button>
                 </Repeat>
@@ -148,7 +148,7 @@
             <Container MaxHeight="260" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
               <Container Type="Vertical Stack" CellGap="3">
                 <Repeat Source="{Binding Files}" As="file" Key="{Binding file.Key}">
-                  <Button Selected="{Binding file.Selected}" SelectionRole="Navigation" Action="SelectFile" AccessibleName="{Binding file.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                  <Button Selected="{Binding file.Selected}" SelectionRole="Navigation" Action="SelectFile" IsEnabled="{Binding CanNavigate}" AccessibleName="{Binding file.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                     <Text Text="{Binding file.Label}" FontSize="12" TextTrimming="CharacterEllipsis" />
                   </Button>
                 </Repeat>

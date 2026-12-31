@@ -158,7 +158,12 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         {
             "PromotionSummary" => PromotionSummary(),
             "CanPreviewPromotion" => IsActionAvailable("9to1.Stacks.PreviewPromotion"),
-            "Status" => _status, "Tabs" => _tabRows, "Projects" => _projectRows, "Domains" => _domainRows,
+            "ReadyForInput" => _initialized && !_busy && !_failed && !IsRetiring,
+            "Status" => _busy ? "Checking project access…" : _status,
+            "CanNavigateBack" => IsActionAvailable("9to1.Stacks.Back"),
+            "CanNavigateForward" => IsActionAvailable("9to1.Stacks.Forward"),
+            "CanReload" => IsActionAvailable("9to1.Stacks.Refresh"),
+            "Tabs" => _tabRows, "Projects" => _projectRows, "Domains" => _domainRows,
             "Files" => _fileRows, "DiffLines" => _diffRows, "IsHome" => _tab is null,
             "IsProject" => _tab is not null, "IsProjectsPage" => _homePage == "Projects", "IsAboutPage" => _homePage == "About", "NoProjects" => _projects.Length == 0, "HomePage" => _homePage,
             "ProjectLabel" => _tab?.Summary?.Name ?? _homePage,
@@ -168,7 +173,10 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 ? active.Id == _tab.Domain?.Id ? "Active in Build" : $"Active in Build · {active.Name}" : "No active domain",
             "Counts" => _tab?.Changes is { } changes ? $"{changes.Added} added · {changes.Deleted} deleted · {changes.Modified} modified · {changes.Renamed} renamed" : "",
             "Conflicts" => _tab is null ? "" : $"{_tab.Conflicts.Count(c => !c.IsResolved)} unresolved conflicts",
-            "SourceDescription" => _diff?.Description ?? "Select a file to view its effective source and owned changes.",
+            "SourceDescription" => _registeredProjectId.HasValue
+                ? (_diff is null ? "Select a file to see the registered version. Local edits may differ."
+                    : $"{_diff.Description} · Registered version. Local edits may differ.")
+                : _diff?.Description ?? "Select a file to view its effective source and owned changes.",
             "IsBorrowedReadOnly" => _registeredProjectId.HasValue,
             "ShowsAuthoring" => CanContribute,
             "CanSetActiveDomain" => IsActionAvailable("9to1.Stacks.SetActive"),

@@ -37,7 +37,7 @@
   <Page OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
     <Container id="dev-workbench" accessible-name="Development project workspace" Type="Grid" CellGap="0" RowSizes="Auto 1fr" Background="{Resource CuiTransparentBrush}">
       <Container id="dev-workbench-header" Type="Vertical Stack" CellGap="8" Background="{Resource CuiWorkspaceBrush}" Padding="12 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 1 0">
-        <Text id="dev-stacks-unavailable" Active="{Binding StacksUnavailable}" Text="Project saved locally. Stacks can’t publish from this storage. Open a copy on a supported local drive to use Stacks." FontSize="13" TextWrapping="Wrap" />
+        <Text id="dev-stacks-unavailable" IsVisible="{Binding StacksUnavailable}" Text="Project saved locally. Stacks can’t publish from this storage. Open a copy on a supported local drive to use Stacks." FontSize="13" TextWrapping="Wrap" />
         <Container Type="Grid" ColumnSizes="{Binding LayoutHeaderColumns}" RowSizes="{Binding LayoutHeaderRows}" CellGap="8">
           <Container Type="Wrap" CellGap="6" VerticalAlignment="Center">
             <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-explorer-toggle" action="dev.layout.toggle-explorer" MinHeight="34" Padding="11 6" BorderWidth="0" Background="{Resource CuiPanel2Brush}" AccessibleName="Show or hide Explorer" Tooltip="Show or hide the project Explorer">
@@ -712,12 +712,12 @@
             <Button id="dev-create-branch" action="dev.create-branch" content="Create branch" />
             <Button id="dev-switch-branch" action="dev.switch-branch" content="Switch branch" />
           </Container>
-          <Container id="dev-stacks-section" Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanel2Brush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" AccessibleName="Stacks for this project">
+          <Container id="dev-stacks-section" IsVisible="{Binding ShowProjectVersions}" Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanel2Brush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" AccessibleName="Stacks for this project">
             <Container Type="Horizontal Stack" CellGap="8">
               <Image Source="icon:layers" Width="18" Height="18" VerticalAlignment="Center" id="workbench-icon-8" />
               <Text Text="Stacks" FontSize="15" FontWeight="750" VerticalAlignment="Center" />
             </Container>
-            <Text Text="Review protected domains, compare changes and resolve conflicts for this project in Stacks." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+            <Text Text="Open the registered versions and compare changes in Stacks." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
             <Button id="dev-open-stacks" action="dev.open-stacks" Interactive="{Binding CanOpenStacks}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Open this project in Stacks">
               <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
                 <Image Source="icon:layers" Width="15" Height="15" VerticalAlignment="Center" id="workbench-icon-9" />

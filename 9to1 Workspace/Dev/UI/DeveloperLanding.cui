@@ -253,8 +253,8 @@
                 <Button id="dev-select-general-starter" Action="dev.templates.select" Selected="{Binding item.Selected}" IsEnabled="{Binding item.TileEnabled}" Width="{Binding StartStarterTileWidth}" MinHeight="82" HorizontalContentAlignment="Stretch" Padding="17 18" Background="{Resource CuiPanelBrush}" AccessibleName="Select project template" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" VerticalContentAlignment="Top">
                   <Container id="dev-general-starter-copy" Type="Vertical Stack" CellGap="5">
                     <Text id="dev-general-starter-title" Text="{Binding item.DisplayName}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                    <Text id="dev-general-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Text id="dev-general-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
+                    <Text id="dev-general-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" />
+                    <Text id="dev-general-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" />
                   </Container>
                 </Button>
               </Repeat>
@@ -270,8 +270,8 @@
                 <Button id="dev-select-app-starter" Action="dev.templates.select" Selected="{Binding item.Selected}" IsEnabled="{Binding item.TileEnabled}" Width="{Binding StartStarterTileWidth}" MinHeight="82" HorizontalContentAlignment="Stretch" Padding="17 18" Background="{Resource CuiPanelBrush}" AccessibleName="Select project template" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" VerticalContentAlignment="Top">
                   <Container id="dev-app-starter-copy" Type="Vertical Stack" CellGap="5">
                     <Text id="dev-app-starter-title" Text="{Binding item.DisplayName}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                    <Text id="dev-app-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Text id="dev-app-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
+                    <Text id="dev-app-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" />
+                    <Text id="dev-app-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" />
                   </Container>
                 </Button>
               </Repeat>
@@ -288,8 +288,8 @@
                 <Button id="dev-select-other-starter" Action="dev.templates.select" Selected="{Binding item.Selected}" IsEnabled="{Binding item.TileEnabled}" Width="{Binding StartStarterTileWidth}" MinHeight="82" HorizontalContentAlignment="Stretch" Padding="17 18" Background="{Resource CuiPanelBrush}" AccessibleName="Select project template" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" VerticalContentAlignment="Top">
                   <Container id="dev-other-starter-copy" Type="Vertical Stack" CellGap="5">
                     <Text id="dev-other-starter-title" Text="{Binding item.DisplayName}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
-                    <Text id="dev-other-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-                    <Text id="dev-other-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
+                    <Text id="dev-other-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" />
+                    <Text id="dev-other-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" />
                   </Container>
                 </Button>
               </Repeat>
@@ -384,7 +384,7 @@
           <Container id="dev-saved-project-controls" Type="Wrap" CellGap="6">
             <Button id="dev-refresh-saved-projects" action="dev.references.refresh" content="Refresh" Interactive="{Binding CanRefresh}" accessible-name="Refresh saved development projects" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
             <Button id="dev-open-selected-space" action="dev.references.open-space" content="Open Space" Interactive="{Binding CanOpenSpace}" IsVisible="{Binding CanOpenSpace}" accessible-name="Open the selected Space" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
-            <Button Content="{Binding StartDiagnosticsLabel}" Action="dev.start.diagnostics" id="dev-project-details-toggle" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
+            <Button Content="{Binding StartDiagnosticsLabel}" Action="dev.start.diagnostics" id="dev-project-details-toggle" IsVisible="{Binding StartHasProjects}" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
           </Container>
           <Text id="dev-stacks-action-status" Text="{Binding StacksActionStatus}" IsVisible="{Binding StacksActionStatusVisible}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" Role="status" accessible-name="Stacks open status" />
           <Container Type="Vertical Stack" id="dev-projects-empty" CellGap="10" Padding="28 34" Background="{Resource CuiPanelBrush}" CornerRadius="20" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding StartEmptyProjects}" Role="status" HorizontalAlignment="Stretch">
