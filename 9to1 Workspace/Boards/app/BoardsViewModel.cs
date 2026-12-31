@@ -2097,7 +2097,6 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
                 _session.Document.Title = text;
                 Set("BoardTitle", text);
                 RefreshPageBreadcrumb();
-                _session.MarkDirty();
                 break;
             case "PageTitleBox":
             {
@@ -2107,8 +2106,8 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
                 page.Title = pageTitle;
                 Set("PageTitle", pageTitle);
                 RefreshPageBreadcrumb();
-                NavRebuildRequested?.Invoke();
-                _session.MarkDirty();
+                if (NavigationLabelChanged is { } refresh) refresh();
+                else NavRebuildRequested?.Invoke();
                 break;
             }
             case "NavSearchBox":
@@ -2565,6 +2564,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
 
     /// <summary>Raised when the navigation pane alone should rebuild (search, rename, reorder).</summary>
     public event Action? NavRebuildRequested;
+    internal event Action? NavigationLabelChanged;
     public event Action? LandingRequested;
 
     /// <summary>Raised when the File menu should open (host builds it).</summary>

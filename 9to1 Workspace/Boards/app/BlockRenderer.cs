@@ -274,6 +274,9 @@ public static class BlockRenderer
         }
         if (input is null || focused is null || string.IsNullOrEmpty(input.Name) ||
             !(host.IsVisualAncestorOf(input) || absoluteHost?.IsVisualAncestorOf(input) == true)) return null;
+        if (input.Name.StartsWith("t_", StringComparison.Ordinal) && input.Name != "t_" + vm.SelectedBlockId ||
+            input.Name.StartsWith("cell_", StringComparison.Ordinal) &&
+            !input.Name.StartsWith("cell_" + vm.SelectedBlockId + "_", StringComparison.Ordinal)) return null;
         var changed = false;
         void FocusChanged(object? sender, FocusChangedEventArgs args) => changed = true;
         top!.AddHandler(InputElement.GotFocusEvent, FocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -288,7 +291,7 @@ public static class BlockRenderer
         // Preserve newer focus intent, including Search and an explicit Enter/insert target.
         bool StillCurrent()
         {
-            if (!saved.IsCurrent()) return false;
+            if (!saved.IsCurrent() || vm.SelectedBlockId != saved.BlockId || vm.SelectedPageId != saved.PageId) return false;
             var focused = top.FocusManager?.GetFocusedElement();
             if (saved.ToolbarOwned)
                 return ReferenceEquals(focused, saved.FocusOwner) && TopLevel.GetTopLevel(saved.FocusOwner) is not null;

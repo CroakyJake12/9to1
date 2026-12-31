@@ -505,6 +505,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         });
         ViewModel.RebuildRequested += QueueRender;
         ViewModel.NavRebuildRequested += QueueRender;
+        ViewModel.NavigationLabelChanged += QueueNavigation;
         ViewModel.SelectionChanged += QueueRender;
         ViewModel.ToolbarChanged += RefreshToolbar;
         ViewModel.OpenBoardPropertiesAsync = ShowBoardPropertiesAsync;
@@ -542,9 +543,17 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         if (Dispatcher.UIThread.CheckAccess()) Refresh(); else Dispatcher.UIThread.Invoke(Refresh);
     }
 
+    private int _needsBody = 1;
+
+    private void QueueNavigation()
+    {
+        if (!_disposed) _renderQueue?.Queue();
+    }
+
     private void QueueRender()
     {
         if (_disposed) return;
+        Interlocked.Exchange(ref _needsBody, 1);
         _renderQueue?.Queue();
     }
 
@@ -561,6 +570,14 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     {
         if (_disposed || _surfaceLifecycle?.IsReady != true) return;
         using var themeScope = BoardsTheme.UseSurface(Content, _themeContext);
+        // Title keystrokes only change a navigation label. Replacing every
+        // editor during typing loses the next pointer-down and its focus.
+        if (Interlocked.Exchange(ref _needsBody, 0) == 0)
+        {
+            if (BoardsCuiControlFinder.FindByAutomationId<StackPanel>(Content, "NavHost") is { } navigation)
+                NavBuilder.Rebuild(navigation, ViewModel);
+            return;
+        }
         // The authored page has mutually exclusive native and embedded content
         // hosts. BlocksHost is absent while Write/Canvas is selected, so it
         // cannot guard rendering of the embedded owner surface.
@@ -588,6 +605,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         ViewModel.CancelSectionIconSuggestionForClose();
         ViewModel.RebuildRequested -= QueueRender;
         ViewModel.NavRebuildRequested -= QueueRender;
+        ViewModel.NavigationLabelChanged -= QueueNavigation;
         ViewModel.SelectionChanged -= QueueRender;
         ViewModel.ToolbarChanged -= RefreshToolbar;
         ViewModel.OpenBoardPropertiesAsync = null;

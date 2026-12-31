@@ -3,6 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.Input;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using HavenOS.Apps.Canvas;
@@ -74,17 +77,32 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
                 }
             };
         }
-        root.PointerPressed += (_, _) =>
+        root.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
         {
-            if (_pixels is null) return;
-            if (IsDrawing) root.Focus();
+            if (_pixels is null || owner.IsDrawMode || !args.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
             owner.FocusBlock(block.Id);
-        };
+            if (IsDrawing)
+            {
+                root.Focus();
+                args.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
         root.Loaded += (_, _) =>
         {
             if (_lifetime is not null) return;
             _lifetime = new CancellationTokenSource();
             _ = LoadAsync(_lifetime.Token);
+            if (IsDrawing && block.Id == owner.SelectedBlockId)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    // A contextual action can rebuild this frame after closing
+                    // its menu. Keep the keyboard on the selected drawing unless
+                    // a field, popup or another page has acquired it since.
+                    if (_lifetime is null || !root.IsEffectivelyVisible || !owner.IsEditMode || owner.IsDrawMode ||
+                        owner.SelectedBlockId != block.Id || TopLevel.GetTopLevel(root) is not Window { IsActive: true } window ||
+                        window.FocusManager?.GetFocusedElement() is not null) return;
+                    root.Focus();
+                }, DispatcherPriority.Input);
         };
         root.DetachedFromVisualTree += (_, _) =>
         {
