@@ -14,6 +14,7 @@ public static class CuiToolTips
 {
     public const int DelayMilliseconds = 620;
     private static readonly ConditionalWeakTable<Control, WeakReference<Control>> AdjacentRows = new();
+    private static readonly ConditionalWeakTable<TopLevel, WeakReference<Control>> ActiveHints = new();
 
     // A second toolbar row should not be obscured while reading a tab title.
     public static void KeepClear(Control row, Control otherRow)
@@ -81,8 +82,30 @@ public static class CuiToolTips
     private static void WatchVisibility(Control control)
     {
         var chain = control.GetSelfAndVisualAncestors().ToArray();
+        // Keyboard navigation can move to a new tab while a native hover
+        // delay is pending on another row. Both services share one hint per
+        // window. Neither needs to take focus to dismiss the previous hint.
+        var root = TopLevel.GetTopLevel(control);
+        if (root is not null)
+        {
+            var owner = ActiveHints.GetValue(root, _ => new(control));
+            if (owner.TryGetTarget(out var previous) && !ReferenceEquals(previous, control) &&
+                ToolTip.GetIsOpen(previous))
+                ToolTip.SetIsOpen(previous, false);
+            owner.SetTarget(control);
+            root.AddHandler(InputElement.PointerMovedEvent, Moved, RoutingStrategies.Tunnel, handledEventsToo: true);
+            root.AddHandler(InputElement.PointerPressedEvent, DismissActive, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }
+
         control.DetachedFromVisualTree += Detached;
         foreach (var item in chain) item.PropertyChanged += Changed;
+
+        void Moved(object? sender, PointerEventArgs args)
+        {
+            if (!control.IsPointerOver) Close();
+        }
+
+        void DismissActive(object? sender, PointerPressedEventArgs args) => Close();
 
         void Detached(object? sender, VisualTreeAttachmentEventArgs args) => Close();
 
@@ -96,6 +119,11 @@ public static class CuiToolTips
 
         void Unsubscribe()
         {
+            if (root is not null)
+            {
+                root.RemoveHandler(InputElement.PointerMovedEvent, Moved);
+                root.RemoveHandler(InputElement.PointerPressedEvent, DismissActive);
+            }
             control.DetachedFromVisualTree -= Detached;
             foreach (var item in chain) item.PropertyChanged -= Changed;
         }
