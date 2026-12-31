@@ -324,9 +324,10 @@ namespace Avalonia.X11
             var decorations = MotifDecorations.Menu | MotifDecorations.Title | MotifDecorations.Border |
                               MotifDecorations.Maximize | MotifDecorations.Minimize | MotifDecorations.ResizeH;
 
-            if (_popup 
-                || _windowDecorations == WindowDecorations.None) 
+            if (_popup || _windowDecorations == WindowDecorations.None)
                 decorations = 0;
+            else if (_windowDecorations == WindowDecorations.BorderOnly)
+                decorations = MotifDecorations.Border | MotifDecorations.ResizeH;
 
             var isDisabled = !IsEnabled;
 
@@ -729,15 +730,17 @@ namespace Avalonia.X11
 
         private Thickness? GetFrameExtents()
         {
-            if (_windowDecorations != WindowDecorations.Full)
+            if (_windowDecorations == WindowDecorations.None || _popup)
                 return new Thickness(0);
 
             XGetWindowProperty(_x11.Display, _handle, _x11.Atoms._NET_FRAME_EXTENTS, IntPtr.Zero,
                 new IntPtr(4), false, (IntPtr)Atom.AnyPropertyType, out var _,
                 out var _, out var nitems, out var _, out var prop);
 
-            if (nitems.ToInt64() != 4)
+            if (prop == IntPtr.Zero || nitems.ToInt64() != 4)
             {
+                if (prop != IntPtr.Zero)
+                    XFree(prop);
                 // Window hasn't been mapped by the WM yet, so can't get the extents.
                 return null;
             }
@@ -1227,9 +1230,7 @@ namespace Avalonia.X11
             // When extending client area or forcing drawn decorations, always hide WM decorations (we draw our own)
             var effective = UseManagedDecorations
                 ? WindowDecorations.None
-                : (_requestedWindowDecorations == WindowDecorations.Full
-                    ? WindowDecorations.Full
-                    : WindowDecorations.None);
+                : _requestedWindowDecorations;
 
             if (_windowDecorations == effective)
                 return;
