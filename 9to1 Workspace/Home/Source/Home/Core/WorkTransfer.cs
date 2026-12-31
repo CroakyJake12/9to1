@@ -119,7 +119,7 @@ public static class WorkTransfer
             Paragraph = source.Paragraph,
             List = source.Kind == NotesBlockKind.List ? source.List : null,
             ListMarker = source.ListMarker,
-            Table = source.Kind == NotesBlockKind.Table ? source.Table : null
+            Table = source.Kind == NotesBlockKind.Table && source.Table is not null ? DocumentTable.Expand(source.Table) : null
         };
         CheckNotes(block);
         var style = PortableStyle(source.StyleId);
@@ -153,7 +153,7 @@ public static class WorkTransfer
 
     public static string PlainText(NotesBlock block) => block switch
     {
-        { Table: { } table } => string.Join("\n", table.Rows.Select(row =>
+        { Table: { } table } => string.Join("\n", DocumentTable.Expand(table).Rows.Select(row =>
             string.Join("\t", row.Cells.Select(cell => cell.Text)))),
         { List: { } list } => string.Join("\n", list.Items.Select((item, index) =>
             new NotesListMarker(list.Kind, item.Level, list.StartNumber + index).Prefix() + item.Text)),
@@ -193,6 +193,8 @@ public static class WorkTransfer
                     BadText(cell.Background, 64) || BadText(cell.VerticalAlignment, 32) ||
                     cell.RowSpan is < 1 or > 100 || cell.ColumnSpan is < 1 or > 100)))
             throw new InvalidDataException("The table has unsupported cells or dimensions.");
+        if (!table.HasCoveredSlots && table.Rows.Any(row => row.Cells.Any(cell => cell.ColumnSpan != 1 || cell.RowSpan != 1)))
+            throw new InvalidDataException("Merged cells require a complete transfer grid.");
         _ = DocumentTable.Anchors(table);
     }
 }

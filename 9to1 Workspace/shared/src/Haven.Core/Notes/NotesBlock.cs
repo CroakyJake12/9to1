@@ -301,6 +301,10 @@ public sealed class NotesListItem : IStructuredNotesListItem<Guid>
 /// </summary>
 public sealed class NotesTableData
 {
+    /// <summary>Earlier Write files omit the cells underneath a merge. New transferred
+    /// grids retain every slot so splitting can recover the original cell contents.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasCoveredSlots { get; set; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DocumentTableFormat? Format { get; set; }
     /// <summary>
