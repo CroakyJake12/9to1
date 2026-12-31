@@ -1,0 +1,21 @@
+<Cui>
+  <Page>
+    <Container Type="Vertical Stack" ID="BoardPicture" CellGap="4" Margin="0 4" MaxWidth="720"
+               HorizontalAlignment="{Binding Alignment}" AccessibleName="{Binding Alternative}">
+      <Container Type="Grid" ID="PictureFrame" CornerRadius="6" BorderWidth="2"
+                 BorderBrush="{Binding Outline}" Active="{Binding Ready}">
+        <Image ID="PicturePixels" Source="{Binding Pixels}" Stretch="{Binding Fit}" MaxWidth="720" MaxHeight="720"
+               AccessibleName="{Binding Alternative}" />
+      </Container>
+      <Text Text="Loading image…" Active="{Binding Loading}" Foreground="{Resource CuiTextSoftBrush}" />
+      <Container Type="Wrap" Active="{Binding Failed}" CellGap="8" Padding="10 8" CornerRadius="8"
+                 Background="{Resource CuiPanel2Brush}">
+        <Text Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Content="Retry" Action="RetryPicture" AccessibleName="Reload this image" />
+        <Button Content="Replace…" Action="ReplacePicture" Active="{Binding CanReplace}" AccessibleName="Choose another image" />
+      </Container>
+      <Text Text="{Binding Caption}" Active="{Binding HasCaption}" TextWrapping="Wrap" FontSize="12"
+            Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="{Binding Alignment}" />
+    </Container>
+  </Page>
+</Cui>
