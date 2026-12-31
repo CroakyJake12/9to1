@@ -47,7 +47,7 @@
               </Container>
             </Button>
             <Text id="dev-project-title" Text="{Binding ProjectTitle}" MaxWidth="240" FontSize="14" FontWeight="750" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="4 0" />
-            <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-run-selected-target" action="dev.run-selected-target" AccessibleName="Run selected target" MinHeight="34" Padding="12 6" Interactive="{Binding CanRunSelectedTarget}" AccentRole="Primary">
+            <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-run-selected-target" IsVisible="{Binding CanRunSelectedTarget}" action="dev.run-selected-target" AccessibleName="Run selected target" MinHeight="34" Padding="12 6" Interactive="{Binding CanRunSelectedTarget}" AccentRole="Primary">
               <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
                 <Image Source="icon:play" Width="15" Height="15" VerticalAlignment="Center" id="workbench-icon-2" />
                 <Text Text="Run target" FontSize="13" FontWeight="700" VerticalAlignment="Center" />
@@ -68,8 +68,8 @@
               <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code + Visual" Action="dev.layout.split-visual"
                       id="dev-view-code-visual" Selected="{Binding LayoutCodeVisualSelected}" Padding="11 5" MinHeight="32"
                       Tooltip="Edit source beside its rendering. This does not run the app." BorderWidth="0" IsVisible="{Binding CuiDraftPreviewHasSource}" />
-              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code + Test" Action="dev.layout.split" id="dev-view-split" Selected="{Binding LayoutSplitSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
-              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Test" Action="dev.layout.test" id="dev-view-test" Selected="{Binding LayoutTestSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Code + Test" Action="dev.layout.split" id="dev-view-split" IsVisible="{Binding OperationLiveTestConnected}" Selected="{Binding LayoutSplitSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
+              <Button FontSize="13" FontWeight="650" CornerRadius="15" Content="Test" Action="dev.layout.test" id="dev-view-test" IsVisible="{Binding OperationLiveTestConnected}" Selected="{Binding LayoutTestSelected}" Padding="11 5" MinHeight="32" BorderWidth="0" />
             </Container>
             <Button FontSize="13" FontWeight="650" CornerRadius="17" id="dev-workbench-tools" Action="dev.layout.toggle-tools" Selected="{Binding LayoutToolsVisible}" MinHeight="34" Padding="11 6" AccessibleName="Tools" Tooltip="Show project tools">
               <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
@@ -77,6 +77,9 @@
                 <Text Text="Tools" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
               </Container>
             </Button>
+            <Button Content="Tasks" Action="dev.layout.tasks" Selected="{Binding LayoutTasksSelected}" MinHeight="34" CornerRadius="17" Padding="11 6" />
+            <Button Content="{Binding ProblemCount}" Action="dev.layout.problems" Selected="{Binding LayoutProblemsSelected}" MinHeight="34" CornerRadius="17" Padding="11 6" />
+            <Button Content="Version history" Action="dev.open-stacks" Tooltip="Open the project in Stacks" IsVisible="{Binding ShowProjectVersions}" Interactive="{Binding CanOpenStacks}" MinHeight="34" CornerRadius="17" Padding="11 6" />
             <Button FontSize="13" FontWeight="650" CornerRadius="17" Content="Source control" Action="dev.layout.project" id="dev-source-control" AccessibleName="Open source control and Git panel" MinHeight="34" Padding="11 6" />
             <Container Type="Horizontal Stack" CellGap="2" Background="{Resource CuiPanel2Brush}" CornerRadius="18" Padding="3" IsVisible="{Binding AiBarAvailable}">
               <Text id="dev-ai-placement-label" Text="AI" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" FontWeight="650" Margin="8 0 4 0" VerticalAlignment="Center" />
@@ -523,7 +526,7 @@
                 </Container>
                 <Container id="dev-static-preview-properties" Type="Vertical Stack" Row="{Binding CuiDraftPreviewInspectorPropertiesRow}" MinHeight="0" VerticalScrolling="True" CellGap="8" IsVisible="{Binding CuiDraftPreviewShowProperties}">
                   <Text Text="{Binding CuiInspectorHeading}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-                  <Text Text="{Binding CuiPropertyStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="CUI property inspection status" />
+                  <Text Text="{Binding CuiPropertyStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="9UI property inspection status" />
                   <Text IsVisible="{Binding CuiDraftPreviewCanDragCanvasItem}" Text="Drag the selection or use Move to place it precisely."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Button id="dev-cui-position-start" Action="dev.begin-cui-canvas-position" Content="Move…" HorizontalAlignment="Left"
@@ -596,7 +599,7 @@
                     <Text Text="{Binding CuiCanvasSizeStatus}" IsVisible="{Binding HasCuiCanvasSizeStatus}"
                           AccessibleName="Size editing status" TextWrapping="Wrap" />
                   </Container>
-          <Container Type="Vertical Stack" CellGap="4" AccessibleName="Existing CUI component attributes">
+          <Container Type="Vertical Stack" CellGap="4" AccessibleName="Existing 9UI component attributes">
             <Repeat id="dev-cui-properties" Source="{Binding CuiInspectableProperties}" As="property" Key="{Binding property.SelectionKey}">
               <Container Type="Vertical Stack" CellGap="2">
                 <Button id="dev-select-cui-property" action="dev.select-cui-property" content="{Binding property.Label}" accessible-name="{Binding property.Label}" MinHeight="36" Interactive="{Binding property.CanSelect}" horizontal-content-alignment="Left" HorizontalAlignment="Stretch" />
@@ -1079,6 +1082,7 @@
               <Object type="ReadOnlyText" id="dev-terminal-output" text="{Binding ProcessOutput}" font-family="monospace" min-height="90" accessible-name="Actual standard output and error" FontSize="11" />
             </Container>
             <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutProblemsSelected}">
+              <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding CuiDraftPreviewHasSource}">
               <Object id="dev-live-preview-problems" type="ReadOnlyText" text="{Binding CuiDraftPreviewDiagnostics}" max-height="160" font-family="monospace" accessible-name="Compiled preview diagnostics and source revision" />
               <Text text="{Binding CuiDraftAnalysisStatus}" text-wrapping="Wrap" accessible-name="9UI draft syntax checks and component outline availability" />
               <Text text="9UI draft Problems" font-size="14" font-weight="700" />
@@ -1092,6 +1096,7 @@
               <Container Type="Wrap" CellGap="6" IsVisible="{Binding CuiProblemPageVisible}">
                 <Button id="dev-cui-problems-previous" action="dev.cui-problems-previous" content="Previous problems" Interactive="{Binding CanCuiProblemsPrevious}" />
                 <Button id="dev-cui-problems-next" action="dev.cui-problems-next" content="Next problems" Interactive="{Binding CanCuiProblemsNext}" />
+              </Container>
               </Container>
               <Text text="Reported problems" font-size="16" font-weight="700" Margin="0 4 0 0" />
               <Text text="{Binding BuildProblemsStatus}" text-wrapping="Wrap" accessible-name="Reported build problems status and source limitations" />

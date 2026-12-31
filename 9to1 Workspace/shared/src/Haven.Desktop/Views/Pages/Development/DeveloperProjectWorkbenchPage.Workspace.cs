@@ -61,6 +61,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
         this.GetVisualDescendants().OfType<Control>().FirstOrDefault(c =>
             AutomationProperties.GetAutomationId(c) == automationId);
 
+    // Hidden 9UI cells are temporarily detached from the visual tree. Traverse the
+    // author's retained layout without walking an input's implementation template.
+    private static IEnumerable<Control> AuthoredControls(Control root)
+    {
+        yield return root;
+        if (root is CuiSceneHost || root is CuiMaterialBorder and not CuiContainerControl) yield break;
+        IEnumerable<Control> children = root switch
+        {
+            CuiContainerControl container => container.AuthoredChildren,
+            Panel panel => panel.Children,
+            Decorator { Child: { } child } => [child],
+            ContentControl { Content: Control child } => [child],
+            _ => []
+        };
+        foreach (var control in children)
+            foreach (var item in AuthoredControls(control)) yield return item;
+    }
+
     private static Panel? ParentPanel(Control control) => control.Parent as Panel;
 
     private void CaptureWorkspaceSections()
@@ -71,16 +89,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (_workspaceMainLayout is null || main == null) return;
         // CUI unmounts invisible cells from the visual tree. Traverse the original
         // authored children before moving any section, including nested Properties.
-        static IEnumerable<Control> Walk(CuiContainerControl node)
-        {
-            foreach (var child in node.AuthoredChildren)
-            {
-                yield return child;
-                if (child is CuiContainerControl sub)
-                    foreach (var nested in Walk(sub)) yield return nested;
-            }
-        }
-        var authored = Walk(main).ToArray();
+        var authored = AuthoredControls(main).ToArray();
         foreach (var (tool, _, sectionId) in WorkspaceTools)
         {
             var section = authored.FirstOrDefault(c => c.Name == sectionId || AutomationProperties.GetAutomationId(c) == sectionId);
@@ -107,6 +116,24 @@ public sealed partial class DeveloperProjectWorkbenchPage
             if (entry.Parent is Panel panel) panel.Children.Remove(section);
             else if (entry.Parent is ContentControl content && ReferenceEquals(content.Content, section)) content.Content = null;
             else if (entry.Parent is Decorator decorator && ReferenceEquals(decorator.Child, section)) decorator.Child = null;
+        }
+    }
+
+    private void RevealWorkspaceTool(string tool)
+    {
+        if (!_workspaceActive || _workspaceControl is null) return;
+        var model = _workspaceControl.Model;
+        if (model.Popped.Contains(tool)) return;
+        if (model.AnchorOf(tool) is { } anchor)
+        {
+            if (model.ActiveToolOf(anchor) != tool) ShowWorkspaceTool(tool);
+        }
+        else
+        {
+            // Respect a custom arrangement that deliberately omits this tool.
+            // Use the existing full panel without adding a tile outside Edit layout.
+            ExitWorkspace(notify: false);
+            _workbenchPanel = "code";
         }
     }
 
@@ -153,11 +180,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 groups["code"] = ["code", "explorer", "output"];
                 groups[defaults[1]] = designer
-                    ? running ? ["test", "visual", "props"] : ["visual", "props", "test"] : ["test"];
+                    ? running ? ["test", "visual", "props"] : ["visual", "props"] : ["test"];
             }
             else
             {
-                groups["code"] = ["code", "test", "output"];
+                groups["code"] = ["code", "output"];
                 tracks[2] = ([.23, .77], [1d]);
             }
             control.Model.LoadState(_workspaceStateKey, defaults, [], groups, null, tracks);
@@ -293,7 +320,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
     private bool IsAvailableWorkspaceTool(string tool) => WorkspaceTools.Any(item => item.Tool == tool) &&
-        (tool is not ("visual" or "props") || HasCuiDesignerSource());
+        (tool is not ("visual" or "props") || HasCuiDesignerSource()) &&
+        (tool != "test" || _operationLiveTestView is not null || _workspaceControl?.Model.IsPlaced(tool) == true);
 
     private Dictionary<string, object?>[] ToolCards(bool popped)
     {

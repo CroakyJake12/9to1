@@ -37,7 +37,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiControlRegistry _controls;
     private readonly CuiSceneHost _host;
-    private GamesCodeEditor? _presentationCodeEditor;
+    private GamesCodeEditor? _presentationCodeEditor, _splitPresentation;
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly object _gate = new();
     // Manual (no-AI) open: admits a resolved saved project by its real stored identity without a
@@ -495,7 +495,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                     : "Choose a saved stage to inspect its command and dependencies."),
                 "SelectedBuildStageSummary" => _selectedSavedStage is not { } selectedStage ? "Choose a saved stage before running it."
                     : selectedStage.Summary + "\n" + (!IsSelectedSavedStageCurrent(_project) ? selectedStage.UnavailableReason ?? "This definition changed. Select the current stage again."
-                        : _manual && _manualProcessOwner is not { SupportsSavedStages: true } ? "Saved-stage execution is unavailable in this session."
+                        : _manual && _manualProcessOwner is not { SupportsSavedStages: true } ? "This session cannot run saved stages."
                         : "Run asks permission to execute this saved stage. Dependent pipelines are not supported here."),
                 "CanRunSavedStage" => IsActionAvailable("dev.run-stage"),
                 "SourceFindQuery" => _sourceFindQuery, "SourceReplaceText" => _sourceReplaceText,
@@ -510,7 +510,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "SaveReviewedLabel" => $"Save all reviewed ({_sourceTabs.Count(HasReviewedDraft)})",
                 "ReviewSummary" => _manual ? _manualReviewed ? "Check the changes before saving."
                     : _manualDraftText == _manualDraftBaseline ? "No unsaved changes." : "Choose Review changes when the draft is ready."
-                    : _pass is null ? "Review before applying. Pass history is available for this open editor." : $"Pass {_pass.ChangeSetId:D}: {_pass.State}; before {_pass.BeforeSha256}; after {_pass.AfterSha256}" + (_pass.RevertsChangeSetId is { } inverse ? $"; reverts only pass {inverse:D}" : ""),
+                    : _pass is null ? "Review the changes before applying." : $"Change · {_pass.State}" +
+                        (_pass.RevertsChangeSetId is not null ? " · Reverts an earlier change" : ""),
                 "BeforeText" => _manual ? _manualBeforeText : (_pass?.BeforeText ?? ""),
                 "AfterText" => _manual ? (_manualReviewed ? _manualAfterText : _manualDraftText) : (_pass?.AfterText ?? ""),
                 "Command" => _command, "TestCommand" => _testCommand, "StageTaskId" => _stageTaskId, "StageId" => _stageId,
@@ -1955,8 +1956,15 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     // TextBox selection and draft, and the workbench remains the only source/edit owner.
     private void AttachCodePresentation()
     {
-        if (FindAuthored("dev-code-editor") is not TextBox input) return;
-        _presentationCodeEditor = new GamesCodeEditor(input);
+        if (_host.Content is not Control root) return;
+        foreach (var input in AuthoredControls(root).OfType<TextBox>())
+        {
+            switch (AutomationProperties.GetAutomationId(input))
+            {
+                case "dev-code-editor": _presentationCodeEditor ??= new GamesCodeEditor(input); break;
+                case "dev-code-split": _splitPresentation ??= new GamesCodeEditor(input); break;
+            }
+        }
         UpdatePresentationCodeLanguage();
     }
 
@@ -1964,7 +1972,9 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     {
         if (_presentationCodeEditor is not { } editor || !Dispatcher.UIThread.CheckAccess()) return;
         string? path; lock (_gate) path = CurrentSourceTab()?.Path;
-        editor.SetLanguage(path?.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) == true ? path : null);
+        var source = path?.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) == true ? path : null;
+        editor.SetLanguage(source);
+        _splitPresentation?.SetLanguage(source);
     }
 
     private void NotifyOriginal(DesktopOriginalWorkLifetime.Original original)

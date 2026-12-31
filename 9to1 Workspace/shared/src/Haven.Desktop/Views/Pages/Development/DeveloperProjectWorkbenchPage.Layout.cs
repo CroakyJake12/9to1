@@ -72,6 +72,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (TryGetWorkspaceLayoutValue(path, out value)) return true;
         value = path switch
         {
+            "ShowProjectVersions" => _stacksNavigator is not null && !_stacksUnavailable,
+            "ProblemCount" => $"Problems ({(CurrentBuildProblems()?.Report.Diagnostics.Count ?? 0) + (CurrentCuiAnalysis()?.Problems.Count ?? 0)})",
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,
             "LayoutMainColumns" => _workspaceActive ? (_workspaceEditing ? "1fr Auto" : "1fr") :
                 (offset == 1 ? "232 " : "") + (splitAcross ? "3fr 2fr" : "1fr"),
@@ -268,7 +270,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.find": _workbenchFind = !_workbenchFind; break;
                     case "dev.layout.line-endings": _workbenchLineEndings = !_workbenchLineEndings; break;
                     case "dev.layout.review": _workbenchReview = !_workbenchReview; break;
-                    default: _workbenchOutput = command["dev.layout.".Length..]; _workbenchOutputVisible = true; break;
+                    default:
+                        _workbenchOutput = command["dev.layout.".Length..];
+                        _workbenchOutputVisible = true;
+                        RevealWorkspaceTool("output");
+                        break;
                 }
             }
             PlaceOperationLiveTarget();
@@ -349,7 +355,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (command is not ("dev.preview-edit" or "dev.analyze-cui-draft" or "dev.preview-cui-draft" or
             "dev.run-command" or "dev.run-tests" or "dev.run-selected-target" or "dev.run-stage" or
             "dev.git-status" or "dev.git-diff" or "dev.git-branches" or "dev.open-source" or
-            "dev.open-file-navigation-result" or "dev.open-search-result")) return;
+            "dev.open-file-navigation-result" or "dev.open-search-result" or "dev.open-build-problem")) return;
         if (IsActionAvailable(command) != true) return;
         long generation; lock (_gate) generation = _generation;
         _work.RunSynchronous(original =>
@@ -357,6 +363,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             original.BindPublicationGuard(() => IsCurrent(generation)); original.DemandPublication(); token.ThrowIfCancellationRequested();
             lock (_gate)
             {
+                if (command is "dev.open-source" or "dev.open-build-problem" or
+                    "dev.open-file-navigation-result" or "dev.open-search-result" or "dev.preview-edit")
+                    RevealWorkspaceTool("code");
                 if (command == "dev.preview-edit")
                 {
                     if (!ShowsEditorSplit) _workbenchPanel = "code";
@@ -364,11 +373,12 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 }
                 else if (command == "dev.preview-cui-draft")
                 { if (!ShowsCuiVisualEditor) _workbenchPanel = "preview"; }
-                else if (command is "dev.open-source" or "dev.open-file-navigation-result" or "dev.open-search-result")
+                else if (command is "dev.open-source" or "dev.open-build-problem" or "dev.open-file-navigation-result" or "dev.open-search-result")
                 { if (!ShowsEditorSplit) _workbenchPanel = "code"; }
                 else if (command != "dev.analyze-cui-draft" || !ShowsCuiVisualEditor)
                 {
                     _workbenchOutputVisible = true;
+                    RevealWorkspaceTool("output");
                     _workbenchOutput = command switch
                     { "dev.analyze-cui-draft" => "problems", "dev.run-tests" => "tests", "dev.run-command" => "terminal", _ => "output" };
                 }
