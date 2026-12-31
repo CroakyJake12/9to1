@@ -153,8 +153,7 @@ public static class WorkTransfer
 
     public static string PlainText(NotesBlock block) => block switch
     {
-        { Table: { } table } => string.Join("\n", DocumentTable.Expand(table).Rows.Select(row =>
-            string.Join("\t", row.Cells.Select(cell => cell.Text)))),
+        { Table: { } table } => DocumentTable.Delimited(table, '\t'),
         { List: { } list } => string.Join("\n", list.Items.Select((item, index) =>
             new NotesListMarker(list.Kind, item.Level, list.StartNumber + index).Prefix() + item.Text)),
         _ => (block.ListMarker?.Prefix() ?? "") +

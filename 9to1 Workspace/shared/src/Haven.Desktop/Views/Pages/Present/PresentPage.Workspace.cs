@@ -313,24 +313,32 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
 
     private void OnTableSizeRequested(int rows, int columns) => RunOriginalPresentEvent(() =>
     {
-        if (_editor?.SelectedElements is not { Count: 1 } selected || selected[0].Kind != PresentElementKind.Table) return;
+        if (_editor?.SelectedElements is not { Count: 1 } selected ||
+            selected[0] is not { Kind: PresentElementKind.Table, Locked: false }) return;
+        _route.SlideCanvas.CommitTextEdit();
         _editor.ResizeTable(_editor.Selection.SlideId, selected[0].Id, rows, columns);
     });
 
     private void OnTableDataRequested(string text) => RunOriginalPresentEvent(() =>
     {
-        if (_editor?.SelectedElements is not { Count: 1 } selected || selected[0].Kind != PresentElementKind.Table) return;
-        var rows = (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        if (rows.Length == 0) return;
-        var parsed = rows.Select(row => row.Split('|').Select(cell => cell.Trim()).ToArray()).ToArray();
-        var rowCount = Math.Clamp(parsed.Length, 1, 100);
-        var columnCount = Math.Clamp(parsed.Max(row => row.Length), 1, 100);
-        _editor.ResizeTable(_editor.Selection.SlideId, selected[0].Id, rowCount, columnCount);
-        for (var row = 0; row < rowCount; row++)
-        for (var column = 0; column < columnCount; column++)
-            _editor.SetTableCellText(_editor.Selection.SlideId, selected[0].Id, row, column,
-                column < parsed[row].Length ? parsed[row][column] : string.Empty);
-        PublishOriginalPresentSource(() => _route.SetStatus($"Updated {rowCount} × {columnCount} table cells."));
+        if (_editor?.SelectedElements is not { Count: 1 } selected ||
+            selected[0] is not { Kind: PresentElementKind.Table, Locked: false }) return;
+        _route.SlideCanvas.CommitTextEdit();
+        try
+        {
+            var parsed = DocumentTable.ParseRows(text ?? string.Empty, '|');
+            if (parsed.Any(row => row.Length != parsed[0].Length))
+            {
+                PublishOriginalPresentSource(() => _route.SetStatus("Each row needs the same number of cells."));
+                return;
+            }
+            if (_editor.UpdateTableValues(_editor.Selection.SlideId, selected[0].Id, parsed))
+                PublishOriginalPresentSource(() => _route.SetStatus($"Updated the {parsed.Count} × {parsed[0].Length} table."));
+        }
+        catch (InvalidDataException error)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus(error.Message));
+        }
     });
 
 

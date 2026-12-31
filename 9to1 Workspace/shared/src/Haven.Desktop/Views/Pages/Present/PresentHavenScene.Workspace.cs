@@ -393,6 +393,8 @@ internal sealed partial class PresentHavenScene
         TableDataInput.Accessibility.AccessibleName = "Table cell data";
         TableDataInput.SetValue(HavenProperties.Height, HavenLength.Px(110));
         TableDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
+        _tableProperties.Add(Caption("Double-click a cell to edit it."));
+        _tableProperties.Add(Caption("Use | between cells"));
         _tableProperties.Add(TableDataInput);
         _tableProperties.Add(ActionButton("Present.Table.ApplyData", "Apply table data", ButtonVariant.Tertiary, () => TableDataRequested?.Invoke(TableDataInput.Text)));
         _chartProperties.Add(SectionHeading("Chart"));
@@ -691,8 +693,7 @@ internal sealed partial class PresentHavenScene
             var table = elements[0].ReadTable();
             TableRowsInput.Text = table.Rows.ToString(System.Globalization.CultureInfo.InvariantCulture);
             TableColumnsInput.Text = table.Columns.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            TableDataInput.Text = string.Join("\n", Enumerable.Range(0, table.Rows)
-                .Select(row => string.Join(" | ", Enumerable.Range(0, table.Columns).Select(column => table.GetCell(row, column).Text))));
+            TableDataInput.Text = DocumentTable.Delimited(DocumentTable.FromPresentation(table), '|');
             TableDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             ChartDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         }
