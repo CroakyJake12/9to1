@@ -15,6 +15,7 @@ namespace HavenOS.Apps.Browse;
 internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard
 {
     private readonly Uri _initialAddress;
+    private readonly BrowserRenderingPreferences _rendering;
     private readonly GeckoLease _lease;
     private readonly IGeckoEndpoint _connection;
     private readonly ChromiumEngineSurface _surface;
@@ -57,7 +58,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         _inspectorPreferences = request.InspectorPreferences;
         _lease = lease ?? throw new ArgumentNullException(nameof(lease));
         _connection = _lease.Connection;
-        _surface = new ChromiumEngineSurface();
+        _rendering = request.Rendering;
+        _surface = new ChromiumEngineSurface(_rendering.ForceSystemDpi);
         _state = new BrowserSnapshot(_initialAddress, _initialAddress.Host, false, false, false, "Firefox is connecting.");
         _surface.MouseGesture += OnMouse;
         _surface.ViewportChanged += OnViewportChanged;
@@ -97,6 +99,12 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         try
         {
             await SendVoidAsync("browsingContext.activate", new { context = RequireContext() }, cancellationToken).ConfigureAwait(false);
+            if (_rendering.DoNotTrack)
+                await SendVoidAsync("network.setExtraHeaders", new
+                {
+                    contexts = new[] { RequireContext() },
+                    headers = new[] { new { name = "DNT", value = new { type = "string", value = "1" } } }
+                }, cancellationToken).ConfigureAwait(false);
             _viewport = _surface.RequestedViewport;
             await ApplyViewportAsync(_viewport, cancellationToken).ConfigureAwait(false);
             lock (_gate) _viewportReady = true;

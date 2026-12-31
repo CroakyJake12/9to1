@@ -21,6 +21,7 @@ namespace HavenOS.Apps.Browse;
 internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseNativeSelectedEnginePresentation, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard, IBrowseOriginalDownloadContentSource, IBrowseOriginalPendingDownloadSource
 {
     private readonly Uri _initialAddress;
+    private readonly BrowserRenderingPreferences _rendering;
     private readonly ChromiumLease _lease;
     private readonly IChromiumEndpoint _connection;
     private readonly IChromiumEngineView _view;
@@ -144,7 +145,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         _initialAddress = request.InitialAddress;
         _lease = lease ?? throw new ArgumentNullException(nameof(lease));
         _connection = _lease.Connection;
-        _view = engineView ?? new ChromiumEngineSurface();
+        _rendering = request.Rendering;
+        _view = engineView ?? new ChromiumEngineSurface(_rendering.ForceSystemDpi);
         if ((downloadTransport is null) != (nativeDownloads is null)) throw new ArgumentException("The same transport and approval owner are required together.");
         _downloadTransport = downloadTransport; _nativeDownloads = nativeDownloads;
         _websites = request.WebsitePolicy;
@@ -213,6 +215,14 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             await SendVoidAsync("Page.enable", null, cancellationToken).ConfigureAwait(false);
             await SendVoidAsync("Page.setLifecycleEventsEnabled", new Dictionary<string, object?> { ["enabled"] = true }, cancellationToken).ConfigureAwait(false);
             await SendVoidAsync("Runtime.enable", null, cancellationToken).ConfigureAwait(false);
+            // These controls are per page session. An unset preference leaves
+            // existing engine or enterprise restrictions untouched.
+            if (_rendering.DoNotTrack)
+                await SendVoidAsync("Network.setExtraHTTPHeaders", new { headers = new { DNT = "1" } },
+                    cancellationToken).ConfigureAwait(false);
+            if (_rendering.BlockThirdPartyCookiesInChromium)
+                await SendVoidAsync("Network.setCookieControls", new { enableThirdPartyCookieRestriction = true },
+                    cancellationToken).ConfigureAwait(false);
             // Intercept requests BEFORE any forbidden document loads so the HTTP(S)-only
             // top-level document/redirect policy is enforced up front, not after a bad
             // frame has already navigated. Subresources are continued; only Document

@@ -4,11 +4,24 @@ namespace HavenOS.Apps.Browse;
 
 public sealed partial record BrowseEngineTabRequest
 {
+    internal BrowserRenderingPreferences Rendering { get; init; } = new();
     internal Func<BrowserDeveloperToolsPreferences>? InspectorPreferences { get; init; }
 }
 
 public sealed partial class BrowseChrome
 {
+    public BrowserRenderingPreferences BrowserRendering => _data.RenderingFor(_homeProfileId);
+
+    public Task<BrowseChromeSnapshot> SaveBrowserRenderingAsync(BrowserRenderingPreferences preferences,
+        CancellationToken token = default) => RetainContentTransition(async () =>
+    {
+        DemandBrowserSettings();
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This engine cannot use these rendering settings.");
+        await _data.SaveRenderingAsync(_homeProfileId, preferences, token).ConfigureAwait(false);
+        _status = "Updated browser settings will apply to new web tabs.";
+        return Publish();
+    }, token);
+
     public BrowserDeveloperToolsPreferences DeveloperToolsPreferences => _data.DeveloperToolsFor(_homeProfileId);
 
     public Task<BrowseChromeSnapshot> SaveDeveloperToolsPreferencesAsync(BrowserDeveloperToolsPreferences preferences,

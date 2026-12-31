@@ -100,6 +100,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     private double _hostDragX, _hostDragY;
     private int _hostDragModifiers;
     private TopLevel? _topLevel;
+    private readonly bool _forceSystemDpi;
     internal ChromiumViewport RequestedViewport => Volatile.Read(ref _requestedViewport);
     internal event EventHandler<ChromiumViewport>? ViewportChanged;
     internal void ApplyViewport(ChromiumViewport value)
@@ -131,7 +132,7 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
     {
         EnsureTopLevel();
         if (!_attached || Bounds.Width <= 0 || Bounds.Height <= 0) return;
-        var next = ChromiumViewport.From(Bounds.Size, _topLevel?.RenderScaling ?? 1);
+        var next = ChromiumViewport.From(Bounds.Size, _forceSystemDpi ? _topLevel?.RenderScaling ?? 1 : 1);
         if (_topLevel?.Screens?.ScreenFromVisual(this) is { } screen && screen.Scaling > 0 && double.IsFinite(screen.Scaling))
         {
             next = next with
@@ -240,8 +241,11 @@ public sealed class ChromiumEngineSurface : Control, IChromiumEngineView
         catch { /* diagnostics are best-effort and never fatal */ }
     }
 
-    public ChromiumEngineSurface()
+    public ChromiumEngineSurface() : this(true) { }
+
+    internal ChromiumEngineSurface(bool forceSystemDpi)
     {
+        _forceSystemDpi = forceSystemDpi;
         VisualChildren.Add(_region);
         LostFocus += (_, _) => Interlocked.Increment(ref _focusEpoch);
         Focusable = true;
