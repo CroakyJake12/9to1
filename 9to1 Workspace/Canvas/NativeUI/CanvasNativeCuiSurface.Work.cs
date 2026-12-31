@@ -251,7 +251,7 @@ public sealed partial class CanvasNativeCuiSurface
                     if (value.StartsWith(marker.Prefix(), StringComparison.Ordinal)) value = value[marker.Prefix().Length..];
                     else block.ListMarker = null;
                 }
-                if (block.Runs.Count == 0) block.Runs.Add(new NotesTextRun());
+                if (block.Runs.Count == 0) block.Runs.Add(WorkTransfer.DefaultCharacter(block));
                 DocumentTextEdit.Replace(block.Runs, value);
                 block.PlainText = value;
             }

@@ -261,7 +261,7 @@ public sealed partial class CanvasNativeCuiSurface
             };
         else
         {
-            if (block.Runs.Count == 0) block.Runs.Add(new NotesTextRun { Text = block.PlainText });
+            if (block.Runs.Count == 0) block.Runs.Add(WorkTransfer.DefaultCharacter(block));
             var length = block.Runs.Sum(run => run.Text.Length);
             var prefix = block.ListMarker?.Prefix().Length ?? 0;
             var from = start == end ? 0 : Math.Clamp(start - prefix, 0, length);

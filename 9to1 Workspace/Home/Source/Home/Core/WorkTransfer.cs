@@ -24,6 +24,23 @@ public static class WorkTransfer
         "text.paragraph", "text.heading", "text.list", "text.checklist", "code.block", "table"
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenDictionary<string, NotesTextRun> Characters =
+        NotesNamedStyle.CreateDefaults().ToFrozenDictionary(style => style.Id, style => style.Character);
+
+    public static NotesTextRun DefaultCharacter(NotesBlock block)
+    {
+        var name = block.Kind switch
+        {
+            NotesBlockKind.Heading => $"heading-{NotesNamedStyle.HeadingLevel(block.StyleId)}",
+            NotesBlockKind.Quote => "quote", NotesBlockKind.Code => "code",
+            _ => PortableStyle(block.StyleId)
+        };
+        var run = Characters[name].Copy();
+        run.Id = Guid.NewGuid();
+        run.Text = block.PlainText;
+        return run;
+    }
+
     public static HomeProductivityContext Context(string app, Guid document, long version, params string[] extra)
     {
         if (app is not ("write" or "present" or "boards" or "canvas") || document == Guid.Empty || version < 0)
@@ -123,9 +140,11 @@ public static class WorkTransfer
         };
         CheckNotes(block);
         var style = PortableStyle(source.StyleId);
+        if (block.Runs.Count == 0 && source.Kind is NotesBlockKind.Heading or NotesBlockKind.Quote or NotesBlockKind.Code)
+            block.Runs = [DefaultCharacter(source)];
         return HomeNotesSharedObjects.Project(block) with
         {
-            Formatting = JsonSerializer.SerializeToElement(new { style, quote })
+            Formatting = JsonSerializer.SerializeToElement(new { style, quote, resolvedText = true })
         };
     }
 
@@ -133,14 +152,14 @@ public static class WorkTransfer
     {
         var block = HomeNotesSharedObjects.Read(item);
         CheckNotes(block);
-        if (block.Runs.Count == 0 && block.PlainText.Length > 0 &&
-            block.Kind is NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Code)
-            block.Runs.Add(new NotesTextRun { Text = block.PlainText });
         var format = item.Formatting;
         if (block.Kind == NotesBlockKind.Paragraph && format.TryGetProperty("quote", out var quote) &&
             quote.ValueKind == JsonValueKind.True) block.Kind = NotesBlockKind.Quote;
         block.StyleId = format.TryGetProperty("style", out var style) && style.ValueKind == JsonValueKind.String
             ? PortableStyle(style.GetString()) : "normal";
+        if (block.Runs.Count == 0 && block.PlainText.Length > 0 &&
+            block.Kind is NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Code or NotesBlockKind.Quote)
+            block.Runs.Add(DefaultCharacter(block));
         return block;
     }
 

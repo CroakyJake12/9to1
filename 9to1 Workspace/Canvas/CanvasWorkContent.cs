@@ -43,7 +43,22 @@ public static class CanvasWorkContent
         if (value.ObjectType == "drawing.vector")
             _ = HomeVectorShapeObjectHandler.ReadCanonical(value.Content, value.ObjectId);
         else if (WorkTransfer.TextTypes.Contains(value.ObjectType))
-            _ = WorkTransfer.ReadNotes(value);
+        {
+            var block = WorkTransfer.ReadNotes(value);
+            // Early Canvas drafts used a larger, bold heading on screen while
+            // the stored input still carried the paragraph defaults. Resolve
+            // the appearance at the boundary without rewriting the source.
+            if (block.Kind == NotesBlockKind.Heading && !value.Formatting.TryGetProperty("resolvedText", out _))
+            {
+                var heading = WorkTransfer.DefaultCharacter(block);
+                foreach (var run in block.Runs)
+                {
+                    if (run.FontSize == 14) run.FontSize = heading.FontSize;
+                    run.Bold = heading.Bold;
+                }
+                return WorkTransfer.Project(block);
+            }
+        }
         else throw new InvalidDataException("This object cannot be edited as a Canvas block.");
         return value;
     }

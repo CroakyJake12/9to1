@@ -46,11 +46,9 @@ public static class WorkBlockView
 
     public static void ApplyText(TextBox input, NotesBlock block)
     {
-        var heading = block.Kind == NotesBlockKind.Heading;
-        var size = heading ? NotesNamedStyle.HeadingLevel(block.StyleId) switch
-            { 1 => 28d, 2 => 23d, 3 => 20d, _ => 17d } : 14d;
-        CuiPropertyPresentation.Set(input, "FontSize", size, CuiPropertyLevel.Instance, "Work block");
-        CuiPropertyPresentation.Set(input, "FontWeight", heading ? FontWeight.Bold : FontWeight.Normal,
+        var character = block.Runs.FirstOrDefault() ?? WorkTransfer.DefaultCharacter(block);
+        CuiPropertyPresentation.Set(input, "FontSize", character.FontSize, CuiPropertyLevel.Instance, "Work block");
+        CuiPropertyPresentation.Set(input, "FontWeight", (FontWeight)character.EffectiveFontWeight,
             CuiPropertyLevel.Instance, "Work block");
         input.TextAlignment = block.Paragraph.Alignment switch
         {
@@ -71,9 +69,9 @@ public static class WorkBlockView
         {
             if (run.Text.Length == 0) continue;
             var foreground = run.Foreground == NotesTextRun.AutomaticInk ? DocumentTable.Ink : run.Foreground;
-            runs.Add(new(run.Text, heading ? FontWeight.Bold : (FontWeight)run.EffectiveFontWeight,
+            runs.Add(new(run.Text, (FontWeight)run.EffectiveFontWeight,
                 run.Italic || block.Kind == NotesBlockKind.Quote ? FontStyle.Italic : FontStyle.Normal,
-                run.FontFamily, heading && run.FontSize == 14 ? size : run.FontSize,
+                run.FontFamily, run.FontSize,
                 run.Underline, run.StrikeThrough,
                 Foreground: WorkTableColours.Resolve(foreground, DocumentTable.Ink),
                 Background: Color.TryParse(run.Background, out var fill) && fill.A != 0 ? fill : null));
