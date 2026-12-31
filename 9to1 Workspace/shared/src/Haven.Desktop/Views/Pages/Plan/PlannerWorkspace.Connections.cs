@@ -38,13 +38,17 @@ internal sealed partial class PlannerWorkspace
         foreach (var state in _providerStates)
         {
             var provider = state;
-            var name = provider.Kind == CalendarProviderKind.Microsoft ? "Microsoft Calendar / Outlook" : provider.Kind + " Calendar";
+            if (!provider.IsConfigured && provider.Accounts.Count == 0) continue;
+            var name = ServiceConnectionItemViewModel.ServiceName(provider.Kind);
             var status = state.Status;
             rows.Add(new Row
             {
                 ["id"] = $"provider-{provider.Kind}", ["target"] = new ProviderTarget(provider.Kind, null, null),
-                ["title"] = name, ["detail"] = provider.ConfigurationStatus, ["status"] = status.Label,
-                ["isProvider"] = true, ["connect"] = provider.IsConfigured && _providerDisconnect is null,
+                ["title"] = name,
+                ["detail"] = provider.IsConfigured ? ServiceConnectionItemViewModel.RequestedAccess(provider.Kind)
+                    : provider.ConfigurationStatus,
+                ["status"] = status.Label,
+                ["isProvider"] = provider.IsConfigured, ["connect"] = provider.IsConfigured && _providerDisconnect is null,
                 ["isAccount"] = false, ["sync"] = false, ["disconnect"] = false, ["confirming"] = false
             });
             foreach (var account in state.Accounts)
@@ -65,6 +69,9 @@ internal sealed partial class PlannerWorkspace
                 });
             }
         }
+        Set("accountIntro", _providerStates.Any(state => state.IsConfigured)
+            ? "Calendar and mail share one account. Review the requested permissions before signing in."
+            : "Account sign-in is unavailable on this device. You can still use your local calendars.");
         Set("providerRows", rows.ToArray());
         Set("conflictRows", _calendarConflicts.Select(conflict =>
         {

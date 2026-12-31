@@ -1041,7 +1041,7 @@
               </Container>
               <Text id="home-settings-native-services-status" Text="{Binding NativeServiceConnectionsStatus}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
               <Container id="home-settings-native-calendar-list" Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasNativeCalendarServices, fallback=false}">
-                <Text Text="Calendar services" FontSize="14" FontWeight="700" />
+                <Text Text="Calendar and mail" FontSize="14" FontWeight="700" />
                 <Repeat Source="{Binding NativeCalendarServices}" As="svc" Key="{Binding svc.Kind}">
                   <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Padding="12" CornerRadius="12" Background="{Resource CuiWorkspaceBrush}" Margin="0 0 0 6">
                     <Container Type="Vertical Stack" CellGap="2">
@@ -1050,7 +1050,7 @@
                       <Text id="home-settings-svc-status" Text="{Binding svc.Status}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>
                     <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center">
-                      <Button Action="NativeSettingsConnectService" Content="Connect" IsVisible="{Binding svc.NotConnected, fallback=true}" AccentRole="Primary" />
+                      <Button Action="NativeSettingsConnectService" Content="{Binding svc.ConnectLabel}" IsVisible="{Binding svc.CanConnect, fallback=false}" AccentRole="Primary" />
                       <Button Action="NativeSettingsDisconnectService" Content="Disconnect" IsVisible="{Binding svc.Connected, fallback=false}" />
                     </Container>
                   </Container>
@@ -1374,7 +1374,7 @@
               </Container>
 
               <Container id="home-settings-connectors-discover-section" Type="Vertical Stack" CellGap="10">
-                <Text id="home-settings-connectors-discover-title" Text="{Binding NativeDiscoverHeading}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text id="home-settings-connectors-discover-title" IsVisible="{Binding HasNativeDiscoveries}" Text="{Binding NativeDiscoverHeading}" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container id="home-settings-package-review" Type="Vertical Stack" CellGap="8" CornerRadius="14" Padding="16" Background="{Resource CuiSurfaceMaterial}" IsVisible="{Binding NativeInstallVisible, fallback=false}">
                   <Text Text="{Binding NativeInstallTitle}" FontWeight="700" TextWrapping="Wrap" />
                   <Text Text="{Binding NativeInstallPublisher}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -1393,7 +1393,7 @@
                     </Container>
                     <Container Column="1" Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
                       <Text id="home-settings-avail-name" Text="{Binding item.Name}" FontSize="14" FontWeight="650" TextTrimming="CharacterEllipsis" />
-                      <Text id="home-settings-avail-desc" Text="{Binding item.Description}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" />
+                      <Text id="home-settings-avail-desc" Text="{Binding item.Description}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>
                     <Button Column="2" Action="NativeSettingsConnectorAdd" AccessibleName="{Binding item.AccessibleAdd}" Tooltip="{Binding item.ActionLabel}"
                             VerticalAlignment="Center" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" CornerRadius="17" Background="Transparent" BorderWidth="0">

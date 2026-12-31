@@ -36,13 +36,12 @@ public sealed partial class ProviderConnectionsViewModel
 
             Services.Clear();
             foreach (var item in refreshed) Services.Add(item);
-            ServicesStatus = Services.Count == 1
-                ? "1 connected-service provider available."
-                : $"{Services.Count} connected-service providers available.";
+            var count = Services.Count(service => service.IsConnected);
+            ServicesStatus = count == 1 ? "1 service connected." : $"{count} services connected.";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ServicesStatus = $"Connected services could not be loaded: {ex.Message}";
+            ServicesStatus = "Connections could not be loaded. Refresh to try again.";
         }
     }
 
@@ -63,7 +62,7 @@ public sealed partial class ProviderConnectionsViewModel
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            item.Status = $"Connection failed: {ex.Message}";
+            item.Status = "Sign-in did not finish. Check your account and try again.";
         }
         finally
         {
@@ -82,7 +81,7 @@ public sealed partial class ProviderConnectionsViewModel
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            item.Status = $"Disconnect failed: {ex.Message}";
+            item.Status = "The account could not be disconnected. Refresh to check its status.";
         }
         finally
         {
@@ -106,13 +105,27 @@ public sealed class ServiceConnectionItemViewModel : ObservableObject
     public ServiceConnectionItemViewModel(CalendarProviderKind kind)
     {
         Kind = kind;
-        DisplayName = kind == CalendarProviderKind.Google ? "Google Calendar" : "Microsoft Calendar / Outlook";
-        SetupMethodLabel = "Browser OAuth";
-        CapabilityLabel = "Calendar events - read and write";
-        PermissionLabel = kind == CalendarProviderKind.Google
-            ? "9to1 requests: account email + Google Calendar read/write"
-            : "9to1 requests: basic profile + calendar read/write + offline access";
+        DisplayName = ServiceName(kind);
+        SetupMethodLabel = "Browser sign-in";
+        CapabilityLabel = "Calendar and mail";
+        PermissionLabel = RequestedAccess(kind);
     }
+
+    internal static string ServiceName(CalendarProviderKind kind) => kind switch
+    {
+        CalendarProviderKind.Google => "Google Calendar & Gmail",
+        CalendarProviderKind.Microsoft => "Microsoft Outlook Calendar & Mail",
+        _ => kind.ToString()
+    };
+
+    internal static string RequestedAccess(CalendarProviderKind kind) => kind switch
+    {
+        CalendarProviderKind.Google =>
+            "Requests your email address, offline access, calendar management and permission to read, edit and send Gmail.",
+        CalendarProviderKind.Microsoft =>
+            "Requests your profile, offline access, calendar management and permission to read, edit, delete and send mail.",
+        _ => "Review access with the provider before connecting."
+    };
 
     public CalendarProviderKind Kind { get; }
     public string DisplayName { get; }

@@ -765,9 +765,10 @@ internal sealed partial class HomeSettingsDestinationPage
             {
                 foreach (var svc in _serviceConnections.Services)
                 {
+                    if (!svc.IsConnected && !svc.CanConnect) continue;
                     var desc = svc.IsConnected
                         ? $"{svc.AccountLabel} · {svc.LastSyncLabel}"
-                        : "Read and manage calendar events with 9to1.";
+                        : svc.PermissionLabel;
                     if (!Matches(svc.DisplayName, desc)) continue;
                     if (svc.IsConnected)
                     {
@@ -866,11 +867,19 @@ internal sealed partial class HomeSettingsDestinationPage
             }
         }
 
+        if (!isSkills && installed.Count == 0 && available.Count == 0)
+        {
+            _bindings.Set("NativeEmptyInstalledTitle", query.Length > 0 ? "No matching connections" : "No connections available");
+            _bindings.Set("NativeEmptyInstalledDescription", query.Length > 0
+                ? "Try a different search or filter." : _connectorFilter == "all"
+                    ? "Use + Custom to add a connection." : "Choose All to see other types of connections.");
+        }
         _bindings.Set("NativeInstalledConnectors", installed.ToArray());
         _bindings.Set("NativeAvailableConnectors", available.ToArray());
         _bindings.Set("NativeNoInstalledConnectors", installed.Count == 0);
         _bindings.Set("NativeInstalledHeading", $"Installed ({installed.Count})");
-        _bindings.Set("NativeDiscoverHeading", available.Count > 0 ? $"Available ({available.Count})" : "Available");
+        _bindings.Set("NativeDiscoverHeading", $"Available ({available.Count})");
+        _bindings.Set("HasNativeDiscoveries", available.Count > 0);
     }
 
     private async Task SubmitCustomConnectorAsync(CancellationToken token)
@@ -1143,10 +1152,18 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         if (_serviceConnections is null) return;
         var service = _serviceConnections.Services.FirstOrDefault(s => s.Kind == kind);
-        if (service is null) return;
+        if (service is null || (connect ? !service.CanConnect : !service.CanDisconnect))
+        {
+            SetConnectorFeedback("This connection is unavailable. Refresh your connections and try again.");
+            return;
+        }
         if (connect) await _serviceConnections.ConnectServiceCommand.ExecuteAsync(service);
         else await _serviceConnections.DisconnectServiceCommand.ExecuteAsync(service);
+        if (!IsAlive) return;
         PublishServiceConnections(service.Status);
+        SetConnectorFeedback(service.IsConnected == connect && !service.RequiresReconnect
+            ? (connect ? $"Connected to {service.DisplayName}." : $"Disconnected from {service.DisplayName}.")
+            : "The connection could not be updated. Check the account and try again.");
     }
 
     private async Task ManageMcpConnectionAsync(Guid id, bool remove)
@@ -1162,14 +1179,17 @@ internal sealed partial class HomeSettingsDestinationPage
     private void PublishServiceConnections(string status)
     {
         _bindings.Set("NativeServiceConnectionsStatus", status);
-        var services = _serviceConnections?.Services.Select(s => new Dictionary<string, object?>
+        var services = _serviceConnections?.Services
+            .Where(s => s.IsConnected || s.IsConfigured || DebugPreferences?.Current?.Value.Enabled == true)
+            .Select(s => new Dictionary<string, object?>
         {
             ["Kind"] = s.Kind.ToString(),
             ["Name"] = s.DisplayName,
             ["Summary"] = $"{s.ConnectionLabel} · {s.AccountLabel}",
-            ["Status"] = s.Status,
-            ["Connected"] = s.IsConnected,
-            ["NotConnected"] = !s.IsConnected
+            ["Status"] = s.CanConnect ? s.PermissionLabel : s.Status,
+            ["Connected"] = s.CanDisconnect,
+            ["ConnectLabel"] = s.ConnectActionLabel,
+            ["CanConnect"] = s.CanConnect
         }).ToArray() ?? [];
         _bindings.Set("NativeCalendarServices", services);
         _bindings.Set("HasNativeCalendarServices", services.Length > 0);
