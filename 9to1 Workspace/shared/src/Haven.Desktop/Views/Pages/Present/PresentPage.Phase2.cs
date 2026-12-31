@@ -99,6 +99,7 @@ public sealed partial class PresentPage
         DetachSharedInkOwner();
         if (_editor is not null) _editor.Changed -= OnEditorChanged;
         _cellDraft = null;
+        RestoreLegacyInkBounds(document);
         _editor = new PresentEditor(document);
         _slideIndex = Math.Clamp(_slideIndex, 0, document.Slides.Count - 1);
         if (_slideIndex > 0) _editor.SelectSlide(document.Slides[_slideIndex].Id);

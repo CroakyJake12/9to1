@@ -152,6 +152,8 @@ internal static class PresentTransfer
                 var bundle = placement![item.ObjectId];
                 var scene = CanvasSharedInkStrokeFactory.RenderScene(engine, context, slideId, [bundle]);
                 element.SharedProductivityBundle = bundle;
+                element.Properties["9to1.ink.crop"] = "1";
+                element.AlternativeText = "Drawing stroke";
                 element.X = scene.X / width;
                 element.Y = scene.Y / height;
                 element.Width = scene.Width / width;

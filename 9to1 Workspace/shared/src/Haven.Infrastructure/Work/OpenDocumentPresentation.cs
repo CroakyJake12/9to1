@@ -108,6 +108,16 @@ public static class OpenDocumentPresentation
                         if (fill is { Length: 7 } && fill[0] == '#' && fill.Skip(1).All(Uri.IsHexDigit))
                         {
                             actual.FillColor = fill.ToUpperInvariant();
+                            // A covered slot has no visible style of its own. Avoid
+                            // resurfacing a fallback theme colour when splitting.
+                            var bottom = y + Math.Clamp(actual.RowSpan, 1, table.Rows - y);
+                            var right = x + Math.Clamp(actual.ColumnSpan, 1, table.Columns - x);
+                            for (var row = y; row < bottom; row++)
+                            for (var column = x; column < right; column++)
+                            {
+                                var slot = table.GetCell(row, column);
+                                if (slot.Text.Length == 0) slot.FillColor = actual.FillColor;
+                            }
                             break;
                         }
                         name = (string?)style.Attribute(Style + "parent-style-name");
