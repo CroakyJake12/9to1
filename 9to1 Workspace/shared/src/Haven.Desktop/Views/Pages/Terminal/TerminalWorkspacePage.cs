@@ -1,4 +1,8 @@
 using System.IO;
+using Avalonia.Controls;
+using CakeOS.Cui.Themes;
+using Haven.Core;
+using Haven.Desktop.Services;
 using Avalonia.Threading;
 using Avalonia.Input;
 using CakeOS.Cui.Runtime;
@@ -8,7 +12,7 @@ namespace Haven.Desktop.Views.Pages.Terminal;
 
 /// <summary>Opening or restoring this page never starts a shell. A fresh,
 /// profile-scoped input lease is required even if the restored tab was live.</summary>
-public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposable
+public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposable, ILocalWorkspaceContent
 {
     private readonly CuiControlLoader _loader = new(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
     private readonly CuiViewModel _state = new();
@@ -28,14 +32,26 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
     private bool _closed, _available;
     private int _number;
 
+    private readonly WorkspaceAction? _run;
+    private readonly PermissionMode _permission;
+    private (string Profile, bool Split, TerminalScreen? Source)? _launch;
+
     public TerminalWorkspacePage(ITerminalSessionFactory sessionFactory, UserPreferencesService prefs,
         TerminalCommandActivityHub hub, string? initialDirectory = null, Guid? restoredFromSessionId = null)
-        : base("Overlay")
+        : this(App.Services?.GetService(typeof(ITerminalDesktopAccess)) as ITerminalDesktopAccess,
+            prefs, hub, initialDirectory, null, null, restoredFromSessionId) { }
+
+    internal TerminalWorkspacePage(ITerminalDesktopAccess? access, UserPreferencesService prefs,
+        TerminalCommandActivityHub hub, string? initialDirectory, CuiThemePreferenceContext? theme,
+        WorkspaceAction? run, Guid? restoredFromSessionId = null) : base("Overlay")
     {
         _prefs = prefs;
         _hub = hub;
         // Never reinterpret a command-scoped factory as an interactive shell grant.
-        _access = App.Services?.GetService(typeof(ITerminalDesktopAccess)) as ITerminalDesktopAccess;
+        _access = access;
+        _permission = prefs.CommandPermission;
+        _run = run;
+        if (theme is not null) _loader.SetThemePreferenceContext(theme);
         var directory = string.IsNullOrWhiteSpace(initialDirectory)
             ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : initialDirectory;
         _idle = new(Guid.Empty, string.Empty, "Terminal", directory, null,
@@ -46,14 +62,24 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         _state.Set("Activity", "");
         _state.Set("HasActivity", false);
         Report(restoredFromSessionId is null ? "" : "The previous shell was closed. Start a new session to continue.");
-        _state.On("shell.start", value => Track(StartAsync(value as string, false)));
+        _state.On("shell.start", value => RequestStart(value as string, false));
+        _state.On("shell.deny", _ => { _launch = null; Refresh(); Report("No shell started."); });
+        _state.On("shell.approve", _ =>
+        {
+            var launch = _launch;
+            _launch = null;
+            Refresh();
+            if (launch is { } choice && choice.Source == _active.Screen && Foreground &&
+                TerminalCommandPolicy.Evaluate(_prefs.CommandPermission, approvedOnce: true).Decision == TerminalPermissionDecision.Allowed)
+                OpenReviewed(choice.Profile, choice.Split);
+        });
         _state.On("shell.select", value => Select(value as string));
         _state.On("shell.close", _ => CloseActive(false));
         _state.On("shell.confirm", _ => CloseActive(true));
         _state.On("shell.keep", _ => { _review = null; Refresh(); FocusCommandLine(); });
         _state.On("shell.cancel", _ => _starting?.Cancel());
         _state.On("shell.stop", _ => CancelRunningCommand());
-        _state.On("shell.split", _ => Track(StartAsync(_active.Screen?.Metadata.ShellProfileId, true)));
+        _state.On("shell.split", _ => RequestStart(_active.Screen?.Metadata.ShellProfileId, true));
         _state.On("shell.single", _ => Single());
         _state.On("shell.find", _ => _active.Screen?.Find(_state.Get("Query") as string ?? ""));
         _state.On("shell.latest", _ => { _active.ClearSelection(); _active.Screen?.Scroll(-2048); FocusCommandLine(); });
@@ -95,9 +121,33 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         _watch.Start();
     }
 
-    private bool Allowed => !_closed && _access is { HasDirectUserControl: true, Revocation.CanBeCanceled: true,
+    private bool Allowed => !_closed && !_lifetime.IsCancellationRequested && _access is { HasDirectUserControl: true, Revocation.CanBeCanceled: true,
         Revocation.IsCancellationRequested: false } &&
-        TerminalCommandPolicy.Evaluate(_prefs.CommandPermission).Decision == TerminalPermissionDecision.Allowed;
+        _permission == _prefs.CommandPermission &&
+        TerminalCommandPolicy.Evaluate(_permission).Decision != TerminalPermissionDecision.Denied;
+
+    private bool Foreground => Allowed && IsEffectivelyVisible &&
+        TopLevel.GetTopLevel(this) is Window { IsActive: true };
+    bool ILocalWorkspaceContent.CanLeave => _starting is null && !IsRunning;
+    public Task ActivateAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
+
+    public void Deactivate()
+    {
+        if (_closed || _lifetime.IsCancellationRequested) return;
+        _launch = null;
+        _starting?.Cancel();
+        _lifetime.Cancel();
+    }
+
+    async Task ILocalWorkspaceContent.FinishAsync()
+    {
+        try { await _loader.WhenActionsIdleAsync(); }
+        finally { await DisposeAsync(); }
+    }
 
     public bool IsRunning => _tabs.Any(t => t.Live);
     public TerminalSessionMetadata SessionMetadata => _active.Screen?.Metadata ?? _idle;
@@ -120,7 +170,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
 
     private async Task ClipboardAsync(bool paste)
     {
-        if (!Allowed || _access is not { Clipboard: { } clipboard } || _active.Screen is not { } screen) return;
+        if (!Foreground || _access is not { Clipboard: { } clipboard } || _active.Screen is not { } screen) return;
         var pane = _active;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_access.Revocation, _lifetime.Token);
         try
@@ -128,7 +178,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
             if (paste && screen.Live)
             {
                 var text = await clipboard.GetClipboardTextAsync(stop.Token);
-                if (!Allowed || pane != _active || pane.Screen != screen || !screen.Live) return;
+                if (!Foreground || pane != _active || pane.Screen != screen || !screen.Live) return;
                 pane.ClearSelection();
                 screen.Paste(text);
                 pane.Focus();
@@ -140,7 +190,28 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         }
         catch (Exception) { Report("Clipboard access was unavailable."); }
     }
-    public void NewSession() => Track(StartAsync(_access?.PreferredProfileId ?? _access?.Profiles.FirstOrDefault()?.Id, false));
+    public void NewSession() => RequestStart(_access?.PreferredProfileId ?? _access?.Profiles.FirstOrDefault()?.Id, false);
+
+    private void RequestStart(string? id, bool split)
+    {
+        if (!Foreground || _starting is not null || _launch is not null || _review is not null ||
+            _access?.Profiles.FirstOrDefault(p => p.Id == id) is not { } profile) return;
+        var permission = TerminalCommandPolicy.Evaluate(_prefs.CommandPermission);
+        if (permission.Decision == TerminalPermissionDecision.Allowed) OpenReviewed(profile.Id, split);
+        else if (permission.Decision == TerminalPermissionDecision.RequiresApproval)
+        {
+            _launch = (profile.Id, split, _active.Screen);
+            _state.Set("StartMessage", $"Open {profile.DisplayName} in {_idle.InitialWorkingDirectory}? Commands you type in this shell run with your local account. This does not grant access to an assistant.");
+            Refresh();
+        }
+    }
+
+    private void OpenReviewed(string id, bool split)
+    {
+        if (!Foreground) return;
+        if (_run is null) Track(StartAsync(id, split));
+        else Track(_run(() => StartAsync(id, split)));
+    }
 
     private void Track(Task task)
     {
@@ -182,11 +253,11 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
 
     private async Task StartAsync(string? profileId, bool split)
     {
-        if (!Allowed || _starting is not null || _access is null || _tabs.Count >= 12 ||
+        if (!Foreground || _starting is not null || _access is null || _tabs.Count >= 12 ||
             (split && (_primary.Screen is null || _secondary.Screen is not null))) return;
         var profile = _access.Profiles.FirstOrDefault(p => p.Id == profileId);
         if (profile is null) return;
-        using var start = CancellationTokenSource.CreateLinkedTokenSource(_access.Revocation);
+        using var start = CancellationTokenSource.CreateLinkedTokenSource(_access.Revocation, _lifetime.Token);
         _starting = start;
         Refresh();
         Report($"Opening {profile.DisplayName}…");
@@ -197,7 +268,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
                 _idle.InitialWorkingDirectory, Title: $"{profile.DisplayName} {_number + 1}");
             session = await _access.OpenAsync(request, start.Token);
             start.Token.ThrowIfCancellationRequested();
-            if (!Allowed || session.Metadata.EnvironmentId != request.EnvironmentId ||
+            if (!Foreground || session.Metadata.EnvironmentId != request.EnvironmentId ||
                 session.Metadata.ShellProfileId != profile.Id || session.Metadata.IsElevated ||
                 session.Mode != TerminalSessionMode.Command || session.Environment.Kind != TerminalEnvironmentKind.LocalHost)
                 throw new UnauthorizedAccessException();
@@ -220,7 +291,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
             if (session is not null)
             {
                 try { await session.DisposeAsync(); }
-                catch (Exception) { Report("Could not confirm that the shell closed."); }
+                catch (Exception) { Report("Could not confirm that the shell closed."); throw; }
             }
         }
     }
@@ -296,14 +367,16 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
     {
         if (_closed) return;
         _available = Allowed;
+        if (!_available || _launch?.Source != _active.Screen || _starting is not null) _launch = null;
+        _state.Set("ReviewStart", _launch is not null);
         if (_active.Screen != _review || _starting is not null) _review = null;
         _state.Set("Review", _review is not null);
         _state.Set("CloseMessage", _review is null ? "" :
             $"End {_review.Metadata.DisplayName}? Running work in this shell may be lost.");
-        _state.Set("CanClose", _active.Screen is not null && _starting is null && _review is null);
+        _state.Set("CanClose", _active.Screen is not null && _starting is null && _review is null && _launch is null);
         var selected = _active.Screen is not null;
         var split = _secondary.Screen is not null;
-        var canStart = _available && _starting is null && _tabs.Count < 12;
+        var canStart = _available && _starting is null && _tabs.Count < 12 && _launch is null && _review is null;
         var profiles = canStart ? _access!.Profiles : Array.Empty<TerminalShellProfile>();
         _state.Set("Guidance", _starting is not null ? "Waiting for local access…" :
             profiles.Count == 0 ? "Interactive shells need local control and command permission." :
@@ -316,7 +389,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
             ["title"] = t.Metadata.DisplayName + (t.Live ? "" : " · Closed")
         }).ToArray());
         _state.Set("Selected", selected);
-        _state.Set("Empty", !selected);
+        _state.Set("Empty", !selected && _launch is null);
         _state.Set("Starting", _starting is not null);
         _state.Set("Split", split);
         _state.Set("Columns", split ? "1fr 1fr" : "1fr 0");

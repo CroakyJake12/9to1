@@ -35,7 +35,7 @@ using Haven.Desktop.Views.Pages.Settings;
 using Haven.Desktop.Views.Pages.StudioProject;
 using Haven.Desktop.Views.Pages.Tasks;
 using Haven.Desktop.Views.Pages.Automations;
-using Haven.Desktop.Views.Pages.Terminal;
+using TerminalPage = Haven.Desktop.Views.Pages.Terminal.TerminalWorkspacePage;
 using Haven.Desktop.Views.Pages.Training;
 using Haven.Desktop.Views.Pages.WorkspaceEditor;
 using Haven.Desktop.Views.Shell.TopRail;

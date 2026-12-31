@@ -3,7 +3,7 @@
     <Action name="Start" command="shell.start" parameter="{Binding profile.id}" />
     <Action name="Select" command="shell.select" parameter="{Binding tab.id}" />
   </Actions>
-  <Container Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="10" Padding="14" Background="{Resource CuiBackgroundBrush}">
+  <Container Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="10" Padding="14" Background="{Resource CuiWorkspaceBrush}">
     <Container Type="Vertical Stack" CellGap="8">
       <Container Type="Wrap" CellGap="8">
         <Text Text="Terminal" FontRole="SectionTitle" VerticalAlignment="Center" />
@@ -15,6 +15,13 @@
         <Button Content="Single pane" Action="shell.single" IsVisible="{Binding Split}" />
         <Button Content="Interrupt" Action="shell.stop" IsVisible="{Binding Live}" />
         <Button Content="Close session" Action="shell.close" IsVisible="{Binding CanClose}" />
+      </Container>
+      <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ReviewStart}" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="12">
+        <Text Text="{Binding StartMessage}" TextWrapping="Wrap" />
+        <Container Type="Wrap" CellGap="8">
+          <Button Content="Cancel opening" Action="shell.deny" />
+          <Button Content="Open this shell" Action="shell.approve" AccentRole="Primary" />
+        </Container>
       </Container>
       <Container Type="Wrap" CellGap="8" IsVisible="{Binding Review}">
         <Text Text="{Binding CloseMessage}" VerticalAlignment="Center" TextWrapping="Wrap" />

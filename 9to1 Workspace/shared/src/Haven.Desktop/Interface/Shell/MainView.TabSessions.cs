@@ -15,7 +15,7 @@ using Haven.Desktop.Views.Pages.Go;
 using Haven.Desktop.Views.Pages.Mesh;
 using Haven.Desktop.Views.Pages.Notes;
 using Haven.Desktop.Views.Pages.Present;
-using Haven.Desktop.Views.Pages.Terminal;
+using TerminalPage = Haven.Desktop.Views.Pages.Terminal.TerminalWorkspacePage;
 using Haven.Desktop.Views.Pages.WorkspaceEditor;
 using Haven.Desktop.Views.Pages.Write;
 using Haven.Desktop.Views.Shell.TopRail;

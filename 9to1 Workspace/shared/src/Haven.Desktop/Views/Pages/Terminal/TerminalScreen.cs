@@ -248,7 +248,7 @@ internal sealed class TerminalScreen : IAsyncDisposable
     private async Task StopAsync()
     {
         try { await _session.DisposeAsync(); }
-        catch (Exception) { _report("Could not confirm that the shell closed."); }
+        catch (Exception) { _report("Could not confirm that the shell closed."); throw; }
     }
 
     public async ValueTask DisposeAsync()
@@ -263,9 +263,8 @@ internal sealed class TerminalScreen : IAsyncDisposable
         GC.KeepAlive(_retain);
         _lines.Clear();
         Array.Clear(Frame);
-        await RetireAsync();
-        await _writer;
-        _stop.Dispose();
+        try { await Task.WhenAll(RetireAsync(), _writer); }
+        finally { _stop.Dispose(); }
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

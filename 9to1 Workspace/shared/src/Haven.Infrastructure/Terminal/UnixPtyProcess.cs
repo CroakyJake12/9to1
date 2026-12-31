@@ -42,7 +42,21 @@ public sealed class UnixPtyProcessFactory : IPtyProcessFactory
 /// to managed execution in a forked multithreaded Linux process.</summary>
 public sealed class DesktopLinuxPtyFactory : IPtyProcessFactory
 {
-    public bool IsSupported => OperatingSystem.IsLinux() && File.Exists(Path.Combine(AppContext.BaseDirectory, "libnine_terminal.so"));
+    [DllImport("libc", EntryPoint = "geteuid", ExactSpelling = true)]
+    private static extern uint EffectiveUser();
+    [DllImport("libc", EntryPoint = "getuid", ExactSpelling = true)]
+    private static extern uint RealUser();
+
+    public bool IsSupported
+    {
+        get
+        {
+            if (!OperatingSystem.IsLinux()) return false;
+            var user = EffectiveUser();
+            return user != 0 && user == RealUser() &&
+                File.Exists(Path.Combine(AppContext.BaseDirectory, "libnine_terminal.so"));
+        }
+    }
     public string AdapterName => "Linux PTY";
     public string? UnavailableReason => IsSupported ? null : "Interactive Terminal is unavailable on this device.";
 
@@ -111,13 +125,19 @@ internal sealed class UnixPtyProcess : IPtyProcess
             int pid;
             if (packagedLinux)
             {
-                var env = new[]
+                var env = new List<string>
                 {
                     "HOME=" + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                     "USER=" + Environment.UserName, "TERM=xterm-256color", "COLORTERM=truecolor",
                     "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "SHELL=" + options.FileName
-                }.Select(item => AllocateUtf8(item, allocations)).Append(IntPtr.Zero).ToArray();
-                pid = UnixNative.Spawn(out master, ref window, workingDirectory, executable, argv, env);
+                };
+                // Retain explicit software-only restrictions without copying
+                // unrelated process secrets, GPU identities or display access.
+                foreach (var (key, value) in new[] { ("CUDA_VISIBLE_DEVICES", "-1"),
+                    ("NVIDIA_VISIBLE_DEVICES", "none"), ("LIBGL_ALWAYS_SOFTWARE", "1"), ("VK_DRIVER_FILES", "/dev/null") })
+                    if (Environment.GetEnvironmentVariable(key) == value) env.Add(key + "=" + value);
+                var environment = env.Select(item => AllocateUtf8(item, allocations)).Append(IntPtr.Zero).ToArray();
+                pid = UnixNative.Spawn(out master, ref window, workingDirectory, executable, argv, environment);
             }
             else pid = UnixNative.ForkPty(out master, ref window);
             if (pid == 0)
