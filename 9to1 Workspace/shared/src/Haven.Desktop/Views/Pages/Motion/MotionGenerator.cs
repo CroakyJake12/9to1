@@ -15,6 +15,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Desktop.Services;
+using CreateSourceAsset = NineToOne.V10.Contracts.CreateSourceAsset;
 using Haven.Desktop.Views.Pages.Home;
 using Haven.Infrastructure.Media;
 using HavenOS.Apps.Motion;
@@ -25,7 +26,7 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Motion;
 
-internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher, IMotionTimelineSource
+internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICreateBriefSource, ICuiActionDispatcher, IMotionTimelineSource
 {
     private static readonly string[] Palettes = ["Aurora", "Ember", "Iris"];
     private static readonly string[] Motions = ["Gentle", "Expressive", "Loop"];
@@ -499,6 +500,14 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICu
         await DemandAsync(lifetime);
         Bind(session, frames);
         Status("Sequence saved. Use Play to preview it.");
+    }
+
+    CreateWorkspaceTarget? ICreateBriefSource.CaptureBriefTarget()
+    {
+        if (!_active || _busy || _session?.Project is not { Generated: { } source } project) return null;
+        var revision = project.Revision.ToString(CultureInfo.InvariantCulture);
+        return new(project.ProjectId.ToString("N"), revision, "Motion", SequenceName(source),
+            [new CreateSourceAsset(source.AssetId.ToString("N"), "video", revision)]);
     }
 
     bool ILocalWorkspaceContent.CanLeave => !_busy && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;

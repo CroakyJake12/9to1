@@ -12,6 +12,7 @@ using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Core.Media;
 using Haven.Desktop.Services;
+using CreateSourceAsset = NineToOne.V10.Contracts.CreateSourceAsset;
 using Haven.Desktop.Views.Pages.Create;
 using Haven.Desktop.Views.Pages.Home;
 using Haven.Infrastructure.Media;
@@ -23,7 +24,7 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Wave;
 
-internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher
+internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceContent, ICreateBriefSource, ICuiActionDispatcher
 {
     private const int Rate = WaveSoundDesign.SampleRate;
     private static readonly float[] Speeds = [.8f, .9f, 1, 1.1f, 1.25f];
@@ -324,6 +325,14 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
                     break;
             }
         })));
+    }
+
+    CreateWorkspaceTarget? ICreateBriefSource.CaptureBriefTarget()
+    {
+        if (!_active || _busy || _mixChanged || _session?.IsDirty != false || _shown is not { } project) return null;
+        return new(project.ProjectId.ToString("N"), project.Revision.ToString(CultureInfo.InvariantCulture), "Wave",
+            project.Tracks[0].Name, project.Tracks.SelectMany(track => track.Clips).DistinctBy(clip => clip.SourceReferenceId)
+                .Select(clip => new CreateSourceAsset(clip.SourceReferenceId.ToString("N"), "audio", clip.SourceSha256)).ToArray());
     }
 
     bool ILocalWorkspaceContent.CanLeave => !_busy && !_mixChanged && _session?.IsDirty != true && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;

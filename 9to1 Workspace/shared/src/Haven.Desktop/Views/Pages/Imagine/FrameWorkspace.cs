@@ -13,6 +13,8 @@ using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
+using CreateSourceAsset = NineToOne.V10.Contracts.CreateSourceAsset;
+using Haven.Desktop.Views.Pages.Create;
 using Haven.Desktop.Views.Pages.Home;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
@@ -21,7 +23,7 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Imagine;
 
-internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICuiActionDispatcher
+internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceContent, ICreateBriefSource, ICuiActionDispatcher
 {
     private readonly HomeNativeWindowsComposition _home;
     private readonly AuthenticatedResourceActor _actor;
@@ -440,6 +442,13 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             Status($"PNG · {Math.Round(project.CanvasWidth)} × {Math.Round(project.CanvasHeight)} · {path}");
         }
         finally { if (created) File.Delete(temp); }
+    }
+
+    CreateWorkspaceTarget? ICreateBriefSource.CaptureBriefTarget()
+    {
+        if (!_active || _busy || _preview || Project is not { } project) return null;
+        return new(project.Id.ToString("N"), _saved.ToString("O", CultureInfo.InvariantCulture), "Frame", project.Name,
+            project.Assets.Select(asset => new CreateSourceAsset(asset.Id.ToString("N"), "image", asset.Sha256)).ToArray());
     }
 
     bool ILocalWorkspaceContent.CanLeave => !_preview && !_busy && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
