@@ -32,6 +32,8 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
     private readonly CancellationTokenSource _lifetime = new();
     private readonly HavenNotificationService? _notices;
     private readonly ConnectTeamsProvider? _teams;
+    private readonly PlannerCalendarConnections? _connections;
+    private readonly IPrivacyPreferenceStore? _privacy;
     private bool _reviewClose;
     private MailMessage? _threadOwner;
     private TeamsTranscript? _postOwner;
@@ -70,6 +72,8 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
         _mail = new MailPageViewModel(services.GetRequiredService<IMailService>(),
             services.GetRequiredService<IProviderModelClient>(), StartOwnedWork);
         _teams = services.GetService<ConnectTeamsProvider>();
+        _connections = services.GetService<PlannerCalendarConnections>();
+        _privacy = services.GetService<IPrivacyPreferenceStore>();
         _notices = services.GetService<HavenNotificationService>();
         retain?.Invoke(this);
     }
@@ -206,7 +210,8 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
             _sender = _recipient = _date = "";
         }
         var narrow = _layout == MailResponsiveMode.Narrow;
-        var sidebar = _sidebar ?? _layout == MailResponsiveMode.Wide;
+        var canBrowse = _messages ? HasChatAccounts : _mail.HasAccounts && !_mail.IsComposeOpen;
+        var sidebar = canBrowse && (_sidebar ?? _layout == MailResponsiveMode.Wide);
         var dialog = _mail.IsFolderEditorOpen || _mail.IsFolderDeleteConfirmationOpen
             || _mail.IsBulkDeleteConfirmationOpen || _delete;
         var detail = _mail.IsComposeOpen || _reading && _mail.SelectedSummary is not null;
@@ -218,7 +223,7 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
         _data.Set("MailActive", !_messages);
         _data.Set("ChatActive", _messages);
         _data.Set("Sidebar", !dialog && sidebar);
-        _data.Set("Expand", !dialog && !sidebar);
+        _data.Set("Expand", !dialog && canBrowse && !sidebar);
         _data.Set("SidebarWidth", narrow ? Math.Max(180, View.Bounds.Width - 44) : 244d);
         _data.Set("ListWidth", narrow ? Math.Max(180, View.Bounds.Width - 44)
             : _layout == MailResponsiveMode.Compact ? 282d : 330d);
@@ -226,18 +231,22 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
         _data.Set("ChatNav", _messages);
         _data.Set("NavTitle", _messages ? "Conversations" : "Mailboxes");
         _data.Set("List", list && _accountId.HasValue);
-        _data.Set("NoAccount", mail && !_accountId.HasValue && !_mail.IsBusy);
-        _data.Set("CanOpenConnections", OpenConnections is not null);
+        var noAccount = _messages ? !HasChatAccounts : !_accountId.HasValue;
+        var setup = !dialog && noAccount && (!narrow || !sidebar);
+        PublishChat(_messages && HasChatAccounts && !dialog && (!narrow || !sidebar), sidebar);
+        PublishSetup(setup, sidebar);
         _data.Set("Heading", _messages ? ChatHeading : _mail.AccountLabel);
-        _data.Set("MailStatus", !_messages);
+        _data.Set("ShowHeading", _messages ? _chatAccount is not null : _accountId.HasValue);
+        _data.Set("MailStatus", !_messages && _accountId.HasValue);
         _data.Set("Status", _mail.Status + (_mail.IsStale ? "  ·  Showing older results" : "")
             + (_mail.LastLoadedAt is null ? "" : $"  ·  {_mail.LastUpdatedLabel}"));
         _data.Set("Notice", _notice);
-        _data.Set("HasNotice", _notice.Length != 0);
+        _data.Set("HasNotice", !setup && _notice.Length != 0);
+        _data.Set("SetupNotice", setup && _notice.Length != 0);
         _data.Set("InputEnabled", !_busy);
         _data.Set("ReviewClose", _reviewClose);
         _data.Set("New", !_messages && !dialog && !open && _mail.CanSaveDraft);
-        _data.Set("Refresh", !_messages && !dialog && !open && !_mail.IsBusy);
+        _data.Set("Refresh", !_messages && !dialog && !open && !_mail.IsBusy && _accountId.HasValue);
         _data.Set("ChooseAccount", !open && !_messages);
         SetRows("Accounts", _mail.Accounts.Select(a => Item(a.AccountId.ToString(),
             Choice(_accountId == a.AccountId, a.Address))).ToArray());
@@ -264,7 +273,32 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
         PublishList();
         PublishReader();
         PublishComposer(mail && open);
-        PublishChat(_messages && !dialog && (!narrow || !sidebar));
+    }
+
+    private bool CanReviewConnections => OpenConnections is not null && !_messages &&
+        (_mail.HasAccounts || _connections?.RegisteredProviders.Any(provider => provider.IsConfigured) == true);
+
+    private void PublishSetup(bool visible, bool sidebar)
+    {
+        _data.Set("NoAccount", visible);
+        if (!visible) return;
+        var localOnly = _privacy?.Current.LocalOnlyMode == true;
+        var failed = !_mail.HasAccounts && _mail.State is MailUiState.Error or MailUiState.Offline;
+        var loading = _mail.IsBusy && !_mail.HasAccounts;
+        var canReview = !loading && !failed && CanReviewConnections;
+        var title = loading ? "Checking accounts…" : failed ? "Couldn’t check accounts" :
+            _messages ? "No messaging account" : _mail.HasAccounts ? "Choose a mailbox" : "No mail account connected";
+        var detail = loading ? "Looking for accounts on this device." : failed ? _mail.Status :
+            _messages ? "Teams chats need a work or school account with separate chat permission." :
+            _mail.HasAccounts ? sidebar ? "Select an account in Mailboxes to open its inbox."
+                : "Choose Show sidebar to see your mailboxes." :
+            localOnly ? "Local-only mode is on. Mail requires a connection to your provider." :
+            canReview ? "Connect an account in Settings, then check for it here. Calendar and mail share access." :
+                "Mail sign-in is unavailable on this device. You can check for accounts already linked to 9to1.";
+        _data.Set("SetupTitle", title);
+        _data.Set("SetupDetail", detail);
+        _data.Set("CanOpenConnections", canReview);
+        _data.Set("CheckAccounts", !loading && !_mail.IsComposeOpen && !_accountId.HasValue);
     }
 
     private void SetRows(string key, Row[] rows)

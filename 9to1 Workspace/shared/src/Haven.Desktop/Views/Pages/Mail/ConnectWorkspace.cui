@@ -82,6 +82,7 @@
     <Action name="Back" command="Back"/>
     <Action name="New" command="New"/>
     <Action name="Refresh" command="Refresh"/>
+    <Action name="CheckAccounts" command="CheckAccounts"/>
     <Action name="CancelDialog" command="CancelDialog"/>
     <Action name="ConfirmDialog" command="ConfirmDialog"/>
   </Actions>
@@ -103,7 +104,7 @@
             <Button Action="New" Content="New message" IsVisible="{Binding New}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
             <Button Action="Refresh" Content="Refresh" IsVisible="{Binding Refresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
           </Container>
-          <Text Text="{Binding Heading}" TextWrapping="Wrap" FontWeight="600"/>
+          <Text Text="{Binding Heading}" IsVisible="{Binding ShowHeading}" TextWrapping="Wrap" FontWeight="600"/>
           <Text Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding MailStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
           <Text Text="{Binding Notice}" TextWrapping="Wrap" IsVisible="{Binding HasNotice}"/>
         </Container>
@@ -142,7 +143,7 @@
               <Repeat Source="{Binding Rooms}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
                 <Button Action="Room" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
               </Repeat>
-              <Text Text="{Binding ChatStatus}" TextWrapping="Wrap"/>
+              <Text Text="{Binding ChatStatus}" IsVisible="{Binding ChatNavStatus}" TextWrapping="Wrap"/>
             </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding List}" Column="1" Width="{Binding ListWidth}" VerticalScrolling="True" HorizontalScrolling="False" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
@@ -341,7 +342,7 @@
           </Container>
           <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Chat}" Column="2" VerticalScrolling="True" HorizontalScrolling="False" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
             <Text id="connect-teams-main-status" Text="{Binding ChatStatus}" TextWrapping="Wrap"/>
-            <Button id="connect-teams-main-refresh" Action="ChatRefresh" Content="Refresh" IsVisible="{Binding ChatRefresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button id="connect-teams-main-refresh" Action="ChatRefresh" Content="Refresh" IsVisible="{Binding ChatMainRefresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding HasRoom}">
               <Text Text="{Binding RoomTitle}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
               <Button Action="Participants" Content="{Binding Roster}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
@@ -380,10 +381,15 @@
               <Button Action="ConfirmDialog" Content="{Binding ConfirmLabel}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
             </Container>
           </Container>
-          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding NoAccount}" Column="2" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-            <Text Text="Choose a mailbox" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
-            <Text Text="Select a connected account in the sidebar. To add one, review Google or Microsoft access in Settings and refresh here." TextWrapping="Wrap"/>
-            <Button Action="Connections" Content="Review connections" IsVisible="{Binding CanOpenConnections}" HorizontalAlignment="Left" AccentRole="Primary"/>
+          <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding NoAccount}" Column="2"
+                     MaxWidth="470" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Text Text="{Binding SetupTitle}" TextWrapping="Wrap" FontSize="19" FontWeight="700"/>
+            <Text Text="{Binding SetupDetail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+            <Container Type="Wrap" CellGap="8">
+              <Button Action="Connections" Content="Review connections" IsVisible="{Binding CanOpenConnections}" AccentRole="Primary"/>
+              <Button Action="CheckAccounts" Content="Check accounts" IsVisible="{Binding CheckAccounts}"/>
+            </Container>
+            <Text id="connect-account-feedback" Text="{Binding Notice}" Role="status" TextWrapping="Wrap" IsVisible="{Binding SetupNotice}"/>
           </Container>
           <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding EmptyReader}" Column="2" VerticalAlignment="Center">
             <Text Text="{Binding Hint}" TextWrapping="Wrap"/>

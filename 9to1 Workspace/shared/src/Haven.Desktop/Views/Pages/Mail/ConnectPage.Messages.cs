@@ -23,7 +23,10 @@ public sealed partial class ConnectPage
         _chatDrafts[ChatKey] = text;
     }
 
-    private void PublishChat(bool visible)
+    private bool HasChatAccounts => _teams is not null &&
+        _mail.Accounts.Any(account => account.Provider == CalendarProviderKind.Microsoft);
+
+    private void PublishChat(bool visible, bool sidebar)
     {
         var accounts = _mail.Accounts.Where(a => a.Provider == CalendarProviderKind.Microsoft).ToArray();
         if (_chatAccount is not null && !accounts.Contains(_chatAccount))
@@ -37,8 +40,10 @@ public sealed partial class ConnectPage
         var uncertain = _chat is not null && _unconfirmed.Contains(ChatKey);
         var text = _chat is null ? "" : _chatDrafts.GetValueOrDefault(ChatKey, "");
         _data.Set("Chat", visible);
-        _data.Set("ChatStatus", !available ? "No messaging account is connected. Messages supports Microsoft Teams work or school chats with permission. SMS and RCS are unavailable."
-            : _chatAccount is null ? "Choose a Microsoft work or school account in Conversations to open Teams." : _chatStatus);
+        _data.Set("ChatStatus", _chatAccount is null
+            ? "Choose a Microsoft work or school account in Conversations to open Teams." : _chatStatus);
+        _data.Set("ChatNavStatus", sidebar && !visible);
+        _data.Set("ChatMainRefresh", !sidebar && _chatAccount is not null);
         SetRows("ChatAccounts", available ? accounts.Select(a => Item(a.AccountId.ToString(),
             Choice(_chatAccount == a, a.Address))).ToArray() : Array.Empty<Row>());
         SetRows("Rooms", _rooms.Select(room => Item(room.Id, Choice(room.Id == _chat?.Room.Id,

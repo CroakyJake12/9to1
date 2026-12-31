@@ -63,7 +63,19 @@ public sealed partial class ConnectPage
             if (_disposed) return;
             if (command == "Connections")
             {
-                if (OpenConnections?.Invoke() != true) _notice = "Open Settings from your profile to review connections.";
+                if (!CanReviewConnections || OpenConnections?.Invoke() != true) _notice = "Open Settings from your profile to review connections.";
+                return;
+            }
+            if (command == "CheckAccounts")
+            {
+                // This empty state may refresh the local account list only. Never
+                // fetch a selected mailbox as a side effect of opening Messages.
+                if (_mail.IsBusy || _mail.IsComposeOpen || _mail.SelectedAccount is not null ||
+                    !_mail.RefreshCommand.CanExecute(null)) return;
+                await _mail.RefreshCommand.ExecuteAsync();
+                if (_mail.State is MailUiState.ConnectionRequired or MailUiState.Ready)
+                    _notice = _messages ? HasChatAccounts ? "Choose an account in Conversations." : "No Teams accounts found."
+                        : !_mail.HasAccounts ? "No accounts found on this device." : "Mailboxes updated.";
                 return;
             }
             var key = parameter?.ToString() ?? "";
