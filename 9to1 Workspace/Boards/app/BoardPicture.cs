@@ -25,6 +25,8 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         KeepAspectRatio = !block.IsVector, FitMode = block.IsVector ? "fill" : "contain"
     };
     private bool IsDrawing => block.Kind == "drawing";
+    private static readonly object DrawingRoot = new();
+    internal static bool IsDrawingRoot(Control control) => ReferenceEquals(control.Tag, DrawingRoot);
     private HomeProductivityCuiObjectSession? _drawing;
     private CancellationTokenSource? _lifetime;
     private Bitmap? _bitmap;
@@ -73,6 +75,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             // focus policy. Declare the drawing as a keyboard stop at instance
             // priority, below the runtime's interaction and permission gates.
             CuiPropertyPresentation.Set(root, "Focusable", true, CuiPropertyLevel.Instance, "Boards drawing selection");
+            root.Tag = DrawingRoot;
             root.GotFocus += (_, _) => owner.FocusBlock(block.Id);
             root.KeyDown += (sender, args) =>
             {

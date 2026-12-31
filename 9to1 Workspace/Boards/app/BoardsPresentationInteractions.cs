@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Apps.Boards.Contract;
 using CakeOS.Cui.Runtime;
+using HavenOS.Apps.Data.RecordsUI;
 using System.Collections.Concurrent;
 
 namespace CakeOS.Apps.Boards.App;
@@ -462,7 +463,7 @@ public sealed class BoardsTextAndKeyboardOwner : IDisposable
     /// </summary>
     private void HandleCanonicalUndoRedo(KeyEventArgs e)
     {
-        if (_disposed || e.Handled) return;
+        if (_disposed || e.Handled || InDataEditor(e)) return;
         if (Environment.GetEnvironmentVariable("BOARDS_DIAG") == "1" &&
             e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.S or Key.C)
             Console.Error.WriteLine($"[Boards] Document shortcut received from {e.Source?.GetType().Name}.");
@@ -480,15 +481,27 @@ public sealed class BoardsTextAndKeyboardOwner : IDisposable
              AutomationProperties.GetName(field) == "Search insert menu"))
             return;
         e.Handled = true;
-        var action = DispatchKeyAsync(e.Key == Key.Z ? "Undo" : "Redo");
+        // History rebuilds the block tree. A selected drawing may disappear
+        // completely, taking the next Redo keystroke with its presentation.
+        // Keep it on this board without moving focus out of a text editor.
+        if (e.Source is Control { IsFocused: true } origin && origin is not TextBox &&
+            _root.IsKeyboardFocusWithin && _viewModel.FindBlock(_viewModel.SelectedBlockId)?.Kind == "drawing" &&
+            origin.GetSelfAndVisualAncestors().OfType<Control>().Any(BoardPicture.IsDrawingRoot))
+            _root.Focus();
+        var action = DispatchKeyAsync(e.Key == Key.Y || e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "Redo" : "Undo");
         _actions.TryAdd(action, 0);
         _ = action.ContinueWith(completed => { _actions.TryRemove(completed, out _); },
             CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
+    // Data and Boards have separate revision owners. An unhandled shortcut
+    // in an embedded record must never mutate the enclosing board.
+    private static bool InDataEditor(KeyEventArgs e) =>
+        e.Source is Control input && input.GetSelfAndVisualAncestors().OfType<DataRecordViewControl>().Any();
+
     private void HandleKey(KeyEventArgs e)
     {
-        if (_disposed) return;
+        if (_disposed || e.Handled || InDataEditor(e)) return;
         var command = e.Key switch
         {
             Key.B when e.KeyModifiers.HasFlag(KeyModifiers.Control) => "ToggleBold",
@@ -497,6 +510,7 @@ public sealed class BoardsTextAndKeyboardOwner : IDisposable
             // Kept for the case where focus is outside the CUI surface (a chrome button, the window itself),
             // where HandleCanonicalUndoRedo never runs. While focus is inside the surface the tunneling
             // handler claims the key first, so this does not double-dispatch.
+            Key.Z when e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) => "Redo",
             Key.Z when e.KeyModifiers.HasFlag(KeyModifiers.Control) => "Undo",
             Key.Y when e.KeyModifiers.HasFlag(KeyModifiers.Control) => "Redo",
             Key.S when e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta => "SaveBoard",
