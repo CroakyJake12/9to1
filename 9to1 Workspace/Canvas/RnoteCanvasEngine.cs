@@ -6,6 +6,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace HavenOS.Apps.Canvas;
 
+public sealed record CanvasPaintFrame(double X, double Y, double Width, double Height, CanvasRasterFrame Raster);
+
+public sealed record CanvasPdfPages(int First = 0, int Last = 0, bool ShowBorders = true, uint BorderRgba = 0x63778EFF);
+
 public sealed record RnoteRenderFrame(double X, double Y, double Width, double Height, byte[] Svg);
 
 /// <summary>The native donor completed an external-import attempt without publishing an
@@ -55,6 +59,24 @@ public sealed class RnoteCanvasEngine : IDisposable
         VerifyAbi();
         Check(Native.ImportXopp(captured, (nuint)captured.Length, dpi, out var handle), "import Xournal++ document");
         return new RnoteCanvasEngine(handle);
+    }
+
+    internal static RnoteCanvasEngine ImportPdf(byte[] source, CanvasPdfPages pages)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(pages);
+        if (source.Length is 0 or > MaximumPayloadBytes)
+            throw new InvalidDataException("Choose a PDF between 1 byte and 256 MB.");
+        if (pages.First < 0 || pages.Last < pages.First || pages.First == 0 && pages.Last != 0)
+            throw new InvalidDataException("Choose all pages or a range starting at page 1 or later.");
+        VerifyAbi();
+        var data = source.ToArray();
+        var status = Native.ImportPdf(data, (nuint)data.Length, (uint)pages.First, (uint)pages.Last,
+            pages.ShowBorders ? 1u : 0u, pages.BorderRgba, out var handle);
+        if (status == 0 && handle != IntPtr.Zero) return new RnoteCanvasEngine(handle);
+        if (status == -4 && handle == IntPtr.Zero)
+            throw new InvalidDataException("These PDF pages could not be opened. Check that the file is unlocked and try a shorter range.");
+        throw new InvalidOperationException($"Canvas could not load these pages. Import status {status}.");
     }
 
     // Only external import uses a recoverable donor-refusal result. Saved-document Open,
@@ -348,6 +370,27 @@ public sealed class RnoteCanvasEngine : IDisposable
         }
     }
 
+    public CanvasPaintFrame Paint(int edge, bool inkOnly = false)
+    {
+        if (edge is < 1 or > 4096) throw new ArgumentOutOfRangeException(nameof(edge));
+        lock (_gate)
+        {
+            EnsureOpen();
+            var frame = new NativeFrame();
+            try
+            {
+                Check(Native.RenderPixels(_handle, (uint)edge, inkOnly ? 1u : 0u, out frame, out var w, out var h), "paint the drawing");
+                if (frame.Format != 2 || frame.CoordinateSpace != 1 || !double.IsFinite(frame.X) || !double.IsFinite(frame.Y)
+                    || !double.IsFinite(frame.Width) || !double.IsFinite(frame.Height) || frame.Width <= 0 || frame.Height <= 0
+                    || w == 0 || h == 0 || w > edge || h > edge || frame.Length != w * h * 4)
+                    throw new InvalidDataException("The drawing engine returned an invalid image.");
+                return new(frame.X, frame.Y, frame.Width, frame.Height,
+                    new((int)w, (int)h, (int)w * 4, Copy(frame.Data, frame.Length)));
+            }
+            finally { Native.ReleaseFrame(ref frame); }
+        }
+    }
+
     public RnoteRenderFrame Render() => RenderCore(inkOnly: false);
     internal RnoteRenderFrame RenderInk() => RenderCore(inkOnly: true);
 
@@ -445,6 +488,8 @@ public sealed class RnoteCanvasEngine : IDisposable
         [DllImport(Library, EntryPoint = "cake_canvas_engine_new", CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr New();
         [DllImport(Library, EntryPoint = "cake_canvas_engine_free", CallingConvention = CallingConvention.Cdecl)] internal static extern void Free(IntPtr handle);
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_rnote", CallingConvention = CallingConvention.Cdecl)] internal static extern int Open(byte[] bytes, nuint length, out IntPtr handle);
+        [DllImport(Library, EntryPoint = "cake_canvas_engine_from_pdf", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ImportPdf(byte[] bytes, nuint length, uint first, uint last, uint borders, uint color, out IntPtr handle);
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_xopp", CallingConvention = CallingConvention.Cdecl)] internal static extern int ImportXopp(byte[] bytes, nuint length, double dpi, out IntPtr handle);
         [DllImport(Library, EntryPoint = "cake_canvas_begin_stroke", CallingConvention = CallingConvention.Cdecl)] internal static extern int Begin(EngineHandle handle, RnotePointerSample sample);
         [DllImport(Library, EntryPoint = "cake_canvas_update_stroke", CallingConvention = CallingConvention.Cdecl)] internal static extern int Append(EngineHandle handle, RnotePointerSample sample);
@@ -468,6 +513,8 @@ public sealed class RnoteCanvasEngine : IDisposable
         [DllImport(Library, EntryPoint = "cake_canvas_buffer_release", CallingConvention = CallingConvention.Cdecl)] internal static extern void ReleaseBuffer(ref NativeBuffer buffer);
         [DllImport(Library, EntryPoint = "cake_canvas_render_frame", CallingConvention = CallingConvention.Cdecl)] internal static extern int Render(EngineHandle handle, out NativeFrame frame);
         [DllImport(Library, EntryPoint = "cake_canvas_render_ink", CallingConvention = CallingConvention.Cdecl)] internal static extern int RenderInk(EngineHandle handle, out NativeFrame frame);
+        [DllImport(Library, EntryPoint = "cake_canvas_render_pixels", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int RenderPixels(EngineHandle handle, uint edge, uint selection, out NativeFrame frame, out uint width, out uint height);
         [DllImport(Library, EntryPoint = "cake_canvas_render_frame_release", CallingConvention = CallingConvention.Cdecl)] internal static extern void ReleaseFrame(ref NativeFrame frame);
     }
 }

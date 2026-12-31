@@ -52,6 +52,16 @@ public sealed class CanvasRnoteDocument : IDisposable
         return new CanvasRnoteDocument(artifact, engine, new("9to1c", [PrecisionIssue(artifact.ArtifactId)]));
     }
 
+    public static CanvasRnoteDocument ImportPdf(byte[] source, CanvasPdfPages pages, string? name = null)
+    {
+        var artifact = CanvasArtifact.Create(name);
+        var report = new CanvasImportCompatibilityReport("pdf", [
+            new(artifact.ArtifactId.ToString(), "PDF pages", CanvasCompatibilityDisposition.Translated,
+                "Pages become background images. Draw over them in Canvas. Text, links and forms stay in the original PDF.")
+        ]);
+        return new CanvasRnoteDocument(artifact, RnoteCanvasEngine.ImportPdf(source, pages), report);
+    }
+
     public static CanvasRnoteDocument Import(byte[] source, string format, string? name = null, double xoppDpi = 96)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -509,6 +519,20 @@ public sealed class CanvasRnoteDocument : IDisposable
             }
             finally { candidate?.Dispose(); }
         }
+    }
+
+    /// <summary>Match the precision of saved ink and include embedded PDF pages.
+    /// Take the immutable snapshot under the lock, then paint away from input.</summary>
+    public CanvasPaintFrame Paint(int edge)
+    {
+        string payload;
+        lock (_gate)
+        {
+            EnsureOpen();
+            payload = ReadPersistedState(_session.GetArtifactSnapshot()).PayloadBase64;
+        }
+        using var durable = RnoteCanvasEngine.Open(Convert.FromBase64String(payload));
+        return durable.Paint(edge);
     }
 
     public RnoteRenderFrame Render()

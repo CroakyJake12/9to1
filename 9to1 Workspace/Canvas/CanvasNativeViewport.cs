@@ -28,7 +28,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
     private readonly CanvasOriginalWorkOwner _originalWork = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WriteableBitmap? _bitmap;
-    private RnoteRenderFrame? _frame;
+    private CanvasPaintFrame? _frame;
     private CanvasRasterFrame? _raster;
     internal DrawingAids Aids { get; }
     private (Guid ArtifactId, Guid RevisionId)? _frameIdentity;
@@ -89,16 +89,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             var before = await _originalWork.ObserveOriginalAsync(_readiness.CheckAsync(operation.Token).AsTask());
             if (before.State != CuiSceneAvailabilityState.Ready) { Clear(before.Message); return false; }
             var snapshot = _document.Identity;
-            var output = await _originalWork.ObserveOriginalAsync(Task.Run(() =>
-            {
-                var frame = _document.Render();
-                if (!double.IsFinite(frame.X) || !double.IsFinite(frame.Y) || !double.IsFinite(frame.Width) || !double.IsFinite(frame.Height) || frame.Width <= 0 || frame.Height <= 0)
-                    throw new InvalidDataException("Canvas returned invalid document bounds.");
-                var scale = 1600 / Math.Max(frame.Width, frame.Height);
-                var width = Math.Clamp((int)Math.Round(frame.Width * scale), 1, 1600);
-                var height = Math.Clamp((int)Math.Round(frame.Height * scale), 1, 1600);
-                return (Frame: frame, Raster: CanvasSvgRasterizer.Render(frame.Svg, width, height));
-            }, operation.Token));
+            var output = await _originalWork.ObserveOriginalAsync(Task.Run(() => _document.Paint(2048), operation.Token));
             operation.Token.ThrowIfCancellationRequested();
             var after = await _originalWork.ObserveOriginalAsync(_readiness.CheckAsync(operation.Token).AsTask());
             operation.Token.ThrowIfCancellationRequested();
@@ -125,7 +116,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
                 }
                 var old = _bitmap;
                 _bitmap = bitmap;
-                _frame = output.Frame;
+                _frame = output;
                 _raster = raster;
                 _frameIdentity = snapshot;
                 _image.Source = bitmap;

@@ -141,16 +141,14 @@ public static partial class CanvasSharedInkStrokeFactory
         // to any user artifact. Both the donor and raster/materializer must work before pen is enabled.
         if (objects.Length == 0) native.DrawStroke([new(1, 1, .5), new(2, 2, .5)]);
         using var durable = RnoteCanvasEngine.Open(native.Save());
-        var vector = durable.RenderInk();
-        if (!double.IsFinite(vector.X) || !double.IsFinite(vector.Y) || !double.IsFinite(vector.Width) ||
-            !double.IsFinite(vector.Height) || vector.Width <= 0 || vector.Height <= 0 || vector.Width > 100_000 || vector.Height > 100_000)
-            throw new InvalidDataException("The donor returned invalid shared drawing bounds.");
-        var scale = Math.Min(2, 2048 / Math.Max(vector.Width, vector.Height));
-        var pixels = CanvasSvgRasterizer.Render(vector.Svg, Math.Max(1, (int)Math.Ceiling(vector.Width * scale)), Math.Max(1, (int)Math.Ceiling(vector.Height * scale)));
+        var frame = durable.Paint(2048, inkOnly: true);
+        if (frame.Width > 100_000 || frame.Height > 100_000)
+            throw new InvalidDataException("The drawing is too large for this layer.");
+        var pixels = frame.Raster;
         var id = "shared-ink-" + layerId.ToString("N");
         var rendered = new HomeProductivityObjectRenderResult($"<Cui><Object Type=\"spe.raster\" id=\"{id}\" /></Cui>", unsupported)
         { RasterBindings = [new(id, layerId, new(pixels.Width, pixels.Height, pixels.Stride, pixels.PremultipliedBgra))] };
-        return new(rendered, vector.X, vector.Y, vector.Width, vector.Height, objects.Length == 0);
+        return new(rendered, frame.X, frame.Y, frame.Width, frame.Height, objects.Length == 0);
     }
 
     /// <summary>Owner-neutral preparation using the SAME real Rnote whole-stroke
