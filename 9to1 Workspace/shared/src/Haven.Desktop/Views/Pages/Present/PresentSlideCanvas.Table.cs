@@ -8,6 +8,33 @@ internal sealed partial class PresentSlideCanvas
 {
     public event Action<Guid, int, int, string>? TableCellPreviewRequested;
     private int _cellRow, _cellColumn;
+    private Guid _cellOwner;
+
+    private void RememberCell(PresentElement element, HavenPoint pointer)
+    {
+        var frame = ElementRect(element, SlideRectLocal(), false);
+        var point = InverseRotatePoint(pointer, frame, element.RotationDegrees);
+        foreach (var hit in TableLayout(element, frame).Cells)
+        {
+            if (!CellBounds(frame, hit).Contains(point)) continue;
+            _cellOwner = element.Id;
+            _cellRow = hit.Row;
+            _cellColumn = hit.Column;
+            return;
+        }
+    }
+
+    internal (PresentElement Element, int Row, int Column)? SelectedCell()
+    {
+        if (_selectedIds.Count != 1 || _slide?.Elements.FirstOrDefault(
+            item => item.Kind == PresentElementKind.Table && !item.Locked && _selectedIds.Contains(item.Id)) is not { } table)
+            return null;
+        var grid = DocumentTable.FromPresentation(table.ReadTable());
+        var positions = DocumentTable.Anchors(grid);
+        var at = _cellOwner == table.Id ? positions[Math.Clamp(_cellRow, 0, positions.GetLength(0) - 1),
+            Math.Clamp(_cellColumn, 0, positions.GetLength(1) - 1)] : (0, 0);
+        return (table, at.Item1, at.Item2);
+    }
 
     private static HavenRect CellBounds(HavenRect frame, DocumentCellLayout cell) =>
         new(frame.X + cell.X, frame.Y + cell.Y, cell.Width, cell.Height);
@@ -55,6 +82,7 @@ internal sealed partial class PresentSlideCanvas
         }
         if (index < 0 || index >= grid.Cells.Count) return false;
         var cell = grid.Cells[index];
+        _cellOwner = element.Id;
         _cellRow = cell.Row;
         _cellColumn = cell.Column;
         BeginTextEdit(PresentTextEditTarget.TableCell, element.Id, cell.Cell.Text, CellBounds(frame, cell), point, default);

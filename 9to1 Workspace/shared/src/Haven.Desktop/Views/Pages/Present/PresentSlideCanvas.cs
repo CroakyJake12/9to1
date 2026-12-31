@@ -294,6 +294,8 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 InvalidateInteraction();
                 return true;
             }
+            if (hit.Kind == PresentElementKind.Table && !hit.Locked && !input.Modifiers.HasFlag(HavenKeyModifiers.Shift))
+                RememberCell(hit, input.LocalPosition);
             if (input.ClickCount == 2 && hit.Kind == PresentElementKind.Table && !hit.Locked &&
                 !input.Modifiers.HasFlag(HavenKeyModifiers.Shift))
             {

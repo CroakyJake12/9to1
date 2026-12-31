@@ -51,6 +51,7 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         _route.AddTableRequested += OnAddTableRequested;
         _route.AddChartRequested += OnAddChartRequested;
         _route.InlineTextChanged += OnInlineTextChanged;
+        _route.TableEditRequested += OnTableEdit;
         _route.TableSizeRequested += OnTableSizeRequested;
         _route.TableDataRequested += OnTableDataRequested;
         _route.ChartTypeRequested += OnChartTypeRequested;
@@ -314,6 +315,13 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         EditField(() => _editor.SetElementText(_editor.Selection.SlideId, elementId, text));
     });
 
+    private void OnTableEdit(Guid id, Func<NotesTableData, bool> edit) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor?.SelectedElements is not [{ Kind: PresentElementKind.Table, Locked: false } selected] ||
+            selected.Id != id || _playback is not null || _busy || _closePreparing) return;
+        _editor.EditTable(_editor.Selection.SlideId, id, edit);
+    });
+
     private void OnTableSizeRequested(int rows, int columns) => RunOriginalPresentEvent(() =>
     {
         if (_editor?.SelectedElements is not { Count: 1 } selected ||
@@ -480,6 +488,7 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         _route.OpenDocumentRequested -= OnOpenDocumentRequested; _route.PinDocumentRequested -= OnPinDocumentRequested; _route.TemplateRequested -= OnTemplateRequested;
         _route.ReturnToLibraryRequested -= OnReturnToLibraryRequested; _route.AiCreateRequested -= OnAiCreateRequested; _route.AiEditRequested -= OnAiEditRequested;
         _route.AddImageRequested -= OnAddImageRequested; _route.AddMediaRequested -= OnAddMediaRequested; _route.AddTableRequested -= OnAddTableRequested; _route.AddChartRequested -= OnAddChartRequested;
+        _route.TableEditRequested -= OnTableEdit;
         _route.InlineTextChanged -= OnInlineTextChanged; _route.TableSizeRequested -= OnTableSizeRequested; _route.TableDataRequested -= OnTableDataRequested; _route.ChartTypeRequested -= OnChartTypeRequested; _route.ChartDataRequested -= OnChartDataRequested;
         _route.ChartSourceRequested -= OnChartSourceRequested; _route.ExportWithScopeRequested -= OnExportWithScopeRequested; _route.ExportCompatibilityCheckRequested -= OnExportCompatibilityCheckRequested;
         _route.DistributeHorizontalRequested -= OnDistributeHorizontalRequested; _route.DistributeVerticalRequested -= OnDistributeVerticalRequested;

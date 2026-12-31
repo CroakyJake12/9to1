@@ -27,6 +27,16 @@ public sealed partial class PresentEditor
         return true;
     }
 
+    public bool EditTable(Guid slideId, Guid elementId, Func<NotesTableData, bool> change)
+    {
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Table);
+        if (element.Locked || IsLiveTextEditActive) return false;
+        var grid = DocumentTable.FromPresentation(element.ReadTable());
+        if (!change(grid)) return false;
+        _ = DocumentTable.Anchors(grid);
+        return ApplyTableEdit(element, grid);
+    }
+
     public bool ResizeTable(Guid slideId, Guid elementId, int rows, int columns)
     {
         rows = Math.Clamp(rows, 1, 100);
