@@ -27,6 +27,7 @@
     <Action name="ChooseDropdownIcon" command="Toolbar.GroupIcon" parameter="{Binding symbol.Key}" />
     <Action name="ChooseDropdownSection" command="Toolbar.GroupSection" parameter="{Binding part.Index}" />
     <Action name="ChooseToolbarItem" command="Toolbar.Select" parameter="{Binding tool.Key}" />
+    <Action name="ToggleSettingsSection" command="SettingsToggleSection" parameter="{Binding entry.Key}" />
     <Action name="SelectSettingsDirectoryItem" command="SettingsDirectory" parameter="{Binding entry.Key}" />
     <Action name="OpenSettingsDirectoryLink" command="SettingsDirectoryLink" parameter="{Binding link.Target}" />
     <Action name="SettingsV10GuardianTabGranted" command="SettingsV10GuardianTab" parameter="granted" />
@@ -107,6 +108,10 @@
                     </Container>
                     <Image Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                   </Container>
+                </Button>
+                <Button Action="ToggleSettingsSection" IsVisible="{Binding entry.Branch}" AccessibleName="{Binding entry.BranchName}" Tooltip="{Binding entry.BranchName}"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Width="32" Height="32" MinHeight="32" MinWidth="32" Padding="7" Background="Transparent" BorderWidth="0" CornerRadius="16">
+                  <Image Source="{Binding entry.Chevron}" Width="14" Height="14" IsHitTestVisible="False" />
                 </Button>
                 <Container id="home-settings-tree-stem" Type="Overlay" Width="1.5" Margin="18 0 0 0"
                            HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Resource CuiLineStrongBrush}"
@@ -1092,7 +1097,7 @@
                 </Container>
                 <Input Column="1" Type="Switch" AccessibleName="Automatic context compaction" Checked="{Binding NativeAppsAutoCompact, Mode=TwoWay}" VerticalAlignment="Center" />
               </Container>
-              <Container Type="Vertical Stack" CellGap="4">
+              <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding NativeAppsAutoCompact, fallback=false}">
                 <Text id="home-settings-native-compact-label" Text="{Binding NativeAppsCompactLabel}" FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" />
                 <Input id="home-settings-native-compact-slider" Type="Slider" AccessibleName="Context compaction threshold" Minimum="50" Maximum="95" Increment="1" Value="{Binding NativeAppsCompactPercent, Mode=TwoWay}" />
               </Container>
@@ -1125,8 +1130,8 @@
 
             <Container id="home-settings-native-permissions" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}"
                        CornerRadius="14" Padding="18" CellGap="12" IsVisible="{Binding NativePermissionsVisible, fallback=false}">
-              <Text Text="Tool permission defaults" FontSize="16" FontRole="SectionTitle" />
-              <Text Text="Ask requires approval, AutoSafe approves low-risk actions automatically, and FullAccess permits actions without prompting within scope." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text Text="Resource permissions" FontSize="16" FontRole="SectionTitle" />
+              <Text Text="These limits apply to individual tools. Choose the approval level for each conversation in its composer." FontSize="12.5" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               <Container Type="Grid" ColumnSizes="1fr 180" CellGap="10">
                 <Text Text="Files" FontWeight="650" VerticalAlignment="Center" />
                 <Input id="home-settings-perm-files" Column="1" Type="Select" AccessibleName="Files permission" ItemsSource="{Binding NativePermissionModeLabels}" SelectedIndex="{Binding NativePermFilesIndex, Mode=TwoWay, type=int}" />
@@ -1459,7 +1464,7 @@
               <Text id="home-settings-local-general-status" Text="{Binding SettingsLocalGeneralStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
             <Container id="home-settings-catalog-section" Type="Vertical Stack" CellGap="10" IsVisible="{Binding SettingsHasCatalogLinks, fallback=false}">
-              <Text id="home-settings-catalog-links-heading" Text="You May Be Looking For" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" Margin="2 4 0 2" />
+              <Text id="home-settings-catalog-links-heading" Text="Related settings" FontSize="14" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" Margin="2 4 0 2" />
               <Repeat id="home-settings-catalog-links" Source="{Binding SettingsCatalogLinks}" As="link" Key="{Binding link.Key}">
                 <Button id="home-settings-catalog-link" Action="OpenSettingsDirectoryLink" AccessibleName="{Binding link.AccessibleName}"
                         Interactive="{Binding link.Available}" HorizontalContentAlignment="Stretch" Background="{Resource CuiPanelBrush}"
@@ -1741,7 +1746,7 @@
                           AccessibleName="Apply interface scale" IsVisible="{Binding SettingsInterfaceScaleCanApply, fallback=false}" />
                 </Container>
               </Container>
-              <Container id="home-accessibility-contrast-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
+              <Container id="home-accessibility-contrast-row" IsVisible="{Binding ShowAccessibilitySwitches, fallback=false}" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Container id="home-accessibility-contrast-labels" Type="Vertical Stack" CellGap="6" VerticalAlignment="Center">
                   <Text id="home-accessibility-contrast-label" Text="High contrast" FontSize="14" FontWeight="700" />
@@ -1764,7 +1769,7 @@
                       HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="700" />
               </Container>
             </Container>
-            <Container id="home-accessibility-motion" Type="Vertical Stack" CellGap="0" Padding="0">
+            <Container id="home-accessibility-motion" IsVisible="{Binding ShowAccessibilitySwitches, fallback=false}" Type="Vertical Stack" CellGap="0" Padding="0">
               <Text id="home-accessibility-motion-heading" Text="Motion and focus" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />
               <Container id="home-accessibility-motion-row" Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}"
                          MinHeight="78" CellGap="16" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
@@ -2192,6 +2197,10 @@
                         </Container>
                         <Image id="home-settings-narrow-entry-chevron" Column="2" Source="{Binding entry.Chevron}" IsVisible="{Binding entry.IsGroup}" Width="14" Height="14" VerticalAlignment="Center" />
                       </Container>
+                    </Button>
+                    <Button Action="ToggleSettingsSection" IsVisible="{Binding entry.Branch}" AccessibleName="{Binding entry.BranchName}" Tooltip="{Binding entry.BranchName}"
+                            HorizontalAlignment="Right" VerticalAlignment="Center" Width="32" Height="32" MinHeight="32" MinWidth="32" Padding="7" Background="Transparent" BorderWidth="0" CornerRadius="16">
+                      <Image Source="{Binding entry.Chevron}" Width="14" Height="14" IsHitTestVisible="False" />
                     </Button>
                   </Container>
                 </Repeat>

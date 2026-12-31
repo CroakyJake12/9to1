@@ -42,10 +42,11 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private readonly CuiViewModel _bindings = new();
     private readonly DesktopOriginalWorkLifetime _work;
     private sealed record CategoryRow(string Key, string? Parent, string Label, string Subtitle,
-        string? Icon, bool Expanded, bool Selected);
+        string? Icon, bool Expanded, bool Selected, bool Branch = false);
     private CategoryRow[] _categoryRows = [];
     private readonly Dictionary<string, bool> _expanded = new();
     private readonly Dictionary<string, bool> _searchExpanded = new();
+    private readonly HashSet<string> _foldedSections = new(StringComparer.Ordinal);
     private string _typeahead = string.Empty;
     private long _lastType;
     private IReadOnlyList<HomeSettingsCatalog.Link> _links = [];
@@ -515,7 +516,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     {
         var connections = _category == "ai-providers";
         _bindings.Set("SettingsModelConnectionsVisible", connections && _connectionsEditor is not null);
-        _bindings.Set("SettingsModelConnectionsUnavailable", connections && _connectionsEditor is null);
+        _bindings.Set("SettingsModelConnectionsUnavailable", connections && _connectionsEditor is null && DebugPreferences?.Current?.Value.Enabled == true);
     }
 
     private void OnConnectionEditorBusyChanged(object? sender, EventArgs args)
@@ -553,7 +554,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     public bool? IsActionAvailable(string command) => IsAlive && _active && (command switch
     {
         "SettingsBack" or "SettingsOpenDashboard" => NavigateHomeAsync is not null,
-        "SettingsDirectory" or "SettingsDirectoryLink" or "SettingsTheme" or "SettingsThemeOptions" or "SettingsLayout" or "SettingsAccessibility" => true,
+        "SettingsToggleSection" or "SettingsDirectory" or "SettingsDirectoryLink" or "SettingsTheme" or "SettingsThemeOptions" or "SettingsLayout" or "SettingsAccessibility" => true,
         "SettingsFonts" => true,
         _ when command.StartsWith("Browser.", StringComparison.Ordinal) => CanEditBrowser(command),
         _ when command.StartsWith("Fonts.", StringComparison.Ordinal) => FontActionAvailable(command),
@@ -698,6 +699,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 return ValueTask.CompletedTask;
             case "SettingsNarrowClose":
                 CloseNavigationDrawer();
+                return ValueTask.CompletedTask;
+            case "SettingsToggleSection":
+                if (parameter is string section && _categoryRows.FirstOrDefault(item => item.Key == section) is { Branch: true } branch)
+                    SetGroupExpanded(section, !branch.Expanded);
                 return ValueTask.CompletedTask;
             case "SettingsDirectory":
                 if (parameter is string selectedCategory && _categoryRows.FirstOrDefault(row => row.Key == selectedCategory) is { } row)
@@ -1006,7 +1011,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _query = query;
         _searchExpanded.Clear();
         if (_narrowLayout == true && query.Length > 0) _narrowNavOpen = true;
-        PublishCategory();
+        PublishDirectory();
         Dispatcher.UIThread.Post(() =>
         {
             if (query == _query && CategoryScroll() is { } scroll)
@@ -1028,6 +1033,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         return item.Key switch
         {
             "global-general" => false,
+            "apps-shared" or "security-general" => LocalPreferences != null,
+            "local-general" => AppPaths != null,
+            "account-storage" => PersonalCloudClient.Enabled || _cloudSession != null,
+            "account-subscriptions" => PersonalCloudClient.Enabled && _cloudSession != null,
+            "account-mesh" or "sync" => _nativeApps.ContainsKey("mesh"),
+            "ai-personalisation" => MemoryOwner != null,
             "extensions" => BrowserOwner?.Invoke()?.CanManageBrowserExtensions == true,
             "site-permissions" => BrowserOwner?.Invoke() != null,
             "developer-tools" => BrowserOwner?.Invoke()?.EngineAvailable == true,
@@ -1036,14 +1047,16 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             "scheduled-work" => V10ScheduledWork != null,
             "context-compaction" => V10Compaction != null && _compactionConversation.HasValue,
             "ai-voice" => LocalPreferences?.CustomVoiceProfiles != null || _nativeApps.ContainsKey("voice-vision"),
-            "create" or "develop" or "organise" or "coordinate" => HomeSettingsCatalog.Children(item.Key).Any(ShowDestination),
+            "work" or "create" or "develop" or "organise" or "coordinate" => HomeSettingsCatalog.Children(item.Key).Any(ShowDestination),
             "haven-services" or "haven-model-memory" => _dulche != null,
             "advanced" => DebugPreferences != null,
             _ => true
         };
     }
 
-    private void PublishCategory()
+    // Searching and folding the tree must not rebuild active editors,
+    // rebind an in-progress draft or schedule unrelated service reads.
+    private void PublishDirectory()
     {
         var rows = new List<CategoryRow>();
         var terms = SearchTerms();
@@ -1060,8 +1073,10 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 var children = HomeSettingsCatalog.Children(section.Key).Where(ShowDestination)
                     .Where(child => includeSectionChildren || Includes($"{section.Label} {SearchText(child)}")).ToArray();
                 if (!sectionMatches && children.Length == 0) continue;
-                sections.Add(DestinationRow(section));
-                sections.AddRange(children.Select(DestinationRow));
+                var open = terms.Length == 0 ? !_foldedSections.Contains(section.Key) :
+                    _searchExpanded.GetValueOrDefault(section.Key, true);
+                sections.Add(DestinationRow(section) with { Branch = children.Length != 0, Expanded = open });
+                if (open) sections.AddRange(children.Select(DestinationRow));
             }
             if (sections.Count == 0) continue;
             var expanded = IsGroupExpanded(group.Key);
@@ -1080,13 +1095,15 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 ["Key"] = row.Key, ["Label"] = row.Label, ["Subtitle"] = row.Subtitle, ["Icon"] = row.Icon,
                 ["HasIcon"] = row.Icon is not null, ["IsGroup"] = row.Parent is null, ["Selected"] = row.Selected,
                 ["IsTreeChild"] = isTreeChild,
+                ["Branch"] = row.Branch,
+                ["BranchName"] = (row.Expanded ? "Collapse " : "Expand ") + row.Label,
                 ["HasTreeContinue"] = isTreeChild && nextIsSameParent,
                 ["IsTreeLast"] = isTreeChild && !nextIsSameParent,
                 ["TreeOpacity"] = row.Selected ? 0.16d : 0.42d,
                 ["AccessibleName"] = row.Parent is null ? $"{row.Label}, {row.Subtitle}" : row.Label,
                 ["Height"] = row.Parent is null ? 44d : 38d,
                 ["FontSize"] = row.Parent is null ? 14d : row.Icon is null ? 13d : 13.5d,
-                ["Padding"] = row.Parent is null ? "10 7" : row.Icon is null ? "34 5 10 5" : "10 5",
+                ["Padding"] = row.Parent is null ? "10 7" : row.Icon is null ? "34 5 10 5" : row.Branch ? "10 5 38 5" : "10 5",
                 ["Radius"] = 9d,
                 ["Weight"] = row.Parent is null ? 750 : row.Selected ? 700 : 600,
                 ["Chevron"] = row.Expanded ? "icon:chevron-down" : "icon:chevron-right"
@@ -1097,6 +1114,21 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
         SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
         PaintDirectory();
+        Dispatcher.UIThread.Post(UpdateDirectoryAutomation, DispatcherPriority.Loaded);
+
+        CategoryRow DestinationRow(HomeSettingsCatalog.Destination entry)
+        {
+            var isSection = !HomeSettingsCatalog.TryGet(entry.Parent, out _);
+            var icon = entry.App is { } app && _nativeApps.TryGetValue(app, out var registered)
+                ? HomeAppBrandingIcons.SourceFor(registered.IconKey, registered.CanonicalId, registered.Source)
+                : "icon:" + entry.Icon;
+            return new(entry.Key, entry.Parent, entry.Label, string.Empty, isSection ? icon : null, false, entry.Key == _category);
+        }
+    }
+
+    private void PublishCategory()
+    {
+        PublishDirectory();
         _bindings.Set("SettingsShowsAppearance", _category == "theme");
         _bindings.Set("SettingsAccessibilitySelected", _category == "accessibility");
         _bindings.Set("SettingsLayoutSelected", _category == "layout");
@@ -1132,15 +1164,12 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _bindings.Set("SettingsVoiceProfilesStatus", voiceProfiles is null ? "" : voiceProfiles.Count == 0
             ? "No custom voice profiles are stored. Built-in profiles remain available to 9to1 Voice."
             : $"{voiceProfiles.Count} custom voice profile{(voiceProfiles.Count == 1 ? string.Empty : "s")} stored locally.");
-        _bindings.Set("SettingsPermissionActionsVisible", _category == "security-permissions");
+        _bindings.Set("SettingsPermissionActionsVisible", _category == "security-permissions" && OpenPermissionReviewAsync != null);
         _bindings.Set("SettingsPermissionReviewAvailable", _category == "security-permissions" && OpenPermissionReviewAsync is not null);
         RefreshSpacesStoreBindings();
 #if !ANDROID
         PresentToolLibrary();
 #endif
-        _bindings.Set("SettingsNarrowLayout", _narrowLayout == true);
-        SetDrawerVisible(_narrowLayout == true && _narrowNavOpen);
-        PaintDirectory();
         RefreshLocalGeneralBindings();
         MaybeScheduleLocalGeneralLoad();
         RefreshV10SandboxBindings();
@@ -1185,16 +1214,6 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
                 ["AccessibleName"] = $"{link.Action} {label}", ["Available"] = available, ["Unavailable"] = !available
             };
         }).ToArray());
-        Dispatcher.UIThread.Post(UpdateDirectoryAutomation, DispatcherPriority.Loaded);
-
-        CategoryRow DestinationRow(HomeSettingsCatalog.Destination entry)
-        {
-            var isSection = !HomeSettingsCatalog.TryGet(entry.Parent, out _);
-            var icon = entry.App is { } app && _nativeApps.TryGetValue(app, out var registered)
-                ? HomeAppBrandingIcons.SourceFor(registered.IconKey, registered.CanonicalId, registered.Source)
-                : "icon:" + entry.Icon;
-            return new(entry.Key, entry.Parent, entry.Label, string.Empty, isSection ? icon : null, false, entry.Key == _category);
-        }
     }
 
     internal static string DirectoryItemId(string key) => $"id:home-settings-directory|key:{key.Length}:{key}/id:home-settings-directory-item";
@@ -1290,6 +1309,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         UpdatePageCommand();
         var item = HomeSettingsCatalog.Get(category);
         _expanded[HomeSettingsCatalog.GroupFor(item).Key] = true;
+        _foldedSections.Remove(item.Parent);
+        _foldedSections.Remove(item.Key);
         if (changed)
         {
             _assistantState?.Cancel();
@@ -1368,7 +1389,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         }
         if (index < 0) return;
         var current = visible[index];
-        if (current.Parent is null &&
+        if ((current.Parent is null || current.Branch) &&
             (args.Key == Key.Left && current.Expanded || args.Key == Key.Right && !current.Expanded))
         {
             SetGroupExpanded(current.Key, args.Key == Key.Right);
@@ -1408,15 +1429,21 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 
     private void SetGroupExpanded(string group, bool expanded)
     {
-        var expansion = _query.Length == 0 ? _expanded : _searchExpanded;
-        expansion[group] = expanded;
-        PublishCategory();
+        if (_query.Length != 0) _searchExpanded[group] = expanded;
+        else if (_expanded.ContainsKey(group)) _expanded[group] = expanded;
+        else if (expanded) _foldedSections.Remove(group);
+        else _foldedSections.Add(group);
+        PublishDirectory();
     }
 
     private void ResetExpansion()
     {
+        _foldedSections.Clear();
         foreach (var group in HomeSettingsCatalog.Groups)
+        {
             _expanded[group.Key] = group.InitiallyExpanded;
+            foreach (var section in HomeSettingsCatalog.Children(group.Key)) _foldedSections.Add(section.Key);
+        }
         _searchExpanded.Clear();
     }
 

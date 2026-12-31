@@ -31,6 +31,7 @@ internal sealed partial class HomeSettingsDestinationPage
         }
         finally { _projectingAccessibilitySwitches = false; }
         // Keep keyboard focus while the save settles. The original appearance action gates additional writes.
+        _bindings.Set("ShowAccessibilitySwitches", available || DebugPreferences?.Current?.Value.Enabled == true);
         _bindings.Set("SettingsAccessibilitySwitchesAvailable", available);
         _bindings.Set("SettingsAccessibilitySwitchesUnavailable", !available);
     }

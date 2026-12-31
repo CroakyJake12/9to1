@@ -58,7 +58,7 @@ internal static class HomeSettingsCatalog
             Actions: [Launch("Vision & Voice", "Open the voice and capture workspace when available.", "voice-vision")]),
         new("security", "ai", "Security and Privacy", "shield", "Review permissions, privacy and execution boundaries.",
             Actions: [Related("security-permissions"), Related("security-privacy"), Related("security-sandbox")]),
-        new("security-general", "account", "Account Security", "shield", "Account access and signed-in devices.",
+        new("security-general", "ai", "Resource Permissions", "shield", "Set resource limits for individual tools.",
             "sessions sign in", "Review devices in your account profile.",
             Actions: [Related("account-profile"), Related("security-permissions")]),
         new("security-permissions", "ai", "Permissions", "shield", "Review app access, approval defaults and model rules.",
@@ -73,6 +73,9 @@ internal static class HomeSettingsCatalog
             "processing memory storage", "Account-wide processing and memory controls are unavailable here.",
             Actions: [Related("haven-history", "Manage this profile’s browsing history.")]),
         new("account", "global", "Account & Privacy", "user", "Profile, plan, storage and connected devices."),
+        new("account-security", "account", "Account Security", "shield", "Review your account and signed-in sessions.",
+            "devices sessions revoke verification", Actions: [Related("account-profile"),
+                Panel("Account and sessions", "Review signed-in devices and sign out other sessions.", HomeSettingsOwner.Profile)]),
         new("account-profile", "account", "Account Details", "user", "Sign in, review your devices and manage two-step verification.", "name email sign in authenticator cloud password",
             Actions: [Panel("CAKE ID", "Open the existing account provider.", HomeSettingsOwner.Profile)]),
         new("account-subscriptions", "account", "Subscriptions", "file", "Your plan and available resources.",
@@ -174,7 +177,7 @@ internal static class HomeSettingsCatalog
         new("develop", "apps", "Develop Apps", "layout", "Build, Games and development tools."),
         new("create", "apps", "Create Apps", "palette", "Image, audio and video tools."),
         new("organise", "apps", "Organise & Experiment Apps", "apps", "Files, communications, planning and experiments."),
-        new("apps-shared", "work", "Shared Document Foundations", "apps", "Common preferences used by your apps.",
+        new("apps-shared", "ai", "Inference Settings", "sliders", "Choose model switching, conversation and context defaults.",
             "editor ai access contextual chat", Actions: [Related("appearance"), Related("layout"), Related("security-permissions")]),
         .. AppDestinations()
     ];
