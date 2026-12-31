@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Haven.Core\Haven.Core.csproj" />
     <ProjectReference Include="..\Haven.Application\Haven.Application.csproj" />
+    <ProjectReference Include="../../../Mail/HavenOS.Mail.csproj" />
     <!-- Legacy Boards is retained as a portable data/validation codec only, never its app or store owner. -->
     <ProjectReference Include="../../../Boards/contract/CakeOS.Apps.Boards.Contract.csproj" />
     <ProjectReference Include="../../../Home/HavenOS.Home.csproj" />

@@ -118,7 +118,7 @@ public static class HomeAppHubCatalogue
          new("device", "Virtual Device", "Virtual devices and environments", "monitor", RegisteredKey: "virtual-device"),
          new("terminal", "Terminal", "Commands and environments", "terminal", 20)]),
         new("organise", "Organise", "Resources, time and connected devices", "folder",
-        [new("connect", "Connect", "Email, messages and calls", "mail"),
+        [new("connect", "Connect", "Email and conversations", "mail", 36),
          new("planner", "Planner", "Plans and calendar", "plan", 6, "plan"),
          new("files", "Files", "Files and resources", "files", 30),
          new("automations", "Automations", "Scheduled and triggered work", "automations", 3),

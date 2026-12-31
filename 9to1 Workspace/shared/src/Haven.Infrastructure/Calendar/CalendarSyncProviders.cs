@@ -128,6 +128,7 @@ public static class PlannerServiceCollectionExtensions
         services.AddSingleton<IMailProvider, MicrosoftMailProvider>();
         services.TryAddSingleton<IMailProviderRegistry, MailProviderRegistry>();
         services.TryAddSingleton<IMailService, MailService>();
+        services.TryAddSingleton<ConnectTeamsProvider>();
         services.TryAddSingleton<GoogleCalendarProviderTransport>(provider => new GoogleCalendarProviderTransport(
             CreateGoogleConfiguration(provider.GetRequiredService<ICalendarOAuthClientIdProvider>()), provider.GetRequiredService<IHttpClientFactory>(), provider.GetRequiredService<IPlannerRepository>(),
             provider.GetRequiredService<ICalendarSyncStore>(), provider.GetRequiredService<ICalendarTokenStore>(), provider.GetRequiredService<IOAuthBrowserLauncher>()));

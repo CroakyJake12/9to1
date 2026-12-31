@@ -76,6 +76,7 @@
     <Action name="KeepChats" command="KeepChats"/>
     <Action name="DiscardChats" command="DiscardChats"/>
     <Action name="Mail" command="Mail"/>
+    <Action name="Connections" command="Connections"/>
     <Action name="Messages" command="Messages"/>
     <Action name="Expand" command="Expand"/>
     <Action name="Back" command="Back"/>
@@ -95,8 +96,8 @@
           </Container>
           <Container Type="Wrap" CellGap="7" IsVisible="{Binding Tabs}">
             <Text Text="Connect" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
-            <Button Action="Mail" Content="{Binding MailTab}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
-            <Button Action="Messages" Content="{Binding ChatTab}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button Action="Mail" Content="Mail" Selected="{Binding MailActive}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button Action="Messages" Content="Messages" Selected="{Binding ChatActive}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             <Button Action="Expand" Content="Show sidebar" IsVisible="{Binding Expand}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             <Button Action="Back" Content="← List" IsVisible="{Binding Back}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             <Button Action="New" Content="New message" IsVisible="{Binding New}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
@@ -380,8 +381,9 @@
             </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding NoAccount}" Column="2" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-            <Text Text="Connect an account" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
-            <Text Text="In Settings, connect Google or Microsoft with Mail access. Return here and refresh." TextWrapping="Wrap"/>
+            <Text Text="Choose a mailbox" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+            <Text Text="Select a connected account in the sidebar. To add one, review Google or Microsoft access in Settings and refresh here." TextWrapping="Wrap"/>
+            <Button Action="Connections" Content="Review connections" IsVisible="{Binding CanOpenConnections}" HorizontalAlignment="Left" AccentRole="Primary"/>
           </Container>
           <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding EmptyReader}" Column="2" VerticalAlignment="Center">
             <Text Text="{Binding Hint}" TextWrapping="Wrap"/>

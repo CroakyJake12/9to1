@@ -265,6 +265,13 @@ public sealed class BuiltInModeSeed
             HavenMode.Studio, "[\"Wave\"]", "[]", "[]", "[]", "",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"create\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)
+        { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
+        new ModeDefinition(
+            Guid.Parse("a0000000-0000-0000-0000-000000000036"),
+            "connect", "Connect", "Email and conversations in connected accounts", "mail",
+            HavenMode.Chat, "[\"Connect\",\"Mail\"]", "[]", "[]", "[]", "",
+            ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"productivity\"]",
+            DateTimeOffset.MinValue, DateTimeOffset.MinValue)
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) }
     ];
 }

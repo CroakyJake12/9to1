@@ -22,6 +22,21 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     private readonly ModeDefinition _mode;
     private Func<AuthenticatedResourceActor, WorkspaceAction, BrowseAppContentRequest, ILocalWorkspaceContent>? LocalPage { get; init; }
     private Func<AuthenticatedResourceActor, WorkspaceAction, Guid?, ILocalWorkspaceContent>? PlannerPage { get; init; }
+    private Func<BrowseAppContentRequest, OriginalWorkspaceTab.CreatePage>? NativePage { get; init; }
+
+    internal static NativeAppContentRegistration Native(IServiceProvider services, HomeNativeWindowsComposition home,
+        CancellationToken app, CancellationToken host, string key, string title, HavenAppRouteKind kind,
+        Func<BrowseAppContentRequest, OriginalWorkspaceTab.CreatePage> open)
+    {
+        var mode = BuiltInModeSeed.Modes.Single(item => item.Key == key);
+        return new(mode.Id, mode.Key, kind,
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = title }) { NativePage = open })
+        {
+            RecognizesRequest = request => request.Privacy == BrowserTabPrivacy.Standard &&
+                request.Address.Namespace == AppContentNamespace.NativeApp && request.Address.Authority == key &&
+                request.Address.ResourceSegments.Count == 0
+        };
+    }
 
     internal static NativeAppContentRegistration Planner(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken app, CancellationToken host,
@@ -98,6 +113,8 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
             : request.Address.ResourceSegments.Count != 0)
             throw new NotSupportedException("That workspace destination is unavailable.");
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_services, _home);
+        if (NativePage is not null)
+            return new OriginalWorkspaceTab(request, _services, _home, _app, _host, _mode.Name, _mode.IconKey, NativePage(request));
         return new OriginalWorkspaceTab(request, _services, _home, _app, _host, _mode.Name, _mode.IconKey,
             (ledger, actor, retain) => ledger.Invoke(() =>
             {

@@ -21,6 +21,11 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
 #endif
     IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard, IAsyncDisposable
 {
+    internal CakeOS.Cui.Themes.CuiThemePreferenceContext? InterfaceTheme { get; init; }
+    internal Func<CancellationToken, Task<bool>>? CheckProfile { get; init; }
+    internal Func<bool>? OpenConnections { get; init; }
+    internal Func<CancellationToken, Task<MailTextTarget?>>? ReviewModel { init => _mail.ReviewModel = value; }
+
     private readonly MailPageViewModel _mail;
     private readonly CuiViewModel _data = new();
     private readonly MailHtmlSanitizer _sanitizer = new();
@@ -93,7 +98,7 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
             AddChild(_scene);
             var availability = await original.AwaitAsync(_scene.ShowAsync(new CuiNativeScene("connect",
                 "Connect", "Connect", scene, _data, this, ChatComposerReadiness.Instance)
-                { IsPublicationCurrent = () => !_work.IsRetiring }, caller));
+                { IsPublicationCurrent = () => !_work.IsRetiring, ThemePreference = InterfaceTheme }, caller));
             if (availability.State != CuiSceneAvailabilityState.Ready)
                 throw new InvalidOperationException("Connect could not start.");
             original.DemandPublication();
@@ -210,8 +215,8 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
         var reader = mail && !open && _mail.SelectedMessage is not null && _mail.BulkSelectionCount == 0;
         var list = mail && (!narrow || !detail) && !(_layout == MailResponsiveMode.Compact && sidebar);
         _data.Set("Tabs", !dialog);
-        _data.Set("MailTab", Choice(!_messages, "Mail"));
-        _data.Set("ChatTab", Choice(_messages, "Messages"));
+        _data.Set("MailActive", !_messages);
+        _data.Set("ChatActive", _messages);
         _data.Set("Sidebar", !dialog && sidebar);
         _data.Set("Expand", !dialog && !sidebar);
         _data.Set("SidebarWidth", narrow ? Math.Max(180, View.Bounds.Width - 44) : 244d);
@@ -222,6 +227,7 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
         _data.Set("NavTitle", _messages ? "Conversations" : "Mailboxes");
         _data.Set("List", list && _accountId.HasValue);
         _data.Set("NoAccount", mail && !_accountId.HasValue && !_mail.IsBusy);
+        _data.Set("CanOpenConnections", OpenConnections is not null);
         _data.Set("Heading", _messages ? ChatHeading : _mail.AccountLabel);
         _data.Set("MailStatus", !_messages);
         _data.Set("Status", _mail.Status + (_mail.IsStale ? "  ·  Showing older results" : "")
@@ -353,6 +359,9 @@ public sealed partial class ConnectPage : CuiContainerControl, ICuiActionDispatc
 
     private static string Size(long count) => count < 1024 ? $"{count} B" : count < 1048576
         ? $"{count / 1024d:0.#} KB" : $"{count / 1048576d:0.#} MB";
+
+    internal bool IsClosePrepared => !_busy && !_disposed && !_mail.IsComposeOpen &&
+        !_chatDrafts.Values.Any(text => text.Length > 0) && Ready.IsCompletedSuccessfully;
 
     public Task<bool> TryCloseAsync() => _work.RunAsync<bool>(original => original.AwaitAsync(PrepareCloseAsync()));
 

@@ -133,7 +133,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
     private NewChatPage? _newChatPage;
     private PlanPageViewModel? _planPage;
     private TerminalPage? _terminalPage;
-    private Haven.Desktop.Views.Pages.Mail.MailPage? _mailPage;
+    private Haven.Desktop.Views.Pages.Mail.ConnectPage? _mailPage;
     private PlayPage? _playPage;
     private readonly DispatcherTimer _reminderTimer;
     private int _isPollingReminders;
@@ -717,7 +717,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         HavenSurface.Plan => "9to1 Plan",
         HavenSurface.Training => "Train",
         HavenSurface.Mesh => "9to1 Mesh",
-        HavenSurface.Mail => "9to1 Mail",
+        HavenSurface.Mail => "Connect",
         HavenSurface.Maps => "9to1 Maps",
         HavenSurface.Forms => "9to1 Forms",
         _ => "Haven"
@@ -907,10 +907,14 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         return Task.CompletedTask;
     }
 
-    private void OpenMail()
+    private async Task OpenMailAsync()
     {
-        _mailPage ??= new Haven.Desktop.Views.Pages.Mail.MailPage();
-        AddOrSelectTab("mail", "Mail", _mailPage, false, HavenSurface.Mail);
+        if (_mailPage?.OriginalClose is { IsCompletedSuccessfully: true }) _mailPage = null;
+        var page = _mailPage ??= new Haven.Desktop.Views.Pages.Mail.ConnectPage();
+        await page.Ready;
+        if (IsDisposed || !ReferenceEquals(_mailPage, page) || page.OriginalClose is not null) return;
+        page.ShowMail();
+        AddOrSelectTab("mail", "Connect", page.View, false, HavenSurface.Mail);
         ApplyShellVisualState();
     }
     private void OpenTerminal(bool forceNewTab = false, string? initialDirectory = null)
@@ -1768,6 +1772,11 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         {
             await OpenCreativeModeWorkspaceAsync(app, route.Surface, openInNewTab);
         }
+        else if (route.Surface == HavenSurface.Mail)
+        {
+            if (openInNewTab) AddFallbackTab();
+            await OpenMailAsync();
+        }
         else if (route.Kind == HavenAppRouteKind.Play)
         {
             if (openInNewTab) AddFallbackTab();
@@ -1909,7 +1918,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                     await OpenTranslateAsync(false);
                     break;
                 case HavenSurface.Mail:
-                    OpenMail();
+                    await OpenMailAsync();
                     break;
                 case HavenSurface.Mesh:
                     OpenMeshDashboard();
@@ -1925,7 +1934,8 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
                     if (registered is not null)
                     {
                         var route = HavenAppRoutePolicy.Resolve(registered);
-                        if (route.Kind == HavenAppRouteKind.ModeWorkspace)
+                        if (route.Surface == HavenSurface.Mail) await OpenMailAsync();
+                        else if (route.Kind == HavenAppRouteKind.ModeWorkspace)
                             await OpenModeWorkspaceAsync(registered, route.Surface, false);
                     }
                     break;

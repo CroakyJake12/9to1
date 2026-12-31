@@ -81,6 +81,7 @@ public static class HavenAppRoutePolicy
             "dashboard" => new(HavenAppRouteKind.Dashboard, HavenSurface.Dashboard),
             "browse" or "browser" or "web" => new(HavenAppRouteKind.Browse, HavenSurface.Browse),
             "plan" => new(HavenAppRouteKind.Plan, HavenSurface.Plan),
+            "connect" => new(HavenAppRouteKind.ModeWorkspace, HavenSurface.Mail),
             "train" or "training" => new(HavenAppRouteKind.Training, HavenSurface.Training),
             "automations" => new(HavenAppRouteKind.Automations, HavenSurface.Automations),
             "terminal" => new(HavenAppRouteKind.Terminal, HavenSurface.Terminal),

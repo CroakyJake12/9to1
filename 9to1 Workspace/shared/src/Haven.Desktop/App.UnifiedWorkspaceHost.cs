@@ -614,6 +614,33 @@ public sealed partial class App
                             new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run)))
                     .Concat(TerminalRegistration(actualTheme.Context))
                     .Concat(ExperimentRegistrations(actualTheme.Context))
+                    .Append(ModelWorkspaceAppContentFactory.Native(_services, _home, _appLifetime, _windowLifetime,
+                        "connect", "Connect", HavenAppRouteKind.ModeWorkspace,
+                        request => (ledger, actor, retain) => ledger.Invoke(() =>
+                        {
+                            bool Current() => IsCurrent && OriginalClose is null && _actor == actor &&
+                                _chrome?.State.SelectedTabId == request.TabId &&
+                                _chrome.ObserveOriginalAppContent(request.TabId) is { IsPublicationCurrent: true } source &&
+                                source.Address == request.Address;
+                            var text = _services.GetService<HomeModelSelectionSource>() is { } selection
+                                ? new SelectedLocalText(_services.GetRequiredService<IProviderModelClient>(), selection,
+                                    _services.GetRequiredService<UserPreferencesService>(), actor, Current) : null;
+                            return new Views.Pages.Mail.ConnectPage(_services, null, page => retain(page))
+                            {
+                                InterfaceTheme = actualTheme.Context,
+                                CheckProfile = async token => Current() && await _home.Profiles.GetCurrentAsync(token) == actor && Current(),
+                                OpenConnections = () => Current() && _workspace is { } workspace &&
+                                    workspace.QueueNavigation(new BrowseNavigationIntent(request.TabId,
+                                        AppContentAddress.Parse("browse://home/settings/settings-plugins"), OpenInNewTab: true),
+                                        Task.CompletedTask),
+                                ReviewModel = async token =>
+                                {
+                                    if (text is null || await text.ResolveAsync(token) is not { } chosen) return null;
+                                    return new(chosen.DisplayName ?? chosen.ModelId!, async (system, input, ct) =>
+                                        (await text.CompleteAsync(chosen, system, input, ct))?.Text);
+                                }
+                            };
+                        })))
                     .Append(ModelWorkspaceAppContentFactory.Voice(_services, _home, _appLifetime, _windowLifetime))
                     .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent)
             {

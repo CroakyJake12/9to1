@@ -72,6 +72,10 @@ public sealed record AppContentAddress
         // the Dev start page. Never rewrite a resource ID or a web/CUI host.
         if (kind == AppContentNamespace.NativeApp && authority == "build" && segments.Count == 0)
             authority = "dev";
+        // Retain the original Mail bookmark without treating arbitrary Mail
+        // resources, links or accounts as Connect destinations.
+        if (kind == AppContentNamespace.NativeApp && authority == "mail" && segments.Count == 0)
+            authority = "connect";
         var canonical = scheme + "://" + authority + (segments.Count == 0 ? string.Empty : "/" + string.Join('/', segments));
         address = new(kind.Value, canonical, authority, segments.AsReadOnly(), null);
         return true;

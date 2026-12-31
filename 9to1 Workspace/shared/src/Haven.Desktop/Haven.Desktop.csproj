@@ -35,6 +35,7 @@
     <AssemblyMetadata Include="9to1.InitialApp" Value="$(ProductInitialApp)" Condition="'$(ProductInitialApp)' != ''" />
     <ProjectReference Include="..\Haven.Core\Haven.Core.csproj" />
     <ProjectReference Include="..\Haven.Application\Haven.Application.csproj" />
+    <ProjectReference Include="../../../Mail/HavenOS.Mail.csproj" />
     <ProjectReference Include="../../../Wave/HavenOS.Wave.csproj" />
     <ProjectReference Include="../../../Motion/HavenOS.Motion.csproj" />
     <ProjectReference Include="../../../Data/RecordsUI/HavenOS.Data.RecordsUI.csproj" />
@@ -332,6 +333,7 @@
     <EmbeddedResource Include="../../../MiniComputer/MiniComputer.cui" LogicalName="Haven.Desktop.MiniComputer.cui" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Views/Pages/Mail/ConnectWorkspace.cui" LogicalName="Haven.Desktop.Connect.cui" />
     <EmbeddedResource Include="Views/Pages/Play/Play.cui" LogicalName="Haven.Desktop.Play.cui" />
     <EmbeddedResource Include="Views/Pages/StudioProject/Project.cui" LogicalName="Haven.Desktop.Project.cui" />
     <EmbeddedResource Include="../../../Studio/HavenOS.Studio/CUI/Studio.cui" LogicalName="HavenOS.AIStudio.Studio.cui" />

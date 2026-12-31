@@ -114,7 +114,7 @@ public sealed partial class MainView
         }
 
         var route = HavenAppRoutePolicy.Resolve(app);
-        if (route.Kind == HavenAppRouteKind.ModeWorkspace && !IsDocumentWorkspace(app.Key))
+        if (route.Kind == HavenAppRouteKind.ModeWorkspace && route.Surface != HavenSurface.Mail && !IsDocumentWorkspace(app.Key))
         {
             var chat = CreateNewChatPage();
             chat.ConfigureMode(app);

@@ -54,6 +54,18 @@ public sealed partial class ConnectPage
         _busy = true;
         try
         {
+            if (CheckProfile is not null && !await CheckProfile(token))
+            {
+                _notice = "Your profile changed. Reopen Connect with the original profile.";
+                return;
+            }
+            token.ThrowIfCancellationRequested();
+            if (_disposed) return;
+            if (command == "Connections")
+            {
+                if (OpenConnections?.Invoke() != true) _notice = "Open Settings from your profile to review connections.";
+                return;
+            }
             var key = parameter?.ToString() ?? "";
             if (_commands.TryGetValue(command, out var simple))
             {
@@ -255,6 +267,13 @@ public sealed partial class ConnectPage
         finally { _hold = null; }
         if (_disposed || !_mail.IsSendConfirmationOpen) return;
         _data.Set("Holding", false);
+        if (CheckProfile is not null && !await CheckProfile(_lifetime.Token))
+        {
+            _mail.CancelSendCommand.Execute(null);
+            _notice = "Sending cancelled. Reopen the original profile and review the draft.";
+            return;
+        }
+        if (_disposed || !_mail.IsSendConfirmationOpen) return;
         await _mail.ConfirmSendCommand.ExecuteAsync();
         if (_mail.SendUnconfirmed) await NotifyUnconfirmedAsync();
     }
