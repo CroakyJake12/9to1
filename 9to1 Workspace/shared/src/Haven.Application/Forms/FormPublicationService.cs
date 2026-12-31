@@ -52,7 +52,36 @@ public sealed class FormPublicationService(IVersionedSettingsStore settings, IRe
     public Task<FormHostSession> OpenHostSessionAsync(AuthenticatedResourceActor expectedActor, CancellationToken token = default) =>
         FormHostSession.CreateAsync(settings, identities, authority, validator, actors, expectedActor, _clock, token);
 
-    private static string Key(Guid id) => "forms.publication.v1." + id.ToString("N");
+    private const string KeyPrefix = "forms.publication.v1.";
+    private static string Key(Guid id) => KeyPrefix + id.ToString("N");
+
+    /// <summary>Enumerate only authorised form titles. The store keys supply candidate
+    /// identities only. Never expose a draft or its title before read admission.</summary>
+    public async Task<IReadOnlyList<(Guid FormID, string Title)>> ListAsync(CancellationToken token)
+    {
+        if (actors is null || await actors.GetCurrentAsync(token).ConfigureAwait(false) is not { } actor)
+            throw new UnauthorizedAccessException();
+        var root = await identities.GetStoreIdentityAsync(token).ConfigureAwait(false);
+        var snapshot = await settings.ExportAsync(token).ConfigureAwait(false);
+        if (root.SchemaVersion != 1 || root.StoreId == Guid.Empty ||
+            snapshot.StoreIdentity is not { SchemaVersion: 1 } stored || root.StoreId != stored.StoreId)
+            throw new UnauthorizedAccessException();
+        var results = new List<(Guid FormID, string Title)>();
+        foreach (var key in snapshot.Settings.Keys)
+        {
+            if (!key.StartsWith(KeyPrefix, StringComparison.Ordinal) ||
+                !Guid.TryParseExact(key[KeyPrefix.Length..], "N", out var id) || id == Guid.Empty) continue;
+            token.ThrowIfCancellationRequested();
+            var read = await ReadForOriginalActorAsync(id, actor, root.StoreId, token).ConfigureAwait(false);
+            if (read.Success && read.Publication is { } form)
+                results.Add((id, FormAuthoringService.Decode(form.Draft).Title));
+        }
+        var current = await identities.GetStoreIdentityAsync(token).ConfigureAwait(false);
+        if (current.SchemaVersion != 1 || current.StoreId != root.StoreId ||
+            await actors.GetCurrentAsync(token).ConfigureAwait(false) != actor)
+            throw new UnauthorizedAccessException();
+        return results.OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
 
     public async Task<FormPublicationResult> CreateAsync(Guid formID, JsonElement canonicalProject, CancellationToken token = default)
     {

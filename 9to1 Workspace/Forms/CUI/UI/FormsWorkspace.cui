@@ -1,74 +1,147 @@
 <Cui id="9to1.Forms.Workspace" version="1">
   <Page>
     <Container accessible-name="Forms builder" Type="Grid" RowSizes="Auto 1fr Auto">
-      <Container Type="Horizontal Stack" CellGap="8">
-        <Input accessible-name="New form title" Type="Text" Value="{Binding Title, Mode=TwoWay}" Interactive="{Binding CanCreate}" />
-        <Button action="9to1.Forms.Create" content="Create form" Interactive="{Binding CanCreate}" />
-        <Button action="9to1.Forms.Open" content="Open selected form" Interactive="{Binding CanOpen}" />
-        <Button action="9to1.Forms.Preview" content="{Binding PreviewLabel}" Interactive="{Binding CanPreview}" />
-        <Button action="9to1.Forms.NewResponse" content="Start another response" Interactive="{Binding CanNewResponse}" />
-        <Button action="9to1.Forms.Respond" content="Open my response" Interactive="{Binding CanRespond}" />
-        <Button action="9to1.Forms.Publish" content="Publish version" Interactive="{Binding CanPublish}" />
-        <Button action="9to1.Forms.Close" content="Close responses" Interactive="{Binding CanClose}" />
+      <Container Type="Wrap" CellGap="8">
+        <Text Text="Forms" FontSize="20" />
+        <Button action="9to1.Forms.New" content="New form" IsVisible="{Binding CanNew}" />
+        <Input Type="Select" AccessibleName="Builder panel" ItemsSource="{Binding Panes}" SelectedIndex="{Binding Pane, mode=TwoWay, type=int}" IsVisible="{Binding Compact}" />
+        <Input accessible-name="Form title" Type="Text" Text="{Binding Title, Mode=TwoWay}" />
+        <Input Type="Select" accessible-name="Mode" ItemsSource="{Binding Modes}" SelectedIndex="{Binding Mode, mode=TwoWay, type=int}" IsVisible="{Binding CanSetup}" />
+        <Text id="attempt-limit-label" Text="Attempts" IsVisible="{Binding HasForm}" />
+        <Input id="attempt-limit" Type="Text" AccessibleName="Maximum attempts per learner" Width="80" Text="{Binding AttemptLimit, Mode=TwoWay}" IsVisible="{Binding HasForm}" />
+        <Input Type="Text" accessible-name="Time limit in minutes" PlaceholderText="Minutes · blank for untimed" Text="{Binding Minutes, Mode=TwoWay}" IsVisible="{Binding HasForm}" />
+        <Button action="9to1.Forms.Settings" content="Save settings" IsVisible="{Binding SettingsDirty}" />
+        <Button action="9to1.Forms.DiscardInspector" content="Discard unsaved edits" IsVisible="{Binding CanDiscard}" />
+        <Button action="9to1.Forms.Create" content="Create form" IsVisible="{Binding CanSetup}" />
+        <Button action="9to1.Forms.Browse" content="My forms" IsVisible="{Binding CanBrowse}" />
+        <Input Type="Select" AccessibleName="My forms" ItemsSource="{Binding FormNames}" SelectedIndex="{Binding FormIndex, mode=TwoWay, type=int}" IsVisible="{Binding HasForms}" />
+        <Button action="9to1.Forms.Open" content="Open selected form" IsVisible="{Binding CanOpen}" />
+        <Button action="9to1.Forms.Preview" content="{Binding PreviewLabel}" IsVisible="{Binding CanPreview}" />
+        <Button action="9to1.Forms.ListResponses" content="Attempts and responses" IsVisible="{Binding CanListResponses}" />
+        <Input Type="Select" AccessibleName="My responses" ItemsSource="{Binding AttemptNames}" SelectedIndex="{Binding AttemptIndex, mode=TwoWay, type=int}" IsVisible="{Binding HasAttempts}" />
+        <Button action="9to1.Forms.Export" content="Export response CSV" IsVisible="{Binding CanExport}" />
+        <Text id="published-welcome" Text="{Binding StartInstructions}" IsVisible="{Binding HasIntroduction}" TextWrapping="Wrap" MaxWidth="360" MaxLines="6" />
+        <Button action="9to1.Forms.NewResponse" content="{Binding StartLabel}" IsVisible="{Binding CanNewResponse}" />
+        <Button action="9to1.Forms.Respond" content="{Binding RespondLabel}" IsVisible="{Binding CanRespond}" />
+        <Button action="9to1.Forms.CancelPublish" content="Cancel" IsVisible="{Binding ReviewingPublication}" />
+        <Button action="9to1.Forms.Publish" content="{Binding PublishLabel}" IsVisible="{Binding CanPublish}" />
+        <Button action="9to1.Forms.Close" content="Close responses" IsVisible="{Binding CanClose}" />
       </Container>
-      <Container margin="16" Type="Grid" Row="1" ColumnSizes="Auto 1fr 1fr">
-        <Container accessible-name="Field palette" Type="Vertical Stack" CellGap="8">
-          <Input ItemsSource="{Binding PaletteNames}" SelectedIndex="{Binding SelectedPaletteIndex, mode=TwoWay, type=int}" accessible-name="Field type" Type="Select" Interactive="{Binding CanAddField}" />
-          <Button action="9to1.Forms.AddField" content="Add field" Interactive="{Binding CanAddField}" />
-          <Button action="9to1.Forms.AddPage" content="Add page" Interactive="{Binding CanAdd}" />
+      <Container margin="16" Type="Grid" Row="1" ColumnSizes="{Binding Columns, fallback=246 1fr 300}" CellGap="16" IsVisible="{Binding HasForm}">
+        <Container accessible-name="Questions" Type="Sidebar Stack" IsVisible="{Binding ShowQuestions}" CellGap="8" VerticalScrolling="True">
+          <Button id="outline-welcome" action="9to1.Forms.Welcome" Content="Welcome" />
+          <Button id="outline-questions" action="9to1.Forms.Questions" Content="Questions" />
+          <Container id="question-actions" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowFields}">
+            <Input ItemsSource="{Binding PaletteNames}" SelectedIndex="{Binding SelectedPaletteIndex, mode=TwoWay, type=int}" accessible-name="Field type" Type="Select" IsVisible="{Binding CanAddField}" />
+            <Button action="9to1.Forms.AddField" content="+ Add question" IsVisible="{Binding CanAddField}" />
+            <Button action="9to1.Forms.AddPage" content="Add section" IsVisible="{Binding CanAdd}" />
+            <Input ItemsSource="{Binding PageNames}" SelectedIndex="{Binding SelectedPageIndex, mode=TwoWay, type=int}" accessible-name="Select page" Type="Select" IsVisible="{Binding CanSelectPage}" />
+            <Input ItemsSource="{Binding FieldNames}" SelectedIndex="{Binding SelectedFieldIndex, mode=TwoWay, type=int}" accessible-name="Select field" Type="Select" IsVisible="{Binding CanSelectField}" />
+            <Button action="9to1.Forms.MoveEarlier" content="Move field earlier" IsVisible="{Binding CanMoveEarlier}" />
+            <Button action="9to1.Forms.MoveLater" content="Move field later" IsVisible="{Binding CanMoveLater}" />
+            <Button action="9to1.Forms.MoveToPage" content="Move to selected section" IsVisible="{Binding CanMovePage}" />
+          </Container>
+          <Button id="outline-finish" action="9to1.Forms.Finish" Content="Finish" />
         </Container>
-        <Container accessible-name="Page structure" Type="Vertical Stack" Column="1" CellGap="8">
-          <Text text="{Binding Page}" />
-          <Text text="{Binding Contents}" />
-          <Input ItemsSource="{Binding PageNames}" SelectedIndex="{Binding SelectedPageIndex, mode=TwoWay, type=int}" accessible-name="Select page" Type="Select" Interactive="{Binding CanSelectPage}" />
-          <Input ItemsSource="{Binding FieldNames}" SelectedIndex="{Binding SelectedFieldIndex, mode=TwoWay, type=int}" accessible-name="Select field" Type="Select" Interactive="{Binding CanSelectField}" />
-          <Button action="9to1.Forms.MoveEarlier" content="Move field earlier" Interactive="{Binding CanMoveEarlier}" />
-          <Button action="9to1.Forms.MoveLater" content="Move field later" Interactive="{Binding CanMoveLater}" />
-          <Button action="9to1.Forms.MoveToPage" content="Move selected field to this page" Interactive="{Binding CanEdit}" />
+        <Container Type="Vertical Stack" Column="1" CellGap="10" VerticalScrolling="True" AccessibleName="Form preview" IsVisible="{Binding ShowBody}">
+          <Text Text="{Binding Title}" FontSize="22" />
+          <Container id="welcome-preview" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowEntry}">
+            <Text id="welcome-state" Text="{Binding WelcomeToggle}" />
+            <Text id="intro-preview" Text="{Binding Introduction}" TextWrapping="Wrap" />
+            <Text id="begin-preview" Text="{Binding BeginLabel}" />
+          </Container>
+          <Container id="finish-preview" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowFinish}">
+            <Text id="completion-preview" Text="{Binding Completion}" TextWrapping="Wrap" />
+            <Text id="return-preview" Text="{Binding ReturnLabel}" />
+          </Container>
+          <Container Type="Vertical Stack" id="form-body" CellGap="12" IsVisible="{Binding ShowQuestionsPreview}" />
         </Container>
-        <Container accessible-name="Field inspector" Type="Overlay" Column="2" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container id="screen-settings" Type="Vertical Stack" Column="2" CellGap="8" VerticalScrolling="True" IsVisible="{Binding ShowScreenSettings}">
+          <Text id="screen-title" Text="{Binding SectionTitle}" FontSize="18" />
+          <Container id="welcome-settings" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowEntry}">
+            <Button id="toggle-welcome" action="9to1.Forms.ToggleWelcome" Content="{Binding WelcomeToggle}" />
+            <Text id="intro-label" Text="Instructions" />
+            <Input id="intro-input" Type="Long" AccessibleName="Instructions" Text="{Binding Introduction, Mode=TwoWay}" />
+            <Text id="begin-label" Text="Begin button" />
+            <Input id="begin-input" Type="Text" AccessibleName="Begin label" Text="{Binding BeginLabel, Mode=TwoWay}" />
+          </Container>
+          <Container id="finish-settings" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowFinish}">
+            <Text id="completion-label" Text="Completion message" />
+            <Input id="completion-input" Type="Long" AccessibleName="Completion message" Text="{Binding Completion, Mode=TwoWay}" />
+            <Text id="return-label" Text="Return to" />
+            <Input id="return-target" Type="Select" AccessibleName="Return to" ItemsSource="{Binding ReturnOptions}" SelectedIndex="{Binding ReturnIndex, mode=TwoWay, type=int}" />
+          </Container>
+          <Button id="save-screens" action="9to1.Forms.SaveScreens" Content="Save Welcome and Finish" IsVisible="{Binding CanSaveScreens}" />
+        </Container>
+        <Container IsVisible="{Binding ShowInspector}" accessible-name="Field inspector" Type="Overlay" Column="2" VerticalScrolling="True" HorizontalScrolling="False">
           <Container Type="Vertical Stack" CellGap="8">
-            <Text text="{Binding Field}" />
+            <Text text="{Binding QuestionNumber}" FontSize="18" />
             <Text text="{Binding FieldType}" />
-            <Input accessible-name="Question label" Type="Text" Value="{Binding Label, Mode=TwoWay}" Interactive="{Binding CanEdit}" />
-            <Input accessible-name="Question help" Type="Text" Value="{Binding Help, Mode=TwoWay}" Interactive="{Binding CanEdit}" />
-            <Button action="9to1.Forms.SaveField" content="Save question" Interactive="{Binding CanEdit}" />
-            <Input ItemsSource="{Binding OptionNames}" SelectedIndex="{Binding SelectedOptionIndex, mode=TwoWay, type=int}" accessible-name="Choice option" Type="Select" Interactive="{Binding CanEditChoice}" />
-            <Input accessible-name="Choice label" Type="Text" Value="{Binding OptionLabel, Mode=TwoWay}" Interactive="{Binding CanEditChoice}" />
-            <Button action="9to1.Forms.UpdateChoice" content="Save choice label" Interactive="{Binding CanEditChoice}" />
-            <Button action="9to1.Forms.AddChoice" content="Add choice" Interactive="{Binding CanAddChoice}" />
-            <Input ItemsSource="{Binding ColumnNames}" SelectedIndex="{Binding SelectedColumnIndex, mode=TwoWay, type=int}" accessible-name="Table column" Type="Select" Interactive="{Binding CanEditColumn}" />
-            <Text text="{Binding ColumnType}" />
-            <Input accessible-name="Column label" Type="Text" Value="{Binding ColumnLabel, Mode=TwoWay}" Interactive="{Binding CanEditColumn}" />
-            <Button action="9to1.Forms.SaveColumn" content="Save column label" Interactive="{Binding CanEditColumn}" />
-            <Text text="{Binding ColumnRequired}" />
-            <Button action="9to1.Forms.ToggleColumnRequired" content="Toggle required cell" Interactive="{Binding CanEditColumn}" />
-            <Button action="9to1.Forms.RemoveColumn" content="Remove column" Interactive="{Binding CanRemoveColumn}" />
-            <Input ItemsSource="{Binding ColumnTypeNames}" SelectedIndex="{Binding SelectedColumnTypeIndex, mode=TwoWay, type=int}" accessible-name="New column type" Type="Select" Interactive="{Binding CanAddColumn}" />
-            <Button action="9to1.Forms.AddColumn" content="Add column" Interactive="{Binding CanAddColumn}" />
-            <Input accessible-name="Minimum table rows" Type="Text" Value="{Binding MinimumRows, Mode=TwoWay}" Interactive="{Binding CanEditTableBounds}" />
-            <Input accessible-name="Maximum table rows" Type="Text" Value="{Binding MaximumRows, Mode=TwoWay}" Interactive="{Binding CanEditTableBounds}" />
-            <Button action="9to1.Forms.SaveTableBounds" content="Save row limits" Interactive="{Binding CanEditTableBounds}" />
-            <Input ItemsSource="{Binding FixedRowNames}" SelectedIndex="{Binding SelectedFixedRowIndex, mode=TwoWay, type=int}" accessible-name="Fixed table row" Type="Select" Interactive="{Binding CanRemoveFixedRow}" />
-            <Button action="9to1.Forms.AddFixedRow" content="Add fixed row" Interactive="{Binding CanAddFixedRow}" />
-            <Button action="9to1.Forms.RemoveFixedRow" content="Remove selected fixed row" Interactive="{Binding CanRemoveFixedRow}" />
-            <Text text="{Binding AddedRows}" />
-            <Button action="9to1.Forms.ToggleAddedRows" content="Toggle respondent-added rows" Interactive="{Binding CanToggleAddedRows}" />
-            <Button action="9to1.Forms.DiscardInspector" content="Discard unsaved inspector edits" Interactive="{Binding CanDiscard}" />
-            <Container accessible-name="Regex tester" Type="Vertical Stack" CellGap="6">
+            <Input accessible-name="Question label" Type="Text" Text="{Binding Label, Mode=TwoWay}" IsVisible="{Binding CanEdit}" />
+            <Input accessible-name="Question help" Type="Text" Text="{Binding Help, Mode=TwoWay}" IsVisible="{Binding CanEdit}" />
+            <Button action="9to1.Forms.SaveField" content="Save question" IsVisible="{Binding CanEdit}" />
+            <Input ItemsSource="{Binding OptionNames}" SelectedIndex="{Binding SelectedOptionIndex, mode=TwoWay, type=int}" accessible-name="Choice option" Type="Select" IsVisible="{Binding CanEditChoice}" />
+            <Input accessible-name="Choice label" Type="Text" Text="{Binding OptionLabel, Mode=TwoWay}" IsVisible="{Binding CanEditChoice}" />
+            <Button action="9to1.Forms.UpdateChoice" content="Save choice label" IsVisible="{Binding CanEditChoice}" />
+            <Button action="9to1.Forms.AddChoice" content="Add choice" IsVisible="{Binding CanAddChoice}" />
+            <Input ItemsSource="{Binding ColumnNames}" SelectedIndex="{Binding SelectedColumnIndex, mode=TwoWay, type=int}" accessible-name="Table column" Type="Select" IsVisible="{Binding CanEditColumn}" />
+            <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasTable}">
+              <Text text="{Binding ColumnType}" />
+              <Input accessible-name="Column label" Type="Text" Text="{Binding ColumnLabel, Mode=TwoWay}" IsVisible="{Binding CanEditColumn}" />
+              <Button action="9to1.Forms.SaveColumn" content="Save column label" IsVisible="{Binding CanEditColumn}" />
+              <Text text="{Binding ColumnRequired}" />
+              <Button action="9to1.Forms.ToggleColumnRequired" content="Toggle required cell" IsVisible="{Binding CanEditColumn}" />
+              <Button action="9to1.Forms.RemoveColumn" content="Remove column" IsVisible="{Binding CanRemoveColumn}" />
+              <Input ItemsSource="{Binding ColumnTypeNames}" SelectedIndex="{Binding SelectedColumnTypeIndex, mode=TwoWay, type=int}" accessible-name="New column type" Type="Select" IsVisible="{Binding CanAddColumn}" />
+              <Button action="9to1.Forms.AddColumn" content="Add column" IsVisible="{Binding CanAddColumn}" />
+              <Input accessible-name="Minimum table rows" Type="Text" Text="{Binding MinimumRows, Mode=TwoWay}" IsVisible="{Binding CanEditTableBounds}" />
+              <Input accessible-name="Maximum table rows" Type="Text" Text="{Binding MaximumRows, Mode=TwoWay}" IsVisible="{Binding CanEditTableBounds}" />
+              <Button action="9to1.Forms.SaveTableBounds" content="Save row limits" IsVisible="{Binding CanEditTableBounds}" />
+              <Input ItemsSource="{Binding FixedRowNames}" SelectedIndex="{Binding SelectedFixedRowIndex, mode=TwoWay, type=int}" accessible-name="Fixed table row" Type="Select" IsVisible="{Binding CanRemoveFixedRow}" />
+              <Button action="9to1.Forms.AddFixedRow" content="Add fixed row" IsVisible="{Binding CanAddFixedRow}" />
+              <Button action="9to1.Forms.RemoveFixedRow" content="Remove selected fixed row" IsVisible="{Binding CanRemoveFixedRow}" />
+              <Text text="{Binding AddedRows}" />
+              <Button action="9to1.Forms.ToggleAddedRows" content="Toggle respondent-added rows" IsVisible="{Binding CanToggleAddedRows}" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanSetBounds}">
+              <Text Text="{Binding BoundsLabel}" />
+              <Input Type="Text" AccessibleName="Minimum" PlaceholderText="Minimum" Text="{Binding Lower, Mode=TwoWay}" />
+              <Input Type="Text" AccessibleName="Maximum" PlaceholderText="Maximum" Text="{Binding Upper, Mode=TwoWay}" />
+              <Button action="9to1.Forms.SetBounds" content="Apply limits" />
+            </Container>
+            <Button action="9to1.Forms.TestBinding" content="Test binding" IsVisible="{Binding CanTestBinding}" />
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanBranch}">
+              <Text Text="Branch on selected choice · replaces current rule" />
+              <Text Text="{Binding BranchSummary}" TextWrapping="Wrap" />
+              <Input Type="Select" AccessibleName="Destination" ItemsSource="{Binding Destinations}" SelectedIndex="{Binding Destination, mode=TwoWay, type=int}" />
+              <Button action="9to1.Forms.Branch" content="Apply branch" />
+            </Container>
+            <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding CanAssess}">
+              <Text Text="Answer key" />
+              <Input Type="Text" AccessibleName="Accepted answer" Text="{Binding Key, Mode=TwoWay}" IsVisible="{Binding KeyText}" />
+              <Input Type="Select" AccessibleName="Correct choice" ItemsSource="{Binding OptionNames}" SelectedIndex="{Binding KeyIndex, mode=TwoWay, type=int}" IsVisible="{Binding KeyChoice}" />
+              <Text Text="Maximum marks" />
+              <Input Type="Text" AccessibleName="Maximum marks" Text="{Binding Marks, Mode=TwoWay}" />
+              <Text Text="Weight" />
+              <Input Type="Text" AccessibleName="Weight" Text="{Binding Weight, Mode=TwoWay}" />
+              <Input id="release-timing" Type="Select" AccessibleName="Release this mark" ItemsSource="{Binding ReleaseChoices}" SelectedIndex="{Binding ReleaseIndex, mode=TwoWay, type=int}" IsVisible="{Binding CanSetRelease}" />
+              <Button action="9to1.Forms.Assess" content="Save answer key" />
+              <Button action="9to1.Forms.ClearKey" content="Remove answer key" IsVisible="{Binding CanClearKey}" />
+            </Container>
+            <Container IsVisible="{Binding CanTestRegex}" accessible-name="Regex tester" Type="Vertical Stack" CellGap="6">
               <Text text="Test a pattern without changing the question" />
-              <Input accessible-name="Regex test pattern" Type="Text" Value="{Binding RegexPattern, Mode=TwoWay}" Interactive="{Binding CanTestRegex}" />
-              <Input accessible-name="Regex example input" Type="Text" Value="{Binding RegexExample, Mode=TwoWay}" Interactive="{Binding CanTestRegex}" />
-              <Input ItemsSource="{Binding RegexMatchModes}" SelectedIndex="{Binding RegexMatchMode, mode=TwoWay, type=int}" accessible-name="Full or partial regex match" Type="Select" Interactive="{Binding CanTestRegex}" />
-              <Input ItemsSource="{Binding RegexCaseModes}" SelectedIndex="{Binding RegexCaseMode, mode=TwoWay, type=int}" accessible-name="Regex case matching" Type="Select" Interactive="{Binding CanTestRegex}" />
+              <Input accessible-name="Regex test pattern" Type="Text" Text="{Binding RegexPattern, Mode=TwoWay}" IsVisible="{Binding CanTestRegex}" />
+              <Input accessible-name="Regex example input" Type="Text" Text="{Binding RegexExample, Mode=TwoWay}" IsVisible="{Binding CanTestRegex}" />
+              <Input ItemsSource="{Binding RegexMatchModes}" SelectedIndex="{Binding RegexMatchMode, mode=TwoWay, type=int}" accessible-name="Full or partial regex match" Type="Select" IsVisible="{Binding CanTestRegex}" />
+              <Input ItemsSource="{Binding RegexCaseModes}" SelectedIndex="{Binding RegexCaseMode, mode=TwoWay, type=int}" accessible-name="Regex case matching" Type="Select" IsVisible="{Binding CanTestRegex}" />
               <Text text="{Binding RegexResult}" accessible-name="Regex test result" />
             </Container>
             <Text text="{Binding Required}" />
-            <Button action="9to1.Forms.ToggleRequired" content="Toggle required answer" Interactive="{Binding CanEdit}" />
+            <Button action="9to1.Forms.ToggleRequired" content="Toggle required answer" IsVisible="{Binding CanEdit}" />
           </Container>
         </Container>
       </Container>
-      <Text text="{Binding Status}" accessible-name="Forms operation status" Row="2" />
+      <Text text="{Binding Status}" TextWrapping="Wrap" accessible-name="Forms operation status" Row="2" />
     </Container>
   </Page>
 </Cui>

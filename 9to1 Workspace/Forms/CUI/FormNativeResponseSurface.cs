@@ -25,12 +25,15 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
     private const string InvalidFieldMessage = "This answer could not be saved. Check its format and requirements.";
     private readonly List<FormNativeAnswerInput> _inputs = [];
     private readonly List<Action> _detachButtons = [];
-    private StackPanel? _root;
+    private CuiContainerControl? _root;
     private bool _busy;
     private bool _conflicted;
+    private bool _reviewing;
     private bool _disposed;
     public FormResponse? Response { get; private set; }
     public string? StatusCode { get; private set; }
+    public bool IsBusy => _busy;
+    public bool ReturnToAttempts => _project.Screens.ReturnToAttempts;
     public int UnsavedAnswerCount => _drafts.Count;
 
     private FormNativeResponseSurface(FormResponseSessionService sessions, FormResponseDefinitionResult loaded, IFormDataReferenceLookupSource? referenceLookup)
@@ -61,13 +64,13 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
         registry.RegisterObjectRenderer("forms.response", _ => CreateControl());
     }
     public CuiDocument CreateDocument() => new CuiRichParser().Parse(
-        "<Cui><Object id=\"durable-response\" type=\"forms.response\" /></Cui>", "Forms response");
+        "<Cui><Object id=\"durable-response\" type=\"forms.response\" /></Cui>", "FormsResponse.cui");
 
     private Control CreateControl()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_root is not null) throw new InvalidOperationException("A response surface belongs to one native mount.");
-        _root = new StackPanel { Spacing = 12 };
+        _root = FormControls.Group(new FormLayout(Gap: 12));
         _root.DetachedFromVisualTree += Detached;
         Rebuild();
         return _root;
@@ -80,19 +83,74 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
         foreach (var input in _inputs) input.Dispose();
         _inputs.Clear();
         foreach (var detach in _detachButtons) detach();
-        _detachButtons.Clear(); _root.Children.Clear();
+        _detachButtons.Clear(); FormControls.Clear(_root);
         if (_disposed || Response is not { } response) return;
+        _root.AddChild(FormControls.Label(_project.Title));
+        if (response.State == FormResponseState.Submitted)
+        {
+            _root.AddChild(new CuiMarkdownView { Text = _project.Screens.Completion });
+            _root.AddChild(FormControls.Label($"Submitted {response.SubmittedAt?.ToLocalTime():g} · {response.Answers.Count} answers"));
+            _root.AddChild(FormControls.Label($"Response reference {response.ResponseID:D}"));
+            if (response.DataWriteState == FormResponseDataWriteState.Pending)
+                _root.AddChild(FormControls.Label("Data update pending"));
+            if (response.AwardedPoints is { } score && response.MaximumPoints is { } maximum)
+                _root.AddChild(FormControls.Label($"Result · {score} / {maximum}"));
+            else if (_project.Mode != FormModeKind.Form)
+                _root.AddChild(FormControls.Label("No overall score has been released."));
+            foreach (var entry in FormResponseReview.Entries(_project, response))
+            {
+                var card = FormControls.Group();
+                card.AddChild(FormControls.Label(entry.Question));
+                card.AddChild(FormControls.Label(entry.Answer));
+                if (entry.Mark is { } mark)
+                    card.AddChild(FormControls.Label(mark.Outcome == FormMarkingOutcome.NeedsReview
+                        ? "Awaiting review" : $"{mark.AwardedPoints} / {mark.MaximumPoints}"));
+                _root.AddChild(card);
+            }
+            return;
+        }
+        if (_project.Mode == FormModeKind.Quiz &&
+            FormResponseReview.ReleasedFeedback(_project.Fields, response) is { Length: > 0 } feedbackText)
+            _root.AddChild(FormControls.Label(feedbackText));
+        if (_reviewing)
+        {
+            _root.AddChild(FormControls.Label("Review submission"));
+            var answers = response.Answers.ToDictionary(item => item.FieldID);
+            FormField[] missing = _project.Mode == FormModeKind.Quiz ? [] : _project.Fields
+                .Where(field => field.Required && !answers.ContainsKey(field.FieldID)).ToArray();
+            _root.AddChild(FormControls.Label($"{answers.Count} answers · {missing.Length} required questions unanswered"));
+            foreach (var field in missing) _root.AddChild(FormControls.Label(field.Label));
+            var questions = _project.Fields.ToDictionary(field => field.FieldID);
+            foreach (var answer in response.Answers)
+            {
+                var question = questions[answer.FieldID];
+                _root.AddChild(FormControls.Label(question.Label));
+                _root.AddChild(FormControls.Label(FormResponseReview.Answer(question, answer.Value)));
+            }
+            AddButton("Cancel", "CancelReview");
+            if (missing.Length == 0) AddButton("Submit answers", "Submit");
+            if (_conflicted) AddButton("Check result", "Reload");
+            var feedback = FormControls.Label();
+            feedback.Name = "response-status";
+            _root.AddChild(feedback);
+            RefreshStatus();
+            return;
+        }
+        if (_project.TimeLimit is { } limit)
+            _root.AddChild(FormControls.Label($"Time limit · {limit.TotalMinutes:g} minutes · Due {(response.StartedAt + limit).ToLocalTime():g}"));
+        if (_project.Mode == FormModeKind.Quiz && response.CurrentFieldID is null)
+            _root.AddChild(FormControls.Label($"Ready to submit · {response.Answers.Count} answers saved."));
         foreach (var page in _project.Pages)
         {
-            var pagePanel = new StackPanel { Spacing = (double)page.Layout.Gap,
-                MinWidth = (double)(page.Layout.MinimumWidth ?? 0),
-                MaxWidth = page.Layout.MaximumWidth is { } pageMaximum ? (double)pageMaximum : double.PositiveInfinity };
-            pagePanel.Children.Add(new TextBlock { Text = page.Title });
-            Panel fields = pagePanel;
+            if (_project.Mode == FormModeKind.Quiz && !page.Children.Any(child => child.ID == response.CurrentFieldID))
+                continue;
+            var pagePanel = FormControls.Group(page.Layout);
+            pagePanel.AddChild(FormControls.Label(page.Title));
+            CuiContainerControl fields = pagePanel;
             if (page.Layout.Columns > 1)
             {
                 fields = new FormNativePageColumns(page.Layout.Columns, (double)page.Layout.Gap);
-                pagePanel.Children.Add(fields);
+                pagePanel.AddChild(fields);
             }
             foreach (var child in page.Children)
             {
@@ -117,49 +175,52 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
                     new[] { field.Required ? "Required." : null, field.Help, _fieldErrors.GetValueOrDefault(field.FieldID) }.Where(text => !string.IsNullOrWhiteSpace(text))));
                 input.Control.IsEnabled = !_busy && !_conflicted && response.State == FormResponseState.InProgress;
                 _inputs.Add(input);
-                var group = new StackPanel { Spacing = (double)field.Layout.Gap,
-                    MinWidth = (double)(field.Layout.MinimumWidth ?? 0),
-                    MaxWidth = field.Layout.MaximumWidth is { } maximum ? (double)maximum : double.PositiveInfinity };
-                group.Children.Add(new TextBlock { Text = field.Label + (field.Required ? " *" : "") });
-                if (!string.IsNullOrWhiteSpace(field.Help)) group.Children.Add(new TextBlock { Text = field.Help });
-                group.Children.Add(input.Control);
+                var group = FormControls.Group(field.Layout);
+                group.AddChild(FormControls.Label(field.Label + (field.Required ? " *" : "")));
+                if (!string.IsNullOrWhiteSpace(field.Help)) group.AddChild(FormControls.Label(field.Help));
+                group.AddChild(input.Control);
                 if (_fieldErrors.TryGetValue(field.FieldID, out var fieldError))
-                    group.Children.Add(new TextBlock { Text = fieldError });
+                    group.AddChild(FormControls.Label(fieldError));
                 if (response.ReleasedResults.TryGetValue(field.FieldID, out var mark))
-                    group.Children.Add(new TextBlock { Text = $"{mark.AwardedPoints} / {mark.MaximumPoints}" });
+                    group.AddChild(FormControls.Label($"{mark.AwardedPoints} / {mark.MaximumPoints}"));
                 group.Name = "field-" + field.FieldID.ToString("N");
-                fields.Children.Add(group);
+                fields.AddChild(group);
             }
-            _root.Children.Add(pagePanel);
+            _root.AddChild(pagePanel);
         }
         AddButton("Save answers", "Save");
         if (_project.Mode == FormModeKind.Quiz) AddButton("Next question", "Advance");
-        AddButton("Submit response", "Submit");
+        AddButton("Review submission", "Review");
         AddButton("Reload saved answers (discard local edits)", "Reload");
-        _root.Children.Add(new TextBlock { Name = "response-status" });
+        var status = FormControls.Label();
+        status.Name = "response-status";
+        _root.AddChild(status);
         RefreshStatus();
     }
     private void AddButton(string label, string action)
     {
-        var button = new Button { Content = label, IsEnabled = IsActionAvailable(action) == true };
+        var button = FormControls.Action(label);
+        button.IsVisible = button.IsEnabled = IsActionAvailable(action) == true;
         async void Click(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
         {
             if (button.IsEffectivelyEnabled && IsActionAvailable(action) == true) await DispatchAsync(action, null);
         }
         button.Click += Click;
         _detachButtons.Add(() => { button.Click -= Click; button.IsEnabled = false; });
-        _root!.Children.Add(button);
+        _root!.AddChild(button);
     }
     private void RefreshStatus()
     {
-        if (_root?.Children.OfType<TextBlock>().SingleOrDefault(block => block.Name == "response-status") is { } status)
+        if (_root?.AuthoredChildren.OfType<TextBlock>().SingleOrDefault(block => block.Name == "response-status") is { } status)
             status.Text = StatusCode switch
             {
                 "UnsavedAnswers" => "Answers have not been saved.",
                 "RevisionConflict" => "This response changed elsewhere. Local edits are retained. Reload to continue.",
                 "ValidationFailed" or "InvalidAnswer" => "An answer could not be saved. Check your answers; local edits are retained.",
-                null => Response?.State == FormResponseState.Submitted ? "Response submitted" : "Saved response",
+                null => _reviewing ? "Answers saved. Check your response before submitting." :
+                    Response?.Answers.Count > 0 ? "Answers saved" : "Response started",
                 "SaveOutcomeUnknownReloadRequired" => "The save could not be confirmed. Reload saved answers before continuing.",
+                "IntegrityPolicyViolation" => "This attempt cannot continue. Check the time limit and attempt rules.",
                 "FormClosed" => "This form is closed. Local edits have not been saved.",
                 _ => "An answer could not be saved. Check your answers; local edits are retained."
             };
@@ -169,13 +230,26 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
         value = path == "Status" ? StatusCode : null;
         return path == "Status";
     }
-    public bool? IsActionAvailable(string action) => !_disposed && !_busy && Response is { } response
-        && (action == "Reload" || !_conflicted && response.State == FormResponseState.InProgress
-            && (action is "Save" or "Submit" || action == "Advance" && _project.Mode == FormModeKind.Quiz));
+    public bool? IsActionAvailable(string action) => !_disposed && !_busy && Response is { State: FormResponseState.InProgress } response
+        && (action == "Reload" || _reviewing && action == "CancelReview" ||
+            !_conflicted && (action switch
+            {
+                "Review" => !_reviewing && response.CurrentFieldID is null,
+                "Submit" => _reviewing && response.CurrentFieldID is null,
+                "Save" => !_reviewing && (_project.Mode != FormModeKind.Quiz || response.CurrentFieldID is not null),
+                "Advance" => !_reviewing && _project.Mode == FormModeKind.Quiz && response.CurrentFieldID is not null,
+                _ => false
+            }));
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (parameter is not null || IsActionAvailable(command) != true) throw new InvalidOperationException("Response action is unavailable.");
+        if (command == "CancelReview")
+        {
+            _reviewing = false;
+            Rebuild();
+            return;
+        }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         var token = linked.Token;
         _busy = true; Rebuild();
@@ -189,6 +263,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
                 if (!loaded.Success) { HandleFailure(loaded.Code); return; }
                 if (loaded.Response!.FormVersionID != response.FormVersionID || loaded.Presentation!.ProjectRevision != _project.ProjectRevision)
                     throw new InvalidDataException("The retained response schema changed.");
+                _reviewing = false;
                 Response = loaded.Response; _drafts.Clear(); _fieldErrors.Clear(); _conflicted = false; StatusCode = null;
                 return;
             }
@@ -208,6 +283,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
                 Response = saved.Response; _drafts.Remove(field.FieldID); _fieldErrors.Remove(field.FieldID);
             }
             response = Response!;
+            if (command == "Review") _reviewing = true;
             if (command is "Advance" or "Submit")
             {
                 var completed = command == "Advance"
@@ -242,7 +318,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
         foreach (var detach in _detachButtons) detach();
         _detachButtons.Clear(); _drafts.Clear(); _fieldErrors.Clear(); Response = null;
         _lifetime.Dispose();
-        if (_root is not null) { _root.DetachedFromVisualTree -= Detached; _root.Children.Clear(); _root.IsEnabled = false; }
+        if (_root is not null) { _root.DetachedFromVisualTree -= Detached; FormControls.Clear(_root); _root.IsEnabled = false; }
         // A service commit already published before cancellation remains durable; no rollback is claimed.
     }
 }

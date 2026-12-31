@@ -165,7 +165,7 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
             }
             var paragraph = Artifact.Content.Objects.SingleOrDefault(value => value.ObjectId == objectId)
                 ?? throw new ArgumentException("Select an existing Flow object.", nameof(objectId));
-            if (paragraph.ObjectType != "text.paragraph" || paragraph.SchemaVersion != 2 ||
+            if (Artifact.PlacementPolicy(objectId) is not null || paragraph.ObjectType != "text.paragraph" || paragraph.SchemaVersion != 2 ||
                 HomeNotesSharedObjects.Read(paragraph).Runs.Count(value => value.Id == runId) != 1)
                 throw new ArgumentException("Select one existing paragraph-v2 run.", nameof(runId));
             _selectedObject = objectId; _selectedRun = runId;
@@ -350,6 +350,23 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
     /// null, proposed artifact is the transformed composition) for
     /// Review+Finish; on an unsaved draft with no active run they apply
     /// locally and return null. No operation is committed here.</summary>
+    internal Task<FlowHomeFileIntent?> RenameAsync(string title, CancellationToken token) =>
+        PrepareBlockTransformAsync(current => new FlowArtifact(current.ArtifactId, Guid.NewGuid(),
+            title.Trim(), current.Content, current.Extensions), token);
+
+    internal Task<FlowHomeFileIntent?> RestoreAsync(FlowArtifact snapshot, CancellationToken token) =>
+        PrepareBlockTransformAsync(current => current.ArtifactId == snapshot.ArtifactId
+            ? new FlowArtifact(current.ArtifactId, Guid.NewGuid(), snapshot.Title, snapshot.Content, snapshot.Extensions)
+            : throw new InvalidOperationException("The document changed."), token);
+
+    internal HomeProductivityEngine Engine => _factory.Home.Productivity.Engine;
+
+    internal Task<FlowHomeFileIntent?> PasteAsync(Guid revision, Guid? anchor,
+        IReadOnlyList<HomeProductivityObject> copies, CancellationToken token) =>
+        PrepareBlockTransformAsync(current => current.RevisionId == revision
+            ? current.WithCopiedBlocks(anchor, copies)
+            : throw new InvalidOperationException("The document changed."), token);
+
     public Task<FlowHomeFileIntent?> InsertParagraphAfterAsync(Guid? afterObjectId, string text, CancellationToken token = default) =>
         PrepareBlockTransformAsync(artifact => artifact.WithInsertedParagraph(afterObjectId, text), token);
 
@@ -360,10 +377,10 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
         PrepareBlockTransformAsync(artifact => artifact.WithDuplicatedObject(objectId), token);
 
     public Task<FlowHomeFileIntent?> InsertSourceObjectAsync(HomeProductivityObject sourceObject, Guid? afterObjectId, CancellationToken token = default) =>
-        PrepareBlockTransformAsync(artifact => artifact.WithInsertedObject(sourceObject, afterObjectId), token);
+        PrepareBlockTransformAsync(artifact => artifact.WithInsertedObject(sourceObject, afterObjectId).WithPlacement(sourceObject.ObjectId, live: false), token);
 
     public Task<FlowHomeFileIntent?> SetPlacementPolicyAsync(Guid objectId, bool live, CancellationToken token = default) =>
-        PrepareBlockTransformAsync(artifact => artifact.WithPlacement(objectId, live), token);
+        PrepareBlockTransformAsync(artifact => artifact.WithRevisionPolicy(objectId, live), token);
 
     public Task<FlowHomeFileIntent?> ReplacePlacedObjectsAsync(
         IReadOnlyList<HomeProductivityObject> freshObjects, CancellationToken token = default) =>
@@ -424,7 +441,7 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
         pending.ReviewAttempted = true;
         await originals.CaptureOriginalAcquisitionAsync(() => _factory.Home.Broker.AuthorizeOriginalWriteForActorAsync(
             intent.Workspace.Actor, intent.WriteContext, "flow", intent.ActionId, intent.Scopes, intent.Arguments,
-            intent.IsCreate ? "Create this native Flow document in its configured Files folder." : "Save this reviewed paragraph-run edit in the original Flow document.",
+            intent.IsCreate ? "Create this native Flow document in its configured Files folder." : "Save this reviewed change in the original Flow document.",
             null, "flow-original:" + intent.OperationId.ToString("N"), token), value => pending.Authorization = value);
         await _factory.RequireCurrentAsync(intent.Workspace, originals, OriginalScope(originals), () => Alive, token);
         return pending.Authorization!;

@@ -21,6 +21,29 @@ public sealed class DecksCuiWorkspace(
     private IReadOnlyList<CardSetSummary> _sets = [];
     private IReadOnlyList<CardSetSummary> _trash = [];
     private bool _busy;
+    private long? _due, _today;
+    private string _storage = "Collection not loaded";
+    private bool _showTransfer;
+    public DecksScheduleSource? Schedule { get; init; }
+    public Func<Guid, CancellationToken, Task>? ShowSet { get; init; }
+    public Func<CancellationToken, Task<string?>>? LoadPackageDraft { get; init; }
+    public Func<CardSet, CardSet>? ProjectText { get; init; }
+    public Func<CardSet, CancellationToken, Task<bool>>? SavePackage { get; init; }
+
+    private async Task<CardSet> ExportTextAsync(CancellationToken token)
+    {
+        var selected = _sets[SelectedSetIndex];
+        var set = CardSetOperations.ImportJson(await catalogue.ExportSetJsonAsync(selected.SetId, token));
+        if (set.SetId != selected.SetId || set.Revision != selected.Revision) throw new InvalidOperationException();
+        return ProjectText is null ? throw new NotSupportedException() : ProjectText(set);
+    }
+
+    private async Task OpenAsync(Guid id, CancellationToken token)
+    {
+        if (ShowSet is not null) await ShowSet(id, token);
+        else SetOpenRequested?.Invoke(id);
+    }
+
     private string _status = "Open Decks to list your sets";
     private string _newSetName = string.Empty;
 
@@ -88,7 +111,14 @@ public sealed class DecksCuiWorkspace(
     {
         value = path switch
         {
-            "Status" => Status,
+            "Status" => Status, "Storage" => _storage,
+            "Due" => _due?.ToString() ?? "—", "Today" => _today?.ToString() ?? "—",
+            "Total" => _sets.Sum(item => (long)item.CardCount).ToString(),
+            "HasTrash" => _trash.Count > 0,
+            "ShowTransfer" => _showTransfer,
+            "CanLoadPackage" => LoadPackageDraft is not null,
+            "CanSavePackage" => SavePackage is not null && CanTransfer,
+            "TransferLabel" => _showTransfer ? "Close import and export" : "Import or export",
             "NewSetName" => NewSetName,
             "SetLabels" => SetLabels,
             "TrashLabels" => TrashLabels,
@@ -154,7 +184,9 @@ public sealed class DecksCuiWorkspace(
 
     public bool? IsActionAvailable(string action) => !_busy && action switch
     {
-        "9to1.Decks.Refresh" => true,
+        "9to1.Decks.Refresh" or "9to1.Decks.Transfer" => true,
+        "9to1.Decks.LoadPackage" => LoadPackageDraft is not null,
+        "9to1.Decks.SavePackage" => SavePackage is not null && CanTransfer,
         "9to1.Decks.CreateSet" => CanCreate,
         "9to1.Decks.OpenSet" => CanOpenSet,
         "9to1.Decks.DuplicateSet" => CanDuplicateSet,
@@ -176,7 +208,7 @@ public sealed class DecksCuiWorkspace(
     {
         if (parameter is not null || IsActionAvailable(command) != true)
             throw new InvalidOperationException("The requested Decks action is unavailable.");
-        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _operations.WaitAsync(cancellationToken);
         try
         {
             _busy = true;
@@ -185,30 +217,50 @@ public sealed class DecksCuiWorkspace(
             {
                 switch (command)
                 {
+                    case "9to1.Decks.Transfer":
+                        _showTransfer = !_showTransfer;
+                        break;
+                    case "9to1.Decks.LoadPackage":
+                        if (await LoadPackageDraft!(cancellationToken) is { } draft)
+                        {
+                            TransferText = draft;
+                            _delimiterIndex = 1;
+                            _hasHeader = true;
+                            _frontColumnIndex = 1;
+                            _backColumnIndex = 2;
+                            _includeValidRowsOnly = false;
+                            _status = "Anki text preview · Check the front and back columns before importing. Media and review history are excluded.";
+                        }
+                        break;
+                    case "9to1.Decks.SavePackage":
+                        var export = await ExportTextAsync(cancellationToken);
+                        _status = await SavePackage!(export, cancellationToken)
+                            ? "Anki text package exported." : "Export cancelled.";
+                        break;
                     case "9to1.Decks.Refresh":
-                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                        await RefreshAsync(cancellationToken);
                         break;
                     case "9to1.Decks.CreateSet":
                     {
                         var created = await catalogue.CreateSetAsync(
-                            _newSetName.Trim(), await currentOwnerScope().ConfigureAwait(false),
-                            cancellationToken).ConfigureAwait(false);
+                            _newSetName.Trim(), await currentOwnerScope(),
+                            cancellationToken);
                         _newSetName = string.Empty;
-                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                        await RefreshAsync(cancellationToken);
                         SelectedSetIndex = IndexOf(created.SetId);
                         _status = $"Created set “{created.Title}”.";
-                        SetOpenRequested?.Invoke(created.SetId);
+                        await OpenAsync(created.SetId, cancellationToken);
                         break;
                     }
                     case "9to1.Decks.OpenSet":
-                        SetOpenRequested?.Invoke(_sets[SelectedSetIndex].SetId);
+                        await OpenAsync(_sets[SelectedSetIndex].SetId, cancellationToken);
                         _status = $"Opening “{_sets[SelectedSetIndex].Title}”.";
                         break;
                     case "9to1.Decks.DuplicateSet":
                     {
                         var copy = await catalogue.DuplicateSetAsync(
-                            _sets[SelectedSetIndex].SetId, null, cancellationToken).ConfigureAwait(false);
-                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                            _sets[SelectedSetIndex].SetId, null, cancellationToken);
+                        await RefreshAsync(cancellationToken);
                         SelectedSetIndex = IndexOf(copy.SetId);
                         _status = $"Duplicated as “{copy.Title}” (independent cards, no review history).";
                         break;
@@ -216,22 +268,26 @@ public sealed class DecksCuiWorkspace(
                     case "9to1.Decks.TrashSet":
                     {
                         var title = _sets[SelectedSetIndex].Title;
-                        await catalogue.MoveSetToTrashAsync(_sets[SelectedSetIndex].SetId, cancellationToken)
-                            .ConfigureAwait(false);
-                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                        if (!await catalogue.MoveSetToTrashAsync(_sets[SelectedSetIndex].SetId, cancellationToken))
+                            throw new InvalidOperationException();
+                        await RefreshAsync(cancellationToken);
                         _status = $"Moved “{title}” to trash. Restore keeps its identity.";
                         break;
                     }
                     case "9to1.Decks.ExportJson":
-                        TransferText = await catalogue.ExportSetJsonAsync(_sets[SelectedSetIndex].SetId, cancellationToken).ConfigureAwait(false);
+                        TransferText = await catalogue.ExportSetJsonAsync(_sets[SelectedSetIndex].SetId, cancellationToken);
                         _status = "Native JSON export ready in the transfer box (editable, lossless).";
                         break;
                     case "9to1.Decks.ExportCsv":
-                        TransferText = await catalogue.ExportSetCsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken).ConfigureAwait(false);
+                        TransferText = ProjectText is null
+                            ? await catalogue.ExportSetCsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken)
+                            : CardSetOperations.ExportDelimited(await ExportTextAsync(cancellationToken), ',');
                         _status = "CSV export ready in the transfer box (rich formatting is lost; see its header note).";
                         break;
                     case "9to1.Decks.ExportTsv":
-                        TransferText = await catalogue.ExportSetTsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken).ConfigureAwait(false);
+                        TransferText = ProjectText is null
+                            ? await catalogue.ExportSetTsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken)
+                            : CardSetOperations.ExportDelimited(await ExportTextAsync(cancellationToken), '\t');
                         _status = "TSV export ready in the transfer box (rich formatting is lost; see its header note).";
                         break;
                     case "9to1.Decks.ToggleImportHeader":
@@ -253,9 +309,9 @@ public sealed class DecksCuiWorkspace(
                         var title = string.IsNullOrWhiteSpace(_delimitedTitle) ? "Imported set" : _delimitedTitle.Trim();
                         var (imported, preview) = await catalogue.ImportSetDelimitedAsync(
                             TransferText, Delimiter, ImportMapping, _includeValidRowsOnly,
-                            title, await currentOwnerScope().ConfigureAwait(false),
-                            cancellationToken).ConfigureAwait(false);
-                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                            title, await currentOwnerScope(),
+                            cancellationToken);
+                        await RefreshAsync(cancellationToken);
                         SelectedSetIndex = IndexOf(imported.SetId);
                         _status = $"Imported \u201c{imported.Title}\u201d with {preview.ValidCount} card(s)"
                             + (preview.InvalidCount > 0 ? $" ({preview.InvalidCount} invalid row(s) excluded by Include valid rows only)." : ".");
@@ -263,8 +319,9 @@ public sealed class DecksCuiWorkspace(
                     }
                     case "9to1.Decks.ImportJson":
                     {
-                        var imported = await catalogue.ImportSetJsonAsync(TransferText, cancellationToken).ConfigureAwait(false);
-                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                        var incoming = CardSetOperations.ImportJson(TransferText) with { OwnerScope = await currentOwnerScope() };
+                        var imported = await catalogue.ImportSetJsonAsync(CardSetOperations.ExportJson(incoming), cancellationToken);
+                        await RefreshAsync(cancellationToken);
                         SelectedSetIndex = IndexOf(imported.SetId);
                         _status = $"Imported \u201c{imported.Title}\u201d as a new set.";
                         break;
@@ -272,9 +329,9 @@ public sealed class DecksCuiWorkspace(
                     case "9to1.Decks.RestoreSet":
                     {
                         var title = _trash[SelectedTrashIndex].Title;
-                        await catalogue.RestoreSetAsync(_trash[SelectedTrashIndex].SetId, cancellationToken)
-                            .ConfigureAwait(false);
-                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                        if (!await catalogue.RestoreSetAsync(_trash[SelectedTrashIndex].SetId, cancellationToken))
+                            throw new InvalidOperationException();
+                        await RefreshAsync(cancellationToken);
                         _status = $"Restored “{title}”.";
                         break;
                     }
@@ -282,7 +339,12 @@ public sealed class DecksCuiWorkspace(
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                _status = "Decks action could not complete: " + error.Message;
+                if (_storage == "Checking collection…") _storage = "Collection unavailable";
+                _status = command == "9to1.Decks.LoadPackage"
+                    ? "Choose a legacy Anki package with two plain-text fields per note and no media."
+                    : error is NotSupportedException
+                        ? "This set contains content that text export cannot preserve. Use native JSON."
+                    : "The action could not be confirmed. Check your selection and refresh.";
             }
         }
         finally
@@ -313,10 +375,34 @@ public sealed class DecksCuiWorkspace(
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
         var selectedId = SelectedSetIndex >= 0 && SelectedSetIndex < _sets.Count ? _sets[SelectedSetIndex].SetId : Guid.Empty;
-        _sets = await catalogue.ListAsync(cancellationToken).ConfigureAwait(false);
-        _trash = await catalogue.ListTrashAsync(cancellationToken).ConfigureAwait(false);
-        SelectedSetIndex = selectedId != Guid.Empty ? IndexOf(selectedId) : (_sets.Count > 0 ? 0 : -1);
-        if (SelectedTrashIndex >= _trash.Count) SelectedTrashIndex = -1;
+        _due = _today = null;
+        _storage = "Checking collection…";
+        var sets = await catalogue.ListAsync(cancellationToken);
+        var trash = await catalogue.ListTrashAsync(cancellationToken);
+        _sets = sets;
+        _trash = trash;
+        _storage = "Collection loaded";
+        if (Schedule is not null)
+        {
+            long due = 0, today = 0;
+            try
+            {
+                foreach (var item in sets)
+                {
+                    var current = await Schedule.ReadAsync(item.SetId, cancellationToken);
+                    if (current.SetRevision != item.Revision) throw new InvalidOperationException();
+                    due += current.Due.Count;
+                    today += current.ReviewedToday;
+                }
+                _due = due;
+                _today = today;
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            { _storage = "Review counts unavailable"; }
+        }
+        SelectedSetIndex = IndexOf(selectedId);
+        if (SelectedSetIndex < 0 && _sets.Count > 0) SelectedSetIndex = 0;
+        SelectedTrashIndex = _trash.Count == 0 ? -1 : 0;
         _status = _sets.Count == 0 ? "No sets yet. Name a set and choose Create set." : $"{_sets.Count} set(s) in your collection.";
     }
 }

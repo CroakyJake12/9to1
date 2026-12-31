@@ -89,7 +89,27 @@ public sealed class CardFileReviewHistory(
     public async Task<IReadOnlyList<CardReviewRecord>> ReadAsync(Guid setId, CancellationToken cancellationToken)
     {
         var caller = await ResolveAsync(cancellationToken).ConfigureAwait(false);
-        return await _reviews.ReadReviewsAsync(caller, setId, cancellationToken).ConfigureAwait(false);
+        var records = await _reviews.ReadReviewsAsync(caller, setId, cancellationToken).ConfigureAwait(false);
+        if (caller != await ResolveAsync(cancellationToken).ConfigureAwait(false)) throw new UnauthorizedAccessException();
+        return records.Where(record => record.SetId == setId && record.PrincipalId == caller.PrincipalId).ToArray();
+    }
+
+    public async Task<CardReviewWriteReceipt> CorrectObservedAsync(CardReviewRecord observed,
+        CardReviewRating rating, CancellationToken token)
+    {
+        var caller = await ResolveAsync(token).ConfigureAwait(false);
+        if (caller.PrincipalId != observed.PrincipalId || observed.ReviewedCardRevision is not int revision)
+            return new(false, "RevisionConflict");
+        var latest = (await ReadAsync(observed.SetId, token).ConfigureAwait(false))
+            .Where(item => item.CardId == observed.CardId).OrderBy(item => item.ReviewedAt).LastOrDefault();
+        if (latest != observed || caller != await ResolveAsync(token).ConfigureAwait(false))
+            return new(false, "RevisionConflict");
+        var outcome = await coordinator.RateAsync(new CardReviewRequest(
+            Guid.NewGuid().ToString("D"), observed.SetId, observed.CardId, rating, revision)
+        {
+            ExpectedPrincipalId = caller.PrincipalId
+        }, token).ConfigureAwait(false);
+        return new(outcome.ReviewSaved, outcome.ReviewCode, outcome.StudyState) { Rating = rating };
     }
 
     public async Task<CardReviewWriteReceipt> CorrectAsync(Guid setId, Guid cardId,
@@ -158,7 +178,8 @@ public static class CardProductionCui
         var preferences = new CardFilePreferencesOwner(directory, callers);
         var source = new CardFileCuiSetSource(store, callers, currentSetId);
         var history = new CardFileReviewHistory(directory, callers, store, coordinator);
-        return new CardCuiWorkspace(source, gateway, richEditor, reviews, preferences, creator, deletion, history, topicCatalogue);
+        return new CardCuiWorkspace(source, gateway, richEditor, reviews, preferences, creator, deletion, history, topicCatalogue,
+            new DecksScheduleSource(directory, callers, clock ?? TimeProvider.System));
     }
 }
 
@@ -219,7 +240,7 @@ public sealed class CardFileSetCatalogue(string directory) : ICardCuiSetCatalogu
             var set = JsonSerializer.Deserialize<CardSet>(
                 await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), Json);
             if (set is not null)
-                summaries.Add(new CardSetSummary(set.SetId, set.Title, set.Cards.Count, set.Revision));
+                summaries.Add(new CardSetSummary(set.SetId, set.Title, set.Cards.Count(card => !card.IsDeleted), set.Revision));
         }
         return summaries.OrderBy(summary => summary.Title, StringComparer.OrdinalIgnoreCase).ToArray();
     }
@@ -312,5 +333,21 @@ public sealed class CardFileSetCatalogue(string directory) : ICardCuiSetCatalogu
         Directory.CreateDirectory(SetsDirectory);
         File.Move(source, SetPath(setId), overwrite: false);
         return Task.FromResult(true);
+    }
+}
+
+/// <summary>Reads only the current learner's reviews from the same host-scoped directory as Decks.</summary>
+public sealed class DecksScheduleSource(string directory, ICardTrustedCallerSource callers, TimeProvider clock)
+{
+    private readonly CardFileCanonicalStore _sets = new(directory);
+    private readonly CardFilePrivateReviewStore _reviews = new(directory);
+
+    public async Task<CardSchedule> ReadAsync(Guid setId, CancellationToken token)
+    {
+        var caller = await callers.ResolveAsync(token) ?? throw new UnauthorizedAccessException();
+        var set = await _sets.ReadForPrincipalAsync(caller, setId, token) ?? throw new InvalidOperationException();
+        var records = await _reviews.ReadReviewsAsync(caller, setId, token);
+        if (set.SetId != setId || caller != await callers.ResolveAsync(token)) throw new UnauthorizedAccessException();
+        return CardReviewSchedule.Project(set, records, caller, clock);
     }
 }

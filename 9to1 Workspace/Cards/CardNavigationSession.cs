@@ -155,6 +155,16 @@ public sealed class CardNavigationSession
         return true;
     }
 
+    public bool SelectFront(Guid cardId)
+    {
+        var selected = _visible.FirstOrDefault(card => card.CardId == cardId);
+        if (selected is null) return false;
+        _selected = cardId;
+        _front = true;
+        _revealedBacks.Remove((selected.CardId, selected.Revision));
+        return true;
+    }
+
     public bool Move(int offset)
     {
         if (offset is not (-1 or 1) || Index < 0) return false;
