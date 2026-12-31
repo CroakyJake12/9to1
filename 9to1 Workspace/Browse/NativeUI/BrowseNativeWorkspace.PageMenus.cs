@@ -23,6 +23,10 @@ public sealed partial class BrowseNativeWorkspace
         _pageMenuMargin = new Thickness(left, anchor.Y + 5, 12, 12);
     }
 
+    private static bool CanShareLocation(BrowseTabSnapshot tab) =>
+        tab.CanSaveLocation && (tab.Address.WebUri is not { } web ||
+            !BrowserNativeRequestPolicy.RequiresEphemeralAddress(web));
+
     private static BrowserBookmark? SavedBookmark(BrowseTabSnapshot tab, BrowseChromeSnapshot snapshot) =>
         snapshot.Bookmarks.FirstOrDefault(bookmark => tab.Address.WebUri is { } address
             ? bookmark.AppProfileId is null && string.Equals(bookmark.Address, address.ToString(), StringComparison.OrdinalIgnoreCase)
@@ -31,13 +35,13 @@ public sealed partial class BrowseNativeWorkspace
     private bool CurrentBookmark(BookmarkEdit editor)
     {
         var current = _chrome.State;
-        return current.Tabs.FirstOrDefault(item => item.Id == editor.TabId) is { CanSaveLocation: true } tab &&
-            tab.Address.Value == editor.Address && SavedBookmark(tab, current) == editor.Saved;
+        return current.Tabs.FirstOrDefault(item => item.Id == editor.TabId) is { } tab &&
+            CanShareLocation(tab) && tab.Address.Value == editor.Address && SavedBookmark(tab, current) == editor.Saved;
     }
 
     private void EditBookmark(BrowseTabSnapshot tab)
     {
-        if (!tab.CanSaveLocation) return;
+        if (!CanShareLocation(tab)) return;
         DismissTransientMenus();
         var saved = SavedBookmark(tab, _snapshot);
         _bookmarkEdit = new(tab.Id, tab.Address.Value, saved);

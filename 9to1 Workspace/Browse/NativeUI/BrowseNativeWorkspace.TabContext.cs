@@ -43,8 +43,8 @@ public sealed partial class BrowseNativeWorkspace
         return command switch
         {
             "9to1.Browse.TabContextRename" or "9to1.Browse.TabContextDuplicate" or "9to1.Browse.TabContextPin" => !tab.IsHome,
-            "9to1.Browse.TabContextBookmark" => tab.CanSaveLocation,
-            "9to1.Browse.TabContextCopy" => TabClipboard != null && tab.CanSaveLocation,
+            "9to1.Browse.TabContextBookmark" => CanShareLocation(tab),
+            "9to1.Browse.TabContextCopy" => TabClipboard != null && CanShareLocation(tab),
             "9to1.Browse.TabContextReload" => !tab.IsHome && (!tab.Address.IsWeb ||
                 tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null),
             "9to1.Browse.TabContextMoveLeft" => _chrome.CanMoveTab(tab.Id, -1),
@@ -148,7 +148,7 @@ public sealed partial class BrowseNativeWorkspace
         var tab = _chrome.State.Tabs.Single(item => item.Id == target.TabId);
         if (command == "9to1.Browse.TabContextCopy")
         {
-            if (TabClipboard is { } clipboard) await clipboard.SetTextAsync(tab.Address.Value);
+            if (TabClipboard is { } clipboard && CanShareLocation(tab)) await clipboard.SetTextAsync(tab.Address.Value);
             return;
         }
         var groupId = tab.GroupId ?? Guid.Empty;
