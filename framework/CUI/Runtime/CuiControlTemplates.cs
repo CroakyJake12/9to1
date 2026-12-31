@@ -437,7 +437,8 @@ public static class CuiControlTemplates
             (TextPresenter.LineHeightProperty,"LineHeight"),
             (TextPresenter.PasswordCharProperty,"PasswordChar"),(TextPresenter.RevealPasswordProperty,"RevealPassword"),
             (TextElement.FontFamilyProperty,"FontFamily"),(TextElement.FontSizeProperty,"FontSize"),
-            (TextElement.FontWeightProperty,"FontWeight"),(TextElement.ForegroundProperty,"Foreground")
+            (TextElement.FontWeightProperty,"FontWeight"),(TextElement.FontStyleProperty,"FontStyle"),
+            (TextElement.ForegroundProperty,"Foreground")
         }) Bind(text, property, owner, path);
         Bind(text, TextPresenter.TextProperty, owner, "Text", true);
         var placeholder = new TextBlock { IsHitTestVisible = false };
