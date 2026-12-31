@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using CakeOS.Apps.Boards.Contract;
 using Haven.Core;
+using HavenOS.Apps.Canvas;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
 
@@ -26,7 +27,7 @@ public sealed partial class BoardsViewModel
     internal bool CanPasteBlocks => _clipboard is not null && CanEdit && IsEditMode && IsNativePage &&
         _session is ContractSessionAdapter;
     internal bool CanCopyBlock(string id) => CanPasteBlocks && FindBlock(id)?.Kind is
-        "paragraph" or "heading" or "table" or "checklist" or "bulleted" or "numbered";
+        "paragraph" or "heading" or "table" or "checklist" or "bulleted" or "numbered" or "drawing";
 
     internal bool RouteBlockClipboard(KeyEventArgs e)
     {
@@ -54,6 +55,47 @@ public sealed partial class BoardsViewModel
     {
         if (_clipboard is not { } owner || !owner.Work.IsCompleted) return Task.CompletedTask;
         return owner.Work = TransferCoreAsync(owner, id, copy, field, format, cut);
+    }
+
+    private static List<HavenRichBlock> ImportTransferredBlocks(IReadOnlyList<HomeProductivityObject> objects)
+    {
+        var result = new List<HavenRichBlock>();
+        for (var i = 0; i < objects.Count; i++)
+        {
+            var item = objects[i];
+            if (item.ObjectType == "drawing.vector")
+            {
+                var shape = HomeVectorShapeObjectHandler.ReadCanonical(item.Content, item.ObjectId);
+                var ratio = Math.Clamp(shape.ViewBox.Width / shape.ViewBox.Height, .05, 20);
+                var width = Math.Min(230, 230 * ratio);
+                result.Add(new HavenRichBlock
+                {
+                    Kind = HavenRichBlockKind.Drawing, Drawing = new BoardDrawing { Shape = shape },
+                    Width = width, Height = width / ratio
+                });
+            }
+            else if (item.ObjectType == "drawing.ink")
+            {
+                // One board block owns a group. Rebind the layer after Home
+                // remints stroke identities. Keep coordinates, timing and brush.
+                var layer = Guid.NewGuid();
+                var drawing = new BoardDrawing();
+                var remaining = CanvasSharedInkStrokeFactory.MaximumSamples;
+                while (i < objects.Count && objects[i].ObjectType == "drawing.ink")
+                {
+                    var stroke = CanvasWorkContent.ReadInk(objects[i++]);
+                    if (stroke.Samples.Count > remaining || stroke.Samples.Any(p =>
+                        Math.Abs(p.X) > 100000 || Math.Abs(p.Y) > 100000))
+                        throw new InvalidDataException("Choose a smaller group of strokes.");
+                    remaining -= stroke.Samples.Count;
+                    drawing.Ink.Add(stroke with { LayerId = layer });
+                }
+                i--;
+                result.Add(new HavenRichBlock { Kind = HavenRichBlockKind.Drawing, Drawing = drawing });
+            }
+            else result.Add(BoardWorkContent.Import(WorkTransfer.ReadNotes(item)));
+        }
+        return result;
     }
 
     private async Task TransferCoreAsync(ClipboardOwner owner, string id, bool copy, TextBox? field,
@@ -89,7 +131,7 @@ public sealed partial class BoardsViewModel
             ShowEditIssue("");
             await owner.Demand();
             if (!Current()) { ShowEditIssue("The block changed. Choose it again."); return; }
-            var identity = WorkTransfer.Context("boards", owner.Document, target.Revision);
+            var identity = WorkTransfer.Context("boards", owner.Document, target.Revision, "drawing.vector", "drawing.ink");
             var split = id.Split(':', 2);
             if (copy)
             {
@@ -98,21 +140,34 @@ public sealed partial class BoardsViewModel
                 { ShowEditIssue("The selection changed. Copy it again."); return; }
                 var page = notes.Sections.SelectMany(section => section.Pages).Single(p => p.Id == pageId);
                 var source = page.Blocks.Single(b => b.Id == split[0]);
-                var selected = BoardWorkContent.Export(source, notes.Styles.FirstOrDefault(s => s.Id == source.StyleId),
-                    split.Length == 2 ? split[1] : null);
-                if (from != to && field is not null)
+                string text;
+                IReadOnlyList<HomeProductivityObject> objects;
+                if (source.Kind == HavenRichBlockKind.Drawing && source.Drawing is { } drawing)
                 {
-                    if (field.Text != source.PlainText || to > source.PlainText.Length)
-                    { ShowEditIssue("The text changed. Select it again."); return; }
-                    selected = DocumentTextEdit.Fragment(selected, from, to);
-                    if (from != 0 || to != source.PlainText.Length)
-                    {
-                        selected.Kind = NotesBlockKind.Paragraph;
-                        selected.StyleId = "normal";
-                    }
+                    if (field is not null || split.Length > 1) return;
+                    objects = drawing.Shape is { } shape ? [new HomeVectorShapeObjectHandler().Project(shape)] :
+                        drawing.Ink.Select(stroke => CanvasWorkContent.Stroke(owner.Engine, stroke)).ToArray();
+                    text = drawing.Shape?.Name ?? "Drawing";
                 }
-                var text = WorkTransfer.PlainText(selected);
-                var bytes = WorkTransfer.Encode(owner.Engine, identity, [WorkTransfer.Project(selected)], text);
+                else
+                {
+                    var selected = BoardWorkContent.Export(source, notes.Styles.FirstOrDefault(s => s.Id == source.StyleId),
+                        split.Length == 2 ? split[1] : null);
+                    if (from != to && field is not null)
+                    {
+                        if (field.Text != source.PlainText || to > source.PlainText.Length)
+                        { ShowEditIssue("The text changed. Select it again."); return; }
+                        selected = DocumentTextEdit.Fragment(selected, from, to);
+                        if (from != 0 || to != source.PlainText.Length)
+                        {
+                            selected.Kind = NotesBlockKind.Paragraph;
+                            selected.StyleId = "normal";
+                        }
+                    }
+                    text = WorkTransfer.PlainText(selected);
+                    objects = [WorkTransfer.Project(selected)];
+                }
+                var bytes = WorkTransfer.Encode(owner.Engine, identity, objects, text);
                 await owner.Demand();
                 if (!Current()) return;
                 await clipboard.SetDataAsync(WorkClipboard.Create(text, bytes));
@@ -161,7 +216,7 @@ public sealed partial class BoardsViewModel
             else
             {
                 var objects = WorkTransfer.Decode(owner.Engine, raw, identity);
-                additions = objects.Select(WorkTransfer.ReadNotes).Select(BoardWorkContent.Import).ToList();
+                additions = ImportTransferredBlocks(objects);
             }
             if (field is not null && field.Name == "t_" + id &&
                 additions is [{ Kind: HavenRichBlockKind.Paragraph, StyleId: "normal" } paragraph] &&
