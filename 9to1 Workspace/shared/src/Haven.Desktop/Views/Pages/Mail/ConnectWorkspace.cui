@@ -229,15 +229,15 @@
               <Button Action="Flag" Content="{Binding FlagLabel}" IsVisible="{Binding Flag}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
               <Button Action="Spam" Content="{Binding SpamLabel}" IsVisible="{Binding Spam}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
               <Button Action="Important" Content="{Binding ImportantLabel}" IsVisible="{Binding Important}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
-              <Button Action="Move" Content="Move" IsVisible="{Binding Move}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button id="connect-mail-reader-move" Action="Move" Content="Move" IsVisible="{Binding Move}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
               <Button Action="Delete" Content="Delete" IsVisible="{Binding Delete}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
               <Button Action="Summary" Content="Summarise" MinHeight="32" CornerRadius="12" Padding="10 5"/>
               <Button Action="Suggest" IsVisible="{Binding ReplyAllowed}" Content="Draft reply" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Moving}">
               <Text Text="Move to" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
-              <Repeat Source="{Binding Targets}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
-                <Button Action="Target" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+              <Repeat id="connect-mail-reader-targets" Source="{Binding Targets}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Button id="connect-mail-reader-target" Action="Target" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
               </Repeat>
             </Container>
             <Repeat Source="{Binding Attachments}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
@@ -312,12 +312,12 @@
               <Text Text="Review before sending" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
               <Text Text="{Binding ToLine}" TextWrapping="Wrap"/>
               <Text Text="{Binding Subject}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
-              <Text Text="{Binding Body}" TextWrapping="Wrap"/>
+              <Text id="connect-mail-review-body" Text="{Binding Body}" TextWrapping="Wrap"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Locked}">
-              <Text Text="{Binding ToLine}" TextWrapping="Wrap"/>
-              <Text Text="{Binding Subject}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
-              <Text Text="{Binding Body}" TextWrapping="Wrap"/>
+              <Text id="connect-mail-pending-recipients" Text="{Binding ToLine}" TextWrapping="Wrap"/>
+              <Text id="connect-mail-pending-subject" Text="{Binding Subject}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Text id="connect-mail-pending-body" Text="{Binding Body}" TextWrapping="Wrap"/>
               <Button Action="Close" Content="Close" IsVisible="{Binding CloseLocked}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             </Container>
             <Repeat Source="{Binding DraftFiles}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
@@ -340,8 +340,8 @@
             <Button Action="Undo" Content="{Binding Undo}" IsVisible="{Binding Holding}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
           </Container>
           <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Chat}" Column="2" VerticalScrolling="True" HorizontalScrolling="False" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-            <Text Text="{Binding ChatStatus}" TextWrapping="Wrap"/>
-            <Button Action="ChatRefresh" Content="Refresh" IsVisible="{Binding ChatRefresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Text id="connect-teams-main-status" Text="{Binding ChatStatus}" TextWrapping="Wrap"/>
+            <Button id="connect-teams-main-refresh" Action="ChatRefresh" Content="Refresh" IsVisible="{Binding ChatRefresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding HasRoom}">
               <Text Text="{Binding RoomTitle}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
               <Button Action="Participants" Content="{Binding Roster}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
@@ -349,7 +349,7 @@
               <Repeat Source="{Binding Posts}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
                 <Container Type="Vertical Stack" CellGap="7" Padding="12" Margin="0 4" CornerRadius="12" Background="{Resource CuiSurfaceMaterial}">
                   <Text Text="{Binding item.By}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
-                  <Text Text="{Binding item.Content}" TextWrapping="Wrap"/>
+                  <Text id="connect-teams-post-content" Text="{Binding item.Content}" TextWrapping="Wrap"/>
                 </Container>
               </Repeat>
               <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ChatEdit}">
@@ -367,7 +367,7 @@
               </Container>
               <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ChatUncertain}">
                 <Text Text="Unconfirmed message" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
-                <Text Text="{Binding ChatDraft}" TextWrapping="Wrap"/>
+                <Text id="connect-teams-unconfirmed-text" Text="{Binding ChatDraft}" TextWrapping="Wrap"/>
               </Container>
               <Button Action="ClearChat" Content="Discard text" IsVisible="{Binding ChatClear}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
             </Container>
