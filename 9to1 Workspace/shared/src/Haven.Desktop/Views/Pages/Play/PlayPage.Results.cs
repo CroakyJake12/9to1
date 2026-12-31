@@ -17,9 +17,10 @@ public sealed partial class PlayPage
 
     private string Summary()
     {
-        if (_page == "Test") return "Test · First question · No match or score will be recorded.";
+        if (_page == "Test" && _draft is { } preview)
+            return $"{TestRunLabel} · Draft revision {preview.Revision} · Question {_editor.Index + 1} · No match or score will be recorded.";
         if (_setup is { } game)
-            return $"Setup · Revision {game.Revision} · {Rounds(game.Questions.Count)} · Capacity {game.MinimumContestants}–{game.MaximumContestants}\n"
+            return $"Setup · {game.Category} · Revision {game.Revision} · {Rounds(game.Questions.Count)} · Capacity {game.MinimumContestants}–{game.MaximumContestants}\n"
                 + $"You · {(_opponents.Count == 1 ? "1 AI opponent" : $"{_opponents.Count} AI opponents")} · {(_limit is TimeSpan length ? $"{length.TotalSeconds:g} seconds per round" : "Untimed")}"
                 + (Startable ? "" : "\nReview the contestant count and availability before starting.");
         if (_match is { } match)
@@ -44,7 +45,7 @@ public sealed partial class PlayPage
             var progress = Expired ? "Time expired" : CanThink && _turns?.Available != true
                 ? "Submitted · Opponents unavailable. Reconnect to continue." : _view?.HasSubmitted == true ? "Submitted · Answer sealed"
                 : Question() is null ? "Answer unavailable · Check your contestant and round" : "One point available";
-            return $"Live · Revision {match.GameRevision} · Round {state.RoundIndex + 1} of {count} · {time} · {progress}";
+            return $"Live · {match.PinnedGame.Category} · Revision {match.GameRevision} · Round {state.RoundIndex + 1} of {count} · {time} · {progress}";
         }
         if (Quiz is { } quiz)
             return (quiz.Completed ? $"Final score · {quiz.Score}/{quiz.Questions.Count}" :

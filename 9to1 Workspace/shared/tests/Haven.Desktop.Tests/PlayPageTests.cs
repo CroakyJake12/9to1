@@ -1,5 +1,4 @@
-using System.Text.Json;
-using Avalonia.Controls;
+using CakeOS.Cui.Runtime;
 using Avalonia.Headless.XUnit;
 using Haven.Application;
 using Haven.Application.Play;
@@ -27,60 +26,114 @@ public sealed class PlayPageTests
         Assert.Null(PlayPage.FormatQuizFeedback(new QuizGameState(questions, 0, 1, false, false, now)));
     }
 
-    [AvaloniaFact]
-    public async Task Play_page_renders_real_discovery_surface_and_empty_library_state()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CUI_authoring_keeps_drafts_private_until_a_permitted_save(bool withDulche)
     {
-        var settings = new MemorySettingsStore();
-        var appHandler = new GenUiAppEventHandler();
-        var service = new PlaySessionService(settings, appHandler);
-        var router = new GenerativeUiEventRouter([appHandler], new BoundedGenUiEventAuditSink(), new GenUiInstanceStore());
-        var page = new PlayPage(service, router);
-        var window = new Window { Width = 1200, Height = 900, Content = page };
+        using var paths = new LibraryPaths();
+        var settings = new VersionedAtomicSettingsStore(paths);
+        var handler = new GenUiAppEventHandler();
+        var service = new PlaySessionService(settings, handler);
+        var router = new GenerativeUiEventRouter([handler], new BoundedGenUiEventAuditSink(), new GenUiInstanceStore());
+        var allow = false;
+        string? requested = null;
+        var page = new PlayPage(service, router)
+        {
+            AdmitLibrary = _ => Task.FromResult(allow),
+            GenerateQuiz = (_, brief, _) =>
+            {
+                requested = brief;
+                return Task.FromResult(PlayApiResult<string>.Success("""
+                    {"title":"Signalling","category":"Music","maximumContestants":2,"questions":[
+                      {"prompt":"Which sign indicates silence?","options":["Note","Rest"],"correctOption":1,"explanation":"A rest marks a pause."}
+                    ]}
+                    """));
+            }
+        };
+        object? Read(string path)
+        {
+            Assert.True(page.TryGetValue(path, out var value), path);
+            return value;
+        }
+        async Task Run(string command, object? parameter = null) => await page.DispatchAsync(command, parameter);
         try
         {
-            window.Show();
             await page.ActivateAsync(CancellationToken.None);
-            window.UpdateLayout();
+            await Run("Quiz");
+            Assert.Equal(true, Read("Empty"));
+            Assert.Contains("No saved quizzes", Assert.IsType<string>(Read("EmptyMessage")));
+            await Run("Compose");
+            if (withDulche)
+            {
+                await Run("Brief");
+                Assert.True(page.TrySetValue("Prompt", "A question about musical notation"));
+                await Run("Generate");
+                Assert.Equal("A question about musical notation", requested);
+            }
+            else
+            {
+                await Run("Validate");
+                Assert.Equal(true, Read("Compose"));
+                Assert.True(page.TrySetValue("QuizName", "Routes"));
+                Assert.True(page.TrySetValue("Category", "Geography"));
+                Assert.True(page.TrySetValue("QuestionPrompt", "Which direction is opposite east?"));
+                var choices = Assert.IsAssignableFrom<IEnumerable<ICuiWritableBindingContext>>(Read("Options")).ToArray();
+                Assert.True(choices[0].TrySetValue("Text", "North"));
+                Assert.True(choices[1].TrySetValue("Text", "West"));
+                await Run("MarkCorrect", choices[1]);
+                await Run("Validate");
+                Assert.False(choices[1].TrySetValue("Text", "Stale edit"));
+                Assert.Null(requested);
+            }
 
-            Assert.NotNull(page.FindControl<Control>("CreateButton"));
-            Assert.NotNull(page.FindControl<Control>("SearchBox"));
-            Assert.NotNull(page.FindControl<Control>("CategoryPanel"));
-            Assert.NotNull(page.FindControl<Control>("FeaturedPanel"));
-            Assert.NotNull(page.FindControl<Control>("RecentPanel"));
-            var empty = Assert.IsType<TextBlock>(page.FindControl<Control>("RecentEmptyText"));
-            Assert.True(empty.IsVisible);
-            Assert.Contains("recent Play sessions", empty.Text, StringComparison.OrdinalIgnoreCase);
-            var featured = Assert.IsType<WrapPanel>(page.FindControl<Control>("FeaturedPanel"));
-            Assert.True(featured.Children.Count >= 2);
+            Assert.Equal(true, Read("Review"));
+            Assert.False(page.CanClose);
+            await Run("Home");
+            Assert.Equal(true, Read("ConfirmDiscard"));
+            await Run("KeepQuiz");
+            await Run("Test");
+            var answers = Assert.IsAssignableFrom<IEnumerable<object>>(Read("Choices")).ToArray();
+            await Run("Answer", answers[1]);
+            await Run("Submit");
+            Assert.Contains("Correct.", Assert.IsType<string>(Read("Status")));
+            Assert.Equal(true, Read("Review"));
+            Assert.Empty((await service.Matches.ListGamesAsync(default)).Value!);
+            await Run("Save");
+            Assert.Equal(true, Read("Review"));
+            Assert.Contains("access", Assert.IsType<string>(Read("Status")));
+            Assert.Empty((await service.Matches.ListGamesAsync(default)).Value!);
+            allow = true;
+            await Run("Save");
+            Assert.True(Read("Setup") is true, Read("Status") as string);
+            var reopened = new PlayMatchService(new VersionedAtomicSettingsStore(paths));
+            var stored = Assert.Single((await reopened.ListGamesAsync(default)).Value!);
+            Assert.Equal(withDulche ? "Signalling" : "Routes", stored.Title);
+            var question = Assert.Single(stored.Questions);
+            Assert.Equal(-1, question.CorrectOption);
+            Assert.Empty(question.Explanation);
+            Assert.Equal(withDulche ? "Rest" : "West", question.Options[1]);
+
+            var match = await reopened.StartMatchAsync(stored.GameDefinitionId, new(ReviewedRevision: stored.Revision), default);
+            Assert.True(match.Succeeded, match.Error?.Message);
+            var human = Assert.Single(match.Value!.Contestants);
+            var submitted = await reopened.SubmitAnswerAsync(match.Value.MatchId, human.ContestantId, 1, 0, default);
+            Assert.True(submitted.Succeeded, submitted.Error?.Message);
+            var reveal = await reopened.ResolveRoundAsync(match.Value.MatchId, 0, default);
+            Assert.True(reveal.Succeeded, reveal.Error?.Message);
+            Assert.Equal(1, Assert.Single(reveal.Value!.Contestants).Score);
         }
-        finally
-        {
-            window.Content = null;
-            window.Close();
-        }
+        finally { await page.CloseAndDrainAsync(); }
     }
 
-    private sealed class MemorySettingsStore : IVersionedSettingsStore
+    private sealed class LibraryPaths : IAppPaths, IDisposable
     {
-        private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
-        public Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken) where T : class =>
-            Task.FromResult(_values.TryGetValue(key, out var json) ? JsonSerializer.Deserialize<T>(json) : null);
-        public Task SetAsync<T>(string key, T value, CancellationToken cancellationToken) where T : class
-        {
-            _values[key] = JsonSerializer.Serialize(value);
-            return Task.CompletedTask;
-        }
-        public Task RemoveAsync(string key, CancellationToken cancellationToken)
-        {
-            _values.Remove(key);
-            return Task.CompletedTask;
-        }
-        public Task<SettingsExportManifest> ExportAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new SettingsExportManifest { Settings = new Dictionary<string, string>(_values) });
-        public Task<SettingsImportResult> ImportAsync(SettingsExportManifest manifest, CancellationToken cancellationToken)
-        {
-            foreach (var item in manifest.Settings) _values[item.Key] = item.Value;
-            return Task.FromResult(new SettingsImportResult(true, new Dictionary<string, string>(_values), "Imported"));
-        }
+        public string DataDirectory { get; } = Directory.CreateTempSubdirectory("play-page-").FullName;
+        public string DatabasePath => Path.Combine(DataDirectory, "data.db");
+        public string BrowserProfileDirectory => Path.Combine(DataDirectory, "browser");
+        public string AttachmentsDirectory => Path.Combine(DataDirectory, "attachments");
+        public string LogsDirectory => Path.Combine(DataDirectory, "logs");
+        public string LegacyStatePath => Path.Combine(DataDirectory, "legacy.json");
+        public void Dispose() => Directory.Delete(DataDirectory, recursive: true);
     }
 }

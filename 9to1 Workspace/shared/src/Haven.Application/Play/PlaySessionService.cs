@@ -31,15 +31,6 @@ public sealed class PlaySessionService
     private const string StateKey = "play.sessions.v1";
     private const int MaximumRecentSessions = 24;
 
-    private static readonly IReadOnlyList<QuizQuestion> QuizQuestions =
-    [
-        new("Which planet is known as the Red Planet?", ["Venus", "Mars", "Jupiter", "Mercury"], 1, "Mars appears red because iron minerals in its surface oxidise."),
-        new("What does CPU stand for?", ["Central Processing Unit", "Computer Personal Utility", "Core Program Unit", "Central Peripheral Utility"], 0, "CPU stands for Central Processing Unit."),
-        new("What is 12 × 8?", ["84", "92", "96", "108"], 2, "12 multiplied by 8 is 96."),
-        new("Which gas do plants primarily absorb for photosynthesis?", ["Oxygen", "Nitrogen", "Carbon dioxide", "Hydrogen"], 2, "Plants use carbon dioxide, water and light energy during photosynthesis."),
-        new("In chess, which piece can jump over other pieces?", ["Bishop", "Knight", "Queen", "Rook"], 1, "The knight is the only standard chess piece that can jump over occupied squares.")
-    ];
-
     private readonly IVersionedSettingsStore _settings;
     private readonly SemaphoreSlim _gate = new(1, 1);
     public PlayMatchService Matches { get; }
@@ -54,8 +45,6 @@ public sealed class PlaySessionService
     /// <summary>Play's first-party typed action catalogue, declared independently of any generated UI instance.</summary>
     public static IReadOnlyList<string> TypedActionIds { get; } =
         ["play.chess.move", "play.quiz.answer", "play.session.restart"];
-
-    public IReadOnlyList<QuizQuestion> Questions => QuizQuestions;
 
     public async Task<IReadOnlyList<PlaySessionSummary>> GetRecentAsync(CancellationToken cancellationToken)
     {
@@ -72,28 +61,20 @@ public sealed class PlaySessionService
     public Task<PlaySessionSnapshot> StartChessAsync(CancellationToken cancellationToken) =>
         CreateAsync(PlayExperienceKind.Chess, "Chess", JsonSerializer.Serialize(NewChessState()), cancellationToken);
 
-    public Task<PlaySessionSnapshot> StartQuizAsync(CancellationToken cancellationToken) =>
-        CreateAsync(PlayExperienceKind.Quiz, "Quick quiz",
-            JsonSerializer.Serialize(new QuizGameState(QuizQuestions, 0, 0, false, null, DateTimeOffset.UtcNow)), cancellationToken);
-
+    // Retain the standalone session format for existing callers and saved replays.
+    // Never silently drop a malformed round or truncate a user's quiz.
     public Task<PlaySessionSnapshot> StartGeneratedQuizAsync(string title, IReadOnlyList<QuizQuestion> questions, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("A generated quiz needs a title.", nameof(title));
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
         ArgumentNullException.ThrowIfNull(questions);
-
-        var validated = questions.Take(50).Select(question =>
-        {
-            var prompt = question.Prompt?.Trim() ?? string.Empty;
-            var options = question.Options?.Take(8).Select(option => option?.Trim() ?? string.Empty).ToArray() ?? [];
-            if (string.IsNullOrWhiteSpace(prompt) || options.Length is < 2 or > 8 || options.Any(string.IsNullOrWhiteSpace) ||
-                question.CorrectIndex < 0 || question.CorrectIndex >= options.Length)
-                return null;
-            return new QuizQuestion(prompt, options, question.CorrectIndex, question.Explanation?.Trim() ?? string.Empty);
-        }).Where(question => question is not null).Cast<QuizQuestion>().ToArray();
-
-        if (validated.Length == 0) throw new ArgumentException("A generated quiz needs at least one valid question.", nameof(questions));
+        if (questions.Count > PlayMatchService.MaximumQuestions || questions.Any(q => q is null))
+            throw new ArgumentException("Supply 1–100 complete questions.", nameof(questions));
+        var draft = PlayMatchService.PrepareQuiz(title, "Quiz", 1, questions
+            .Select(q => new PlayQuestionDefinition(q.Prompt, q.Options, q.CorrectIndex, q.Explanation ?? "")).ToArray());
+        if (!draft.Succeeded) throw new ArgumentException(draft.Error!.Message, nameof(questions));
+        var validated = draft.Value!.Questions.Select(q => new QuizQuestion(q.Prompt, q.Options, q.CorrectOption, q.Explanation)).ToArray();
         var payload = JsonSerializer.Serialize(new QuizGameState(validated, 0, 0, false, null, DateTimeOffset.UtcNow));
-        return CreateAsync(PlayExperienceKind.Quiz, title.Trim(), payload, cancellationToken);
+        return CreateAsync(PlayExperienceKind.Quiz, draft.Value.Title, payload, cancellationToken);
     }
 
     public ChessGameState ReadChess(PlaySessionSnapshot session) =>

@@ -80,6 +80,7 @@
     <Compile Include="HomeLibraryDestinationTests.cs;DeveloperManualDraftRecoveryTests.cs;DeveloperTaskDraftRecoveryContractTests.cs" />
     <Compile Include="NativeThemeCreatorTests.cs" />
     <Compile Include="NativeInterfaceScalePreferenceTests.cs" />
+    <Compile Include="PlayPageTests.cs" />
     <Compile Include="NativeThemeToolbarTests.cs" />
     <Compile Include="DeveloperSavedProjectsNavigationTests.cs;DeveloperSharedAiBarTests.cs;TaskRunEndPassTests.cs;TaskRunOriginalRunControlTests.cs" />
     <Compile Include="BuildProjectStartPreferencesTests.cs;DeveloperSavedSetupDraftTests.cs;BuildStartSessionPreferencesTests.cs" />
