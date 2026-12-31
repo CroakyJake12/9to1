@@ -37,6 +37,12 @@
 [submodule "9to1 Workspace/Planner/Source/libical"]
 	path = 9to1 Workspace/Planner/Source/libical
 	url = https://github.com/CroakyJake12/libical.git
+[submodule "9to1 Workspace/Mail/Source/MailKit"]
+	path = 9to1 Workspace/Mail/Source/MailKit
+	url = https://github.com/jstedfast/MailKit.git
+[submodule "9to1 Workspace/Mail/Source/HtmlSanitizer"]
+	path = 9to1 Workspace/Mail/Source/HtmlSanitizer
+	url = https://github.com/mganss/HtmlSanitizer.git
 [submodule "9to1 Workspace/Terminal/Source/libvterm"]
 	path = 9to1 Workspace/Terminal/Source/libvterm
 	url = https://github.com/CroakyJake12/libvterm.git

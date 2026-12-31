@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>HavenOS.Mail</AssemblyName>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Source/**</DefaultItemExcludes>
     <RootNamespace>HavenOS.Mail</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
@@ -18,6 +19,8 @@
     <ProjectReference Include="..\..\framework\CUI\AI\NineToOne.Cui.AI.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="Notices/*" Link="ThirdPartyNotices/Connect/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="UI\MailWorkspace.cui">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
