@@ -304,6 +304,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         slot.HostChanged += OnCommandHostChanged;
         _creator.DraftChanged += OnDraftChanged;
         _creator.SetShellHosted(slot.IsHosted, slot.IsSelected);
+        RefreshBrowserHost();
         RefreshInterfaceScaleHost();
         UpdatePageCommand();
     }
@@ -313,6 +314,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
     private void OnCommandHostChanged(object? sender, EventArgs args)
     {
         _creator.SetShellHosted(_pageCommands!.IsHosted, _pageCommands.IsSelected);
+        RefreshBrowserHost();
         // Browse keeps an inactive tab alive, so Deactivate alone cannot
         // invalidate a pending confirmation or refresh the displayed policy.
         if (_category == "context-compaction")

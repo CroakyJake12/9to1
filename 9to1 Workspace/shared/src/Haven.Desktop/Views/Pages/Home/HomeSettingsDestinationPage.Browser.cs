@@ -14,6 +14,24 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool _reviewRemoval;
     private long _browserVisit;
 
+    private void RefreshBrowserHost()
+    {
+        if (!IsAlive || !_active) return;
+        if (!SettingsTabSelected)
+        {
+            // The owner retains inactive tabs. A review must never follow a
+            // different selected tab or authorise a delayed file-picker result.
+            ++_browserVisit;
+            _extensionReview = null;
+            _runtimeReview = null;
+            return;
+        }
+        // Restored settings can mount before the browser owner has published
+        // its first snapshot. Also pick up changes made from a site's menu.
+        PublishDirectory();
+        PublishBrowserPreferences();
+    }
+
     private void ResetBrowserReview()
     {
         ++_browserVisit;
@@ -62,7 +80,7 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private bool CanEditBrowser(string command)
     {
-        if (!_active || !IsAlive || _unavailable || _browserSaving || BrowserOwner?.Invoke() is not { } browser) return false;
+        if (!_active || !IsAlive || !SettingsTabSelected || _unavailable || _browserSaving || BrowserOwner?.Invoke() is not { } browser) return false;
         return command switch
         {
             "Browser.Elements" or "Browser.Console" or "Browser.Network" or "Browser.Right" or
@@ -218,7 +236,7 @@ internal sealed partial class HomeSettingsDestinationPage
         if (BrowserOwner?.Invoke() is not { } browser || !CanEditBrowser(command)) return;
         var visit = _browserVisit;
         var domain = _siteDomain.Trim();
-        bool Current() => IsAlive && _active && !_unavailable && visit == _browserVisit &&
+        bool Current() => IsAlive && _active && SettingsTabSelected && !_unavailable && visit == _browserVisit &&
             ReferenceEquals(BrowserOwner?.Invoke(), browser);
         _browserSaving = true;
         _browserNotice = "";
@@ -380,7 +398,7 @@ internal sealed partial class HomeSettingsDestinationPage
         finally
         {
             _browserSaving = false;
-            if (IsAlive && _active) PublishBrowserPreferences();
+            if (IsAlive && _active && SettingsTabSelected) PublishBrowserPreferences();
         }
 
         bool MatchesCurrent(BrowseExtensionInfo expected) => browser.BrowserExtensions.Any(item =>
