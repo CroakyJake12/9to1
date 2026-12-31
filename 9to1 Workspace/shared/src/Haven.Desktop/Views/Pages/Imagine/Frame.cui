@@ -29,7 +29,6 @@
     <Action name="Remove" command="frame.remove"/>
     <Action name="Crop" command="frame.crop"/>
     <Action name="Apply" command="frame.apply"/>
-    <Action name="Preview" command="frame.preview"/>
     <Action name="Restore" command="frame.restore"/>
     <Action name="OpenStack" command="frame.openStack"/>
     <Action name="ExportStack" command="frame.exportStack"/>
@@ -162,8 +161,8 @@
                 <Input Type="Select" ItemsSource="{Binding blends}" SelectedIndex="{Binding blend, mode=TwoWay}" AccessibleName="Layer blend" MinHeight="35"/>
                 <Text Text="Layer mask" FontWeight="650" FontSize="13"/>
                 <Input Type="Select" ItemsSource="{Binding masks}" SelectedIndex="{Binding mask, mode=TwoWay}" AccessibleName="Layer mask" MinHeight="35"/>
-                <Container Type="Wrap" CellGap="7">
-                  <Button Action="Preview" Content="Preview" CornerRadius="16" Padding="12 7"/>
+                <Text Text="Preview · Changes are unsaved" IsVisible="{Binding draft}" FontSize="13" FontWeight="650"/>
+                <Container Type="Wrap" CellGap="7" IsVisible="{Binding draft}">
                   <Button Action="Apply" Content="Apply" AccentRole="Primary" CornerRadius="16" Padding="12 7"/>
                   <Button Action="Restore" Content="Discard" CornerRadius="16" Padding="12 7"/>
                 </Container>

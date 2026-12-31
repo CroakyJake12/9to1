@@ -13,13 +13,81 @@ namespace Haven.Desktop.Views.Pages.Imagine;
 internal sealed partial class FrameWorkspace
 {
     private bool _preview;
+    private byte[]? _accepted;
+    private CancellationTokenSource? _previewJob;
+    private Task _previewRender = Task.CompletedTask;
+
     private ImagineEditableObject? _inspecting;
     private ImagineEditableObject? Selected => Project is { Selection.Kind: ImagineSelectionKind.Object } project
         ? project.Objects.SingleOrDefault(item => item.Id == project.Selection.TargetId) : null;
 
+    private void QueuePreview()
+    {
+        if (!_active || _busy || _disposed || _panel != "edit" || _inspecting is not { IsLocked: false } ||
+            Project is not { } project || _png is null) return;
+        if (!_preview) _accepted = _png;
+        _preview = true;
+        Set("draft", true);
+        Set("notPreviewing", false);
+        Status("Editing layer. Apply to save or press Escape to discard.");
+        _previewJob?.Cancel();
+        var job = new CancellationTokenSource();
+        _previewJob = job;
+        _previewRender = PreviewAsync(project, job, _previewRender);
+    }
+
+    private async Task PreviewAsync(ImagineProject project, CancellationTokenSource job, Task prior)
+    {
+        try
+        {
+            await prior;
+            await Task.Delay(180, job.Token);
+            if (!_active || _busy || !_preview || !ReferenceEquals(project, Project)) return;
+            await _run(async () =>
+            {
+                try
+                {
+                    job.Token.ThrowIfCancellationRequested();
+                    var draft = new ImagineProjectSession(project);
+                    ApplyProperties(draft);
+                    await DisplayAsync(draft.Project, job.Token);
+                }
+                catch (OperationCanceledException) when (job.IsCancellationRequested) { }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    if (!job.IsCancellationRequested) Status(error is ArgumentException ? error.Message :
+                        "Preview unavailable. Check the layer values or discard the edit.");
+                }
+            });
+        }
+        catch (OperationCanceledException) when (job.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (!_disposed && !job.IsCancellationRequested) Status("Check this project’s permissions and try again.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_previewJob, job)) _previewJob = null;
+            job.Dispose();
+        }
+    }
+
+    private void RestoreArtwork(byte[]? image)
+    {
+        if (image is not null && !ReferenceEquals(image, _png))
+        {
+            using var stream = new MemoryStream(image, false);
+            ReplaceArtwork(image, new Avalonia.Media.Imaging.Bitmap(stream));
+        }
+        _preview = false;
+        _accepted = null;
+        _inspecting = null;
+    }
+
     private void Properties()
     {
         var item = Selected;
+        Set("draft", _preview);
         Set("selectedLayer", item is not null);
         Set("editable", item is { IsLocked: false });
         Set("notPreviewing", !_preview && !_busy);
@@ -30,6 +98,7 @@ internal sealed partial class FrameWorkspace
         Set("textLayer", item.Kind == ImagineObjectKind.Text);
         Set("canFill", item.Kind != ImagineObjectKind.Image);
         if (ReferenceEquals(_inspecting, item)) return;
+        _inspecting = null;
         var appearance = FrameLayerProperties.Read(item);
         var bounds = item.Transform;
         Set("layerName", item.Name);

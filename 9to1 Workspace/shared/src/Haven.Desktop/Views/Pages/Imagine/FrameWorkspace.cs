@@ -88,7 +88,15 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         _loader.WireBindings(view.Root);
         _vm.PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName is "x" or "y" or "w" or "h" or "angle" or "fill" or "alpha" or
+                "layerName" or "layerText" or "fontSize" or "blend" or "mask") QueuePreview();
             if (!_busy && change.PropertyName is "prompt" or "seed" or "caption") Status("");
+        };
+        KeyDown += async (_, key) =>
+        {
+            if (key.Key != Avalonia.Input.Key.Escape || !_preview || _busy) return;
+            key.Handled = true;
+            await DispatchAsync("frame.restore", null);
         };
         Content = view.Root;
         SizeChanged += (_, _) => Adapt();
@@ -157,6 +165,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
     {
         token.ThrowIfCancellationRequested();
         if (!_active || await _home.Profiles.GetCurrentAsync(token) != _actor) throw new UnauthorizedAccessException();
+        token.ThrowIfCancellationRequested();
     }
 
     private async Task ObserveAsync(Func<Task> action)
@@ -193,22 +202,20 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         {
             await DemandAsync(token);
             Status("");
-            if (_preview && command is not ("frame.preview" or "frame.apply" or "frame.restore"))
+            if (_preview && command is not ("frame.apply" or "frame.restore"))
             { Status("Apply or discard the preview first."); return; }
             switch (command)
             {
                 case "frame.import": await ImportImageAsync(token); break;
-                case "frame.preview" when Project is { } current:
-                    var draft = new ImagineProjectSession(current);
-                    ApplyProperties(draft);
-                    await DisplayAsync(draft.Project, token);
-                    _preview = true;
-                    Status("Preview only. Apply to save or discard to return to the saved layer.");
+                case "frame.restore":
+                    _previewJob?.Cancel();
+                    await _previewRender;
+                    RestoreArtwork(_accepted);
                     break;
-                case "frame.restore" when Project is { } original:
-                    await DisplayAsync(original, token);
-                    _preview = false;
-                    _inspecting = null;
+                case "frame.apply":
+                    _previewJob?.Cancel();
+                    await _previewRender;
+                    await ChangeLayerAsync(command, parameter, token);
                     break;
                 case "frame.install" or "frame.generate": await GenerateOrInstallAsync(command == "frame.install", token); break;
                 case "frame.new":
@@ -352,6 +359,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         if (_session is not { } session) return;
         var prior = session.Project;
         if (command == "frame.select" && parameter is Guid select) { session.SelectObject(select); return; }
+        var previousImage = _accepted ?? _png;
         session = session.DraftFrameEdit();
         if ((await _projects.GetAsync(prior.Id, token))?.UpdatedAt != _saved)
             throw new InvalidOperationException("This project changed. Reopen it from Recent before editing.");
@@ -382,8 +390,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             }
             if (session.Project == prior)
             {
-                if (_preview) await DisplayAsync(prior, token);
-                _preview = false;
+                RestoreArtwork(previousImage);
                 return;
             }
             await DisplayAsync(session.Project, token);
@@ -393,14 +400,14 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
             await _projects.SaveAsync(session.Project, token);
             _session = session;
             _preview = false;
+            _accepted = null;
             _saved = session.Project.UpdatedAt;
             Status("Layer change saved.");
         }
         catch
         {
             if (ReferenceEquals(prior, session.Project)) throw;
-            _preview = false;
-            await DisplayAsync(prior, CancellationToken.None);
+            RestoreArtwork(previousImage);
             throw;
         }
     }
@@ -474,8 +481,8 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
     }
 
     bool ILocalWorkspaceContent.CanLeave => !_preview && !_busy && _loader.WhenActionsIdleAsync().IsCompletedSuccessfully;
-    Task ILocalWorkspaceContent.FinishAsync() => _loader.WhenActionsIdleAsync();
-    public void Deactivate() { _active = false; _operation?.Cancel(); }
+    Task ILocalWorkspaceContent.FinishAsync() => Task.WhenAll(_previewRender, _loader.WhenActionsIdleAsync());
+    public void Deactivate() { _active = false; _previewJob?.Cancel(); _operation?.Cancel(); }
     public void Dispose()
     {
         if (_disposed) return;
