@@ -277,6 +277,10 @@ internal sealed class BoardsWritableRichDocumentBrowseAppContentSession : IBrows
                 _transientPresentation = new OriginalTabTransientPresentation();
                 _transientPresentation.BindOriginal(presentation.Content);
                 _presentation = presentation;
+                presentation.BindEmbeddedPicturePicker(
+                    () => IsPublicationCurrent && _prepared is null && ReferenceEquals(_presentation, presentation) &&
+                        ReferenceEquals(_lease, lease) && lease.IsOpen,
+                    async () => await lease.DemandCurrentAsync(_lifetime.Token));
                 presentation.ViewModel.SelectionChanged += OnBoardNavigationChanged;
                 presentation.ViewModel.NavRebuildRequested += OnBoardNavigationChanged;
                 // Undo/redo can reselect the page through the existing rebuild signal.

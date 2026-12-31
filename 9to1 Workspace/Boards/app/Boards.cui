@@ -269,7 +269,7 @@
               <Input Type="Text" Width="160" AccessibleName="Image caption" PlaceholderText="Caption" Value="{Binding ContextImageCaption}" WriteBack="True" />
               <Input Type="Text" Width="160" AccessibleName="Image alt text" PlaceholderText="Alt text" Value="{Binding ContextImageAltText}" WriteBack="True" />
               <Input Type="Text" Width="200" AccessibleName="Image link metadata" PlaceholderText="Link metadata" Value="{Binding ContextImageLinkUri}" WriteBack="True" />
-              <Button Content="Replace…" Action="ContextReplaceImage" AccessibleName="Replace image from a file" />
+              <Button Content="Replace…" Active="{Binding CanChoosePicture}" Action="ContextReplaceImage" AccessibleName="Replace image from a file" />
               <Button Content="Remove" Action="ContextRemoveImage" AccessibleName="Remove this image" />
             </Container>
           </If>

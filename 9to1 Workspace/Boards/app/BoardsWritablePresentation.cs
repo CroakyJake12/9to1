@@ -134,6 +134,31 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     public Task<HavenBoardDocument> GetCurrentDocumentAsync(CancellationToken cancellationToken = default) =>
         _session.GetDetachedContractDocumentAsync(cancellationToken);
 
+    /// <summary>Attach a user-initiated picture picker to this exact writable Files view.
+    /// A source lease authorises the destination only. The OS chooser selects each input.</summary>
+    public void BindEmbeddedPicturePicker(Func<bool> isCurrent, Func<Task> demandCurrent)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(isCurrent);
+        ArgumentNullException.ThrowIfNull(demandCurrent);
+        bool CanPick() => !_disposed && ViewModel.CanEdit && ViewModel.IsEditMode && isCurrent();
+        ViewModel.PickEmbeddedPictureAsync = async () =>
+        {
+            if (!CanPick()) return null;
+            var revision = SourceRevision;
+            await demandCurrent();
+            if (!CanPick() || revision != SourceRevision) return null;
+            var path = await BoardsFilePicker.PickAsync(Content, "image", CanPick);
+            if (path is null || !CanPick() || revision != SourceRevision) return null;
+            var picture = await BoardsViewModel.PreparePictureAsync(path);
+            if (!CanPick()) return null;
+            await demandCurrent();
+            return CanPick() && revision == SourceRevision ? picture : null;
+        };
+        ViewModel.RefreshCuiContext();
+    }
+
     public static async Task<BoardsWritablePresentation> OpenWritableDocumentAsync(
         ReadOnlyMemory<byte> verifiedDocument,
         string sourceId,
@@ -553,6 +578,7 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             ViewModel.PickFileAsync = null;
+            ViewModel.PickEmbeddedPictureAsync = null;
             _boardProperties.Close();
             _surfaceLifecycle?.Dispose();
         });

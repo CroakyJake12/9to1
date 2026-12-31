@@ -23,6 +23,7 @@ public sealed partial class BoardsViewModel
         var block = FindBlock(SelectedBlockId);
         var cellKey = TryGetContextCell(block, out var row, out var column) ? $"{row},{column}" : null;
         var cellStyle = cellKey is not null && block!.CellStyles.TryGetValue(cellKey, out var style) ? style : null;
+        Set("CanChoosePicture", CanChoosePicture && CanEdit && IsEditMode);
         Set("ContextHorizontalOptions", ContextHorizontalOptions);
         Set("ContextVerticalOptions", ContextVerticalOptions);
         Set("ContextBorderOptions", ContextBorderOptions);
