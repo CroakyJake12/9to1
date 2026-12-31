@@ -1,4 +1,8 @@
 <Cui id="9to1.Canvas.Workspace" version="1">
+  <Actions>
+    <Action name="ToggleLayerList"><Toggle Target="ShowLayerList" /></Action>
+  </Actions>
+  <Variable Type="bool" ID="ShowLayerList">False</Variable>
   <Page>
     <Container ID="canvas-shell" AccessibleName="Canvas workspace" Type="Grid" RowSizes="56 1fr 152" Background="{Resource CuiPanelBrush}">
       <Container Type="Horizontal Stack" CellGap="3" Padding="5" MinHeight="44" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="22" ID="canvas-document-controls" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 8 14 4">
@@ -17,7 +21,9 @@
           <Text id="canvas-tool-capability" text="{Binding ToolCapabilityStatus}" font-size="12" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Tool capability status" />
           <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas compatibility report" />
           <Text id="canvas-selection" text="{Binding SelectionSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas selected object information" />
-          <Text id="canvas-layers" text="{Binding LayersSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas layers in order with visibility and lock state" />
+          <Button ID="canvas-toggle-layers" Action="ToggleLayerList" Content="Layers" Selected="{Binding ShowLayerList}"
+                  AccessibleName="Show or hide drawing layers" HorizontalAlignment="Left" MinHeight="32" CornerRadius="12" Padding="10 4" />
+          <Text id="canvas-layers" Active="{Binding ShowLayerList}" text="{Binding LayersSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas layers in order with visibility and lock state" />
       </Container>
       <Container ID="canvas-export-options" Type="Vertical Stack" Row="1" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="12"
                  Width="330" Padding="16" CellGap="8" CornerRadius="16" Background="{Resource CuiFloatingSurfaceMaterial}" MaxHeight="430" VerticalScrolling="True" Active="{Binding ExportMenuOpen}">
