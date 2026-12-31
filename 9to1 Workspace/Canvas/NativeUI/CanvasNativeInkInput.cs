@@ -59,6 +59,8 @@ public sealed class CanvasNativeInkInput : IDisposable
         if (!point.Properties.IsLeftButtonPressed || point.Properties.IsEraser || _viewport.ToDocumentPoint(point.Position) is not { } position) return;
         _captured = _document.Identity;
         _style = Inserting ? _tools.InkStyle with { Kind = _tools.ShapeKind } : _tools.InkStyle;
+        if (_style.TextureSeed.HasValue)
+            _style = _style with { TextureSeed = (uint)Random.Shared.NextInt64(1L << 32) };
         _pointer = args.Pointer;
         _samples.Clear();
         _viewport.Aids.BeginPen(position);

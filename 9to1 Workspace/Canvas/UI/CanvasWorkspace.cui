@@ -138,6 +138,10 @@
               <Button ID="ink-solid" Action="9to1.Canvas.Ink.Solid" AccessibleName="Solid ink" ToolTip="Solid ink" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}" Selected="{Binding InkSolid}" SelectionRole="Navigation"><Image ID="ink-solid-icon" Source="icon:pen" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
               <Button ID="ink-marker" Action="9to1.Canvas.Ink.Marker" AccessibleName="Marker" ToolTip="Marker" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}" Selected="{Binding InkMarker}" SelectionRole="Navigation"><Image ID="ink-marker-icon" Source="icon:highlighter" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
             </Container>
+            <Button ID="ink-pencil" Action="9to1.Canvas.Ink.Pencil" Content="Pencil" AccessibleName="Pencil texture"
+                    ToolTip="Toggle pencil texture for strokes and shapes" MinHeight="34" Padding="10 3" CornerRadius="17"
+                    FontSize="13" FontWeight="SemiBold" Interactive="{Binding CanEditInk}" IsEnabled="{Binding CanEditInk}"
+                    Selected="{Binding InkPencil}" SelectionRole="Navigation" />
             <Container Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
               <Image Source="icon:stroke-width" Width="17" Height="17" VerticalAlignment="Center" ToolTip="Stroke width" />
               <Input ID="ink-width" Type="Slider" Minimum="0.5" Maximum="32" Value="{Binding InkWidth, Mode=TwoWay, Type=double}" Width="102" Height="30" VerticalAlignment="Center" AccessibleName="Pen width" Interactive="{Binding CanEditInk}" />

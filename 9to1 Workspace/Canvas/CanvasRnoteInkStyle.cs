@@ -10,6 +10,7 @@ public enum CanvasRnoteInkKind { Solid, Marker, Rectangle, Ellipse, Line, Arrow 
 public sealed record CanvasRnoteInkStyle(CanvasRnoteInkKind Kind = CanvasRnoteInkKind.Solid,
     string Color = "#FF000000", double BaseWidth = 2.5, double Opacity = 1)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public uint? TextureSeed { get; init; }
     public static CanvasRnoteInkStyle Default { get; } = new();
     internal bool IsShape => Kind is CanvasRnoteInkKind.Rectangle or CanvasRnoteInkKind.Ellipse or

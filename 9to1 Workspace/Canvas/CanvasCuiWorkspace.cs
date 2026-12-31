@@ -112,7 +112,8 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "InkWidthLabel" => $"{_tools?.InkStyle.BaseWidth:0.#} px",
             "InkOpacity" => (_tools?.InkStyle.Opacity ?? 1) * 100,
             "InkOpacityLabel" => $"{Math.Round((_tools?.InkStyle.Opacity ?? 1) * 100)}%",
-            "InkSolid" => _tools?.InkStyle.Kind == CanvasRnoteInkKind.Solid,
+            "InkSolid" => _tools?.InkStyle is { Kind: CanvasRnoteInkKind.Solid, TextureSeed: null },
+            "InkPencil" => _tools?.InkStyle.TextureSeed.HasValue == true,
             "InkMarker" => _tools?.InkStyle.Kind == CanvasRnoteInkKind.Marker,
             "InkColourEntry" => _typedColour,
             "PenPresetsVisible" => _showPenOptions && _tools?.Selected is CanvasPrimaryTool.Pen or CanvasPrimaryTool.Insert,
@@ -180,7 +181,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "AiIndicatorLabel" => _tools?.Ai?.Snapshot.Indicator.ToString() ?? "AI",
             _ => null
         };
-        return path is "InkWidth" or "InkWidthLabel" or "InkOpacity" or "InkOpacityLabel" or "InkSolid" or "InkMarker"
+        return path is "InkWidth" or "InkWidthLabel" or "InkOpacity" or "InkOpacityLabel" or "InkSolid" or "InkPencil" or "InkMarker"
             or "BrushChoicesVisible" or "ShapesVisible" or "InkColourEntry" or "PenPresetsVisible" or "EraserNatural" or "EraserQuick" or "EraserPartial" or "EraserWhole"
             or "EraserWidthLabel" or "HasSelection" or "HasMove" or "Notice" or "HasNotice" or "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
             or "CanOpen" or "CanImport" or "CanFlush" or "CanExport" or "CanUndo" or "CanRedo" or "CanEditInk"
@@ -316,11 +317,16 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             }
             _tools.SetInkStyle(command switch
             {
-                "9to1.Canvas.Ink.Solid" => style with { Kind = CanvasRnoteInkKind.Solid },
-                "9to1.Canvas.Ink.Marker" => style with { Kind = CanvasRnoteInkKind.Marker },
-                "9to1.Canvas.Ink.Fine" => style with { Kind = CanvasRnoteInkKind.Solid, BaseWidth = 2, Opacity = 1 },
-                "9to1.Canvas.Ink.Bold" => style with { Kind = CanvasRnoteInkKind.Solid, BaseWidth = 7, Opacity = 1 },
-                "9to1.Canvas.Ink.Highlight" => style with { Kind = CanvasRnoteInkKind.Marker, BaseWidth = 18, Opacity = .5 },
+                "9to1.Canvas.Ink.Solid" => style with { Kind = CanvasRnoteInkKind.Solid, TextureSeed = null },
+                "9to1.Canvas.Ink.Marker" => style with { Kind = CanvasRnoteInkKind.Marker, TextureSeed = null },
+                "9to1.Canvas.Ink.Pencil" => style with
+                {
+                    Kind = CanvasRnoteInkKind.Solid,
+                    TextureSeed = style.TextureSeed.HasValue ? null : 0u
+                },
+                "9to1.Canvas.Ink.Fine" => style with { Kind = CanvasRnoteInkKind.Solid, BaseWidth = 2, Opacity = 1, TextureSeed = null },
+                "9to1.Canvas.Ink.Bold" => style with { Kind = CanvasRnoteInkKind.Solid, BaseWidth = 7, Opacity = 1, TextureSeed = null },
+                "9to1.Canvas.Ink.Highlight" => style with { Kind = CanvasRnoteInkKind.Marker, BaseWidth = 18, Opacity = .5, TextureSeed = null },
                 "9to1.Canvas.Ink.Narrower" => style with { BaseWidth = Math.Max(0.5, style.BaseWidth - 0.5) },
                 "9to1.Canvas.Ink.Wider" => style with { BaseWidth = Math.Min(200, style.BaseWidth + 0.5) },
                 "9to1.Canvas.Ink.LessOpaque" => style with { Opacity = Math.Max(0, style.Opacity - 0.1) },
@@ -401,7 +407,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         return false;
     }
 
-    private static bool IsInkOption(string command) => command is "9to1.Canvas.Ink.Solid" or "9to1.Canvas.Ink.Marker"
+    private static bool IsInkOption(string command) => command is "9to1.Canvas.Ink.Solid" or "9to1.Canvas.Ink.Marker" or "9to1.Canvas.Ink.Pencil"
         or "9to1.Canvas.Ink.Black" or "9to1.Canvas.Ink.Red" or "9to1.Canvas.Ink.Blue" or "9to1.Canvas.Ink.Narrower"
         or "9to1.Canvas.Ink.Green" or "9to1.Canvas.Ink.Purple" or "9to1.Canvas.Ink.Orange"
         or "9to1.Canvas.Ink.Presets" or "9to1.Canvas.Ink.ApplyColour" or "9to1.Canvas.Ink.Fine"
@@ -448,7 +454,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     private string OptionsSummary() => _tools?.Selected switch
     {
         CanvasPrimaryTool.Select => _selectionInput?.TargetSummary ?? "No stroke selected",
-        CanvasPrimaryTool.Pen => $"{_tools.InkStyle.Kind} · {_tools.InkStyle.BaseWidth}px · {(int)Math.Round(_tools.InkStyle.Opacity * 100)}%",
+        CanvasPrimaryTool.Pen => $"{(_tools.InkStyle.TextureSeed.HasValue ? "Pencil" : _tools.InkStyle.Kind.ToString())} · {_tools.InkStyle.BaseWidth}px · {(int)Math.Round(_tools.InkStyle.Opacity * 100)}%",
         CanvasPrimaryTool.Eraser => $"{_tools.EraserOptions.Mode} · {_tools.EraserOptions.NaturalStyle} · {_tools.EraserOptions.Width}px",
         // s8.B.d.vii.1/vii.6: name the catalogue and the actual capability
         // reason; never present an empty panel as if it were the tool.
