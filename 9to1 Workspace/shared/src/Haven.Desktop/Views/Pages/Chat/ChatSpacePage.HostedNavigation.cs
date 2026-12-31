@@ -29,6 +29,19 @@ public sealed partial class ChatSpacePage
         internal bool HasUnboundAttachments => owner._controller.State is { Conversation: null, Composer.Attachments.Count: > 0 };
         internal void Notify() => Changed?.Invoke(this);
 
+        private void DemandSettledMembers()
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            if (owner._savingCoordination)
+                throw new InvalidOperationException("Wait for the changes to finish saving.");
+            if (!owner._draftDirty && !owner.EditingRosterEntry) return;
+            owner._rosterOpen = true;
+            owner._modeNotice = owner.EditingRosterEntry ? "Finish editing or cancel before leaving this chat."
+                : "Save or discard your member changes before leaving this chat.";
+            owner._bindings.Refresh();
+            throw new InvalidOperationException(owner._modeNotice);
+        }
+
         internal void ClearUnboundDraftIfMatches(string expectedDraft)
         {
             if (owner._controller.State is { Conversation: null, Composer.Attachments.Count: 0 } state &&
@@ -50,6 +63,7 @@ public sealed partial class ChatSpacePage
         internal async Task<ChatSpaceController.NavigationReceipt> NavigateAsync(Guid? conversationId, bool create,
             ChatSpaceController.NavigationReceipt expected, Func<CancellationToken, Task> admit, CancellationToken token)
         {
+            DemandSettledMembers();
             ChatSpaceController.NavigationOutcome? result = null;
             await owner.RunHostedNavigationAsync(this, async (original, linked) =>
             {
@@ -69,6 +83,7 @@ public sealed partial class ChatSpacePage
         internal async Task<ChatSpaceController.NavigationReceipt> ClearToEmptyAsync(
             ChatSpaceController.NavigationReceipt expected, Func<CancellationToken, Task> admit, CancellationToken token)
         {
+            DemandSettledMembers();
             ChatSpaceController.NavigationOutcome? result = null;
             await owner.RunHostedNavigationAsync(this, async (original, linked) =>
             {
@@ -88,6 +103,7 @@ public sealed partial class ChatSpacePage
         internal async Task PrepareDepartureAsync(CancellationToken token, bool allowUnboundDraft = false)
         {
             await owner.DemandHostedActionsSettledAsync(this, token).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(DemandSettledMembers).GetTask().ConfigureAwait(false);
             var before = owner._controller.State;
             var navigation = Observe();
             if (before.IsLoading) throw new InvalidOperationException("Wait for Team chat to finish opening.");
@@ -104,6 +120,7 @@ public sealed partial class ChatSpacePage
             // departure before its irreversible seal without poisoning that owner.
             if (refusal is not null) throw refusal;
             await owner.DemandHostedActionsSettledAsync(this, token).ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(DemandSettledMembers).GetTask().ConfigureAwait(false);
             if (Observe() != navigation || owner._controller.State.Composer != before.Composer)
                 throw new InvalidOperationException("The Team draft changed during save. Try again.");
         }

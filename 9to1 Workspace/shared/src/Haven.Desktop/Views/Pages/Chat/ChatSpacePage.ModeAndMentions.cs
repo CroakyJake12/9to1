@@ -107,7 +107,8 @@ internal static class ChatMentionHelper
 public sealed partial class ChatSpacePage
 {
     private sealed record RosterMemberItem(string Id, string DisplayName, string Role, string Model);
-    private sealed record EligibleChoiceItem(string Id, string DisplayName, string Role, bool IsSelected, bool IsLead, bool ShowSetLead);
+    private sealed record EligibleChoiceItem(string Id, string DisplayName, string Role, bool IsSelected, bool IsLead, bool ShowSetLead,
+        bool Unavailable = false);
     private sealed record MentionSuggestionItem(string Id, string DisplayName, string Handle, string Badge)
     {
         internal ToolChoice? Choice { get; init; }
@@ -548,6 +549,12 @@ public sealed partial class ChatSpacePage
                 })
                 .OrderBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
+        // Keep missing saved identities removable. A disabled or removed
+        // assistant must never become an eligible choice or a different actor.
+        var missing = _draftParticipantIds.Where(id => !ChatModelInstance.IsInstance(id) &&
+            !next.Any(choice => choice.Id == id)).Select(id =>
+                new EligibleChoiceItem(id, "Unavailable assistant", "Remove to update this chat", true, false, false, true));
+        next = next.Concat(missing).ToArray();
         if (_eligibleChoices.SequenceEqual(next)) return;
         _eligibleChoices = next;
         _choiceRefs = new(next);
@@ -555,7 +562,8 @@ public sealed partial class ChatSpacePage
 
     private void ToggleDraftParticipant(string participantId)
     {
-        if (!EligibleAssistantIds(_catalogue).Contains(participantId)) return;
+        if (!EligibleAssistantIds(_catalogue).Contains(participantId) &&
+            !_eligibleChoices.Any(row => row.Unavailable && row.Id == participantId && row.IsSelected)) return;
         _choosingAssistant = false;
         _draftDirty = true;
         _modeNotice = null;
@@ -576,12 +584,13 @@ public sealed partial class ChatSpacePage
 
     private void SelectDraftLeader(string leaderId)
     {
-        if (!EligibleParticipantIds().Contains(leaderId)) return;
+        if (!EligibleParticipantIds().Contains(leaderId) || _draftLeaderId == leaderId) return;
         _draftDirty = true;
         _modeNotice = null;
         if (!_draftParticipantIds.Contains(leaderId, StringComparer.Ordinal))
             _draftParticipantIds.Add(leaderId);
         _draftLeaderId = leaderId;
+        SyncDefaultRoles();
         RebuildEligibleChoices();
         _bindings.Refresh();
     }
@@ -892,6 +901,16 @@ public sealed partial class ChatSpacePage
         }
         if (target == ChatConversationMode.SingleModel)
         {
+            if (_draftDirty)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    _rosterOpen = true;
+                    _modeNotice = "Save or discard your member changes before switching to Single Model.";
+                    _bindings.Refresh();
+                });
+                return;
+            }
             if (_catalogueReader is not null && _coordination is { IsSingleModel: false } current)
             {
                 try
@@ -1280,7 +1299,7 @@ public sealed partial class ChatSpacePage
         if (_savingCoordination || _advancedEditorOpen) return string.Empty;
         if (_draftParticipantIds.Count == 0 && !_draftDirty) return string.Empty;
         if (_draftParticipantIds.Any(id => DraftName(id) is null))
-            return "A saved participant is unavailable. Review the roster before sending.";
+            return "Remove unavailable participants before saving.";
         if (_draftModels.Any(item => FindRoute(_controller.State, item) is null))
             return "A model is unavailable. Edit or remove it before saving.";
         if (_draftParticipantIds.Count < AssistantTeam.MinimumChatMembers)
@@ -1326,7 +1345,7 @@ public sealed partial class ChatSpacePage
                 "Details" => string.IsNullOrWhiteSpace(choice.Role) ? "Assistant" : choice.Role,
                 "Editable" => false,
                 "Lead" => choice.IsLead,
-                "LeadLabel" => choice.IsLead ? "Coordinator" : "Set lead",
+                "CanLead" => choice.ShowSetLead && !choice.IsLead && !choice.Unavailable,
                 "LeadName" => $"Make {choice.DisplayName} the coordinator",
                 "Edit" => $"Edit {choice.DisplayName}",
                 "Remove" => $"Remove {choice.DisplayName}",

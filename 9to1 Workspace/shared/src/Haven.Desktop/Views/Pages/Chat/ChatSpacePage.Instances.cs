@@ -63,7 +63,7 @@ public sealed partial class ChatSpacePage
 
     private string? DraftName(string? id) => id is null ? null :
         _draftModels.Find(item => item.ParticipantId == id)?.Name ??
-        _eligibleChoices.FirstOrDefault(item => item.Id == id)?.DisplayName;
+        _eligibleChoices.FirstOrDefault(item => item.Id == id && !item.Unavailable)?.DisplayName;
 
     private void RestoreModelDraft(AssistantTeam? team)
     {
@@ -258,8 +258,21 @@ public sealed partial class ChatSpacePage
             if (_draftLeaderId == existing.ParticipantId) _draftLeaderId = null;
         }
         if (lead) _draftLeaderId = added[0].ParticipantId;
+        SyncDefaultRoles();
         _modelEditor = null;
         _draftDirty = true;
+    }
+
+    private void SyncDefaultRoles()
+    {
+        if (_mode != ChatConversationMode.Swarm) return;
+        for (var i = 0; i < _draftModels.Count; i++)
+        {
+            var item = _draftModels[i];
+            if (item.Role is not ("Worker" or "Peer" or "Coordinator")) continue;
+            var role = item.ParticipantId == _draftLeaderId ? "Coordinator" : "Worker";
+            if (item.Role != role) _draftModels[i] = item with { Role = role };
+        }
     }
 
     private void EditInstance(string command, object? parameter)
@@ -416,7 +429,7 @@ public sealed partial class ChatSpacePage
             "Details" => ModelDetails(member),
             "Editable" => true,
             "Lead" => lead,
-            "LeadLabel" => lead ? "Coordinator" : "Set lead",
+            "CanLead" => _mode == ChatConversationMode.Swarm && !lead,
             "LeadName" => $"Make {member.Name} the coordinator",
             "Edit" => $"Edit {member.Name}",
             "Remove" => $"Remove {member.Name}",

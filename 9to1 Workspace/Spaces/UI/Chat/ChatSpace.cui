@@ -127,8 +127,12 @@
                         <Text Text="{Binding instance.Details}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" MaxLines="1" Tooltip="{Binding instance.Details}" />
                       </Container>
                       <Container Type="Horizontal Stack" Column="1" CellGap="4" VerticalAlignment="Center">
-                        <Button id="roster-instance-lead" Action="LeadChatModel" IsVisible="{Binding Mode.IsSwarm}"
-                                Content="{Binding instance.LeadLabel}" Selected="{Binding instance.Lead}" SelectionRole="Navigation"
+                        <Container IsVisible="{Binding instance.Lead}" Type="Horizontal Stack" Padding="10 6" CornerRadius="10"
+                                   Background="{Resource CuiAccentSoftBrush}" VerticalAlignment="Center">
+                          <Text Text="Coordinator" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextBrush}" />
+                        </Container>
+                        <Button id="roster-instance-lead" Action="LeadChatModel" IsVisible="{Binding instance.CanLead}"
+                                Content="Set lead"
                                 AccessibleName="{Binding instance.LeadName}" FontSize="12" CornerRadius="10" Padding="10 5" MinHeight="32" Background="Transparent" />
                         <Button id="roster-instance-edit" IsVisible="{Binding instance.Editable}" Action="EditChatModel" Content="Edit" AccessibleName="{Binding instance.Edit}"
                                 FontSize="12" CornerRadius="10" Padding="10 5" MinHeight="32" Background="Transparent" />
