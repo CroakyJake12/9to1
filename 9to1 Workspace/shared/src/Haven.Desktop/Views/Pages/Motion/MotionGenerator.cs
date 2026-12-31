@@ -26,7 +26,7 @@ using Row = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace Haven.Desktop.Views.Pages.Motion;
 
-internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICreateBriefSource, ICuiActionDispatcher, IMotionTimelineSource
+internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceContent, ICreateBriefSource, ICuiActionDispatcher, IMotionTimelineSource
 {
     private static readonly string[] Palettes = ["Aurora", "Ember", "Iris"];
     private static readonly string[] Motions = ["Gentle", "Expressive", "Loop"];
@@ -108,6 +108,8 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICr
         _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
         Set("search", ""); Set("format", 0); Set("formats", _formats);
+        Set("importRates", ImportRates.Select(rate => $"{rate} fps").ToArray());
+        Set("importRate", 2);
         Set("styles", Palettes); Set("style", 0);
         Set("movements", Motions); Set("movement", 0);
         Set("lengths", FrameCounts.Select(x => $"{x / 8.0:0.#} s · {x} frames").ToArray()); Set("length", 0);
@@ -164,6 +166,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICr
         if (_disposed) return;
         var title = _panel == "Titles";
         var prompts = _panel == "Prompts";
+        Set("importing", _panel == "Import");
         Set("titles", title); Set("prompts", prompts); Set("recent", _panel == "Recent");
         Set("builder", title || prompts && _ready);
         Set("install", !_ready);
@@ -196,6 +199,8 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICr
              source.Style.Contains(filter, StringComparison.CurrentCultureIgnoreCase))).Select(p => new Row
         {
             ["id"] = p.ProjectId, ["selected"] = p.ProjectId == _session?.Project.ProjectId,
+            ["repair"] = p.ProjectId == _missing?.ProjectId,
+            ["repairLabel"] = _missing is null ? "" : $"Relink missing frame {_missing.Index + 1}…",
             ["name"] = SequenceName(p.Generated!), ["meta"] = $"{p.Generated!.Style} · {p.ModifiedAt.ToLocalTime():d MMM HH:mm}"
         }).ToArray();
         Set("projects", rows);
@@ -284,6 +289,13 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICr
         if (_busy || !_active) return;
         _busy = true;
         try { Status(""); Present(); await action(); }
+        catch (MotionMissingFrameException error)
+        {
+            _missing = error;
+            _panel = "Recent";
+            Set("search", "");
+            Status($"Frame {error.Index + 1} is missing. Choose its original PNG from Recent.");
+        }
         catch (OperationCanceledException) { Status("Cancelled. Your last saved sequence is still available."); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -319,7 +331,15 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICr
             {
                 case "Fit" or "Actual": _fit = name == "Fit"; break;
                 case "Deliver" when Count > 0 && _formats.Length > 0: _panel = name; break;
-                case "Titles" or "Prompts": _panel = name; break;
+                case "ImportFrames" when _panel == "Import":
+                    _job = cancellation;
+                    Present();
+                    await ImportFramesAsync(token);
+                    break;
+                case "Repair" when parameter is Guid repairId && _missing is { } missing && missing.ProjectId == repairId:
+                    await RepairAsync(missing, token);
+                    break;
+                case "Titles" or "Prompts" or "Import": _panel = name; break;
                 case "Recent":
                     _recent = await Task.Run(() => _projects.Recent(token), token);
                     _panel = name; break;
@@ -376,6 +396,7 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICr
 
     private void Bind(MotionEditSession session, byte[][] frames)
     {
+        if (_missing?.ProjectId == session.Project.ProjectId) _missing = null;
         _session = session; _original = frames;
         var source = session.Project.Generated!;
         ClearInputs();
@@ -385,6 +406,11 @@ internal sealed class MotionGenerator : UserControl, ILocalWorkspaceContent, ICr
             Set("style", Array.IndexOf(Palettes, source.Style));
             Set("duration", Array.IndexOf(TitleLengths, frames.Length / Rate));
             _panel = "Titles";
+        }
+        else if (source.Kind == "sequence")
+        {
+            _panel = "Import";
+            Set("importRate", Math.Max(0, Array.IndexOf(ImportRates, Rate)));
         }
         else
         {

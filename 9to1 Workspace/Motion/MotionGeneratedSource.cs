@@ -5,14 +5,22 @@ using System.Text.Json;
 
 namespace HavenOS.Apps.Motion;
 
-/// <summary>The generated source is a bounded set of original PNG frames. No
+public sealed class MotionMissingFrameException(Guid projectId, long revision, int index)
+    : IOException($"Frame {index + 1} is missing.")
+{
+    public Guid ProjectId { get; } = projectId;
+    public long Revision { get; } = revision;
+    public int Index { get; } = index;
+}
+
+/// <summary>The local source is a bounded set of original PNG frames. No
 /// external URI, cache path or Files grant is serialized into the document.</summary>
 public sealed record MotionGeneratedSource(Guid AssetId, string Kind, string Prompt, string Ending, string Style,
     int Seed, string Engine, string Revision, string[] Hashes)
 {
     public void Validate(MotionProject project)
     {
-        if (AssetId == Guid.Empty || Kind is not ("title" or "prompt") || string.IsNullOrWhiteSpace(Prompt) ||
+        if (AssetId == Guid.Empty || Kind is not ("title" or "prompt" or "sequence") || string.IsNullOrWhiteSpace(Prompt) ||
             Prompt.Length > 1500 || Ending is null or { Length: > 1500 } || string.IsNullOrWhiteSpace(Engine) ||
             string.IsNullOrWhiteSpace(Style) || string.IsNullOrWhiteSpace(Revision) ||
             Hashes is not { Length: >= 2 and <= 144 } || Hashes.Any(h => h is not { Length: 64 } || !h.All(Uri.IsHexDigit)) ||
@@ -32,7 +40,7 @@ public sealed partial class MotionProjectStore
         var track = Guid.NewGuid();
         var clip = new MotionElement(Guid.NewGuid(), track, source.AssetId, 0, source.Hashes.Length, 0, source.Hashes.Length);
         var sequence = new MotionSequence(Guid.NewGuid(), width, height, fps, 1,
-            [new MotionTrack(track, source.Kind == "title" ? "Title" : "Illustration", [clip])]);
+            [new MotionTrack(track, source.Kind switch { "title" => "Title", "sequence" => "Frames", _ => "Illustration" }, [clip])]);
         var now = DateTimeOffset.UtcNow;
         var project = new MotionProject(CurrentSchemaVersion, Guid.NewGuid(), [sequence], [], now, now, 0)
             { Generated = source };
@@ -160,6 +168,8 @@ public sealed class MotionGeneratedProjects(string dataDirectory, string profile
         {
             var item = Path.Combine(Path.GetDirectoryName(path)!, $"{i:D4}.png");
             var info = new FileInfo(item);
+            if (!info.Exists && info.LinkTarget is null)
+                throw new MotionMissingFrameException(id, session.Project.Revision, i);
             if (info is not { Exists: true, LinkTarget: null, Length: >= 40 and <= 4000000 } ||
                 (total += info.Length) > 201326592)
                 throw new InvalidDataException("One of the original frames is missing or too large.");
@@ -171,6 +181,44 @@ public sealed class MotionGeneratedProjects(string dataDirectory, string profile
                 throw new InvalidDataException($"Frame {i + 1} has changed. No video has been rendered.");
         }
         return (session, frames);
+    }
+
+    // A repair may restore only a missing original, never change a mapping or
+    // write over existing media. The project manifest and edit history stay intact.
+    public async Task RestoreMissingAsync(MotionMissingFrameException missing, byte[] replacement, CancellationToken token)
+    {
+        var path = ProjectPath(missing.ProjectId);
+        var project = _store.Load(path);
+        if (project.ProjectId != missing.ProjectId || project.Revision != missing.Revision ||
+            project.Generated is not { } source || (uint)missing.Index >= source.Hashes.Length)
+            throw new InvalidDataException("The sequence changed. Reopen it before repairing.");
+        var sequence = project.Sequences.Single();
+        CheckFrame(replacement, sequence.Width, sequence.Height);
+        var digest = Convert.ToHexString(SHA256.HashData(replacement));
+        if (digest != source.Hashes[missing.Index])
+            throw new InvalidDataException("Choose an exact copy of the original PNG. The sequence was kept.");
+        var destination = Path.Combine(Path.GetDirectoryName(path)!, $"{missing.Index:D4}.png");
+        var pending = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
+        var owned = false;
+        try
+        {
+            await using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                owned = true;
+                await stream.WriteAsync(replacement, token).ConfigureAwait(false);
+                await stream.FlushAsync(token).ConfigureAwait(false);
+            }
+            var current = _store.Load(ProjectPath(missing.ProjectId));
+            if (current.ProjectId != project.ProjectId || current.Revision != project.Revision ||
+                current.Generated is not { } original || original.AssetId != source.AssetId ||
+                !original.Hashes.SequenceEqual(source.Hashes) || new FileInfo(destination).LinkTarget is not null)
+                throw new InvalidDataException("The project changed. Review the source before continuing.");
+            token.ThrowIfCancellationRequested();
+            File.Move(pending, destination, false);
+            owned = false;
+        }
+        finally { if (owned) File.Delete(pending); }
     }
 
     public async Task VerifyDeliveryAsync(MotionProject captured, int start, byte[][] frames, CancellationToken token)
