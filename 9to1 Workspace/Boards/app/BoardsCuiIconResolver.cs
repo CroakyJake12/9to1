@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using CakeOS.Cui.Themes;
+using CakeOS.Cui.Runtime;
 using Haven.UI;
 using CakeOS.Apps.Boards.Contract;
 using Haven.UI.Emoji;
@@ -177,11 +178,21 @@ public static class BoardsCuiIconResolver
         return geometry;
     }
 
+    // Only a direct command glyph takes the selected button's ink. Board,
+    // page and section artwork retain their own independent colour choices.
+    private static CuiEffectivePropertyStore? CommandStyle(Image image) =>
+        image.FindAncestorOfType<Button>() is { } button && ReferenceEquals(button.Content, image) &&
+        CuiPropertyPresentation.TryGetExisting(button, out var style) ? style : null;
+
     /// <summary>Color an icon by its action meaning, using the live CUI palette and contrast state.</summary>
     public static IBrush SemanticBrush(string key, Control? target = null, string? colorOverride = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var normalized = key.Trim().ToLowerInvariant();
+        if (colorOverride is null && target is Image image && CommandStyle(image) is { } style &&
+            style.Contains("Selected") && style.Resolve("Selected").Value is true &&
+            style.Contains("Foreground") && style.Resolve("Foreground").Value is IBrush selected)
+            return selected;
         var text = FindBrush("CuiTextBrush", target) ?? BoardsTheme.TextBrush;
         if (IsHighContrast(target)) return text;
         if (target is { IsEffectivelyEnabled: false })
@@ -471,6 +482,7 @@ public static class BoardsCuiIconResolver
         ];
         private readonly Image _target;
         private readonly List<IDisposable> _subscriptions = [];
+        private CuiEffectivePropertyStore? _command;
         private string _key = string.Empty;
         private string? _colorOverride;
         private bool _started;
@@ -505,6 +517,8 @@ public static class BoardsCuiIconResolver
             BoardsTheme.Changed += OnThemeChanged;
             _target.PropertyChanged += OnTargetPropertyChanged;
             _observingEnabled = true;
+            _command = CommandStyle(_target);
+            if (_command is not null) _command.Changed += OnCommandChanged;
             foreach (var key in ResourceKeys)
                 _subscriptions.Add(_target.GetResourceObservable(key).Subscribe(this));
             Refresh();
@@ -515,10 +529,17 @@ public static class BoardsCuiIconResolver
             _attachmentGeneration++;
             foreach (var subscription in _subscriptions) subscription.Dispose();
             _subscriptions.Clear();
+            if (_command is not null) _command.Changed -= OnCommandChanged;
+            _command = null;
             if (_attached) BoardsTheme.Changed -= OnThemeChanged;
             if (_observingEnabled) _target.PropertyChanged -= OnTargetPropertyChanged;
             _observingEnabled = false;
             _attached = false;
+        }
+
+        private void OnCommandChanged(object? sender, CuiEffectiveProperty property)
+        {
+            if (property.Name is "Selected" or "Foreground") Refresh();
         }
 
         private void OnTargetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
