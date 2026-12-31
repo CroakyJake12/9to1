@@ -900,14 +900,20 @@ public sealed partial class App
             NineToOne.Web.BrowserCanonicalIcons.Register(controlRegistry, (source, target) =>
                 source == HavenTabLogo && HomeAppBrandingIcons.PackagedBitmap.TryResolve(source, out var logo)
                     ? logo : HomeAppBrandingIcons.Resolve(source, target) ?? HavenPackagedSvgResolver.Resolve(source, target));
-            ReleaseStartupHarness();
             _scene = new CuiSceneHost(controlRegistry, _chrome.IsVerifiedSettledActionFailure);
             _scene.SetValue(CuiSceneHost.ActionNoticeProperty, (Action<CuiActionFailure>)OnSceneActionNotice);
             _workspace.TabCloseDeclined += OnTabCloseDeclined;
             _scene.AttachedToVisualTree += OnOriginalBrowseSceneAttached;
-            ComposeSharedFrame();
+            // Keep the authored opening screen attached while the new
+            // scene checks readiness and prepares its own controls. Mount
+            // the frame and retire the old caption in one UI turn.
             _sceneInitialization = Track(_scene.ShowAsync(scene, currentToken));
             var ready = await _sceneInitialization;
+            if (IsAcceptedStartupRetirement(currentToken)) return;
+            currentToken.ThrowIfCancellationRequested();
+            DemandCurrent();
+            ComposeSharedFrame();
+            ReleaseStartupHarness();
             Stage("ready", "Workspace ready");
             RefreshSelectedAppPresentation();
             _workspace.ObserveReadiness(ready);
