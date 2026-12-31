@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Haven.Browser;
-using Haven.Desktop.Services;
 using HavenOS.Apps.Browse;
 
 namespace Haven.Desktop.Views.Pages.Home;
@@ -27,11 +26,23 @@ internal sealed partial class HomeSettingsDestinationPage
     private void RegisterBrowserPreferences()
     {
         RegisterWebsiteInputs();
-        HomeSettingsInputs.BindSwitch(_bindings, "BrowserSystemDpi", () => RequestBrowserChange("Browser.SystemDpi"));
-        HomeSettingsInputs.BindSwitch(_bindings, "BrowserDoNotTrack", () => RequestBrowserChange("Browser.DoNotTrack"));
-        HomeSettingsInputs.BindSwitch(_bindings, "BrowserThirdParty", () => RequestBrowserChange("Browser.ThirdParty"));
-        HomeSettingsInputs.BindSwitch(_bindings, "PreserveNetworkLog", () => RequestBrowserChange("Browser.Preserve"));
-        HomeSettingsInputs.BindSwitch(_bindings, "DisableInspectorCache", () => RequestBrowserChange("Browser.Cache"));
+        BindOption("BrowserRecordsHistory", "Browser.History");
+        BindOption("BrowserRestoresTabs", "Browser.Restore");
+        BindOption("BrowserSystemDpi", "Browser.SystemDpi");
+        BindOption("BrowserDoNotTrack", "Browser.DoNotTrack");
+        BindOption("BrowserThirdParty", "Browser.ThirdParty");
+        BindOption("PreserveNetworkLog", "Browser.Preserve");
+        BindOption("DisableInspectorCache", "Browser.Cache");
+        void BindOption(string key, string command)
+        {
+            _bindings.Set(key, false);
+            _bindings.OnInput(key, input =>
+            {
+                if (input is bool desired && _bindings.Get(key) is bool current && current != desired)
+                    RequestBrowserChange(command, desired);
+            });
+        }
+
         _bindings.Set("BrowserSiteFilter", "");
         _bindings.Set("BrowserDomain", "");
         _bindings.OnInput("BrowserSiteFilter", value =>
@@ -57,6 +68,8 @@ internal sealed partial class HomeSettingsDestinationPage
             "Browser.Elements" or "Browser.Console" or "Browser.Network" or "Browser.Right" or
                 "Browser.Bottom" or "Browser.Detached" or "Browser.Preserve" =>
                 _category == "developer-tools" && browser.EngineAvailable,
+            "Browser.Restore" => _category == "window-startup",
+            "Browser.History" => _category == "haven-bookmarks",
             "Browser.SystemDpi" => _category == "browser-engines" && SupportsLinuxBrowser(browser),
             "Browser.DoNotTrack" => _category == "site-permissions" && SupportsLinuxBrowser(browser),
             "Browser.ThirdParty" => _category == "site-permissions" && OperatingSystem.IsLinux() &&
@@ -80,6 +93,10 @@ internal sealed partial class HomeSettingsDestinationPage
     private void PublishBrowserPreferences()
     {
         var browser = BrowserOwner?.Invoke();
+        var history = _category == "haven-bookmarks" && browser != null;
+        var startup = _category == "window-startup" && browser != null;
+        _bindings.Set("BrowserHistoryVisible", history);
+        _bindings.Set("BrowserStartupVisible", startup);
         var inspector = _category == "developer-tools" && browser?.EngineAvailable == true;
         _bindings.Set("InspectorVisible", inspector);
         var engines = _category == "browser-engines" && browser != null;
@@ -88,11 +105,14 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("BrowserEnginesVisible", engines);
         _bindings.Set("BrowserPermissionsVisible", permissions);
         _bindings.Set("BrowserPackagesVisible", packages);
-        _bindings.Set("BrowserPanelVisible", engines || permissions || packages || inspector);
-        if (browser == null || !(engines || permissions || packages || inspector)) return;
+        _bindings.Set("BrowserPanelVisible", engines || permissions || packages || inspector || history || startup);
+        if (browser == null || !(engines || permissions || packages || inspector || history || startup)) return;
         _bindings.Set("BrowserReady", !_browserSaving && !_unavailable);
         _bindings.Set("BrowserNotice", _browserSaving ? "Updating…" : _browserNotice);
         _bindings.Set("BrowserHasNotice", _browserSaving || _browserNotice.Length > 0);
+        if (history) _bindings.Set("BrowserRecordsHistory", browser.HistoryRecordingEnabled);
+        if (startup) _bindings.Set("BrowserRestoresTabs", browser.TabRestoreEnabled);
+        if (history || startup) return;
         _bindings.Set("BrowserFirefox", browser.QueryEngineCapability(BrowseEngineKind.Gecko));
         _bindings.Set("BrowserChromium", browser.QueryEngineCapability(BrowseEngineKind.Chromium));
         if (engines || permissions)
@@ -171,10 +191,10 @@ internal sealed partial class HomeSettingsDestinationPage
     private static bool SupportsLinuxBrowser(BrowseChrome browser) => OperatingSystem.IsLinux() &&
         (browser.QueryEngineCapability(BrowseEngineKind.Chromium) || browser.QueryEngineCapability(BrowseEngineKind.Gecko));
 
-    private void RequestBrowserChange(string command)
+    private void RequestBrowserChange(string command, bool desired)
     {
         if (!CanEditBrowser(command)) return;
-        var action = DispatchAsync(command, null).AsTask();
+        var action = DispatchAsync(command, desired).AsTask();
         _settingsInputWrite = _settingsInputWrite.IsCompleted ? action : Task.WhenAll(_settingsInputWrite, action);
         ObserveNotification(action);
     }
@@ -211,15 +231,22 @@ internal sealed partial class HomeSettingsDestinationPage
                 var engine = command.EndsWith("Firefox", StringComparison.Ordinal) ? BrowseEngineKind.Gecko : BrowseEngineKind.Chromium;
                 switch (command)
                 {
+                    case "Browser.History":
+                        if (parameter is bool record) await browser.SetHistoryRecordingAsync(record, token);
+                        break;
+                    case "Browser.Restore":
+                        if (parameter is bool restore) await browser.SetTabRestoreAsync(restore, token);
+                        break;
                     case "Browser.SystemDpi":
                     case "Browser.DoNotTrack":
                     case "Browser.ThirdParty":
+                        if (parameter is not bool setting) return;
                         var rendering = browser.BrowserRendering;
                         var changed = command switch
                         {
-                            "Browser.SystemDpi" => rendering with { ForceSystemDpi = !rendering.ForceSystemDpi },
-                            "Browser.DoNotTrack" => rendering with { DoNotTrack = !rendering.DoNotTrack },
-                            _ => rendering with { BlockThirdPartyCookiesInChromium = !rendering.BlockThirdPartyCookiesInChromium }
+                            "Browser.SystemDpi" => rendering with { ForceSystemDpi = setting },
+                            "Browser.DoNotTrack" => rendering with { DoNotTrack = setting },
+                            _ => rendering with { BlockThirdPartyCookiesInChromium = setting }
                         };
                         await browser.SaveBrowserRenderingAsync(changed, token);
                         break;
@@ -237,8 +264,9 @@ internal sealed partial class HomeSettingsDestinationPage
                         {
                             "Elements" or "Console" or "Network" => preferences with { DefaultPanel = option },
                             "Right" or "Bottom" or "Detached" => preferences with { DockPosition = option },
-                            "Preserve" => preferences with { PreserveNetworkLog = !preferences.PreserveNetworkLog },
-                            _ => preferences with { DisableCache = !preferences.DisableCache }
+                            "Preserve" when parameter is bool preserve => preferences with { PreserveNetworkLog = preserve },
+                            "Cache" when parameter is bool disable => preferences with { DisableCache = disable },
+                            _ => preferences
                         };
                         if (next != preferences) await browser.SaveDeveloperToolsPreferencesAsync(next, token);
                         break;

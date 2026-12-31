@@ -1220,6 +1220,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.OpenLayout":
                 case "9to1.Browse.OpenAccountDetails":
                 case "9to1.Browse.OpenMeshSettings":
+                case "9to1.Browse.OpenSettingsPage" when CanSearchLocal:
                 case "9to1.Browse.OpenModels":
                 case "9to1.Browse.OpenSecurity":
                 case "9to1.Browse.OpenAppearance":
@@ -1230,6 +1231,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                         "9to1.Browse.OpenLayout" => "browse://home/settings/settings-layout",
                         "9to1.Browse.OpenAccountDetails" => "browse://home/settings/settings-profile",
                         "9to1.Browse.OpenMeshSettings" => "browse://home/settings/settings-mesh",
+                        "9to1.Browse.OpenSettingsPage" => "browse://home/settings/settings-haven-general",
                         "9to1.Browse.OpenModels" => "browse://home/settings/settings-ai",
                         "9to1.Browse.OpenSecurity" => "browse://home/settings/settings-security",
                         "9to1.Browse.OpenAppearance" => "browse://home/settings/appearance",

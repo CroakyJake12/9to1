@@ -1040,7 +1040,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             "account-mesh" or "sync" => _nativeApps.ContainsKey("mesh"),
             "ai-personalisation" => MemoryOwner != null,
             "extensions" => BrowserOwner?.Invoke()?.CanManageBrowserExtensions == true,
-            "site-permissions" => BrowserOwner?.Invoke() != null,
+            "site-permissions" or "window-startup" => BrowserOwner?.Invoke() != null,
             "developer-tools" => BrowserOwner?.Invoke()?.EngineAvailable == true,
             "contextual-agents" => V10ContextualAgents != null,
             "active-work" => V10ActiveWork != null,

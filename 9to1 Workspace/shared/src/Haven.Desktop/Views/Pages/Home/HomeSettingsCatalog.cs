@@ -94,6 +94,8 @@ internal static class HomeSettingsCatalog
                 Related("haven-services", "Review background services, recovery and diagnostics."),
                 Related("haven-model-memory", "Review local model runtime residency and memory."),
                 Related("local-apps"), Related("local-models"), Related("local-notifications")]),
+        new("window-startup", "local", "Window, Display & Startup", "window", "Choose how Haven starts on this device.",
+            "open home restore previous tabs startup display scale", Actions: [Related("layout"), Related("accessibility")]),
         new("advanced", "local", "Updates, Diagnostics & Debug", "sliders", "Diagnostics for troubleshooting and development on this device.",
             "debug mode diagnostics chat composer attachments troubleshooting fork audit models bug reports developer"),
         new("contextual-agents", "coordinate", "Contextual agents", "sparkles", "Agents running alongside your projects on this device.",
