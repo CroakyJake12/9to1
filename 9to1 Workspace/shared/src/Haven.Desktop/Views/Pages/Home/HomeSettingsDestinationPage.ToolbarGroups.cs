@@ -81,6 +81,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool GroupCommandAvailable(string command)
     {
         if (command == "Toolbar.GroupAdd") return _toolbarDraft.Groups.Length < 12;
+        if (command is "Toolbar.GroupShortcutPin" or "Toolbar.GroupShortcutUp" or "Toolbar.GroupShortcutDown") return true;
         if (SelectedGroup is not { } group) return false;
         return command switch
         {
@@ -95,6 +96,21 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void ChangeGroup(string command, object? parameter)
     {
+        if (command is "Toolbar.GroupShortcutPin" or "Toolbar.GroupShortcutUp" or "Toolbar.GroupShortcutDown")
+        {
+            if (parameter is not string shortcut || !BrowseToolbarLayout.SettingsLinks.Any(item => item.Key == shortcut)) return;
+            var pinned = _toolbarDraft.PinnedSettings;
+            var position = pinned.IndexOf(shortcut);
+            if (command == "Toolbar.GroupShortcutPin") pinned = position < 0 ? pinned.Add(shortcut) : pinned.RemoveAt(position);
+            else
+            {
+                var destination = position + (command == "Toolbar.GroupShortcutUp" ? -1 : 1);
+                if (position < 0 || destination < 0 || destination >= pinned.Length) return;
+                pinned = pinned.RemoveAt(position).Insert(destination, shortcut);
+            }
+            SetGroupDraft(_toolbarDraft with { PinnedSettings = pinned });
+            return;
+        }
         if (command == "Toolbar.GroupAdd")
         {
             var key = "menu-" + Guid.NewGuid().ToString("N");
@@ -169,6 +185,18 @@ internal sealed partial class HomeSettingsDestinationPage
             }).ToArray());
         foreach (var action in new[] { "Add", "NewSection", "DeleteSection", "Earlier", "Later" })
             _bindings.Set("GroupCan" + action, ToolbarAvailable("Toolbar.Group" + action));
+        var pinned = _toolbarDraft.PinnedSettings;
+        _bindings.Set("PinnedSettingsRows", BrowseToolbarLayout.SettingsLinks.OrderBy(item =>
+            pinned.Contains(item.Key) ? pinned.IndexOf(item.Key) : int.MaxValue).Select(item =>
+        {
+            var position = pinned.IndexOf(item.Key);
+            return new Dictionary<string, object?>
+            {
+                ["Key"] = item.Key, ["Label"] = item.Label, ["Icon"] = "icon:" + item.Icon,
+                ["Pin"] = position < 0 ? "Pin" : "Unpin", ["Earlier"] = position > 0,
+                ["Later"] = position >= 0 && position < pinned.Length - 1
+            };
+        }).ToArray());
         _bindings.Set("ShowBookmarkButton", _toolbarDraft.ShowBookmarkButton);
         _bindings.Set("ShowNavigationHistory", _toolbarDraft.ShowNavigationHistory);
         _bindings.Set("SnapSplitDivider", _toolbarDraft.SnapSplitDivider);

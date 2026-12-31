@@ -20,6 +20,9 @@
     <Action name="SideAddChoice" command="Sidebar.Choose" parameter="{Binding item.Key}" />
     <Action name="SideChangeIcon" command="Sidebar.Icon" parameter="{Binding symbol.Key}" />
     <Action name="ChooseShortcutRow" command="Shortcut.Choose" parameter="{Binding mapping.Key}" />
+    <Action name="MoveShortcutUp" command="Toolbar.GroupShortcutUp" parameter="{Binding pin.Key}" />
+    <Action name="MoveShortcutDown" command="Toolbar.GroupShortcutDown" parameter="{Binding pin.Key}" />
+    <Action name="ToggleShortcutPin" command="Toolbar.GroupShortcutPin" parameter="{Binding pin.Key}" />
     <Action name="ChooseDropdown" command="Toolbar.GroupChoose" parameter="{Binding menu.Key}" />
     <Action name="ChooseDropdownIcon" command="Toolbar.GroupIcon" parameter="{Binding symbol.Key}" />
     <Action name="ChooseDropdownSection" command="Toolbar.GroupSection" parameter="{Binding part.Index}" />
@@ -2051,6 +2054,18 @@
                   <Text Text="Show resource monitor in the profile menu" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Input Type="Switch" Column="1" AccessibleName="Show resource monitor in the profile menu" IsChecked="{Binding ShowResourceMonitor, Mode=TwoWay, type=bool}" />
                 </Container>
+              </Container>
+              <Text Text="Pinned Settings shortcuts" FontRole="SectionTitle" FontSize="16" />
+              <Container Type="Vertical Stack" CellGap="8" Padding="14" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsEnabled="{Binding ToolbarCanSelect, fallback=false}">
+                <Repeat Source="{Binding PinnedSettingsRows}" As="pin" Key="{Binding pin.Key}">
+                  <Container Type="Wrap" CellGap="8" Padding="0 6">
+                    <Image Source="{Binding pin.Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+                    <Text Text="{Binding pin.Label}" FontSize="13" FontWeight="SemiBold" MinWidth="178" VerticalAlignment="Center" />
+                    <Button Action="MoveShortcutUp" Content="Up" IsVisible="{Binding pin.Earlier}" />
+                    <Button Action="MoveShortcutDown" Content="Down" IsVisible="{Binding pin.Later}" />
+                    <Button Action="ToggleShortcutPin" Content="{Binding pin.Pin}" />
+                  </Container>
+                </Repeat>
               </Container>
               <Button Action="Toolbar.Save" Content="Save layout" IsVisible="{Binding ToolbarCanSave, fallback=false}" AccentRole="Primary" HorizontalAlignment="Right" />
             </Container>

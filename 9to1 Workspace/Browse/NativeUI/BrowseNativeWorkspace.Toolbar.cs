@@ -14,7 +14,7 @@ public sealed partial class BrowseNativeWorkspace
     private string? _activeMenu;
     private Avalonia.Thickness _dropdownOffset;
     internal Func<string, Avalonia.Point?>? GroupAnchor { get; set; }
-    private ToolbarTarget[] _groupActions = [];
+    private ToolbarTarget[] _groupActions = [], _settingsLinks = [];
     private ToolbarTarget[] OpenMenuItems => _activeMenu == null ? _toolbarOverflow : _groupActions;
     private (double Width, bool Page, Guid Tab, bool Embedded, bool Loading)? _toolbarInputs;
 
@@ -43,6 +43,8 @@ public sealed partial class BrowseNativeWorkspace
         var extra = new List<ToolbarTarget>();
         var overflow = new List<ToolbarTarget>();
         var layout = IsEmbeddedHost ? _toolbarLayout : BrowseToolbarLayout.Default;
+        _settingsLinks = layout.PinnedSettings.Select(key => new ToolbarTarget(
+            BrowseToolbarLayout.SettingsLinks.Single(item => item.Key == key), 0, _snapshot.SelectedTabId, false)).ToArray();
         bool Show(string key) => IsEmbeddedHost || key is "back" or "forward" or "reload" or BrowseToolbarLayout.Address;
         var keys = layout.Bar.Where(Show).ToList();
         var menu = layout.Overflow.Where(Show).ToList();
@@ -117,6 +119,8 @@ public sealed partial class BrowseNativeWorkspace
         ArrangeToolbar();
         value = path switch
         {
+            "Toolbar.ShowSettings" => CanSearchLocal && _settingsLinks.Length > 0,
+            "Toolbar.Settings" => _settingsLinks,
             "Toolbar.Columns" => _toolbarSizes,
             "Toolbar.MenuOpen" => _toolbarOpen,
             "Toolbar.MenuMargin" => _activeMenu == null ? new Avalonia.Thickness(0, 92, 10, 0) : _dropdownOffset,
@@ -159,7 +163,8 @@ public sealed partial class BrowseNativeWorkspace
         ArrangeToolbar();
         if (parameter is not ToolbarTarget row || row.Tab != _snapshot.SelectedTabId ||
             !(row.Overflow ? _toolbarOpen && OpenMenuItems.Any(item => ReferenceEquals(row, item)) :
-                _toolbarExtras.Any(item => ReferenceEquals(row, item)))) return ValueTask.CompletedTask;
+                _toolbarExtras.Any(item => ReferenceEquals(row, item)) ||
+                _profileMenuOpen && CanSearchLocal && _settingsLinks.Any(item => ReferenceEquals(row, item)))) return ValueTask.CompletedTask;
         if (_toolbarLayout.Groups.Any(menu => menu.Key == row.Item.Key))
         {
             var open = !_toolbarOpen || _activeMenu != row.Item.Key;

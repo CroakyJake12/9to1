@@ -499,7 +499,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.ActionsOpen" => _actionsOpen,
             "Haven.IntegrationsAvailable" => _integrationsView is not null,
             "Haven.IntegrationsOpen" => _integrationsOpen,
-            "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
+            "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true && CanSearchLocal,
+            "ProfileSettingsAvailable" => CanSearchLocal,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" :
                 model.IsTeamDefault ? $"Default · {model.Name}" : model.Name,
@@ -536,16 +537,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "MonitorCanRetry" => _monitorError is not null,
             "ProfilePrincipalLabel" => profileData?.Profile is { } principal && !string.IsNullOrWhiteSpace(principal.DisplayName)
                 ? principal.DisplayName
-                : (_hostContext?.ProfileSupported == true ? "Local profile" : "Sign-in unavailable"),
+                : "Local profile",
             "ProfileInitial" => profileData?.Profile is { } initialPrincipal && !string.IsNullOrWhiteSpace(initialPrincipal.DisplayName)
-                ? initialPrincipal.DisplayName.Trim()[..1].ToUpperInvariant()
-                : "A",
+                ? StringInfo.GetNextTextElement(initialPrincipal.DisplayName.Trim()).ToUpperInvariant()
+                : "L",
             "ProfileAccountHint" => _hostContext?.ProfileSupported == true
-                ? "Click to open account and user settings."
-                : "The native account owner is unavailable in this session.",
+                ? "Open your account and sessions"
+                : "Local profile",
             "ManageUsersOpen" => _manageUsersOpen,
-            "ManageUsersOtherProfilesStatus" => "Other profiles are not manageable: the user-management service is unavailable for this session.",
-            "ShowManageUsersOtherProfilesStatus" => true,
             "ShowStorage" => profileData?.Storage is { } storage && storage.IsRenderable,
             "StorageLabel" => profileData?.Storage is { } storage && storage.IsRenderable
                 ? $"{storage.Label}: {FormatBytes(storage.UsedBytes)} of {FormatBytes(storage.QuotaBytes)}"
@@ -848,7 +847,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.OpenModels" or "9to1.Browse.OpenSecurity" or
             "9to1.Browse.OpenAppearance" or "9to1.Browse.OpenAllSettings" => CanSearchLocal,
             "9to1.Browse.CloseProfileMenu" => HasOpenTransientMenu,
-            "9to1.Browse.OpenManageUsers" => true,
+            "9to1.Browse.OpenManageUsers" or "9to1.Browse.OpenAccountDetails" or "9to1.Browse.OpenMeshSettings" => CanSearchLocal,
             "9to1.Browse.CloseManageUsers" => _manageUsersOpen,
             "9to1.Browse.OpenWebAutomations" => (_hostContext as IHavenProfileDataContext)?.Automations is not null,
             "9to1.Haven.RefreshHostMenus" => _hostContext is IHavenHostMenusContext,
@@ -1196,6 +1195,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     break;
                 }
                 case "9to1.Browse.OpenLayout":
+                case "9to1.Browse.OpenAccountDetails":
+                case "9to1.Browse.OpenMeshSettings":
                 case "9to1.Browse.OpenModels":
                 case "9to1.Browse.OpenSecurity":
                 case "9to1.Browse.OpenAppearance":
@@ -1204,6 +1205,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     var settings = command switch
                     {
                         "9to1.Browse.OpenLayout" => "browse://home/settings/settings-layout",
+                        "9to1.Browse.OpenAccountDetails" => "browse://home/settings/settings-profile",
+                        "9to1.Browse.OpenMeshSettings" => "browse://home/settings/settings-mesh",
                         "9to1.Browse.OpenModels" => "browse://home/settings/settings-ai",
                         "9to1.Browse.OpenSecurity" => "browse://home/settings/settings-security",
                         "9to1.Browse.OpenAppearance" => "browse://home/settings/appearance",

@@ -12,6 +12,15 @@ public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableAr
     public ImmutableArray<BrowseToolbarGroup> Groups { get; init; } = [];
     public static ImmutableArray<string> GroupIcons { get; } =
         ["layout", "bookmark", "compass", "shield", "sliders", "history", "bell", "home", "search", "download"];
+    public static ImmutableArray<BrowseToolbarEntry> SettingsLinks { get; } =
+    [
+        new("layout", "Customise Toolbar", "layout", "9to1.Browse.OpenLayout"),
+        new("appearance", "Appearance & Theme", "sliders", "9to1.Browse.OpenAppearance"),
+        new("models", "Models and Connectors", "model", "9to1.Browse.OpenModels"),
+        new("security", "Security and Privacy", "shield", "9to1.Browse.OpenSecurity"),
+        new("settings", "All Settings", "settings", "9to1.Browse.OpenAllSettings")
+    ];
+    public ImmutableArray<string> PinnedSettings { get; init; } = SettingsLinks.Select(item => item.Key).ToImmutableArray();
     public bool ShowResourceMonitor { get; init; } = true;
     public bool ShowNavigationHistory { get; init; } = true;
     public bool ShowBookmarkButton { get; init; } = true;
@@ -63,6 +72,9 @@ public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableAr
     {
         if (Bar.IsDefaultOrEmpty || Overflow.IsDefault || Groups.IsDefault || Groups.Length > 12 ||
             !Bar.Contains(Address) || Bar.Length + Overflow.Length > 76 || !Groups.IsEmpty && !Overflow.IsEmpty) return false;
+        if (PinnedSettings.IsDefault || PinnedSettings.Length > SettingsLinks.Length ||
+            PinnedSettings.Distinct().Count() != PinnedSettings.Length ||
+            PinnedSettings.Any(key => !SettingsLinks.Any(item => item.Key == key))) return false;
         var keys = new HashSet<string>(StringComparer.Ordinal);
         var menus = new HashSet<string>(StringComparer.Ordinal);
         static bool Label(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= 48 && !value.Any(char.IsControl);
@@ -86,7 +98,7 @@ public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableAr
     {
         var a = UpgradeMenus();
         var b = other.UpgradeMenus();
-        return a.ShowResourceMonitor == b.ShowResourceMonitor && a.ShowNavigationHistory == b.ShowNavigationHistory &&
+        return a.PinnedSettings.SequenceEqual(b.PinnedSettings) && a.ShowResourceMonitor == b.ShowResourceMonitor && a.ShowNavigationHistory == b.ShowNavigationHistory &&
             a.ShowBookmarkButton == b.ShowBookmarkButton && a.SnapSplitDivider == b.SnapSplitDivider &&
             a.RememberSplitRatio == b.RememberSplitRatio && a.Bar.SequenceEqual(b.Bar) &&
             a.Groups.Length == b.Groups.Length && a.Groups.Zip(b.Groups).All(pair =>

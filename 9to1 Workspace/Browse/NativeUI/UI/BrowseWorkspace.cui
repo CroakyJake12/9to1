@@ -1,5 +1,6 @@
 <Cui id="9to1.Browse.Workspace" version="1">
   <Actions>
+    <Action name="InvokeSettingsShortcut" command="9to1.Browse.ToolbarItem" parameter="{Binding shortcut.Target}" />
     <Action name="InvokeToolbar" command="9to1.Browse.ToolbarItem" parameter="{Binding action.Target}" />
     <Action name="InvokeOverflow" command="9to1.Browse.ToolbarItem" parameter="{Binding overflow.Target}" />
     <Action name="AddAskReference" command="9to1.Browse.AskAdd" parameter="{Binding candidate.Target}" />
@@ -673,7 +674,7 @@
           </Container>
         </Button>
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4">
-          <Button id="BrowseProfileAccountButton" action="9to1.Haven.OpenProfile" Interactive="{Binding Haven.ProfileAvailable}" AccessibleName="{Binding ProfileAccountHint}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Padding="8" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+          <Button id="BrowseProfileAccountButton" IsVisible="{Binding Haven.ProfileAvailable}" action="9to1.Haven.OpenProfile" Interactive="{Binding Haven.ProfileAvailable}" AccessibleName="{Binding ProfileAccountHint}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Padding="8" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
             <Container Type="Horizontal Stack" CellGap="12" VerticalAlignment="Center">
               <Container Type="Overlay" Width="36" Height="36" CornerRadius="18" Background="{Resource CuiAccentSoftBrush}" VerticalAlignment="Center">
                 <Text Text="{Binding ProfileInitial}" FontSize="15" FontWeight="Bold" Foreground="{Resource CuiAccentTextForegroundBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -687,10 +688,10 @@
           <Button id="BrowseCloseProfileMenuButton" Column="1" action="9to1.Browse.CloseProfileMenu" AccessibleName="Close menu" Tooltip="Close menu" Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0" CornerRadius="14" VerticalAlignment="Top" Chromeless="True"><Image id="BrowseCloseProfileMenuButtonIcon" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-close.svg" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" /></Button>
         </Container>
 
-        <Button id="BrowseSwitchUsersButton" action="9to1.Browse.OpenManageUsers" Interactive="{Binding Can.OpenManageUsers}" AccessibleName="Switch &amp; Manage Users" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+        <Button id="BrowseSwitchUsersButton" IsVisible="{Binding ProfileSettingsAvailable}" action="9to1.Browse.OpenManageUsers" Interactive="{Binding Can.OpenManageUsers}" AccessibleName="Profiles and devices" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
           <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
             <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-profiles.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
-            <Text Column="1" Text="Profiles" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
+            <Text Column="1" Text="Profiles and devices" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
             <Image Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
           </Container>
         </Button>
@@ -945,62 +946,41 @@
           </Container>
         </Container>
 
-        <Container id="BrowsePreferencesDivider" Type="Grid" Height="1" Margin="8 6 8 4" Background="{Resource CuiLineBrush}" IsVisible="{Binding Haven.Embedded}"/>
-        <Text Text="Settings Shortcuts" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="10 5 0 2" IsVisible="{Binding Haven.Embedded}"/>
-        <Button id="BrowseCustomiseToolbar" action="9to1.Browse.OpenLayout" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenLayout}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" Background="Transparent" BorderWidth="0" CornerRadius="9" AccessibleName="Customise Toolbar">
-          <Container Type="Grid" ColumnSizes="18 1fr" CellGap="11" VerticalAlignment="Center" IsHitTestVisible="False">
-            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-site.svg" Width="18" Height="18" />
-            <Text Column="1" Text="Customise Toolbar" FontSize="13" FontWeight="600" VerticalAlignment="Center" />
-          </Container>
-        </Button>
-        <Button id="BrowseAppearanceButton" action="9to1.Browse.OpenAppearance" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenAppearance}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
-          <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
-            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-appearance.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
-            <Text Column="1" Text="Appearance &amp; Theme" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Image id="BrowseAppearanceChevron" Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-          </Container>
-        </Button>
-
-        <Button id="BrowseModelsButton" action="9to1.Browse.OpenModels" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenModels}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
-          <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
-            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-assistant.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
-            <Text Column="1" Text="Models and Connectors" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Image id="BrowseModelsChevron" Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-          </Container>
-        </Button>
-
-        <Button id="BrowseSecurityButton" action="9to1.Browse.OpenSecurity" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenSecurity}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
-          <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
-            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-https.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
-            <Text Column="1" Text="Security and Privacy" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Image id="BrowseSecurityChevron" Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-          </Container>
-        </Button>
-
-        <Button id="BrowseSettingsButton" action="9to1.Browse.OpenAllSettings" IsVisible="{Binding Haven.Embedded}" Interactive="{Binding Can.OpenAllSettings}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
-          <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center">
-            <Image Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/menu-settings.svg" Width="16" Height="16" Opacity="0.8" VerticalAlignment="Center" />
-            <Text Column="1" Text="All Settings" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
-            <Image id="BrowseSettingsChevron" Column="2" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-right.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-          </Container>
-        </Button>
+        <Container Type="Vertical Stack" IsVisible="{Binding Toolbar.ShowSettings}" CellGap="2">
+          <Container id="BrowsePreferencesDivider" Type="Grid" Height="1" Margin="8 6 8 4" Background="{Resource CuiLineBrush}" />
+          <Text Text="Settings Shortcuts" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="10 5 0 2" />
+          <Repeat Source="{Binding Toolbar.Settings}" As="shortcut" Key="{Binding shortcut.Key}">
+            <Button Action="InvokeSettingsShortcut" Interactive="{Binding shortcut.Enabled}" AccessibleName="{Binding shortcut.Label}" HorizontalContentAlignment="Stretch" MinHeight="38" Padding="10 6" CornerRadius="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0">
+              <Container Type="Grid" ColumnSizes="24 1fr Auto" VerticalAlignment="Center" IsHitTestVisible="False">
+                <Image Source="{Binding shortcut.Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+                <Text Column="1" Text="{Binding shortcut.Label}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Image Column="2" Source="icon:chevron-right" Width="15" Height="15" VerticalAlignment="Center" />
+              </Container>
+            </Button>
+          </Repeat>
+        </Container>
       </Container>
     </Container>
 
-    <Container id="BrowseManageUsersOverlay" Type="Overlay" IsVisible="{Binding ManageUsersOpen}" AccessibleName="Switch and manage users" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 48 12 0">
-      <Container Type="Vertical Stack" Width="300" CellGap="8" Padding="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="12" AccessibleName="Current user and account settings">
-        <Text Text="Switch &amp; Manage Users" FontWeight="Bold" FontSize="15" />
-        <Container Type="Horizontal Stack" CellGap="10">
-          <Image Source="avares://Haven/Assets/haven-profile.svg" Width="34" Height="34" />
-          <Container Type="Vertical Stack" CellGap="2">
-            <Text Text="{Binding ProfilePrincipalLabel}" FontWeight="Bold" />
-            <Text Text="{Binding ProfileAccountHint}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-          </Container>
-        </Container>
-        <Text Text="{Binding ManageUsersOtherProfilesStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" IsVisible="{Binding ShowManageUsersOtherProfilesStatus}" />
-        <Button id="BrowseManageUsersAccountButton" action="9to1.Haven.OpenProfile" Interactive="{Binding Haven.ProfileAvailable}" HorizontalContentAlignment="Stretch" Padding="10 8" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Open account settings</Button>
-        <Button id="BrowseCloseManageUsersButton" action="9to1.Browse.CloseManageUsers" HorizontalContentAlignment="Stretch" Padding="10 8" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0">Close</Button>
+    <Container id="BrowseManageUsersOverlay" Type="Vertical Stack" IsVisible="{Binding ManageUsersOpen}" AccessibleName="Profiles and devices" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 96 10 0" Width="{Binding ProfileMenuWidth}" MaxHeight="{Binding ProfileMenuMaxHeight}" CellGap="6" Padding="10" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="16" VerticalScrolling="True" HorizontalScrolling="False">
+      <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8">
+        <Button id="BrowseCloseManageUsersButton" Action="9to1.Browse.CloseManageUsers" AccessibleName="Back to profile menu" Tooltip="Back" Width="32" MinWidth="32" Height="32" MinHeight="32" Padding="7" Background="Transparent" BorderWidth="0" CornerRadius="16">
+          <Image Source="icon:chevron-left" Width="16" Height="16" />
+        </Button>
+        <Text Column="1" Text="Profiles and devices" FontRole="SectionTitle" FontSize="15" VerticalAlignment="Center" />
       </Container>
+      <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10" Padding="12" Background="{Resource CuiChromeInsetBrush}" CornerRadius="14">
+        <Container Type="Overlay" Width="36" Height="36" CornerRadius="18" Background="{Resource CuiAccentSoftBrush}" VerticalAlignment="Center">
+          <Text Text="{Binding ProfileInitial}" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Container>
+        <Container Column="1" Type="Vertical Stack" CellGap="2">
+          <Text Text="{Binding ProfilePrincipalLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <Text Text="Current profile" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+      </Container>
+      <Button Action="9to1.Browse.OpenAccountDetails" Content="Account details" HorizontalContentAlignment="Left" Padding="10 8" Background="Transparent" BorderWidth="0" CornerRadius="10" />
+      <Button id="BrowseManageUsersAccountButton" Action="9to1.Haven.OpenProfile" IsVisible="{Binding Haven.ProfileAvailable}" Content="Account and sessions" HorizontalContentAlignment="Left" Padding="10 8" Background="Transparent" BorderWidth="0" CornerRadius="10" />
+      <Button Action="9to1.Browse.OpenMeshSettings" Content="Mesh and paired devices" HorizontalContentAlignment="Left" Padding="10 8" Background="Transparent" BorderWidth="0" CornerRadius="10" />
     </Container>
     <Container id="BrowseTabNameOverlay" Type="Overlay" IsVisible="{Binding TabNameOpen}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0 64 0 0" AccessibleName="Name a tab or group">
       <Container Type="Vertical Stack" Width="360" CellGap="12" Padding="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
