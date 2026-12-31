@@ -627,6 +627,8 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
                 if (IsSavedDraftSourceRefusal(command, parameter)) return ValueTask.CompletedTask;
                 throw new InvalidOperationException($"Spaces Home command '{command}' is unavailable.");
             }
+            if (command.StartsWith("story.", StringComparison.Ordinal))
+                parameter = new StoryInvocation(_storyGeneration, _controller.State.Selection, parameter);
             var generation = _generation;
             var actual = RunHomeOriginal(async original =>
             {
@@ -670,7 +672,13 @@ public sealed partial class SpacesHomePage : UserControl, IActivatablePage,
             await original.AwaitAsync(dispatch.GetTask().Unwrap()).ConfigureAwait(false);
             return;
         }
-        if (command is "spaces.new-chat" or "spaces.open-conversation") _storyOpen = false;
+        if (command is "spaces.new-chat" or "spaces.open-conversation")
+        {
+            lock (_gate)
+            {
+                if (_storyOpen) { _storyOpen = false; _storyGeneration++; }
+            }
+        }
         var id = parameter is Guid g ? g : _controller.State.Selection?.Id ?? Guid.Empty;
         if (command.StartsWith("spaces.tasks.", StringComparison.Ordinal))
         { await DispatchTaskSidebarAsync(original, generation, command, parameter, token).ConfigureAwait(false); return; }

@@ -333,7 +333,7 @@
                     <Repeat id="story-books" Source="{Binding story.books}" As="entry" Key="{Binding entry.key}">
                       <Button Content="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                     </Repeat>
-                    <Container Type="Vertical Stack" Padding="16" CornerRadius="14" CellGap="10" Background="{Resource CuiPanelBrush}">
+                    <Container Type="Vertical Stack" IsVisible="{Binding story.canCreate}" Padding="16" CornerRadius="14" CellGap="10" Background="{Resource CuiPanelBrush}">
                       <Input Type="Text" Value="{Binding story.name, mode=TwoWay}" PlaceholderText="New story title" AccessibleName="New story title" />
                       <Button Content="Create story" Action="story.create" HorizontalAlignment="Left" AccentRole="Primary" />
                     </Container>

@@ -13,6 +13,8 @@ public sealed partial class SpacesHomePage
 {
     private HavenLayoutPreferences<StoryShelf>? _stories;
     private HavenLayoutPreferences<StoryShelf>.Snapshot? _shelf;
+    private long _storyGeneration;
+    private sealed record StoryInvocation(long Generation, object? Selection, object? Argument);
     private sealed record StoryRow(string Key, string Label, string Command, Guid Id, bool Selected = false);
     private StoryRow[] _bookRows = [], _stepRows = [], _routeRows = [];
     private StoryAttempt? _reader;
@@ -90,9 +92,10 @@ public sealed partial class SpacesHomePage
             "story.selected" => StorySelected,
             "story.visible" => StoryVisible,
             "story.ready" => !_storyBusy,
-            "story.status" => _storyStatus,
-            "story.hasNotice" => _storyStatus.Length > 0,
+            "story.status" => _storyBusy ? "Updating story…" : _storyStatus,
+            "story.hasNotice" => _storyBusy || _storyStatus.Length > 0,
             "story.library" => reader == null && book == null,
+            "story.canCreate" => _shelf?.Value.Books.Length < 64,
             "story.books" => _bookRows,
             "story.name" => _storyName,
             "story.editor" => reader == null && book != null,
@@ -207,7 +210,10 @@ public sealed partial class SpacesHomePage
     private async Task DispatchStoryAsync(DesktopOriginalWorkLifetime.Original original, string action, object? parameter, CancellationToken token)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_stories is not { } store || _storyBusy || !StorySelected) return;
+        if (_stories is not { } store || _storyBusy || !StorySelected ||
+            parameter is not StoryInvocation invocation || invocation.Generation != _storyGeneration ||
+            !ReferenceEquals(invocation.Selection, _controller.State.Selection)) return;
+        parameter = invocation.Argument;
         if (action == "row")
         {
             if (parameter is not StoryRow row || !_bookRows.Concat(_stepRows).Concat(_routeRows).Any(r => ReferenceEquals(r, row))) return;
@@ -216,6 +222,7 @@ public sealed partial class SpacesHomePage
         var selected = (parameter as StoryRow)?.Id;
         original.DemandPublication();
         token.ThrowIfCancellationRequested();
+        _storyGeneration++;
         _storyBusy = true;
         _storyStatus = "";
         try
@@ -228,7 +235,12 @@ public sealed partial class SpacesHomePage
             if (action == "cancel") { _confirmDelete = _reviewPublication = _confirmRestart = false; return; }
             if (StoryDirty && action is not ("save" or "discard" or "connect" or "close" or "show" or "disconnect" or "route-up" or "route-down"))
                 throw new InvalidOperationException("Save or discard the current edits first.");
-            if (action == "close") { _storyOpen = false; return; }
+            if (action == "close")
+            {
+                if (StoryDirty) throw new InvalidOperationException("Save or discard the edits before returning to chat.");
+                _storyOpen = false;
+                return;
+            }
             if (action == "show")
             {
                 _storyOpen = true;
@@ -357,6 +369,7 @@ public sealed partial class SpacesHomePage
         }
         finally
         {
+            _storyGeneration++;
             _storyBusy = false;
             original.RunAcceptedPublicationCallback(() => { StoryRows(); _bindings.Refresh(); });
         }
