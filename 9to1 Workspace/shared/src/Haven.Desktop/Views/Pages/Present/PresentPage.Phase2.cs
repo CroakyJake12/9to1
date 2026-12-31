@@ -35,6 +35,7 @@ public sealed partial class PresentPage
         _route.StageFocusRequested += FocusSelectedSlide;
         _route.CopyRequested += OnCopyRequested;
         _route.PasteRequested += OnPasteRequested;
+        _route.SlideNavigator.PasteRequested += OnPasteRequested;
         _route.DeleteObjectRequested += OnDeleteObjectRequested;
         _route.GroupRequested += OnGroupRequested;
         _route.UngroupRequested += OnUngroupRequested;
@@ -975,6 +976,7 @@ public sealed partial class PresentPage
         _route.MoveSlideLaterRequested -= OnMoveSlideLaterRequested;
         _route.AddTextRequested -= OnAddTextRequested; _route.AddShapeRequested -= OnAddShapeRequested;
         _route.SlideCanvas.ObjectClipboardRequested -= OnObjectClipboard;
+        _route.SlideNavigator.PasteRequested -= OnPasteRequested;
         _route.StageFocusRequested -= FocusSelectedSlide;
         _route.CopyRequested -= OnCopyRequested; _route.PasteRequested -= OnPasteRequested; _route.DeleteObjectRequested -= OnDeleteObjectRequested;
         _route.GroupRequested -= OnGroupRequested; _route.UngroupRequested -= OnUngroupRequested;

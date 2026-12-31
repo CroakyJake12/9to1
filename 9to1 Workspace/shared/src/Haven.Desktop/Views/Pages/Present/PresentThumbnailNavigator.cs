@@ -45,6 +45,7 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         SetValue(HavenProperties.Background, "Transparent");
     }
 
+    public event EventHandler? PasteRequested;
     public event Action<int>? SlideSelected;
     public event Action<int, int>? SlideReorderRequested;
     public event Action<IReadOnlyList<int>>? SlidesSelectionChanged;
@@ -226,6 +227,15 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         {
             if (!_dragging && _pressedIndex is null) return false;
             _pressedIndex = null; _dragging = false; _dropIndex = -1; Invalidate(); return true;
+        }
+        // The selected slide is already the destination. Keep keyboard
+        // navigation here until the editor accepts the incoming objects.
+        if (input.Key == HavenKey.V && input.PrimaryModifier && !input.Shift && !input.Alt &&
+            !_dragging && _pressedIndex is null && _multiSelected.Count == 1 &&
+            _multiSelected.Contains(_selectedIndex) && PasteRequested is { } paste)
+        {
+            paste(this, EventArgs.Empty);
+            return true;
         }
         if (input.PrimaryModifier && input.Key == HavenKey.Up) return RequestKeyboardReorder(-1);
         if (input.PrimaryModifier && input.Key == HavenKey.Down) return RequestKeyboardReorder(1);
