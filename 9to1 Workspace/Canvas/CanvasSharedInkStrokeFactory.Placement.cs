@@ -17,8 +17,16 @@ public static partial class CanvasSharedInkStrokeFactory
 
     public static IReadOnlyDictionary<Guid, JsonElement> PlaceAt(HomeProductivityEngine engine,
         HomeProductivityContext context, Guid layer, IReadOnlyList<HomeProductivityObject> detached,
-        double width, double height, double centreX, double centreY)
+        double width, double height, double centreX, double centreY) =>
+        PlaceWithin(engine, context, layer, detached, width, height, (_, _) => (centreX, centreY));
+
+    /// <summary>Place a measured group as one operation. The destination can
+    /// choose its centre without decoding the same paths or estimating scale.</summary>
+    public static IReadOnlyDictionary<Guid, JsonElement> PlaceWithin(HomeProductivityEngine engine,
+        HomeProductivityContext context, Guid layer, IReadOnlyList<HomeProductivityObject> detached,
+        double width, double height, Func<double, double, (double X, double Y)> chooseCentre)
     {
+        ArgumentNullException.ThrowIfNull(chooseCentre);
         DemandOwner(engine, context);
         DemandDimensions(width, height);
         if (layer == Guid.Empty || detached.Count is < 1 or > MaximumObjects)
@@ -28,9 +36,11 @@ public static partial class CanvasSharedInkStrokeFactory
         var minY = double.PositiveInfinity;
         var maxY = double.NegativeInfinity;
         var total = 0;
+        var padding = 1d;
         foreach (var item in detached)
         {
             var stroke = Handler.ReadStroke(item);
+            padding = Math.Max(padding, stroke.ResolvedBrushProperties.BaseWidth);
             total = checked(total + stroke.Samples.Count);
             if (total > MaximumSamples || stroke.PathGeometry is not null || stroke.Transform != new CanvasTransform())
                 throw new InvalidDataException("This drawing contains unsupported stroke geometry.");
@@ -44,6 +54,7 @@ public static partial class CanvasSharedInkStrokeFactory
         }
         if (total == 0) throw new InvalidDataException("This drawing is empty.");
         var scale = Math.Min(1, .9 * Math.Min(width / Math.Max(1, maxX - minX), height / Math.Max(1, maxY - minY)));
+        var (centreX, centreY) = chooseCentre((maxX - minX) * scale + padding, (maxY - minY) * scale + padding);
         var x = centreX - (maxX - minX) * scale / 2;
         var y = centreY - (maxY - minY) * scale / 2;
         if (!double.IsFinite(x) || !double.IsFinite(y))

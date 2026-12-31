@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -141,14 +142,21 @@ public sealed partial class CanvasNativeCuiSurface
         var layer = page.LayerOrder.FirstOrDefault(EditableLayer);
         if (layer == Guid.Empty) throw new InvalidOperationException("Choose an unlocked drawing layer.");
         var area = _viewport.Blocks.InsertionArea();
+        var occupied = OccupiedInk(page);
         var inputs = new List<CanvasStrokeWriteIntent>();
         var strokes = source.Where(item => item.ObjectType == "drawing.ink").ToArray();
         if (strokes.Length != 0)
         {
             if (!EditableLayer(page.LayerOrder[0])) throw new InvalidOperationException("Unlock the ink layer first.");
             var context = CanvasWorkContent.Context(ink.ArtifactId, ink.ArtifactRevision);
-            var placed = CanvasSharedInkStrokeFactory.PlaceAt(engine, context, page.LayerOrder[0], strokes,
-                Math.Min(100000, area.Width * area.Units), Math.Min(100000, 440 * area.Units), area.X, area.Y);
+            var placed = CanvasSharedInkStrokeFactory.PlaceWithin(engine, context, page.LayerOrder[0], strokes,
+                Math.Min(100000, area.Width * area.Units), Math.Min(100000, Math.Min(area.Height, 440) * area.Units),
+                (width, height) =>
+                {
+                    var frame = _viewport.Blocks.Place(width, height, 12 * area.Units, occupied);
+                    occupied.Add(frame);
+                    return (frame.Center.X, frame.Center.Y);
+                });
             foreach (var value in strokes)
             {
                 var item = engine.ParseBundle(placed[value.ObjectId].GetRawText()).Objects.Single();
@@ -191,15 +199,23 @@ public sealed partial class CanvasNativeCuiSurface
         if (_blocks.Length + incoming.Count > 512)
             throw new InvalidDataException("This page can’t fit the whole selection.");
         var next = new List<CanvasObject>(_blocks);
-        var offset = _blocks.Length % 6 * 19;
-        var top = area.Y + (offset - Math.Min(190, incoming.Sum(item => item.Height + 12) / 2)) * area.Units;
-        foreach (var block in incoming)
+        if (incoming.Count > 0)
         {
-            var rect = new CanvasRect(area.X + (offset - block.Width / 2) * area.Units, top,
-                block.Width * area.Units, block.Height * area.Units);
-            next.Add(CanvasWorkContent.Create(block.Value, layer, rect, area.Units));
-            top += (block.Height + 12) * area.Units;
+            var width = incoming.Max(item => item.Width);
+            var height = incoming.Sum(item => item.Height + 12) - 12;
+            var units = area.Units;
+            if (_document?.ExpandsWithContent != true) units *= Math.Min(1, area.Height / height);
+            var frame = _viewport.Blocks.Place(width * units, height * units, 12 * units, occupied);
+            var top = frame.Top;
+            foreach (var block in incoming)
+            {
+                var rect = new CanvasRect(frame.Center.X - block.Width * units / 2, top,
+                    block.Width * units, block.Height * units);
+                next.Add(CanvasWorkContent.Create(block.Value, layer, rect, units));
+                top += (block.Height + 12) * units;
+            }
         }
+        _bindings?.ShowNotice(null);
         _viewport.InkDraft.StageGroup(inputs);
         BlockFocus? selected = incoming.Count > 0 ? new(incoming[0].Value.ObjectId) : null;
         RecordStep(incoming.Count == 0 ? _blocks : next.ToArray(), selected, inputs.Count);
@@ -213,6 +229,30 @@ public sealed partial class CanvasNativeCuiSurface
             _viewport.Focus();
             _bindings?.ShowNotice(inputs.Count == 1 ? "Stroke pasted." : $"Pasted {inputs.Count} strokes.");
         }
+    }
+
+    private static List<Rect> OccupiedInk(CanvasPage page)
+    {
+        var visible = page.Layers.Where(layer => layer.IsVisible).Select(layer => layer.LayerId).ToHashSet();
+        var occupied = new List<Rect>();
+        foreach (var stroke in page.Strokes)
+        {
+            if (!visible.Contains(stroke.LayerId) || stroke.Samples.Count == 0) continue;
+            var minX = double.PositiveInfinity;
+            var minY = double.PositiveInfinity;
+            var maxX = double.NegativeInfinity;
+            var maxY = double.NegativeInfinity;
+            foreach (var point in stroke.Samples)
+            {
+                minX = Math.Min(minX, point.X); minY = Math.Min(minY, point.Y);
+                maxX = Math.Max(maxX, point.X); maxY = Math.Max(maxY, point.Y);
+            }
+            var bounds = new Rect(minX, minY, maxX - minX, maxY - minY)
+                .Inflate(Math.Max(1, stroke.ResolvedBrushProperties.BaseWidth));
+            if (occupied.Count < 512) occupied.Add(bounds);
+            else occupied[^1] = occupied[^1].Union(bounds);
+        }
+        return occupied;
     }
 
     private void DeleteBlock()

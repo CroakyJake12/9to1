@@ -220,7 +220,8 @@ public sealed partial class CanvasNativeCuiSurface
         var revised = CanvasWorkContent.Edit(item, block);
         var focus = new BlockFocus(item.ObjectId, row, column);
         _activeBlock = focus;
-        ReplaceBlock(revised with { Geometry = rect with { Height = rect.Height * newHeight / oldHeight } });
+        var bounds = _viewport!.Blocks.TableBounds(item, rect.Height * newHeight / oldHeight);
+        ReplaceBlock(revised with { Geometry = bounds });
         FocusBlock(focus);
     }
 

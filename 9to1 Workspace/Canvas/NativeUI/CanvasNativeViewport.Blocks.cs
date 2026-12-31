@@ -114,6 +114,18 @@ public partial class CanvasNativeViewport
                 Width = Math.Clamp(start.Width + deltaX, Math.Min(96 * units, start.Width), Math.Max(Math.Min(16384, 16384 * units), start.Width)),
                 Height = Math.Clamp(start.Height + deltaY, Math.Min(40 * units, start.Height), Math.Max(Math.Min(16384, 16384 * units), start.Height))
             } : start with { X = Math.Clamp(start.X + deltaX, -100000, 100000), Y = Math.Clamp(start.Y + deltaY, -100000, 100000) };
+            if (!_owner._document.ExpandsWithContent && _owner._frame is { } frame)
+            {
+                var rect = _drag;
+                var width = Math.Min(rect.Width, frame.Width);
+                var height = Math.Min(rect.Height, frame.Height);
+                _drag = rect with
+                {
+                    X = Math.Clamp(rect.X, frame.X, frame.X + (frame.Width - width)),
+                    Y = Math.Clamp(rect.Y, frame.Y, frame.Y + (frame.Height - height)),
+                    Width = width, Height = height
+                };
+            }
             InvalidateArrange();
             InvalidateVisual();
         }
@@ -164,14 +176,100 @@ public partial class CanvasNativeViewport
             InvalidateVisual();
         }
 
-        internal (double X, double Y, double Units, double Width) InsertionArea()
+        internal (double Units, double Width, double Height) InsertionArea()
+        {
+            if (!_owner.TryProjection(out var map, out var bounds) || !map.HasInverse)
+                throw new InvalidOperationException("Wait for your drawing to open.");
+            var screen = new Rect(Bounds.Size);
+            var visible = _owner._document.ExpandsWithContent ? screen : bounds.Intersect(screen);
+            if (visible.Width < 80 || visible.Height < 40) throw new InvalidOperationException("Fit the drawing before inserting an item.");
+            var suggested = bounds.Intersect(screen).Width;
+            if (suggested < 144 && _owner._document.ExpandsWithContent) suggested = visible.Width;
+            return (1 / map.M11, Math.Min(640, suggested - 28), visible.Height - 20);
+        }
+
+        // Pick a free rectangle near the current view centre. Search the sheet
+        // before using its sides, so an ordinary paste does not create an extra
+        // print page when it fits between existing items.
+        internal Rect Place(double width, double height, double gap, IReadOnlyList<Rect> strokes)
         {
             if (!_owner.TryProjection(out var map, out var bounds) || !map.TryInvert(out var inverse))
                 throw new InvalidOperationException("Wait for your drawing to open.");
-            var visible = bounds.Intersect(new Rect(Bounds.Size));
-            if (visible.Width < 80 || visible.Height < 40) throw new InvalidOperationException("Fit the drawing before inserting an item.");
-            var centre = visible.Center.Transform(inverse);
-            return (centre.X, centre.Y, 1 / map.M11, Math.Min(640, Math.Max(144, visible.Width - 28)));
+            var screen = new Rect(Bounds.Size);
+            var visible = _owner._document.ExpandsWithContent ? screen : bounds.Intersect(screen);
+            Rect ToCanvas(Rect pixels) => new(pixels.TopLeft.Transform(inverse), pixels.BottomRight.Transform(inverse));
+            var space = ToCanvas(visible);
+            var paper = ToCanvas(visible.Intersect(bounds));
+            var target = space.Center;
+            var occupied = Extents.Concat(_owner.InkDraft.Extents).Concat(strokes).Select(rect => rect.Inflate(gap))
+                .Where(rect => rect.Intersects(space)).OrderBy(rect => rect.Top).ToArray();
+
+            Rect? Find(Rect area)
+            {
+                if (width > area.Width || height > area.Height) return null;
+                var xs = occupied.SelectMany(rect => new[] { rect.Left - width, rect.Right })
+                    .Append(target.X - width / 2)
+                    .Select(x => Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - width)))
+                    .Distinct().OrderBy(x => Math.Abs(x + width / 2 - target.X));
+                Rect? best = null;
+                var distance = double.PositiveInfinity;
+                foreach (var x in xs)
+                {
+                    var dx = Math.Abs(x + width / 2 - target.X);
+                    if (dx >= distance) break;
+                    var y = area.Top;
+                    void Consider(double end)
+                    {
+                        if (end - y < height) return;
+                        var top = Math.Clamp(target.Y - height / 2, y, Math.Max(y, end - height));
+                        var cost = dx + Math.Abs(top + height / 2 - target.Y);
+                        if (cost >= distance) return;
+                        best = new Rect(x, top, width, height);
+                        distance = cost;
+                    }
+                    foreach (var other in occupied)
+                    {
+                        if (other.Left >= x + width || other.Right <= x || other.Bottom <= y) continue;
+                        Consider(Math.Min(other.Top, area.Bottom));
+                        y = other.Bottom;
+                        if (y >= area.Bottom) break;
+                    }
+                    Consider(area.Bottom);
+                }
+                return best;
+            }
+            if (Find(paper) is { } first) return first;
+            if (_owner._document.ExpandsWithContent)
+            {
+                if (Find(space) is { } open) return open;
+                // Keep the grip reachable for a tall group. Fit can reveal all
+                // remaining rows without changing their authored proportions.
+                return new Rect(target.X - width / 2, Math.Max(space.Top, target.Y - height / 2), width, height);
+            }
+            // A fixed page may already be covered by a picture or annotation.
+            // Preserve intentional layering while keeping the new block on paper.
+            if (height <= space.Height && width <= space.Width)
+                return new Rect(target.X - width / 2, target.Y - height / 2, width, height);
+            throw new InvalidOperationException("Zoom out to make room for the whole selection.");
+        }
+
+        internal CanvasRect TableBounds(CanvasObject item, double height)
+        {
+            var current = item.Geometry;
+            var proposed = current with { Height = height };
+            if (height <= current.Height) return proposed;
+            var previous = BoundsOf(current);
+            bool Available(CanvasRect proposal)
+            {
+                var rect = BoundsOf(proposal);
+                if (!_owner._document.ExpandsWithContent && _owner._frame is { } f &&
+                    !new Rect(f.X, f.Y, f.Width, f.Height).Contains(rect)) return false;
+                return !_visible.Values.Any(other => other.Item.ObjectId != item.ObjectId &&
+                    !BoundsOf(other.Item.Geometry).Intersects(previous) && BoundsOf(other.Item.Geometry).Intersects(rect));
+            }
+            if (Available(proposed)) return proposed;
+            var above = proposed with { Y = current.Y + current.Height - height };
+            return Available(above) ? above : current;
         }
 
         internal void Display(IReadOnlyList<CanvasObject> items, Guid? keepInput = null)
