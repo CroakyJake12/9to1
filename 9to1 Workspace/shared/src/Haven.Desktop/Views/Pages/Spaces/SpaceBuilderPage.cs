@@ -46,7 +46,6 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
     private readonly SpaceBuilderCuiBindings _bindings;
     private readonly ICuiSceneReadiness _readiness;
     private readonly CuiSceneHost _host;
-    private readonly Grid _contentGrid;
     private ContentControl? _graphMount;
     private SpaceLayoutEditorPage? _graphEditor;
     private readonly DesktopOriginalWorkLifetime _work;
@@ -105,6 +104,7 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
                 VerticalContentAlignment = VerticalAlignment.Top
             };
         });
+        controlRegistry.BindAuthoredControl("space-builder-saved-file-reference", _ => _savedFilesReferenceContent);
         _host = new CuiSceneHost(controlRegistry);
         _work = new(StopAsync, CleanupAsync);
         _bindings = new(() => _controller.State,
@@ -122,14 +122,11 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
             allowed => { _controller.SetPersonalMemoryReadAllowed(allowed); },
             (kind, id, policy) => { _controller.SetCapabilityOverride(kind, id, policy); }, TryUpdateExamplePair,
             () => _filesChoices, () => _filesSource is not null && !_sourcePickerBusy,
-            () => _graphContextChoices, () => _graphContextStatus, CanChooseGraphContext, CanInspectSavedFilesReference);
+            () => _graphContextChoices, () => _graphContextStatus, CanChooseGraphContext, CanInspectSavedFilesReference,
+            () => _savedFilesReferenceDisplay?.Snapshot.Generation);
         _controller.StateChanged += OnStateChanged;
         Document = document;
-        _contentGrid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
-        _contentGrid.Children.Add(_host);
-        Grid.SetRow(_savedFilesReferenceContent, 1);
-        _contentGrid.Children.Add(_savedFilesReferenceContent);
-        Content = _contentGrid;
+        Content = _host;
     }
 
     public CuiDocument Document { get; }
@@ -491,6 +488,23 @@ public sealed partial class SpaceBuilderPage : UserControl, IDesktopOriginalReti
 
     private async ValueTask DispatchAsync(string command, object? parameter, CancellationToken token)
     {
+        if (command == "space-builder.files.hide")
+        {
+            token.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                if (!CanMutate() || parameter is not long generation ||
+                    _savedFilesReferenceDisplay?.Snapshot.Generation != generation) return;
+                _work.RunSynchronous(operation =>
+                {
+                    operation.BindPublicationGuard(IsPresentationCurrent);
+                    operation.DemandPublication();
+                    RetireSavedFilesReferenceOnUi();
+                    _bindings.Refresh();
+                });
+            }
+            return;
+        }
         if (command == "space-builder.files.inspect" && parameter is SpaceBuilderSavedFilesReferenceRequest reference)
         { await InspectSavedFilesReferenceAsync(reference, token).ConfigureAwait(false); return; }
         if (command == "space-builder.graph-context.refresh") { await RefreshGraphContextChoicesAsync(token).ConfigureAwait(false); return; }

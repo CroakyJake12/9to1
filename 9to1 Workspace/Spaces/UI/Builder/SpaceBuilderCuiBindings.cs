@@ -36,6 +36,7 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
     private readonly Func<string> _graphContextStatus;
     private readonly Func<bool> _canChooseGraphContext;
     private readonly Func<bool> _canInspectSavedFiles;
+    private readonly Func<long?> _referenceGeneration;
     private static readonly string[] CategoryOptions = ["Inherited", "Enabled", "Disabled"];
     private static readonly string[] EditorViewOptions = ["Basic", "Advanced", "Expert"];
     private static readonly string[] WebAccessOptions = ["Allowed", "Ask", "Disabled"];
@@ -69,7 +70,7 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
         Func<IReadOnlyList<SpaceBuilderGraphContextChoice>>? graphContextChoices = null,
         Func<string>? graphContextStatus = null,
         Func<bool>? canChooseGraphContext = null,
-        Func<bool>? canInspectSavedFiles = null)
+        Func<bool>? canInspectSavedFiles = null, Func<long?>? referenceGeneration = null)
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _edit = edit ?? throw new ArgumentNullException(nameof(edit));
@@ -96,6 +97,7 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
         _graphContextChoices = graphContextChoices ?? (() => []);
         _graphContextStatus = graphContextStatus ?? (() => "The graph context-selection owner is unavailable in this host.");
         _canChooseGraphContext = canChooseGraphContext ?? (() => false);
+        _referenceGeneration = referenceGeneration ?? (() => null);
         _canInspectSavedFiles = canInspectSavedFiles ?? (() => false);
     }
 
@@ -117,6 +119,8 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
         var state = _state();
         value = path switch
         {
+            "builder.referenceVisible" => _referenceGeneration().HasValue,
+            "builder.referenceGeneration" => _referenceGeneration() ?? 0L,
             "builder.name" => state.Draft.Name,
             "builder.description" => state.Draft.Description,
             "builder.icon" => state.Draft.IconKey,
@@ -403,6 +407,7 @@ public sealed class SpaceBuilderCuiBindings : ICuiWritableBindingContext, ICuiAc
 
     public bool? IsActionAvailable(string command) => command switch
     {
+        "space-builder.files.hide" => _isCurrent() && _referenceGeneration().HasValue,
         "space-builder.files.inspect" => _isCurrent() && _canInspectSavedFiles() && _state().IsLoaded &&
             !_state().IsBusy && !_state().HasChanges && !_state().HasConflict,
         "space-builder.graph-context.refresh" or "space-builder.graph-context.assign" => _isCurrent() && _state().CanEdit && !_state().IsBusy && _canChooseGraphContext(),
