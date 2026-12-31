@@ -28,6 +28,11 @@ public sealed partial class BrowseChrome
 
     private BrowseEngineTabRequest PrepareEngineRequest(BrowseEngineTabRequest request, string profile)
     {
+        lock (_nativeSourceGate)
+        {
+            if (_changingRuntime) throw new InvalidOperationException("Finish changing the browser package first.");
+            request = request with { RuntimeManifest = RuntimeManifest(request.Engine, profile) };
+        }
         var id = request.TabId;
         bool IsSelected()
         {
@@ -78,7 +83,7 @@ public sealed partial class BrowseChrome
                 throw new InvalidOperationException("The selected browser engine is unavailable.");
             lock (_nativeSourceGate)
             {
-                if (_changingExtension || _tabs.Any(tab => tab.ProfileId == _homeProfileId &&
+                if (_changingExtension || _changingRuntime || _tabs.Any(tab => tab.ProfileId == _homeProfileId &&
                     tab.Privacy == BrowserTabPrivacy.Standard && tab.Engine == package.Engine &&
                     (tab.Host != null || tab.PendingHosts.Count > 0 || tab.Address.IsWeb)))
                     throw new InvalidOperationException("Close this engine’s standard web tabs before changing extensions.");

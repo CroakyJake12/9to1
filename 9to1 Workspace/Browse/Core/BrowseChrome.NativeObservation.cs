@@ -264,7 +264,7 @@ public sealed partial class BrowseChrome
         await originalSession.ConfigureAwait(false);
         if (!_nativeRetiring && !_disposed) Publish();
     }
-    private bool IsEngineAvailable(BrowseEngineKind engine) => EngineAvailable &&
+    private bool IsEngineAvailable(BrowseEngineKind engine) => HasRuntimeFor(engine) || EngineAvailable &&
         (_engineFactory is not IBrowseEngineAvailability availability || availability.IsEngineSupported(engine));
     private string EngineUnavailableReason(BrowseEngineKind engine) =>
         _engineFactory is IBrowseEngineAvailability availability ? availability.UnsupportedReasonFor(engine) : EngineUnsupportedReason;
@@ -350,7 +350,7 @@ public sealed partial class BrowseChrome
     /// per-engine capability signal is treated as unknown, never as a basis for a
     /// fallback offer. Legacy private admission semantics are untouched.</summary>
     public bool QueryEngineCapability(BrowseEngineKind engine) =>
-        _engineFactory is IBrowseEngineAvailability availability && availability.IsEngineSupported(engine);
+        HasRuntimeFor(engine) || _engineFactory is IBrowseEngineAvailability availability && availability.IsEngineSupported(engine);
 
     public BrowserSitePermissionDecision ObserveOriginPermission(Guid tabId, IBrowseEngineTab originalEngine,
         Uri origin, BrowserSitePermissionKind kind)

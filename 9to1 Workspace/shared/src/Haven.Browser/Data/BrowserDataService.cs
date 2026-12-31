@@ -199,6 +199,24 @@ public sealed partial class BrowserDataService : IDisposable
     /// Gets or updates settings, the bindable or domain state represented by this property.
     /// </summary>
     public BrowserSettings Settings => _data.Settings;
+
+    private sealed record BrowserRuntimeLink(string Profile, bool Firefox, string Manifest);
+
+    public string? BrowserRuntimeFor(string profile, bool firefox) =>
+        _data.RuntimeLinks.FirstOrDefault(link => link.Profile == profile && link.Firefox == firefox)?.Manifest;
+
+    public Task SetBrowserRuntimeAsync(string profile, bool firefox, string? manifest, CancellationToken token) =>
+        MutateAndSaveAsync(data =>
+        {
+            var other = data.RuntimeLinks.Where(link => link.Profile != profile || link.Firefox != firefox);
+            if (manifest != null)
+            {
+                if (!Path.IsPathFullyQualified(manifest) || Path.GetFileName(manifest) != "runtime-manifest.json")
+                    throw new InvalidOperationException("Choose a browser runtime manifest.");
+                other = other.Append(new BrowserRuntimeLink(profile, firefox, manifest));
+            }
+            return data with { RuntimeLinks = other.ToArray() };
+        }, token);
     /// <summary>
     /// Gets the last durable non-private Research checkpoint.
     /// </summary>
@@ -535,6 +553,8 @@ public sealed partial class BrowserDataService : IDisposable
             Logins = data.Logins ?? [],
             Extensions = data.Extensions ?? [],
             ContentPackages = data.ContentPackages ?? [],
+            RuntimeLinks = (data.RuntimeLinks ?? []).Where(link => link != null && link.Profile != null &&
+                !string.IsNullOrEmpty(link.Manifest) && Path.IsPathFullyQualified(link.Manifest)).ToArray(),
             WebsiteRules = (data.WebsiteRules ?? []).Where(rule => rule != null &&
                 rule.Profile != null && !string.IsNullOrWhiteSpace(rule.Domain)).Take(512).ToArray(),
             Settings = data.Settings ?? BrowserSettings.Default,
@@ -728,6 +748,7 @@ public sealed partial class BrowserDataService : IDisposable
         BrowserSettings Settings, BrowserResearchSessionState? Research = null, int SchemaVersion = CurrentSchemaVersion)
     {
         public IReadOnlyList<BrowserClosedTabState> ClosedTabs { get; init; } = [];
+        public IReadOnlyList<BrowserRuntimeLink> RuntimeLinks { get; init; } = [];
         public IReadOnlyList<BrowserContentPackage> ContentPackages { get; init; } = [];
         public IReadOnlyList<BrowserWebsiteRule> WebsiteRules { get; init; } = [];
         /// <summary>

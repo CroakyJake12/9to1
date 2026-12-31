@@ -101,6 +101,9 @@ public class FirefoxRuntimeResolver
     // A real tab launch re-hashes the complete inventory instead of trusting UI availability cache.
     internal FirefoxRuntime? ForLaunch() => Resolve(launch: true);
 
+    internal FirefoxRuntime? ForAttachment(string manifestPath) =>
+        FindVerified(manifestPath, requireProtectedRoot: manifestPath == Path.Combine(InstalledRoot, ManifestRel), launch: true);
+
     private FirefoxRuntime? Resolve(bool launch)
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return null;

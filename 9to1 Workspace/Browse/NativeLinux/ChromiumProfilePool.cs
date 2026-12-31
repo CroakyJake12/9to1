@@ -79,6 +79,7 @@ internal sealed class ChromiumProfilePool
     internal sealed class Entry
     {
         public int RefCount;
+        public string? RuntimeManifest;
         public Task<IChromiumEndpoint>? Connecting;
         private readonly object _selectionGate = new();
         private readonly SemaphoreSlim _activationSerial = new(1, 1);
@@ -177,14 +178,20 @@ internal sealed class ChromiumProfilePool
     }
 
     private async Task<IChromiumEndpoint> ConnectAfterCloseAsync(string profile, Task close,
-        IReadOnlyList<BrowserContentPackage> packages, CancellationToken token)
+        IReadOnlyList<BrowserContentPackage> packages, string? runtimeManifest, CancellationToken token)
     {
         await close.WaitAsync(token).ConfigureAwait(false);
+        if (runtimeManifest != null)
+        {
+            var binary = await Task.Run(() => ExplicitChromiumRuntime.Find(runtimeManifest, requirePin: true), token)
+                .ConfigureAwait(false) ?? throw new InvalidOperationException("The attached Chromium package could not be verified.");
+            return await ChromiumConnection.StartAsync(profile, binary, token, packages).ConfigureAwait(false);
+        }
         return await _connect(profile, packages, token).ConfigureAwait(false);
     }
 
     public async Task<ChromiumLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken,
-        IReadOnlyList<BrowserContentPackage>? packages = null)
+        IReadOnlyList<BrowserContentPackage>? packages = null, string? runtimeManifest = null)
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
@@ -194,13 +201,15 @@ internal sealed class ChromiumProfilePool
         {
             if (!_entries.TryGetValue(normalized, out var existing))
             {
-                entry = new Entry();
+                entry = new Entry { RuntimeManifest = runtimeManifest };
                 _entries[normalized] = entry;
             }
             else entry = existing;
+            if (entry.RuntimeManifest != runtimeManifest)
+                throw new InvalidOperationException("Close Chromium tabs before switching packages.");
             entry.RefCount++;
             connecting = entry.Connecting ??= ConnectAfterCloseAsync(normalized,
-                _closing.GetValueOrDefault(normalized, Task.CompletedTask), packages ?? [], cancellationToken);
+                _closing.GetValueOrDefault(normalized, Task.CompletedTask), packages ?? [], runtimeManifest, cancellationToken);
         }
 
         try

@@ -60,6 +60,7 @@ internal sealed class GeckoProfilePool
         public int RefCount;
         public Task<IGeckoEndpoint>? Connecting;
         public bool IsPrivate;
+        public string? RuntimeManifest;
         public IReadOnlyList<BrowserContentPackage> Packages = [];
         public Task? Closing;
         public Task<IGeckoEndpoint>? OriginalStartup;
@@ -89,7 +90,8 @@ internal sealed class GeckoProfilePool
             FirefoxRuntime runtime;
             try
             {
-                runtime = await Task.Run(r.ForLaunch, token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
+                runtime = await Task.Run(() => entry.RuntimeManifest is { } manifest
+                    ? r.ForAttachment(manifest) : r.ForLaunch(), token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
                     "No verified Firefox (Gecko) runtime is available on this Linux system.");
                 token.ThrowIfCancellationRequested();
             }
@@ -115,7 +117,7 @@ internal sealed class GeckoProfilePool
     }
 
     internal async Task<GeckoLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken,
-        bool privateProfile = false, IReadOnlyList<BrowserContentPackage>? packages = null)
+        bool privateProfile = false, IReadOnlyList<BrowserContentPackage>? packages = null, string? runtimeManifest = null)
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
@@ -127,13 +129,15 @@ internal sealed class GeckoProfilePool
             {
                 if (_entries.Count >= MaximumReservedProfiles)
                     throw new InvalidOperationException("Firefox retains too many original profile reservations. Settle the existing owners before opening another profile.");
-                entry = new Entry { IsPrivate = privateProfile, Packages = privateProfile ? [] : packages ?? [] };
+                entry = new Entry { IsPrivate = privateProfile, Packages = privateProfile ? [] : packages ?? [], RuntimeManifest = runtimeManifest };
                 start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 connecting = entry.Connecting = ConnectOriginalAsync(start.Task, normalized, entry, cancellationToken);
                 _entries[normalized] = entry;
             }
             else
             {
+                if (entry.RuntimeManifest != runtimeManifest)
+                    throw new InvalidOperationException("Close Firefox tabs before switching packages.");
                 if (entry.IsPrivate != privateProfile)
                     throw new InvalidOperationException("A Firefox connection cannot change its privacy mode.");
                 if (entry.Closing is { } closing)
