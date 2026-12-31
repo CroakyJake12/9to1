@@ -193,5 +193,6 @@ public static class WorkTransfer
                     BadText(cell.Background, 64) || BadText(cell.VerticalAlignment, 32) ||
                     cell.RowSpan is < 1 or > 100 || cell.ColumnSpan is < 1 or > 100)))
             throw new InvalidDataException("The table has unsupported cells or dimensions.");
+        _ = DocumentTable.Anchors(table);
     }
 }

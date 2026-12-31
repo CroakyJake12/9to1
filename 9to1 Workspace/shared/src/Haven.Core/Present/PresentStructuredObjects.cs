@@ -4,7 +4,12 @@ namespace Haven.Core;
 
 public sealed class PresentTableCell
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentCellFormat? Format { get; set; }
     public string Text { get; set; } = string.Empty;
+    public int RowSpan { get; set; } = 1;
+    public int ColumnSpan { get; set; } = 1;
+    public string VerticalAlignment { get; set; } = "Middle";
     public string FillColor { get; set; } = string.Empty;
 
     public void Normalize()
@@ -16,6 +21,8 @@ public sealed class PresentTableCell
 
 public sealed class PresentTable
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentTableFormat? Format { get; set; }
     public int Rows { get; set; } = 2;
     public int Columns { get; set; } = 2;
     public List<PresentTableCell> Cells { get; set; } = [];

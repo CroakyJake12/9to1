@@ -301,6 +301,8 @@ public sealed class NotesListItem : IStructuredNotesListItem<Guid>
 /// </summary>
 public sealed class NotesTableData
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentTableFormat? Format { get; set; }
     /// <summary>
     /// Gets or sets the table rows.
     /// </summary>
@@ -359,6 +361,8 @@ public sealed class NotesTableRow : IStructuredNotesTableRow<NotesTableCell>
 /// </summary>
 public sealed class NotesTableCell : IStructuredNotesTableCell<Guid>
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DocumentCellFormat? Format { get; set; }
     /// <summary>
     /// Gets or sets the cell id.
     /// </summary>
