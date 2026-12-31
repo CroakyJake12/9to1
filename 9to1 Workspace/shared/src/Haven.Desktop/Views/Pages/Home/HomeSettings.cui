@@ -1,5 +1,7 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="EditWebsiteRule" command="Browser.EditRule" parameter="{Binding website.Target}" />
+    <Action name="DeleteWebsiteRule" command="Browser.DeleteRule" parameter="{Binding website.Target}" />
     <Action name="BrowserSiteFirefox" command="Browser.SiteFirefox" parameter="{Binding engineRule.Target}" />
     <Action name="BrowserSiteChromium" command="Browser.SiteChromium" parameter="{Binding engineRule.Target}" />
     <Action name="BrowserRemoveSite" command="Browser.RemoveSite" parameter="{Binding engineRule.Target}" />
@@ -158,6 +160,40 @@
                 </Container>
               </Container>
               <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserPermissionsVisible, fallback=false}">
+                <Text Text="Website safety" FontRole="SectionTitle" FontSize="16" />
+                <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Text Text="Each rule covers a parent domain and its subdomains." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding WebsiteList, fallback=false}">
+                    <Button Action="Browser.NewRule" Content="+ Add website rule" HorizontalAlignment="Left" />
+                    <Repeat Source="{Binding WebsiteRules}" As="website" Key="{Binding website.Key}">
+                      <Container Type="Vertical Stack" Padding="0 8" CellGap="6">
+                        <Text Text="{Binding website.Key}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                        <Text Text="{Binding website.Detail}" TextWrapping="Wrap" FontSize="13" />
+                        <Container Type="Wrap" CellGap="8">
+                          <Button Action="EditWebsiteRule" Content="Edit" />
+                          <Button Action="DeleteWebsiteRule" Content="Remove…" />
+                        </Container>
+                      </Container>
+                    </Repeat>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding WebsiteEditor, fallback=false}">
+                    <Text Text="Remove this website rule?" IsVisible="{Binding WebsiteRemoving, fallback=false}" FontWeight="SemiBold" />
+                    <Input Type="Text" Value="{Binding WebsiteDomain, Mode=TwoWay}" AccessibleName="Parent domain" PlaceholderText="example.com" IsEnabled="{Binding WebsiteCanName, fallback=false}" />
+                    <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding WebsiteOptions, fallback=false}">
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="Browser.RuleBlock" Content="Block" SelectionRole="Navigation" Selected="{Binding WebsiteBlock}" />
+                        <Button Action="Browser.RuleRedirect" Content="Redirect" SelectionRole="Navigation" Selected="{Binding WebsiteRedirect}" />
+                        <Button Action="Browser.RuleLimit" Content="Daily limit" SelectionRole="Navigation" Selected="{Binding WebsiteLimit}" />
+                      </Container>
+                      <Input Type="Text" Value="{Binding WebsiteDestination, Mode=TwoWay}" IsVisible="{Binding WebsiteRedirect, fallback=false}" AccessibleName="Redirect destination" PlaceholderText="HTTPS destination domain" />
+                      <Input Type="Text" Value="{Binding WebsiteMinutes, Mode=TwoWay}" IsVisible="{Binding WebsiteLimit, fallback=false}" AccessibleName="Daily minutes" PlaceholderText="Minutes per day (1–1440)" />
+                    </Container>
+                    <Container Type="Wrap" CellGap="8">
+                      <Button Action="Browser.CancelRule" Content="Cancel" />
+                      <Button Action="Browser.SaveRule" Content="{Binding WebsiteCommit}" AccentRole="Primary" />
+                    </Container>
+                  </Container>
+                </Container>
                 <Text Text="Per-site permissions" FontRole="SectionTitle" FontSize="16" />
                 <Container Type="Vertical Stack" CellGap="12" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
                   <Input Type="Text" Value="{Binding BrowserSiteFilter, Mode=TwoWay}" AccessibleName="Search sites" PlaceholderText="Search domains" />
@@ -177,9 +213,10 @@
               </Container>
               <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserPackagesVisible, fallback=false}">
                 <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding BrowserShowPackages, fallback=false}">
+                  <Text Text="Extensions are switched off for this profile." IsVisible="{Binding BrowserPackagesDisabled, fallback=false}" TextWrapping="Wrap" />
                   <Text Text="Import an extension" FontRole="SectionTitle" FontSize="16" />
                   <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
-                    <Text Text="Select a ZIP, XPI or manifest.json. Only site-specific scripts and styles are supported. Imports stay off until you approve site access." TextWrapping="Wrap" FontSize="13" />
+                    <Text Text="Select a ZIP, XPI or manifest.json. Only site-specific scripts and styles are supported. Privileged APIs, global matches and background workers are unavailable. Imports stay off until you approve site access." TextWrapping="Wrap" FontSize="13" />
                     <Container Type="Wrap" CellGap="8">
                       <Button Action="Browser.ImportChromium" Content="Chromium · Manifest V3" IsVisible="{Binding BrowserChromium, fallback=false}" />
                       <Button Action="Browser.ImportFirefox" Content="Firefox · WebExtensions" IsVisible="{Binding BrowserFirefox, fallback=false}" />

@@ -17,12 +17,14 @@ internal sealed partial class HomeSettingsDestinationPage
     private void ResetBrowserReview()
     {
         ++_browserVisit;
+        EndWebsiteEdit();
         _extensionReview = null;
         _siteFilter = _siteDomain = _browserNotice = "";
     }
 
     private void RegisterBrowserPreferences()
     {
+        RegisterWebsiteInputs();
         _bindings.Set("BrowserSiteFilter", "");
         _bindings.Set("BrowserDomain", "");
         _bindings.OnInput("BrowserSiteFilter", value =>
@@ -47,6 +49,9 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             "Browser.DefaultFirefox" or "Browser.DefaultChromium" or "Browser.SiteFirefox" or
                 "Browser.SiteChromium" or "Browser.RemoveSite" => _category == "browser-engines",
+            "Browser.NewRule" or "Browser.EditRule" or "Browser.DeleteRule" or
+            "Browser.RuleBlock" or "Browser.RuleRedirect" or "Browser.RuleLimit" or
+            "Browser.SaveRule" or "Browser.CancelRule" or
             "Browser.Allow" or "Browser.Block" or "Browser.Ask" => _category == "site-permissions",
             "Browser.ImportFirefox" or "Browser.ImportChromium" or "Browser.Review" or
                 "Browser.Disable" or "Browser.Remove" or "Browser.Confirm" or "Browser.Cancel" =>
@@ -87,6 +92,7 @@ internal sealed partial class HomeSettingsDestinationPage
         }
         if (permissions)
         {
+            PublishWebsiteRules(browser);
             _bindings.Set("BrowserSiteFilter", _siteFilter);
             var rows = browser.SitePermissions.Where(item => item.Origin.Contains(_siteFilter.Trim(), StringComparison.OrdinalIgnoreCase))
                 .OrderBy(item => item.Origin).ThenBy(item => item.Kind)
@@ -101,12 +107,13 @@ internal sealed partial class HomeSettingsDestinationPage
             _bindings.Set("BrowserNoRules", rows.Length == 0);
         }
         if (!packages) return;
+        _bindings.Set("BrowserPackagesDisabled", !browser.BrowserExtensionsEnabled);
         var extensions = browser.BrowserExtensions;
         _bindings.Set("BrowserPackageRows", extensions.Select(item => new Dictionary<string, object?>
         {
             ["Key"] = item.Id.ToString("D"), ["Target"] = item, ["Name"] = item.Name,
             ["Detail"] = $"{EngineName(item.Engine)} · {item.Version} · {(item.Enabled ? "On" : "Off")}",
-            ["Enabled"] = item.Enabled, ["CanEnable"] = !item.Enabled && browser.QueryEngineCapability(item.Engine),
+            ["Enabled"] = item.Enabled, ["CanEnable"] = browser.BrowserExtensionsEnabled && !item.Enabled && browser.QueryEngineCapability(item.Engine),
             ["Sites"] = string.Join(Environment.NewLine, item.Matches)
         }).ToArray());
         _bindings.Set("BrowserNoPackages", extensions.Count == 0);
@@ -166,6 +173,16 @@ internal sealed partial class HomeSettingsDestinationPage
                         else if (command == "Browser.RemoveSite" || domain.Length == 0) return;
                         await browser.SaveSiteEngineRuleAsync(domain, command == "Browser.RemoveSite" ? null : engine, token);
                         if (Current() && parameter == null) _siteDomain = "";
+                        break;
+                    case "Browser.NewRule":
+                    case "Browser.EditRule":
+                    case "Browser.DeleteRule":
+                    case "Browser.RuleBlock":
+                    case "Browser.RuleRedirect":
+                    case "Browser.RuleLimit":
+                    case "Browser.SaveRule":
+                    case "Browser.CancelRule":
+                        await EditWebsiteRuleAsync(browser, command, parameter, visit, token);
                         break;
                     case "Browser.Allow":
                     case "Browser.Block":
@@ -232,6 +249,7 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             if (Current()) _browserNotice = command switch
             {
+                "Browser.SaveRule" => "Check the parent domain. Use an HTTPS destination without a path or loop, or a daily limit of 1 to 1440 minutes.",
                 "Browser.ImportChromium" or "Browser.ImportFirefox" => "Could not import this package. Select a supported, site-specific content extension.",
                 "Browser.Disable" or "Browser.Confirm" => "Close this engine’s web tabs and try again.",
                 "Browser.SiteFirefox" or "Browser.SiteChromium" => "Could not save the rule. Enter a domain without a path or port.",

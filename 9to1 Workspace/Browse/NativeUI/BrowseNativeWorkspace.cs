@@ -434,6 +434,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 _ => selected.IsLoading ? "Loading…" : selected.Status
             },
             "ShowEngineChoice" => NeedsEngineCard(selected),
+            "ShowEngineOptions" => !WebsiteRestricted(selected),
             "ShowPreviewCard" => ShowPreviewCard,
             "Preview.Title" => selected.NeedsPreviewOptIn ? "Preview apps are off" : "Ready to reopen",
             "Preview.Detail" => selected.NeedsPreviewOptIn
