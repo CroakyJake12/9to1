@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.VisualTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 
@@ -48,28 +47,35 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
     {
         loader.SetBindingContext(this);
         loader.SetActionDispatcher(this);
-        var (root, _) = loader.TryLoad(BoardsCuiDocuments.Load(BoardsCuiDocuments.PictureSourceName));
+        var (root, diagnostics) = loader.TryLoad(BoardsCuiDocuments.Load(BoardsCuiDocuments.PictureSourceName));
         if (root is null)
         {
-            throw new InvalidOperationException("Couldn’t display the image controls.");
+            throw new InvalidOperationException("Board picture loader: " +
+                string.Join(", ", diagnostics.Select(diagnostic => diagnostic.Code)));
         }
         loader.WireBindings(root);
         // The drawing adapter supplies the document's authored geometry only. The
         // image, label, selection outline and recovery actions are owned by 9UI.
-        var display = root.GetVisualDescendants().OfType<Image>().Single(item => item.Name == "PicturePixels");
-        if (_picture.FitMode != "natural" && _picture.Width > 0) display.Width = _picture.Width;
-        if (_picture.FitMode == "cover")
-            display.Height = _picture.Height > 0 ? _picture.Height : _picture.Width > 0 ? Math.Min(720, _picture.Width * .67) : double.NaN;
-        else if (!_picture.KeepAspectRatio && _picture.Height > 0) display.Height = _picture.Height;
-        if (Math.Abs(_picture.RotationDegrees) > .001)
+        root.Loaded += (_, _) =>
         {
-            display.RenderTransformOrigin = RelativePoint.Center;
-            display.RenderTransform = new RotateTransform(_picture.RotationDegrees);
-        }
-        display.PointerPressed += (_, _) => owner.FocusBlock(block.Id);
-        root.AttachedToVisualTree += (_, _) =>
-        {
+            if (_lifetime is not null) return;
             _lifetime = new CancellationTokenSource();
+            var display = BoardsCuiControlFinder.FindByAutomationId<Image>(root, "PicturePixels");
+            if (display is null)
+            {
+                owner.ShowEditIssue("Couldn’t show the picture. Reopen this page to try again.");
+                return;
+            }
+            if (_picture.FitMode != "natural" && _picture.Width > 0) display.Width = _picture.Width;
+            if (_picture.FitMode == "cover")
+                display.Height = _picture.Height > 0 ? _picture.Height : _picture.Width > 0 ? Math.Min(720, _picture.Width * .67) : double.NaN;
+            else if (!_picture.KeepAspectRatio && _picture.Height > 0) display.Height = _picture.Height;
+            if (Math.Abs(_picture.RotationDegrees) > .001)
+            {
+                display.RenderTransformOrigin = RelativePoint.Center;
+                display.RenderTransform = new RotateTransform(_picture.RotationDegrees);
+            }
+            display.PointerPressed += (_, _) => owner.FocusBlock(block.Id);
             _ = LoadAsync(_lifetime.Token);
         };
         root.DetachedFromVisualTree += (_, _) =>
@@ -79,6 +85,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             _lifetime = null;
             _loading = false;
             _pixels = null;
+            _error = null;
             Changed();
             _bitmap?.Dispose();
             _bitmap = null;
@@ -161,7 +168,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             "Pixels" => _pixels,
             "Ready" => _pixels is not null,
             "Outline" => _outline,
-            "Loading" => _loading,
+            "Loading" => _pixels is null && _error is null,
             "Message" => _error ?? "",
             "Failed" => _error is not null,
             "CanReplace" => owner.CanChoosePicture && owner.CanEdit && owner.IsEditMode,

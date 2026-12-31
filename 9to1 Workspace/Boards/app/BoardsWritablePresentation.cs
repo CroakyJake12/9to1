@@ -484,7 +484,11 @@ public sealed class BoardsWritablePresentation : IAsyncDisposable
     {
         _renderQueue = new BoardsPresentationRenderQueue(RenderAsync, error =>
         {
-            if (!_disposed) ViewModel.Set("StatusText", "Boards view could not be refreshed: " + error.Message.Split('\n')[0]);
+            if (_disposed) return;
+            if (Environment.GetEnvironmentVariable("BOARDS_DIAG") == "1")
+                Console.Error.WriteLine("[Boards] " + error.GetType().Name + " in " + error.TargetSite?.Name +
+                    (error.Message.StartsWith("Board picture loader: ", StringComparison.Ordinal) ? " " + error.Message : ""));
+            ViewModel.ShowEditIssue("Couldn’t refresh this view. Reopen the page to try again.");
         });
         ViewModel.RebuildRequested += QueueRender;
         ViewModel.NavRebuildRequested += QueueRender;
