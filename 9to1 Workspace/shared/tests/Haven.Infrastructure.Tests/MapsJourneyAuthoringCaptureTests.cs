@@ -91,6 +91,67 @@ public sealed class MapsJourneyAuthoringCaptureTests
         Assert.Equal(before, JsonSerializer.Serialize(await new MapsJourneyService(new VersionedAtomicSettingsStore(paths)).ReadAsync()));
     }
 
+    [Fact]
+    public async Task Edited_journey_needs_a_reviewed_restart_and_never_silently_reuses_old_progress()
+    {
+        var token = CancellationToken.None;
+        using var paths = new Paths();
+        var service = new MapsJourneyService(new VersionedAtomicSettingsStore(paths));
+        var (draft, _, _) = Draft();
+        var id = draft.JourneyId;
+        Assert.True((await service.SaveJourneyAsync(0, draft, token: token)).Success);
+        var started = await service.StartNavigationAsync(1, id, token);
+        Assert.True(started.Success);
+        Assert.True((await service.CompleteCurrentStepAsync(2, id, false, token)).Success);
+        var changed = draft with { Steps = draft.Steps.Reverse().ToArray() };
+        Assert.True((await service.SaveJourneyAsync(3, changed, 1, token)).Success);
+        var file = Path.Combine(paths.DataDirectory, "settings.json");
+        var before = await File.ReadAllBytesAsync(file, token);
+        var reopened = new MapsJourneyService(new VersionedAtomicSettingsStore(paths));
+        Assert.Equal("RevisionConflict", (await reopened.StartNavigationAsync(4, id, token)).ErrorCode);
+        Assert.Equal("RevisionConflict", (await reopened.CompleteCurrentStepAsync(4, id, false, token)).ErrorCode);
+        Assert.Equal("RevisionConflict", (await reopened.RestartNavigationAsync(4, id, 1, token)).ErrorCode);
+        Assert.Equal("RevisionConflict", (await reopened.RestartNavigationAsync(3, id, 2, token)).ErrorCode);
+        Assert.Equal(before, await File.ReadAllBytesAsync(file, token));
+        var restarted = await reopened.RestartNavigationAsync(4, id, 2, token);
+        Assert.True(restarted.Success);
+        Assert.Equal(changed.Steps[0].StepId, restarted.Value!.CurrentStepId);
+        var saved = await service.ReadAsync(token);
+        Assert.Equal(5, saved.Revision);
+        Assert.Equal(2, Assert.Single(saved.ActiveJourneys).JourneyRevision);
+        Assert.Equal(MapJourneyStepStatus.Pending, saved.ActiveJourneys[0].Statuses[changed.Steps[1].StepId]);
+    }
+
+    [Fact]
+    public void Restored_progress_cannot_skip_a_required_stop_or_complete_a_future_step()
+    {
+        var (draft, _, _) = Draft();
+        var now = DateTimeOffset.UtcNow;
+        Assert.Throws<InvalidDataException>(() => MapJourneyLogic.Start(draft, now));
+        var saved = draft with { Revision = 1 };
+        var first = saved.Steps[0].StepId;
+        var second = saved.Steps[1].StepId;
+        var started = MapJourneyLogic.Start(saved, now);
+        Assert.Throws<InvalidOperationException>(() => MapJourneyLogic.Advance(saved, started, true, now));
+        Assert.Throws<InvalidDataException>(() => MapJourneyLogic.Advance(saved, started, false, now.AddSeconds(-1)));
+        var ahead = started with { Statuses = new Dictionary<Guid, MapJourneyStepStatus>(started.Statuses)
+            { [second] = MapJourneyStepStatus.Completed } };
+        Assert.Throws<InvalidDataException>(() => MapJourneyLogic.ValidateProgress(ahead, saved));
+        var atSecond = MapJourneyLogic.Advance(saved, started, false, now);
+        foreach (var corrupt in new[] { MapJourneyStepStatus.Skipped, MapJourneyStepStatus.Pending })
+        {
+            var restored = atSecond with { Statuses = new Dictionary<Guid, MapJourneyStepStatus>(atSecond.Statuses)
+                { [first] = corrupt } };
+            Assert.Throws<InvalidDataException>(() => MapJourneyLogic.ValidateProgress(restored, saved));
+        }
+        var optional = saved with { Steps = [saved.Steps[0] with { Intent = MapStepIntent.Optional }, saved.Steps[1]] };
+        var skipped = MapJourneyLogic.Advance(optional, started, true, now);
+        var done = MapJourneyLogic.Advance(optional, skipped, false, now);
+        MapJourneyLogic.ValidateProgress(done, optional);
+        Assert.Equal(MapJourneyStepStatus.Skipped, done.Statuses[first]);
+        Assert.Throws<InvalidDataException>(() => MapJourneyLogic.ValidateProgress(done, saved));
+    }
+
     private static (MapSavedJourney Journey, List<MapJourneyStep> Steps, List<GeoPoint> Path) Draft()
     {
         var path = new List<GeoPoint> { new(54, -1), new(54.01, -1.01) };

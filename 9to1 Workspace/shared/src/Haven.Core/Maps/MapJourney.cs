@@ -67,6 +67,7 @@ public static class MapJourneyLogic
     public static MapJourneyProgress Start(MapSavedJourney journey, DateTimeOffset now)
     {
         Validate(journey);
+        if (journey.Revision < 1) throw new InvalidDataException("Save the journey before starting navigation.");
         var statuses = journey.Steps.ToDictionary(step => step.StepId, _ => MapJourneyStepStatus.Pending);
         statuses[journey.Steps[0].StepId] = MapJourneyStepStatus.Active;
         return new(journey.JourneyId, journey.Revision, journey.Steps[0].StepId, statuses, now);
@@ -80,10 +81,8 @@ public static class MapJourneyLogic
             throw new InvalidOperationException("RevisionConflict: review the updated journey before continuing.");
         if (progress.CurrentStepId is not { } currentId) return progress;
         var index = journey.Steps.ToList().FindIndex(step => step.StepId == currentId);
-        if (index < 0 || progress.Statuses.Count != journey.Steps.Count
-            || journey.Steps.Any(step => !progress.Statuses.ContainsKey(step.StepId))
-            || progress.Statuses[currentId] != MapJourneyStepStatus.Active)
-            throw new InvalidDataException("Journey progress does not match the journey steps.");
+        if (now < progress.StartedAt)
+            throw new InvalidDataException("Navigation cannot advance before its start time.");
         if (skip && journey.Steps[index].Intent == MapStepIntent.Required)
             throw new InvalidOperationException("RequiredStep: edit or complete the required instruction before continuing.");
         var statuses = progress.Statuses.ToDictionary(pair => pair.Key, pair => pair.Value);
@@ -101,7 +100,7 @@ public static class MapJourneyLogic
         return referenced.Where(id =>
         {
             var place = places.FirstOrDefault(place => place.PlaceId == id);
-            return place is null || place.Visibility == MapObjectVisibility.Private
+            return place is null || place.Verification == MapVerificationState.Removed || place.Visibility == MapObjectVisibility.Private
                 || journey.Visibility == MapObjectVisibility.Public && place.Visibility != MapObjectVisibility.Public;
         }).ToArray();
     }
@@ -122,7 +121,26 @@ public static class MapJourneyLogic
             throw new InvalidDataException("A completed journey cannot retain pending or active steps.");
         // An edited saved journey deliberately retains an older pinned progress record. Resume
         // reports RevisionConflict; the previous authored instructions are not silently mapped.
-        if (progress.JourneyRevision == journey.Revision && !progress.Statuses.Keys.ToHashSet().SetEquals(journey.Steps.Select(step => step.StepId)))
-            throw new InvalidDataException("Journey progress references another revision's steps.");
+        if (progress.JourneyRevision != journey.Revision) return;
+
+        if (progress.Statuses.Count != journey.Steps.Count)
+            throw new InvalidDataException("Journey progress references another revision’s steps.");
+        var afterCurrent = false;
+        foreach (var step in journey.Steps)
+        {
+            if (!progress.Statuses.TryGetValue(step.StepId, out var status))
+                throw new InvalidDataException("Journey progress references an unknown step.");
+            if (step.StepId == progress.CurrentStepId)
+            {
+                afterCurrent = true;
+                continue;
+            }
+            // A saved or restored journey must obey the same ordering and required
+            // stop rules as a sequence of explicit Advance calls.
+            if (afterCurrent ? status != MapJourneyStepStatus.Pending :
+                status != MapJourneyStepStatus.Completed &&
+                !(status == MapJourneyStepStatus.Skipped && step.Intent != MapStepIntent.Required))
+                throw new InvalidDataException("Journey progress skipped a required stop or changed the order of steps.");
+        }
     }
 }

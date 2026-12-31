@@ -33028,7 +33028,7 @@ public sealed class VerificationRunner
             await rt.MapsPlaces.ApplyAsync(request, owner).ConfigureAwait(false);
 
         var search = await MapsAsync(new MapsPlacesRequest("Search", MapId: "map-1",
-            Query: "coffee", ActiveSource: "Provider A",
+            Query: "coffee", ActiveSource: "Provider A", SourceDetails: "Updated 2 min ago",
             SupportedQueryTypes: ["place names", "addresses", "categories", "coordinates"],
             AmbiguousResults: ["Cafe A", "Cafe B"])).ConfigureAwait(false);
         Expect(search.SectionHeading == "Maps places and map surface" &&
@@ -33045,6 +33045,12 @@ public sealed class VerificationRunner
                !search.LocationPermissionDenialState &&
                search.NoMatchSourceFailureAndPermissionDenialAreSeparateStates,
             "Map search did not accept active-source query types, show result context/freshness or keep ambiguous results selectable");
+        var incomplete = await MapsAsync(new MapsPlacesRequest("Search", ActiveSource: "Provider A",
+            AmbiguousResults: ["Cafe A", "Cafe B"])).ConfigureAwait(false);
+        Expect(incomplete.SearchResultCount == 2 && !incomplete.ResultsShowNameAddressOrLocationContextSourceAndFreshness,
+            "A bare result name was treated as provider freshness evidence");
+        await ExpectV10Async(() => MapsAsync(new MapsPlacesRequest("MoveMap", PanX: double.NaN)),
+            "maps.viewport.invalid", "placing a non-finite pan on the map").ConfigureAwait(false);
         var noMatch = await MapsAsync(new MapsPlacesRequest("Search", NoMatch: true))
             .ConfigureAwait(false);
         Expect(noMatch.NoMatchState && !noMatch.SourceFailureState &&
@@ -33098,7 +33104,7 @@ public sealed class VerificationRunner
                renamedSaved.SavedRecordRetainsCanonicalIdentityDespiteDisplayNameChange,
             "Renaming a saved place lost its canonical identity");
         var removedSaved = await MapsAsync(new MapsPlacesRequest("RemoveSavedPlace",
-            RemoveSavedPlace: true, SelectedPlaceId: "place-1")).ConfigureAwait(false);
+            RemoveSavedPlace: true, SelectedPlaceId: "place-1", RemovalConfirmed: true)).ConfigureAwait(false);
         Expect(removedSaved.SavedPlaceRemoved &&
                removedSaved.RemoveSavedPlaceRemovesPersonalEntryNotProviderPublicPlace &&
                removedSaved.ProviderPublicPlaceStillExists,
@@ -33132,7 +33138,7 @@ public sealed class VerificationRunner
             "Approximate position was not distinguished from precise observed location");
 
         var evidence = await MapsAsync(new MapsPlacesRequest("ProviderEvidence",
-            IllustrativeOrStaleMap: true, AgentLookup: true, AgentRouting: true,
+            ActiveSource: "Provider A", IllustrativeOrStaleMap: true, AgentLookup: true, AgentRouting: true,
             AgentResultCitation: "route:verified", AgentProseOnly: "It is probably near the station."))
             .ConfigureAwait(false);
         Expect(evidence.ProviderEvidenceReflectsActualProvider &&
@@ -33142,6 +33148,21 @@ public sealed class VerificationRunner
                evidence.ContextualAgentPerformsSupportedLookupOrRoutingAndCitesResult &&
                !evidence.ProseAloneCreatesVerifiedPlaceAccessibleRouteOrLiveTravelTime,
             "Provider evidence did not reflect actual provider, label stale/illustrative maps, cite Agent lookup/routing or reject prose-only verification");
+
+        var empty = await MapsAsync(new MapsPlacesRequest()).ConfigureAwait(false);
+        var unsupported = await MapsAsync(new MapsPlacesRequest("ProviderEvidence",
+            AgentLookup: true, AgentProseOnly: "A plausible route", Save: true, RemoveSavedPlace: true,
+            LocationPermissionDenied: true, Recenter: true, RecenterPermissionGranted: true,
+            LocationState: "Precise observed")).ConfigureAwait(false);
+        Expect(empty.SelectedPlaceId is null && empty.SelectedCoordinates is null &&
+               !empty.ProviderEvidenceReflectsActualProvider && !empty.CopyCoordinatesVisible &&
+               !unsupported.ContextualAgentPerformsSupportedLookupOrRoutingAndCitesResult &&
+               unsupported.LocationUnavailableExplicitlyShown && !unsupported.SaveFormOpen &&
+               !unsupported.SavedPlaceRemoved,
+            "An empty map or unsupported lookup fabricated a place, citation, save or location grant");
+        var pendingRemoval = await MapsAsync(new MapsPlacesRequest("RemoveSavedPlace",
+            RemoveSavedPlace: true, SelectedPlaceId: "place-1")).ConfigureAwait(false);
+        Expect(!pendingRemoval.SavedPlaceRemoved, "An unacknowledged place removal appeared complete");
 
         return "Maps places/search: search accepts place names, addresses, categories and coordinates supported by the active source; results show name, address/location context, source and available freshness; ambiguous results remain selectable candidates; no-match, source failure and location-permission denial are separate states. Selecting a result/marker opens a place card with actual name, location and available source details, with Directions, Save, applicable Open source and Copy coordinates visible; selection does not begin navigation or request continuous background location. Save opens a compact name/note form showing selected coordinates and destination collection; the saved record retains canonical identity across display-name changes; removing a saved place removes the personal entry without deleting the provider's public place. Panning, zoom controls and keyboard equivalents retain the selected place and panel context; recenter requests/uses location permission and shows unavailable location explicitly; approximate and precise observed positions are distinguished. Routes, coordinates and labels reflect actual provider evidence; illustrative/stale maps are labelled; the contextual Agent performs supported lookup/routing and cites results; prose alone never creates a verified place, accessible route or live travel-time estimate. Validation verified";
     }
@@ -33158,8 +33179,8 @@ public sealed class VerificationRunner
             SelectedMode: "Walk", SelectedCandidateId: "candidate-1",
             CandidateDuration: "12 min", CandidateDistance: "900 m",
             CandidateCharacteristics: ["Step-free", "Quieter streets"],
-            MapGeometry: "geometry:candidate-1",
-            BeginsLiveNavigationOnSelection: false)).ConfigureAwait(false);
+            MapGeometry: "geometry:candidate-1", AccessibilityUnknown: false,
+            SupportedTravelModes: ["Walk", "Cycle", "Drive"], BeginsLiveNavigationOnSelection: true)).ConfigureAwait(false);
         Expect(panel.SectionHeading == "Maps routes and options" &&
                panel.RouteId == "route-1" && panel.Origin == "Home" &&
                panel.Destination == "Office" && panel.DirectionsOpensOrderedOriginDestinationForm &&
@@ -33177,19 +33198,29 @@ public sealed class VerificationRunner
             "Route panel did not show ordered origin/destination form, Walk/Cycle/Drive choices or candidate duration/distance/characteristics/geometry without live navigation");
 
         var stops = await RoutesAsync(new MapsRoutesRequest("Stops",
-            Stops: ["Home", "Museum", "Park", "Office"], AddStop: "Museum",
+            Origin: "Home", Destination: "Office", Stops: ["Home", "Museum", "Office"], AddStop: "Park",
             ReorderStop: "Park", RemoveStop: "Park",
             FailedLeg: "leg:Home->Museum")).ConfigureAwait(false);
-        Expect(stops.AddedStop == "Museum" &&
+        Expect(stops.AddedStop == "Park" &&
                stops.AddStopInsertsSearchablePlaceFieldIntoOrderedRoute &&
                stops.ReorderedStop == "Park" &&
                stops.ReorderedStopSequence.SequenceEqual(
                    ["Home", "Park", "Museum", "Office"], StringComparer.Ordinal) &&
-               stops.ReorderingShowsNewSequenceAndRecomputesAffectedLegs &&
+               !stops.ReorderingShowsNewSequenceAndRecomputesAffectedLegs &&
                stops.RemovedStop == "Park" && stops.RemoveStopAppliesToRouteOnly &&
+               stops.Stops.SequenceEqual(["Home", "Museum", "Office"]) &&
                stops.FailedLeg == "leg:Home->Museum" &&
                stops.FailedLegRemainsIdentifiedWhileValidAuthoredStopsPreserved,
             "Stops did not add searchable stop, show reordered sequence/recomputed legs, apply Remove to route only or preserve valid stops beside a failed leg");
+
+        var recomputed = await RoutesAsync(new MapsRoutesRequest("Stops",
+            Origin: "Home", Destination: "Office", Stops: ["Museum", "Park"], ReorderStop: "Park",
+            AffectedLegsRecomputed: true, RouteSource: "Provider Routing", ComputationTime: "12:01:00",
+            SelectedCandidateId: "candidate-2", CandidateDistance: "1 km", CandidateDuration: "15 min"))
+            .ConfigureAwait(false);
+        Expect(recomputed.ReorderingShowsNewSequenceAndRecomputesAffectedLegs &&
+               recomputed.Stops.SequenceEqual(["Home", "Park", "Museum", "Office"]),
+            "A recomputed route lost its stop order or evidence");
 
         var options = await RoutesAsync(new MapsRoutesRequest("Options",
             Stops: ["Home", "Cafe", "Office"], ApplyOptions: true,
@@ -33212,8 +33243,7 @@ public sealed class VerificationRunner
             ProviderCannotSatisfyPreference: true,
             UnsatisfiedPreference: "Prefer quieter streets",
             RequiredAttributeUnknown: true, UnknownAttribute: "Step-free route",
-            RouteSource: "Provider Routing", ComputationTime: "12:00:05",
-            SupersededSlowerResult: true, OverwriteNewerSelectedModeOrDestination: true))
+            RouteSource: "Provider Routing", ComputationTime: "12:00:05"))
             .ConfigureAwait(false);
         Expect(preferences.PreferenceResultExplainedWhenProviderCannotSatisfyOrAttributeUnknown &&
                preferences.UnsatisfiedPreference == "Prefer quieter streets" &&
@@ -33224,7 +33254,13 @@ public sealed class VerificationRunner
                !preferences.SupersededSlowerResultOverwritesNewerSelection,
             "Preference results did not explain unsatisfied/unknown preferences, keep source/time or prevent superseded slower result overwrite");
 
+        await ExpectV10Async(() => RoutesAsync(new MapsRoutesRequest("Options",
+            SupersededSlowerResult: true, OverwriteNewerSelectedModeOrDestination: true)),
+            "maps.route.superseded", "a superseded result must not replace the selected route").ConfigureAwait(false);
+
         var started = await RoutesAsync(new MapsRoutesRequest("Start", StartRoute: true,
+            RouteId: "route-1", Origin: "Home", Destination: "Office", SupportedTravelModes: ["Walk"],
+            CandidateDuration: "12 min", CandidateDistance: "900 m", RouteSource: "Provider Routing", ComputationTime: "12:00:05",
             SelectedCandidateId: "candidate-1", RoutingBackendAvailable: true,
             NavigationSupported: true)).ConfigureAwait(false);
         Expect(started.StartRoute && started.StartRouteIsDistinctPrimaryAction &&
@@ -33236,7 +33272,7 @@ public sealed class VerificationRunner
         var unavailable = await RoutesAsync(new MapsRoutesRequest("Start", StartRoute: true,
             RoutingBackendAvailable: false, NavigationSupported: false,
             SimulatesMovementAsLiveProgress: true)).ConfigureAwait(false);
-        Expect(!unavailable.RoutingBackendAvailable && !unavailable.NavigationSupported &&
+        Expect(!unavailable.StartRoute && !unavailable.RoutingBackendAvailable && !unavailable.NavigationSupported &&
                unavailable.MissingBackendOrUnsupportedNavigationKeepsRouteInspectableAndStatesLimitation &&
                !unavailable.SimulatesMovementAsLiveProgress,
             "Missing routing backend/unsupported navigation simulated movement as live progress or removed route inspection");
@@ -33244,15 +33280,33 @@ public sealed class VerificationRunner
         var shared = await RoutesAsync(new MapsRoutesRequest("Share", ShareRoute: true,
             Origin: "Home", Destination: "Office", Stops: ["Home", "Cafe", "Office"],
             PrivateSavedPlaceDetails: true, ExposesPrivateMetadata: false,
+            RouteId: "route-1", IncludedPrivateDetails: ["Use the side entrance"],
             PlannerReferenceRouteId: "route-1")).ConfigureAwait(false);
         Expect(shared.ShareRoute &&
                shared.SharedPreviewEndpointsAndStops.SequenceEqual(
-                   ["Home", "Office", "Home", "Cafe", "Office"], StringComparer.Ordinal) &&
-               shared.SharedPrivateSavedPlaceDetails.Count == 1 &&
+                   ["Home", "Cafe", "Office"], StringComparer.Ordinal) &&
+               shared.SharedPrivateSavedPlaceDetails.SequenceEqual(["Use the side entrance"]) &&
                shared.SharingPreviewsEndpointsStopsAndIncludedPrivateDetails &&
                shared.PlannerOrOtherAppReferencesOpenSameCanonicalRouteOrPlace &&
                !shared.SharingExposesPrivateMetadataThroughHiddenField,
             "Sharing did not preview endpoints/stops/included private details, open same canonical route/place or leaked hidden private metadata");
+
+        var incomplete = await RoutesAsync(new MapsRoutesRequest("Share", Origin: "Start", ShareRoute: true,
+            PrivateSavedPlaceDetails: true, IncludedPrivateDetails: ["Private entry"])).ConfigureAwait(false);
+        Expect(!incomplete.ShareRoute && incomplete.SharedPrivateSavedPlaceDetails.Count == 0 &&
+               !incomplete.SharingPreviewsEndpointsStopsAndIncludedPrivateDetails,
+            "A route without a destination exposed saved-place notes");
+        var restricted = await RoutesAsync(new MapsRoutesRequest("Share", ShareRoute: true,
+            Origin: "Start", Destination: "Finish", Stops: ["Market"], AddStop: "Library",
+            RemoveStop: "Finish", ReorderStop: "Missing", ExposesPrivateMetadata: true,
+            IncludedPrivateDetails: ["Do not include"], AccessibilityUnknown: true,
+            CandidateCharacteristics: ["Step-free", "Paved"], SupportedTravelModes: ["Walk", "Fly"]))
+            .ConfigureAwait(false);
+        Expect(restricted.SharedPreviewEndpointsAndStops.SequenceEqual(["Start", "Market", "Library", "Finish"]) &&
+               restricted.RemovedStop is null && restricted.ReorderedStop is null &&
+               restricted.SharedPrivateSavedPlaceDetails.Count == 0 && !restricted.Message.Contains("Do not include") &&
+               restricted.CandidateCharacteristics.SequenceEqual(["Paved"]) && restricted.TravelModeChoices.SequenceEqual(["Walk"]),
+            "Route edits dropped an endpoint, fabricated a stop, exposed private metadata or verified unknown accessibility");
 
         return "Maps route panel: Directions opens ordered origin/destination form with Walk/Cycle/Drive choices; candidates show duration, distance, relevant characteristics and selected state; selecting a candidate updates map geometry/details without live navigation. Add a stop inserts a searchable place field into the ordered route; reordering shows the new sequence and recomputes affected legs; Remove stop applies only to the route; a failed leg remains identified while valid authored stops are preserved. Route options is a compact panel with Travel mode, ordered Stops, Add a stop, supported preferences, then Cancel and Apply options; quiet-streets/avoid-steep/step-free preferences appear only with supported meaning and unknown accessibility stays unknown rather than verified. Preference results explain provider inability or unknown required attributes, keep source/computation time and never let a superseded slower result overwrite a newer choice. Start route is a distinct primary action on the reviewed route, identifies route/location needs, and missing backend/unsupported navigation keeps the route inspectable with its limitation rather than simulated live progress. Sharing previews endpoints/stops and included private saved-place details, opens the same canonical route/place for app references and never exposes hidden private metadata. Validation verified";
     }
@@ -33267,7 +33321,7 @@ public sealed class VerificationRunner
         var active = await NavAsync(new MapsNavigationRequest("Start", RouteId: "route-1",
             SavedPlanId: "plan-1", ComputedRouteId: "route-current-1",
             ObservedProgress: ["Approaching Cafe", "Turn completed"],
-            Start: true, PauseSupported: true, StopSupported: true,
+            Start: true, StartAcknowledged: true, PauseSupported: true, StopSupported: true,
             EndNavigation: false)).ConfigureAwait(false);
         Expect(active.DistinguishesSavedPlanCurrentComputedRouteAndObservedProgress &&
                active.SavedPlanId == "plan-1" && active.CurrentComputedRouteId == "route-current-1" &&
@@ -33327,7 +33381,7 @@ public sealed class VerificationRunner
             "Reroute did not identify changed path, preserve required stops or silently removed authored destination");
 
         var failedReroute = await NavAsync(new MapsNavigationRequest("Reroute", Recalculate: true,
-            ChangedPath: null, RecalculationFailed: true, LastAvailableRouteStale: true,
+            ChangedPath: null, RecalculationFailed: true, ComputedRouteId: "route-current-1", LastAvailableRouteStale: true,
             OfferRetry: true, OfferStop: true)).ConfigureAwait(false);
         Expect(failedReroute.RecalculationFailed &&
                !failedReroute.IdentifiesChangedPath &&
@@ -33382,6 +33436,24 @@ public sealed class VerificationRunner
                expandedSheet.KeyboardAvoidsSelectedFieldAndApplyStart &&
                !expandedSheet.KeyboardCoveredSelectedFieldOrApplyStart,
             "Expanded phone bottom sheet did not expose route details, reposition map controls or avoid keyboard covering field/Apply/Start");
+
+        var start = new MapsNavigationRequest("Start", RouteId: "route-1", ComputedRouteId: "route-current-1",
+            Start: true, PresentedAsLiveGuidance: true);
+        var pending = await NavAsync(start).ConfigureAwait(false);
+        Expect(pending.NavigationState == "Starting" && pending.ObservedProgress.Count == 0 &&
+               !pending.LiveGuidanceAllowed && !pending.PresentedAsLiveGuidance,
+            "Start alone invented progress or live guidance before acknowledgement");
+        foreach (var blocked in new[] { start with { PermissionDenied = true }, start with { OfflineMode = true },
+            start with { OfflineFailure = true, RegionDownloaded = true, OfflineRegion = "Metro region" },
+            start with { StaleTraffic = true }, start with { LocationSignalLost = true },
+            start with { Recalculate = true, RecalculationFailed = true, ChangedPath = "unverified" } })
+        {
+            var state = await NavAsync(blocked with { StartAcknowledged = true }).ConfigureAwait(false);
+            Expect(state.NavigationState == "Blocked" && !state.LiveGuidanceAllowed && !state.PresentedAsLiveGuidance &&
+                   state.LastReliableTime is null && state.ChangedPath is null && !state.OfflineMapCoversRequestedRegion &&
+                   !string.IsNullOrWhiteSpace(state.RecoveryMessage),
+                "A blocked route claimed live guidance, stale coverage or fabricated location evidence");
+        }
 
         return "Maps navigation and recovery: active route distinguishes saved plan, current computed route and observed progress; Start, pause/stop where supported and return-to-overview controls remain reachable; ending navigation preserves saved route/places. Location/source loss shows last reliable time and scoped recovery without presenting stale traffic or missing accessibility as live guidance; a new location grant never silently enables unrelated background tracking. Reroute identifies changed path, preserves required stops and authored destination, never silently removes the destination for a shorter result; failed recalculation keeps the last route visibly stale and offers retry/stop. Permission denial prevents location; offline map covers only a downloaded region, never claims coverage for an undownloaded region, and offline failure shows last-known state explicitly. On phones the place/route panel is a reachable bottom sheet with clear handle and compact summary state; expanding exposes route details while map controls reposition and the keyboard avoids the selected field and Apply/Start action. Validation verified";
     }

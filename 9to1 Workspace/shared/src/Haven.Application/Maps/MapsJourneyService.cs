@@ -97,7 +97,7 @@ public sealed partial class MapsJourneyService(IVersionedSettingsStore settings)
                 throw new JourneyRevisionException();
             if (current is null && expectedJourneyRevision is not null) throw new KeyNotFoundException("Journey not found.");
             foreach (var step in journey.Steps)
-                if (step.PlaceId is { } id && !library.Places.Any(place => place.PlaceId == id))
+                if (step.PlaceId is { } id && !library.Places.Any(place => place.PlaceId == id && place.Verification != MapVerificationState.Removed))
                     throw new KeyNotFoundException("A referenced canonical place is unavailable.");
             if (journey.Visibility != MapObjectVisibility.Private && MapJourneyLogic.PrivateSharingDependencies(journey, library.Places).Count > 0)
                 throw new PrivateDependencyException();
@@ -124,13 +124,23 @@ public sealed partial class MapsJourneyService(IVersionedSettingsStore settings)
     internal Task<MapsJourneyResult<MapJourneyProgress>> StartNavigationAdmittedAsync(long revision, Guid journeyId,
         ISettingsCommitAdmission admission, CancellationToken token) => StartNavigationCoreAsync(revision, journeyId, admission, token);
 
+    /// <summary>Discard prior navigation only after explicit review of the exact saved revision.</summary>
+    public Task<MapsJourneyResult<MapJourneyProgress>> RestartNavigationAsync(long revision, Guid journeyId,
+        long reviewedJourneyRevision, CancellationToken token = default) =>
+        StartNavigationCoreAsync(revision, journeyId, null, token, reviewedJourneyRevision);
+
     private Task<MapsJourneyResult<MapJourneyProgress>> StartNavigationCoreAsync(long revision, Guid journeyId,
-        ISettingsCommitAdmission? admission, CancellationToken token) =>
+        ISettingsCommitAdmission? admission, CancellationToken token, long? restartAt = null) =>
         MutateAsync(revision, library =>
         {
             var journey = library.Journeys.FirstOrDefault(item => item.JourneyId == journeyId) ?? throw new KeyNotFoundException("Journey not found.");
+            if (restartAt.HasValue && restartAt != journey.Revision) throw new JourneyRevisionException();
             var existing = library.ActiveJourneys.FirstOrDefault(item => item.JourneyId == journeyId && item.CompletedAt is null);
-            if (existing is not null) return (library, existing);
+            if (existing is not null && !restartAt.HasValue)
+            {
+                if (existing.JourneyRevision != journey.Revision) throw new JourneyRevisionException();
+                return (library, existing);
+            }
             var progress = MapJourneyLogic.Start(journey, DateTimeOffset.UtcNow);
             return (library with { ActiveJourneys = library.ActiveJourneys.Where(item => item.JourneyId != journeyId).Append(progress).ToArray() }, progress);
         }, token, admission);
@@ -187,6 +197,7 @@ public sealed partial class MapsJourneyService(IVersionedSettingsStore settings)
         }
         catch (Exception) when (writeStarted && receipt is not null)
         { return new(default, "CompletionUnknown", "Actual Maps write completion is unknown; observe its exact durable receipt without replay."); }
+        catch (OverflowException) { return new(default, "InvalidData", "The saved revision cannot be advanced. No changes were made."); }
         catch (JourneyRevisionException) { return new(default, "RevisionConflict", "The saved journey changed."); }
         catch (InvalidOperationException exception) when (exception.Message.StartsWith("RevisionConflict:", StringComparison.Ordinal))
         { return new(default, "RevisionConflict", exception.Message); }
@@ -210,7 +221,7 @@ public sealed partial class MapsJourneyService(IVersionedSettingsStore settings)
     private static void Validate(MapsJourneyLibrary library)
     {
         if (library.SchemaVersion != 1 || library.Revision < 0 || library.Places is null || library.Journeys is null || library.ActiveJourneys is null
-            || library.Places.Any(place => place is null) || library.Journeys.Any(journey => journey is null) || library.ActiveJourneys.Any(progress => progress is null)
+            || library.Places.Any(place => place is null) || library.Journeys.Any(journey => journey is null || journey.Revision < 1) || library.ActiveJourneys.Any(progress => progress is null)
             || library.Places.Select(place => place.PlaceId).Distinct().Count() != library.Places.Count
             || library.Journeys.Select(journey => journey.JourneyId).Distinct().Count() != library.Journeys.Count
             || library.ActiveJourneys.Select(progress => progress.JourneyId).Distinct().Count() != library.ActiveJourneys.Count)

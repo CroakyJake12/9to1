@@ -71,6 +71,7 @@ internal sealed class MapsHavenScene : IDisposable
     private string? MarkerStartName { get; set; }
     private string? MarkerEndName { get; set; }
     private IReadOnlyList<GeoPoint> RoutePoints { get; set; } = [];
+    internal bool HasRoute => RoutePoints.Count != 0;
 
     /// <summary>Returns the current viewport when the map area has been laid out, otherwise null.</summary>
     internal ViewportState? CurrentViewport()
@@ -163,7 +164,31 @@ internal sealed class MapsHavenScene : IDisposable
         RecentSearchesSelect.SelectedIndex = -1;
     }
 
-    internal void SetStatus(string message) => StatusText.Content = _disposed ? StatusText.Content : message;
+    private bool _showingTileStatus = true;
+
+    internal void SetTileProvider(string id)
+    {
+        if (!_disposed && _showingTileStatus) StatusText.Content = $"Map data © OpenStreetMap contributors · tiles from {id}.";
+    }
+
+    internal void SetStatus(string message)
+    {
+        if (_disposed) return;
+        _showingTileStatus = false;
+        StatusText.Content = message;
+    }
+
+    internal void SetTileStatus(int available, int total, string attribution)
+    {
+        // Repainting tiles must not replace a route, search or save acknowledgement.
+        if (_disposed || !_showingTileStatus) return;
+        StatusText.Content = (available, total) switch
+        {
+            (0, _) => $"Map tiles unavailable · {attribution}.",
+            _ when available == total => $"Map ready · {total} visible tiles · {attribution}.",
+            _ => $"Partial map · {available} of {total} visible tiles · {attribution}."
+        };
+    }
 
     internal void ShowSaveForm(HavenElement formRoot)
     {

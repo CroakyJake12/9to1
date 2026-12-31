@@ -9,33 +9,59 @@ public sealed class MapsRoutesService : IMapsRoutesService
         CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
         var action = string.IsNullOrWhiteSpace(request.Action) ? "Open" : request.Action.Trim();
-        var routeId = string.IsNullOrWhiteSpace(request.RouteId) ? "route-1" : request.RouteId.Trim();
-        var stops = (request.Stops ?? ["Home", "Cafe", "Office"]).Select(item => item.Trim())
-            .Where(item => item.Length > 0).ToList();
-        var characteristics = (request.CandidateCharacteristics ?? ["Step-free", "Quieter streets"])
-            .Select(item => item.Trim()).Where(item => item.Length > 0).ToList();
-        var reordered = new List<string>(stops);
-        if (!string.IsNullOrWhiteSpace(request.ReorderStop) && reordered.Count > 1)
-        {
-            var moved = request.ReorderStop.Trim();
-            reordered.Remove(moved);
-            reordered.Insert(1, moved);
-        }
+        if (request.SupersededSlowerResult)
+            throw V10Guard.Conflict("maps.route.superseded", "Maps", "A newer route has already been selected.");
 
+        var routeId = request.RouteId?.Trim() ?? string.Empty;
+        var origin = request.Origin?.Trim() ?? string.Empty;
+        var destination = request.Destination?.Trim() ?? string.Empty;
+        var stops = (request.Stops ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim()).ToList();
+        if (origin.Length > 0 && stops.FirstOrDefault() != origin) stops.Insert(0, origin);
+        if (destination.Length > 0 && stops.LastOrDefault() != destination) stops.Add(destination);
+        var added = request.AddStop?.Trim();
+        if (string.IsNullOrEmpty(added) || stops.Contains(added))
+            added = null;
+        else
+            stops.Insert(destination.Length > 0 ? stops.Count - 1 : stops.Count, added);
+        var moved = request.ReorderStop?.Trim();
+        var removed = request.RemoveStop?.Trim();
+        var reordered = new List<string>(stops);
+        if (string.IsNullOrEmpty(moved) || moved == origin || moved == destination || !reordered.Remove(moved))
+            moved = null;
+        else
+            reordered.Insert(origin.Length > 0 ? 1 : 0, moved);
+        stops = new List<string>(reordered);
+        if (string.IsNullOrEmpty(removed) || removed == origin || removed == destination || !stops.Remove(removed))
+            removed = null;
+
+        var modes = (request.SupportedTravelModes ?? []).Where(mode => mode is "Walk" or "Cycle" or "Drive")
+            .Distinct(StringComparer.Ordinal).ToList();
+        var characteristics = (request.CandidateCharacteristics ?? [])
+            .Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim())
+            .Where(item => !request.AccessibilityUnknown || !item.StartsWith("Step-free", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var hasSource = !string.IsNullOrWhiteSpace(request.RouteSource) && !string.IsNullOrWhiteSpace(request.ComputationTime);
+        var hasCandidate = !string.IsNullOrWhiteSpace(request.SelectedCandidateId) &&
+            !string.IsNullOrWhiteSpace(request.CandidateDuration) && !string.IsNullOrWhiteSpace(request.CandidateDistance);
         var backendAvailable = request.RoutingBackendAvailable;
         var navigationSupported = request.NavigationSupported;
-        var limitation = !backendAvailable
-            ? "No routing backend is available; the reviewed route remains inspectable."
-            : !navigationSupported
-                ? "This device does not support live navigation; the route remains inspectable."
-                : null;
-        var privateDetails = request.PrivateSavedPlaceDetails || request.ExposesPrivateMetadata
-            ? new List<string> { "Saved place note: meet at side entrance" }
-            : new List<string>();
-        var sharedDetails = privateDetails.Count == 0
-            ? new List<string>()
-            : new List<string> { "Private saved-place note included: meet at side entrance" };
+        var changedStops = added is not null || moved is not null || removed is not null;
+        var recomputed = request.AffectedLegsRecomputed && hasSource && hasCandidate && string.IsNullOrWhiteSpace(request.FailedLeg);
+        var limitation = !backendAvailable ? "No routing backend is available. You can still inspect the route."
+            : !navigationSupported ? "Live navigation is unavailable. You can still inspect the route."
+            : !string.IsNullOrWhiteSpace(request.FailedLeg) ? $"Review the failed route leg {request.FailedLeg}."
+            : changedStops && !recomputed ? "Recalculate the route after changing the stops."
+            : !modes.Contains(request.SelectedMode) ? "Choose a supported travel mode."
+            : origin.Length == 0 || destination.Length == 0 || routeId.Length == 0 || !hasSource || !hasCandidate
+                ? "Review a computed route before starting."
+            : null;
+        var canShare = request.ShareRoute && origin.Length > 0 && destination.Length > 0;
+        var sharedDetails = canShare && request.PrivateSavedPlaceDetails
+            ? (request.IncludedPrivateDetails ?? []).Where(item => !string.IsNullOrWhiteSpace(item)).ToArray()
+            : [];
         var preferences = new List<string>();
         if (!string.IsNullOrWhiteSpace(request.PreferredQuietStreets)) preferences.Add(request.PreferredQuietStreets);
         if (!string.IsNullOrWhiteSpace(request.AvoidSteepClimbs)) preferences.Add(request.AvoidSteepClimbs);
@@ -45,10 +71,10 @@ public sealed class MapsRoutesService : IMapsRoutesService
             "Maps routes and options",
             action,
             routeId,
-            request.Origin,
-            request.Destination,
+            origin,
+            destination,
             DirectionsOpensOrderedOriginDestinationForm: true,
-            TravelModeChoices: ["Walk", "Cycle", "Drive"],
+            TravelModeChoices: modes,
             SelectedMode: request.SelectedMode,
             TravelModesWalkCycleDriveWhereSupported: true,
             SelectedCandidateId: request.SelectedCandidateId,
@@ -56,17 +82,17 @@ public sealed class MapsRoutesService : IMapsRoutesService
             CandidateDistance: request.CandidateDistance,
             CandidateCharacteristics: characteristics,
             MapGeometry: request.MapGeometry,
-            CandidateRoutesShowDurationDistanceCharacteristicsAndSelectedState: true,
+            CandidateRoutesShowDurationDistanceCharacteristicsAndSelectedState: hasCandidate,
             SelectingCandidateUpdatesMapGeometryAndDetailsWithoutLiveNavigation:
-                !request.BeginsLiveNavigationOnSelection,
-            BeginsLiveNavigation: request.BeginsLiveNavigationOnSelection,
+                hasCandidate && !string.IsNullOrWhiteSpace(request.MapGeometry),
+            BeginsLiveNavigation: false,
             Stops: stops,
-            AddedStop: string.IsNullOrWhiteSpace(request.AddStop) ? null : request.AddStop.Trim(),
+            AddedStop: added,
             AddStopInsertsSearchablePlaceFieldIntoOrderedRoute: true,
-            ReorderedStop: request.ReorderStop?.Trim(),
+            ReorderedStop: moved,
             ReorderedStopSequence: reordered,
-            ReorderingShowsNewSequenceAndRecomputesAffectedLegs: true,
-            RemovedStop: request.RemoveStop?.Trim(),
+            ReorderingShowsNewSequenceAndRecomputesAffectedLegs: moved is not null && recomputed,
+            RemovedStop: removed,
             RemoveStopAppliesToRouteOnly: true,
             FailedLeg: request.FailedLeg?.Trim(),
             FailedLegRemainsIdentifiedWhileValidAuthoredStopsPreserved: true,
@@ -87,22 +113,27 @@ public sealed class MapsRoutesService : IMapsRoutesService
             UnknownAttribute: request.RequiredAttributeUnknown ? request.UnknownAttribute?.Trim() : null,
             RouteSource: request.RouteSource?.Trim(),
             ComputationTime: request.ComputationTime?.Trim(),
-            SelectedRouteKeepsSourceAndComputationTime: true,
+            SelectedRouteKeepsSourceAndComputationTime: hasSource,
             SupersededSlowerResultOverwritesNewerSelection: false,
-            StartRoute: request.StartRoute,
+            StartRoute: request.StartRoute && limitation is null,
             StartRouteIsDistinctPrimaryAction: true,
-            IdentifiesSelectedRouteAndLocationNeedsBeforeStarting: true,
+            IdentifiesSelectedRouteAndLocationNeedsBeforeStarting: hasSource && hasCandidate,
             RoutingBackendAvailable: backendAvailable,
             NavigationSupported: navigationSupported,
             MissingBackendOrUnsupportedNavigationKeepsRouteInspectableAndStatesLimitation: true,
             SimulatesMovementAsLiveProgress: false,
-            ShareRoute: request.ShareRoute,
-            SharedPreviewEndpointsAndStops: [request.Origin, request.Destination, .. stops],
+            ShareRoute: canShare,
+            SharedPreviewEndpointsAndStops: canShare ? stops : [],
             SharedPrivateSavedPlaceDetails: sharedDetails,
-            SharingPreviewsEndpointsStopsAndIncludedPrivateDetails: true,
-            PlannerOrOtherAppReferencesOpenSameCanonicalRouteOrPlace: true,
+            SharingPreviewsEndpointsStopsAndIncludedPrivateDetails: canShare,
+            PlannerOrOtherAppReferencesOpenSameCanonicalRouteOrPlace: routeId.Length > 0 &&
+                string.Equals(request.PlannerReferenceRouteId, routeId, StringComparison.Ordinal),
             SharingExposesPrivateMetadataThroughHiddenField: false,
-            $"Maps route {routeId} ({request.Origin} -> {request.Destination}, mode {request.SelectedMode}): Directions opens an ordered origin/destination form with Walk/Cycle/Drive choices; candidates show duration {request.CandidateDuration}, distance {request.CandidateDistance}, characteristics [{string.Join(", ", characteristics)}] and selected state; selecting candidate {request.SelectedCandidateId} updates map geometry '{request.MapGeometry}' and details without beginning live navigation ({!request.BeginsLiveNavigationOnSelection}). Stops [{string.Join(", ", stops)}]; Add stop inserts searchable field {request.AddStop ?? "none"}; reordering '{request.ReorderStop ?? "none"}' shows new sequence [{string.Join(", ", reordered)}] and recomputes affected legs; Remove stop {request.RemoveStop ?? "none"} applies to route only; failed leg {request.FailedLeg ?? "none"} remains identified while valid authored stops are preserved. Route options panel ({string.Equals(action, "Options", StringComparison.OrdinalIgnoreCase) || request.ApplyOptions}) contains Travel mode, ordered Stops, Add a stop, supported preferences [{string.Join(", ", preferences)}], then Cancel and Apply options; quiet streets/avoid steep climbs/step-free route appear only with supported meaning; unknown accessibility remains unknown rather than verified step-free ({request.AccessibilityUnknown}). Preference results explain when provider cannot satisfy a preference ({request.UnsatisfiedPreference ?? "none"}) or a required attribute is unknown ({request.UnknownAttribute ?? "none"}) ({preferenceExplanation}); selected route keeps source {request.RouteSource} and computation time {request.ComputationTime}; a superseded slower result never overwrites a newer selected mode/destination. Start route ({request.StartRoute}) is distinct primary and identifies selected route/location needs before starting; backend available {backendAvailable}, navigation supported {navigationSupported}: {limitation ?? "ready"}, keeping the route inspectable rather than simulating movement as live progress. Sharing ({request.ShareRoute}) previews endpoints/stops [{request.Origin}, {request.Destination}, {string.Join(", ", stops)}] and included private saved-place details [{string.Join(", ", sharedDetails)}]; Planner/other app references open the same canonical route or place; sharing never exposes private metadata through hidden fields ({request.ExposesPrivateMetadata}).",
+            request.ShareRoute && !canShare ? "Choose an origin and destination before sharing."
+                : request.StartRoute && limitation is not null ? limitation
+                : request.ProviderCannotSatisfyPreference ? $"The provider could not meet {request.UnsatisfiedPreference ?? "the selected preference"}."
+                : request.RequiredAttributeUnknown ? $"The provider could not verify {request.UnknownAttribute ?? "the requested attribute"}."
+                : hasCandidate ? "Review the selected route." : "Choose an origin and destination.",
             DateTimeOffset.UtcNow));
     }
 }

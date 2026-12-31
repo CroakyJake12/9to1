@@ -4,9 +4,9 @@ namespace NineToOne.V10.Contracts;
 /// recalculation, offline recovery and small-screen bottom sheet.</summary>
 public sealed record MapsNavigationRequest(
     string Action = "Open",
-    string RouteId = "route-1",
-    string SavedPlanId = "plan-1",
-    string ComputedRouteId = "route-current-1",
+    string RouteId = "",
+    string SavedPlanId = "",
+    string ComputedRouteId = "",
     IReadOnlyList<string>? ObservedProgress = null,
     bool Start = false,
     bool PauseSupported = true,
@@ -17,7 +17,7 @@ public sealed record MapsNavigationRequest(
     bool EndNavigation = false,
     bool DeleteSavedRouteOrPlacesOnEnd = false,
     bool LocationSignalLost = false,
-    string? LastReliableLocationTime = "12:00:05",
+    string? LastReliableLocationTime = null,
     bool RouteSourceUnavailable = false,
     string? ScopedRecoveryMessage = null,
     bool StaleTraffic = false,
@@ -28,7 +28,7 @@ public sealed record MapsNavigationRequest(
     bool Recalculate = false,
     string? ChangedPath = null,
     IReadOnlyList<string>? RequiredStops = null,
-    string? AuthoredDestination = "Office",
+    string? AuthoredDestination = null,
     bool RemovesAuthoredDestinationForShorterResult = false,
     bool RecalculationFailed = false,
     bool LastAvailableRouteStale = true,
@@ -37,20 +37,21 @@ public sealed record MapsNavigationRequest(
     bool PermissionDenied = false,
     bool RequestsLocationOnPermissionDenied = false,
     bool OfflineMode = false,
-    string? OfflineRegion = "Metro region",
-    bool RegionDownloaded = true,
+    string? OfflineRegion = null,
+    bool RegionDownloaded = false,
     bool ClaimsOfflineCoverageForUndownloadedRegion = false,
     bool OfflineFailure = false,
     bool ShowsLastKnownStateExplicitly = false,
     bool HidLastKnownState = false,
-    string? LastKnownState = "Last known map area",
+    string? LastKnownState = null,
     string Viewport = "Phone",
     string PanelState = "Compact",
     bool BottomSheetReachable = true,
     bool ClearHandle = true,
     bool ExposesRouteDetailsWhenExpanded = true,
     bool MapControlsRepositionedToAvoidCollision = true,
-    bool KeyboardCoversSelectedFieldOrApplyStart = false);
+    bool KeyboardCoversSelectedFieldOrApplyStart = false,
+    bool StartAcknowledged = false);
 
 public interface IMapsNavigationService
 {

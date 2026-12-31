@@ -10,64 +10,64 @@ public sealed class MapsNavigationService : IMapsNavigationService
         CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
         var action = string.IsNullOrWhiteSpace(request.Action) ? "Open" : request.Action.Trim();
-        var routeId = string.IsNullOrWhiteSpace(request.RouteId) ? "route-1" : request.RouteId.Trim();
-        var savedPlanId = string.IsNullOrWhiteSpace(request.SavedPlanId) ? "plan-1" : request.SavedPlanId.Trim();
-        var computedRouteId = string.IsNullOrWhiteSpace(request.ComputedRouteId)
-            ? "route-current-1" : request.ComputedRouteId.Trim();
-        var progress = (request.ObservedProgress ?? ["Approaching Cafe", "Turn completed"])
-            .Select(item => item.Trim()).Where(item => item.Length > 0).ToList();
-        var requiredStops = (request.RequiredStops ?? ["Home", "Cafe", "Office"])
-            .Select(item => item.Trim()).Where(item => item.Length > 0).ToList();
+        var routeId = request.RouteId?.Trim() ?? string.Empty;
+        var savedPlanId = request.SavedPlanId?.Trim() ?? string.Empty;
+        var computedRouteId = request.ComputedRouteId?.Trim() ?? string.Empty;
+        var progress = (request.ObservedProgress ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim()).ToList();
+        var requiredStops = (request.RequiredStops ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim()).ToList();
         var authoredDestination = string.IsNullOrWhiteSpace(request.AuthoredDestination)
-            ? requiredStops.Count > 0 ? requiredStops[^1] : "Office"
-            : request.AuthoredDestination.Trim();
+            ? requiredStops.LastOrDefault() : request.AuthoredDestination.Trim();
         var preservedStops = new List<string>(requiredStops);
-        if (!preservedStops.Contains(authoredDestination, StringComparer.OrdinalIgnoreCase))
+        if (authoredDestination is not null &&
+            !string.Equals(preservedStops.LastOrDefault(), authoredDestination, StringComparison.OrdinalIgnoreCase))
             preservedStops.Add(authoredDestination);
 
-        var navigationState = request.EndNavigation ? "Ended"
-            : request.Stop ? "Stopped"
-            : request.Pause ? "Paused"
-            : request.Start ? "Active"
-            : request.Recalculate ? "Recalculating"
-            : "Idle";
-        var pauseStopReachable = request.PauseSupported && request.StopSupported;
-        var lostOrUnavailable = request.LocationSignalLost || request.RouteSourceUnavailable;
-        var lastReliableTime = lostOrUnavailable ? request.LastReliableLocationTime?.Trim() : null;
-        var recoveryMessage = lostOrUnavailable
-            ? string.IsNullOrWhiteSpace(request.ScopedRecoveryMessage)
-                ? request.LocationSignalLost
-                    ? "Location signal lost; showing the last reliable position and time."
-                    : "Route source unavailable; showing the last computed route."
-                : request.ScopedRecoveryMessage.Trim()
-            : null;
-        var showsRecovery = !lostOrUnavailable ||
-            (!string.IsNullOrWhiteSpace(lastReliableTime) && !string.IsNullOrWhiteSpace(recoveryMessage));
-        var liveGuidanceAllowed = navigationState == "Active" &&
-            !(request.StaleTraffic || request.MissingAccessibilityData) &&
-            !lostOrUnavailable;
-        var changedPath = request.Recalculate ? request.ChangedPath?.Trim() : null;
-        var identifiesChangedPath = !request.Recalculate ||
-            (request.RecalculationFailed
-                ? false
-                : !string.IsNullOrWhiteSpace(changedPath));
-        var failedRecalcStale = request.Recalculate && request.RecalculationFailed &&
-            request.LastAvailableRouteStale;
-        var failedRecalcOffers = !request.Recalculate || !request.RecalculationFailed ||
-            (request.OfferRetry || request.OfferStop);
-        var locationBlocked = request.PermissionDenied;
-        var offlineCoverage = request.RegionDownloaded;
+        var offline = request.OfflineMode || request.OfflineFailure;
+        var offlineCoverage = request.RegionDownloaded && !string.IsNullOrWhiteSpace(request.OfflineRegion)
+            && !request.OfflineFailure;
+        var lastKnown = request.OfflineFailure && !string.IsNullOrWhiteSpace(request.LastKnownState)
+            ? request.LastKnownState.Trim() : null;
         var offlineFailureShows = !request.OfflineFailure ||
-            (request.ShowsLastKnownStateExplicitly && !request.HidLastKnownState);
-        var lastKnown = request.OfflineFailure
-            ? request.LastKnownState?.Trim()
-            : null;
+            (lastKnown is not null && request.ShowsLastKnownStateExplicitly && !request.HidLastKnownState);
+        var lostOrUnavailable = request.LocationSignalLost || request.RouteSourceUnavailable;
+        var lastReliableTime = lostOrUnavailable && !string.IsNullOrWhiteSpace(request.LastReliableLocationTime)
+            ? request.LastReliableLocationTime.Trim() : null;
+        var failedReroute = request.Recalculate && request.RecalculationFailed;
+        var changedPath = request.Recalculate && !failedReroute ? request.ChangedPath?.Trim() : null;
+        var offerRetry = request.OfferRetry || (failedReroute && !request.OfferStop);
+        var recoveryMessage = request switch
+        {
+            { PermissionDenied: true } => "Location access was denied. Review location permissions before starting.",
+            _ when lostOrUnavailable && !string.IsNullOrWhiteSpace(request.ScopedRecoveryMessage)
+                => request.ScopedRecoveryMessage.Trim(),
+            { LocationSignalLost: true } => "Location signal lost. Wait for a new position before continuing.",
+            { RouteSourceUnavailable: true } => "Route source unavailable. Try again when the source reconnects.",
+            { OfflineFailure: true } => "The offline map could not be opened. Retry or choose another region.",
+            _ when offline && !offlineCoverage => "This region is not available offline. Download it when connected.",
+            _ when failedReroute => "Recalculation failed. Retry or stop navigation.",
+            { Start: true } when routeId.Length == 0 || computedRouteId.Length == 0
+                => "Choose a computed route before starting.",
+            { StaleTraffic: true } => "Traffic information is out of date.",
+            { MissingAccessibilityData: true } => "Accessibility information is unavailable.",
+            _ => null
+        };
+        var navigationState = request.EndNavigation ? "Ended"
+            : request.Stop && request.StopSupported ? "Stopped"
+            : request.Pause && request.PauseSupported ? "Paused"
+            : recoveryMessage is not null ? "Blocked"
+            : request.Recalculate ? "Recalculating"
+            : request.Start ? (request.StartAcknowledged ? "Active" : "Starting")
+            : "Idle";
+        var liveGuidanceAllowed = navigationState == "Active";
+        var pauseStopReachable = request.PauseSupported || request.StopSupported;
         var isPhone = string.Equals(request.Viewport, "Phone", StringComparison.OrdinalIgnoreCase);
         var compact = string.Equals(request.PanelState, "Compact", StringComparison.OrdinalIgnoreCase);
         var expanded = string.Equals(request.PanelState, "Expanded", StringComparison.OrdinalIgnoreCase);
         var keyboardAvoided = !request.KeyboardCoversSelectedFieldOrApplyStart;
-        var preservedStopsText = string.Join(", ", preservedStops);
         return Task.FromResult(new MapsNavigationView(
             "Maps navigation and recovery",
             action,
@@ -88,10 +88,10 @@ public sealed class MapsNavigationService : IMapsNavigationService
             RouteSourceUnavailable: request.RouteSourceUnavailable,
             LastReliableTime: lastReliableTime,
             RecoveryMessage: recoveryMessage,
-            ShowsLastReliableTimeAndScopedRecoveryMessage: showsRecovery,
+            ShowsLastReliableTimeAndScopedRecoveryMessage: !lostOrUnavailable || lastReliableTime is not null,
             StaleTraffic: request.StaleTraffic,
             MissingAccessibilityData: request.MissingAccessibilityData,
-            PresentedAsLiveGuidance: request.PresentedAsLiveGuidance,
+            PresentedAsLiveGuidance: liveGuidanceAllowed && request.PresentedAsLiveGuidance,
             StaleTrafficOrMissingAccessibilityPresentedAsLiveGuidance: false,
             LiveGuidanceAllowed: liveGuidanceAllowed,
             NewLocationGrant: request.NewLocationGrant,
@@ -99,21 +99,22 @@ public sealed class MapsNavigationService : IMapsNavigationService
             NewLocationGrantEnablesUnrelatedBackgroundTracking: false,
             Recalculate: request.Recalculate,
             ChangedPath: changedPath,
-            IdentifiesChangedPath: identifiesChangedPath,
+            IdentifiesChangedPath: !request.Recalculate || !string.IsNullOrWhiteSpace(changedPath),
             RequiredInputStops: requiredStops,
             PreservedStops: preservedStops,
             AuthoredDestination: authoredDestination,
-            PreservesRequiredStopsAndAuthoredDestination: preservedStops.Contains(authoredDestination, StringComparer.OrdinalIgnoreCase),
+            PreservesRequiredStopsAndAuthoredDestination:
+                string.Equals(authoredDestination, preservedStops.LastOrDefault(), StringComparison.OrdinalIgnoreCase),
             SilentlyRemovedAuthoredDestination: false,
-            RecalculationFailed: request.RecalculationFailed,
-            LastAvailableRouteKeptVisiblyStale: failedRecalcStale,
-            FailedRecalculationOffersRetryOrStop: failedRecalcOffers,
-            OfferRetry: request.OfferRetry,
+            RecalculationFailed: failedReroute,
+            LastAvailableRouteKeptVisiblyStale: failedReroute && computedRouteId.Length > 0,
+            FailedRecalculationOffersRetryOrStop: !failedReroute || offerRetry || request.OfferStop,
+            OfferRetry: offerRetry,
             OfferStop: request.OfferStop,
             PermissionDenied: request.PermissionDenied,
-            LocationBlockedByPermissionDenial: locationBlocked,
+            LocationBlockedByPermissionDenial: request.PermissionDenied,
             LocationAcquiredDespitePermissionDenial: false,
-            OfflineMode: request.OfflineMode || request.OfflineFailure,
+            OfflineMode: offline,
             OfflineRegion: request.OfflineRegion?.Trim(),
             RegionDownloaded: request.RegionDownloaded,
             OfflineMapCoversRequestedRegion: offlineCoverage,
@@ -131,7 +132,7 @@ public sealed class MapsNavigationService : IMapsNavigationService
             MapControlsRepositionedToAvoidCollision: isPhone && request.MapControlsRepositionedToAvoidCollision,
             KeyboardAvoidsSelectedFieldAndApplyStart: keyboardAvoided,
             KeyboardCoveredSelectedFieldOrApplyStart: request.KeyboardCoversSelectedFieldOrApplyStart,
-            $"Maps navigation/recovery ({routeId}): active route distinguishes saved plan {savedPlanId}, current computed route {computedRouteId} and observed progress [{string.Join(", ", progress)}]; state {navigationState}; Start, pause/stop where supported ({pauseStopReachable}) and return-to-overview controls remain reachable; ending navigation ({request.EndNavigation}) preserves the saved route and places rather than deleting them. Location signal loss ({request.LocationSignalLost}) or unavailable route source ({request.RouteSourceUnavailable}) shows last reliable time {lastReliableTime ?? "none"} and scoped recovery message '{recoveryMessage ?? "none"}' ({showsRecovery}); stale traffic ({request.StaleTraffic}) or missing accessibility data ({request.MissingAccessibilityData}) is not presented as live guidance (live guidance allowed {liveGuidanceAllowed}); a new location grant ({request.NewLocationGrant}) never silently enables unrelated background tracking. Reroute ({request.Recalculate}) identifies changed path {changedPath ?? "none"} ({identifiesChangedPath}) and preserves required stops [{preservedStopsText}] and authored destination {authoredDestination}; it never silently removes the authored destination for a shorter result; failed recalculation ({request.RecalculationFailed}) keeps the last available route visibly stale ({failedRecalcStale}) and offers retry ({request.OfferRetry}) or stop ({request.OfferStop}). Permission denial ({request.PermissionDenied}) prevents location acquisition ({locationBlocked}); offline mode ({request.OfflineMode || request.OfflineFailure}) for region {request.OfflineRegion} is covered only when downloaded ({offlineCoverage}) and never claims coverage for an undownloaded region; offline failure shows last-known state explicitly ({offlineFailureShows}, '{lastKnown ?? "none"}'). Small screens ({request.Viewport}): place/route panel is a reachable bottom sheet ({isPhone && request.BottomSheetReachable}) with clear handle ({isPhone && request.ClearHandle}) and compact summary state ({isPhone && compact}); expanding exposes route details ({isPhone && expanded && request.ExposesRouteDetailsWhenExpanded}) while map controls reposition to avoid collision ({isPhone && request.MapControlsRepositionedToAvoidCollision}); keyboard avoids the selected field and Apply/Start action ({keyboardAvoided}).",
+            recoveryMessage ?? $"Navigation is {navigationState.ToLowerInvariant()}.",
             DateTimeOffset.UtcNow));
     }
 }
