@@ -1,25 +1,50 @@
-<Cui product="mini-computer" version="1">
-  <Page id="mini-computer.root" title="Mini Computer">
-    <Toolbar>
-      <Button id="mini-computer.refresh" action="mini-computer.providers.refresh">Refresh provider status</Button>
-      <Button id="mini-computer.vm.create" action="mini-computer.vm.create">Create virtual machine</Button>
-    </Toolbar>
-    <Section id="mini-computer.provider" title="Virtualisation provider">
-      <Status id="mini-computer.provider.status" source="mini-computer.provider.status">Provider status</Status>
-      <Status id="mini-computer.provider.capabilities" source="mini-computer.provider.capabilities">Provider capabilities</Status>
-    </Section>
-    <Section id="mini-computer.machines" title="Virtual machines">
-      <List id="mini-computer.vm.list" source="mini-computer.vm.list" item-key="VMID">
-        <TextBlock id="mini-computer.vm.name" text="{Binding Name}" />
-        <Status id="mini-computer.vm.state" source="{Binding LifecycleState}" />
-        <Button id="mini-computer.vm.open" action="mini-computer.vm.open-console">Open console</Button>
-      </List>
-      <EmptyState id="mini-computer.vm.empty" when="mini-computer.vm.list.empty">
-        No virtual machines are registered with this provider.
-      </EmptyState>
-    </Section>
-    <Section id="mini-computer.snapshots" title="Snapshots">
-      <Tree id="mini-computer.snapshot.tree" source="mini-computer.snapshot.graph" item-key="SnapshotID" />
-    </Section>
-  </Page>
+<Cui id="virtual-computer" version="1">
+  <Actions>
+    <Action name="Choose" command="guest.choose" parameter="{Binding machine.key}" />
+  </Actions>
+  <Container Type="Grid" ColumnSizes="1fr" RowSizes="Auto 1fr Auto" CellGap="10" Padding="16" Background="{Resource CuiBackgroundBrush}">
+    <Container Type="Vertical Stack" CellGap="8">
+      <Container Type="Wrap" CellGap="10">
+        <Text Text="Virtual Computer" FontRole="SectionTitle" VerticalAlignment="Center" />
+        <Button Content="Refresh" Action="guest.refresh" IsVisible="{Binding Ready}" />
+        <Button Content="Cancel" Action="guest.cancel" IsVisible="{Binding Busy}" />
+        <Button Content="Disconnect viewer" Action="guest.disconnect" IsVisible="{Binding Connected}" />
+      </Container>
+      <Text Text="Only the guest display is shared. Your desktop, files and clipboard stay separate." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+      <Container Type="Horizontal Stack" HorizontalScrolling="True" CellGap="8" IsVisible="{Binding ShowMachines}">
+        <Repeat Source="{Binding Machines}" As="machine" Key="{Binding machine.key}">
+          <Button Action="Choose" AccessibleName="{Binding machine.label}" Selected="{Binding machine.selected}" SelectionRole="Navigation" Padding="14 9" CornerRadius="12">
+            <Container Type="Vertical Stack" CellGap="4" IsHitTestVisible="False">
+              <Text Text="{Binding machine.name}" FontWeight="SemiBold" />
+              <Text Text="{Binding machine.detail}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+            </Container>
+          </Button>
+        </Repeat>
+      </Container>
+      <Text Text="{Binding Identity}" TextWrapping="Wrap" IsVisible="{Binding HasSelection}" />
+      <Container Type="Wrap" CellGap="6" IsVisible="{Binding Ready}">
+        <Button Content="Use for this assistant" Action="guest.assign" IsVisible="{Binding CanAssign}" />
+        <Button Content="Check state" Action="guest.inspect" IsVisible="{Binding CanInspect}" />
+        <Button Content="Start" Action="guest.start" IsVisible="{Binding CanStart}" AccentRole="Primary" />
+        <Button Content="View display" Action="guest.view" IsVisible="{Binding CanView}" AccentRole="Primary" />
+        <Button Content="Control guest" Action="guest.control" IsVisible="{Binding CanControl}" />
+        <Button Content="Pause" Action="guest.pause" IsVisible="{Binding CanPause}" />
+        <Button Content="Resume" Action="guest.resume" IsVisible="{Binding CanResume}" />
+        <Button Content="Take snapshot" Action="guest.snapshot" IsVisible="{Binding CanSnapshot}" />
+        <Button Content="Reset guest…" Action="guest.reset" IsVisible="{Binding CanReset}" />
+        <Button Content="Shut down" Action="guest.shutdown" IsVisible="{Binding CanShutdown}" />
+      </Container>
+    </Container>
+    <Container Row="1" Type="Overlay" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="12">
+      <Container Type="Vertical Stack" MaxWidth="480" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="18" CellGap="12" IsVisible="{Binding ShowMessage}">
+        <Text Text="{Binding Message}" TextWrapping="Wrap" />
+        <Container Type="Wrap" CellGap="8" IsVisible="{Binding ConfirmReset}">
+          <Button Content="Keep running" Action="guest.keep" />
+          <Button Content="Review reset" Action="guest.confirm" />
+        </Container>
+      </Container>
+      <Container id="guest-display" Type="Overlay" IsVisible="{Binding Connected}" AccessibleName="Virtual computer display" />
+    </Container>
+    <Text Row="2" Text="{Binding Status}" Role="status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+  </Container>
 </Cui>

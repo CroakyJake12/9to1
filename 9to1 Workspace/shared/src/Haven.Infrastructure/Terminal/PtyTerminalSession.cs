@@ -213,7 +213,6 @@ internal sealed class PtyTerminalSession : ITerminalInteractiveSession
             Revision = 1,
             IsElevated = environment.IsElevated
         };
-        _process.OutputReceived += OnProcessOutput;
         _process.StateChanged += OnProcessStateChanged;
         if (_process.State != PtyProcessState.Running) ApplyProcessState(_process.State, "The process ended while the Terminal session was being created.");
     }
@@ -222,7 +221,25 @@ internal sealed class PtyTerminalSession : ITerminalInteractiveSession
     public TerminalEnvironmentDescriptor Environment => _environment;
     public TerminalSessionMode Mode { get { lock (_gate) return _metadata.Mode; } }
     public int? ProcessId => _process.State == PtyProcessState.Running ? _process.ProcessId : null;
-    public event EventHandler<TerminalSessionOutput>? OutputReceived;
+    private EventHandler<TerminalSessionOutput>? _output;
+    private bool _listening;
+    public event EventHandler<TerminalSessionOutput>? OutputReceived
+    {
+        add
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _output += value;
+                if (_listening || value is null) return;
+                _listening = true;
+                // Subscribe after the first presentation handler so the startup prompt
+                // drains from the process buffer to the real viewport.
+                _process.OutputReceived += OnProcessOutput;
+            }
+        }
+        remove { lock (_gate) _output -= value; }
+    }
     public event EventHandler<TerminalSessionMetadata>? MetadataChanged;
 
     public Task SetModeAsync(TerminalSessionMode mode, CancellationToken cancellationToken = default)
@@ -287,7 +304,7 @@ internal sealed class PtyTerminalSession : ITerminalInteractiveSession
         _decoder.Convert(chunk.Bytes.Span, characters, flush: false, out _, out var charsUsed, out _);
         var output = new TerminalSessionOutput(Metadata.SessionId, null, TerminalOutputStream.StandardOutput,
             new string(characters, 0, charsUsed), DateTimeOffset.UtcNow) { RawBytes = chunk.Bytes.ToArray() };
-        var handlers = OutputReceived;
+        var handlers = _output;
         if (handlers is null) return;
         foreach (EventHandler<TerminalSessionOutput> handler in handlers.GetInvocationList())
         {
@@ -316,7 +333,7 @@ internal sealed class PtyTerminalSession : ITerminalInteractiveSession
         }
         MetadataChanged?.Invoke(this, changed);
         if (!string.IsNullOrWhiteSpace(detail))
-            OutputReceived?.Invoke(this, new TerminalSessionOutput(changed.SessionId, null, TerminalOutputStream.System,
+            _output?.Invoke(this, new TerminalSessionOutput(changed.SessionId, null, TerminalOutputStream.System,
                 SensitiveTextRedactor.Redact(detail, 2_000), DateTimeOffset.UtcNow));
     }
 
@@ -327,9 +344,13 @@ internal sealed class PtyTerminalSession : ITerminalInteractiveSession
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _process.OutputReceived -= OnProcessOutput;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _output = null;
+            _process.OutputReceived -= OnProcessOutput;
+        }
         _process.StateChanged -= OnProcessStateChanged;
         await _process.DisposeAsync().ConfigureAwait(false);
         ApplyProcessState(PtyProcessState.Disposed, null);
