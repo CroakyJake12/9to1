@@ -64,7 +64,10 @@ internal sealed partial class WordWriteHavenScene
         if (viewport.Height <= 0 || viewport.Width <= 0) return;
         var top = DocumentSurface.Bounds.Y + rect.Y - viewport.Y;
         var left = DocumentSurface.Bounds.X + rect.X - viewport.X;
-        if (alignTop || top < 20) DocumentScroller.ScrollY += top - 28;
+        // A forced page jump needs room to keep writing. Normal line-by-line
+        // typing near the bottom still uses the small scroll below.
+        if (alignTop || top < 20 || top >= viewport.Height)
+            DocumentScroller.ScrollY += top - (alignTop ? 28 : Math.Min(120, viewport.Height * .18));
         else if (top + rect.Height > viewport.Height - 26)
             DocumentScroller.ScrollY += top + rect.Height - viewport.Height + 32;
         if (left < 8) DocumentScroller.ScrollX += left - 16;

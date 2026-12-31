@@ -836,8 +836,19 @@ public sealed partial class PresentPage
         _cellDraft = null;
         if (_editor is not { } editor) return;
         var generation = _editGeneration;
+        var active = editor.IsLiveTextEditActive;
         var settled = cancel ? editor.CancelLiveTextEdit() : editor.CommitLiveTextEdit();
-        if (initial is null || initial.Owner != editor || initial.Generation != generation) return;
+        if (initial is null)
+        {
+            if (active && ReferenceEquals(_editor, editor) && !editor.IsLiveTextEditActive)
+                PublishOriginalPresentSource(() =>
+                {
+                    RefreshSaveIndicator();
+                    _route.SetStatus(cancel ? "Text edit cancelled." : "");
+                });
+            return;
+        }
+        if (initial.Owner != editor || initial.Generation != generation) return;
         // Cancelling restores a snapshot and raises Changed. Do not mark an unchanged
         // deck as a fresh unsaved edit, or clear an unrelated pending change.
         if (cancel && settled && _editGeneration == generation + 1 ||
