@@ -92,11 +92,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         {
             if (path == "Can" + definition.DisplayName + "Tool")
             {
-                // Tool buttons stay pressable while a document is open so an
-                // unavailable tool can report WHY (ToolCapabilityStatus)
-                // instead of silently ignoring the press; dispatch still
-                // refuses to select an unavailable tool.
-                value = _snapshot is not null;
+                value = IsActionAvailable(definition.ToolId) == true;
                 return true;
             }
             if (path == definition.DisplayName + "ToolSelected")
