@@ -15,6 +15,7 @@ namespace HavenOS.Apps.Browse;
 internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard
 {
     private readonly Uri _initialAddress;
+    private readonly BrowserRenderingPreferences _rendering;
     private readonly GeckoLease _lease;
     private readonly IGeckoEndpoint _connection;
     private readonly ChromiumEngineSurface _surface;
@@ -31,7 +32,9 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private ChromiumViewport _viewport = ChromiumViewport.Default;
     private readonly List<string> _history = [];
     private int _historyIndex = -1;
-    private bool _pendingExplicitNavigation;
+    private long _paintableGeneration = -1;
+    private int _observedHistoryLength;
+    private Uri? _priorDocument;
     private long _presentationGeneration;
     private readonly HashSet<string> _suppressedKeyUps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _pressedKeys = new(StringComparer.Ordinal);
@@ -51,9 +54,12 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         ArgumentNullException.ThrowIfNull(request);
         _initialAddress = request.InitialAddress;
+        _websites = request.WebsitePolicy;
+        _inspectorPreferences = request.InspectorPreferences;
         _lease = lease ?? throw new ArgumentNullException(nameof(lease));
         _connection = _lease.Connection;
-        _surface = new ChromiumEngineSurface();
+        _rendering = request.Rendering;
+        _surface = new ChromiumEngineSurface(_rendering.ForceSystemDpi);
         _state = new BrowserSnapshot(_initialAddress, _initialAddress.Host, false, false, false, "Firefox is connecting.");
         _surface.MouseGesture += OnMouse;
         _surface.ViewportChanged += OnViewportChanged;
@@ -93,12 +99,20 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         try
         {
             await SendVoidAsync("browsingContext.activate", new { context = RequireContext() }, cancellationToken).ConfigureAwait(false);
+            if (_rendering.DoNotTrack)
+                await SendVoidAsync("network.setExtraHeaders", new
+                {
+                    contexts = new[] { RequireContext() },
+                    headers = new[] { new { name = "DNT", value = new { type = "string", value = "1" } } }
+                }, cancellationToken).ConfigureAwait(false);
             _viewport = _surface.RequestedViewport;
             await ApplyViewportAsync(_viewport, cancellationToken).ConfigureAwait(false);
             lock (_gate) _viewportReady = true;
             _frames = CapturePumpAsync(_lifetime.Token);
             Publish(_state with { Status = "Firefox page is ready." });
             await NavigateCoreAsync(_initialAddress, cancellationToken).ConfigureAwait(false);
+            _websiteClock = _websites?.ObserveAsync(() => _pageVisible ? CompletedMainFrame : null,
+                RestrictWebsiteAsync, _lifetime.Token);
         }
         catch
         {
@@ -212,14 +226,22 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     private async Task NavigateCoreAsync(Uri address, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
+        if (_websites?.Check(address) is { } decision)
+        {
+            if (decision.Refusal != null)
+            {
+                await LeaveRestrictedWebsiteAsync(decision, address).ConfigureAwait(false);
+                return;
+            }
+            address = decision.Destination;
+        }
+        _websiteRefusal = null;
         Interlocked.Increment(ref _documentGeneration);
         lock (_gate)
         {
-            if (_historyIndex + 1 < _history.Count)
-                _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-            _history.Add(address.AbsoluteUri);
-            _historyIndex = _history.Count - 1;
-            _pendingExplicitNavigation = true;
+            // Record only the actual destination after a successful commit.
+            // A cancelled navigation or a download must not consume history.
+            _priorDocument = _completedMainFrame;
             _completedMainFrame = null;
             _state = _state with
             {
@@ -241,7 +263,6 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         {
             lock (_gate)
             {
-                _pendingExplicitNavigation = false;
                 _state = _state with { IsLoading = false, Status = "Firefox could not load this page." };
             }
             Publish(State);
@@ -253,20 +274,39 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     public Task GoBackAsync(CancellationToken cancellationToken) => HistoryStepAsync(-1, cancellationToken);
     public Task GoForwardAsync(CancellationToken cancellationToken) => HistoryStepAsync(+1, cancellationToken);
 
-    private async Task HistoryStepAsync(int delta, CancellationToken cancellationToken)
+    private async Task HistoryStepAsync(int delta, CancellationToken cancellationToken,
+        BrowseHistoryStep? step = null, Func<Uri, bool>? admit = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         await Enqueue(async () =>
         {
             int target;
-            lock (_gate) target = _historyIndex + delta;
+            lock (_gate)
+            {
+                if (step != null)
+                {
+                    if (step.Source != _historySource || step.EntryId < 0 || step.EntryId >= _history.Count ||
+                        _history[step.EntryId] != step.Address || step.EntryId == _historyIndex)
+                        throw new InvalidOperationException("Navigation history changed. Choose a page again.");
+                    delta = step.EntryId - _historyIndex;
+                }
+                target = _historyIndex + delta;
+            }
             if (target < 0 || target >= _history.Count)
             {
                 Publish(State with { Status = delta < 0 ? "No previous page." : "No forward page." });
                 return;
             }
-            var expected = new Uri(_history[target]);
+            if (!Uri.TryCreate(_history[target], UriKind.Absolute, out var expected) ||
+                expected.Scheme is not ("http" or "https") || expected.UserInfo.Length != 0 ||
+                !GeckoNavigationPolicy.Assess(expected).IsAllowed || step != null && admit?.Invoke(expected) != true)
+                throw new InvalidOperationException("Check the selected tab and site engine before opening this page.");
+            if (_websites?.Check(expected) is { } rule && (rule.Refusal != null || rule.Destination != expected))
+            {
+                await NavigateCoreAsync(expected, cancellationToken).ConfigureAwait(false);
+                return;
+            }
             Interlocked.Increment(ref _documentGeneration);
             await SendVoidAsync("browsingContext.traverseHistory", new Dictionary<string, object?>
             {
@@ -276,7 +316,6 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             lock (_gate)
             {
                 _historyIndex = target;
-                _pendingExplicitNavigation = false;
                 _state = _state with
                 {
                     IsLoading = true, Status = "Loading…",
@@ -303,24 +342,39 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         }).ConfigureAwait(false);
     }
 
-    public async Task ReloadAsync(CancellationToken cancellationToken)
+    public Task ReloadAsync(CancellationToken cancellationToken) => ReloadCoreAsync(false, cancellationToken);
+    public Task ReloadIgnoringCacheAsync(CancellationToken token) => ReloadCoreAsync(true, token);
+
+    private async Task ReloadCoreAsync(bool ignoreCache, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         await Enqueue(async () =>
         {
+            if (_websiteRefusal != null && State.Address is { } address)
+            {
+                await NavigateCoreAsync(address, cancellationToken).ConfigureAwait(false);
+                return;
+            }
             lock (_gate) _state = _state with { IsLoading = true, Status = "Loading…" };
             Publish(State);
             try
             {
                 await SendVoidAsync("browsingContext.reload", new Dictionary<string, object?>
                 {
-                    ["context"] = RequireContext()
+                    ["context"] = RequireContext(),
+                    ["ignoreCache"] = ignoreCache
                 }, cancellationToken).ConfigureAwait(false);
             }
-            catch (GeckoBiDiException)
+            catch (GeckoBiDiException) when (!ignoreCache)
             {
                 await EvaluateStringAsync("(()=>{location.reload();return true})()", cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                Publish(State with { IsLoading = false, Status = "Could not reload the page." });
+                RequestCapture();
+                throw;
             }
         }).ConfigureAwait(false);
     }
@@ -367,11 +421,20 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             case "browsingContext.navigationStarted":
                 HandleNavigationStarted(e.Params);
                 break;
+            case "browsingContext.downloadWillBegin":
+                HandleDeniedDownload();
+                break;
+            case "browsingContext.domContentLoaded":
+                HandleFirstPaint(e.Params);
+                break;
+            case "browsingContext.historyUpdated":
+                HandleSameDocument(e.Params);
+                break;
             case "browsingContext.load":
                 HandleLoadEvent(e.Params);
                 break;
             case "browsingContext.fragmentNavigated":
-                HandleFragmentEvent(e.Params);
+                HandleSameDocument(e.Params);
                 break;
         }
     }
@@ -383,10 +446,20 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_gate)
         {
             Interlocked.Increment(ref _documentGeneration);
+            if (_completedMainFrame != null) _priorDocument = _completedMainFrame;
             _completedMainFrame = null;
             _presentationGeneration++;
             _surface.InvalidateDocument();
         }
+        if (uri.Scheme == "about" && _websiteRefusal != null) return;
+        if (_websites?.Check(uri) is { } decision && (decision.Refusal != null || decision.Destination != uri))
+        {
+            var generation = Interlocked.Read(ref _documentGeneration);
+            FireAndForget(() => generation == Interlocked.Read(ref _documentGeneration)
+                ? LeaveRestrictedWebsiteAsync(decision, uri) : Task.CompletedTask);
+            return;
+        }
+        _websiteRefusal = null;
         var allowed = GeckoNavigationPolicy.Assess(uri).IsAllowed;
         if (!allowed)
         {
@@ -396,7 +469,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_gate)
         {
             if (_retiring || _disposed) return;
-            _state = _state with { Address = uri, IsLoading = true, Status = "Loading…" };
+            _state = _state with { Address = uri, Title = uri.Host, IsLoading = true, Status = "Loading…" };
         }
         Publish(State);
     }
@@ -405,6 +478,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         if (!parameters.TryGetProperty("url", out var urlEl) || urlEl.ValueKind != JsonValueKind.String) return;
         if (!Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out var uri)) return;
+        if (uri.Scheme == "about" && _websiteRefusal != null) return;
+        if (_websites?.Check(uri) is { } decision && (decision.Refusal != null || decision.Destination != uri)) return;
         if (!GeckoNavigationPolicy.Assess(uri).IsAllowed)
         {
             if (uri.Scheme is "file" or "9to1" or "browse" or "cui")
@@ -422,29 +497,23 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     {
         if (_retiring || _disposed) return;
         var title = await EvaluateStringAsync("document.title", _lifetime.Token).ConfigureAwait(false);
+        var length = await EvaluateStringAsync("history.length", _lifetime.Token).ConfigureAwait(false);
         var located = await EvaluateStringAsync("location.href", _lifetime.Token).ConfigureAwait(false);
         if (!Uri.TryCreate(located, UriKind.Absolute, out var address) || !GeckoNavigationPolicy.Assess(address).IsAllowed ||
             generation != Interlocked.Read(ref _documentGeneration) || !GeckoNavigationPolicy.Assess(eventUri).IsAllowed) return;
+        if (_websites?.Check(address) is { } rule && (rule.Refusal != null || rule.Destination != address))
+        {
+            await LeaveRestrictedWebsiteAsync(rule, address).ConfigureAwait(false);
+            return;
+        }
         BrowserSnapshot snapshot;
         lock (_gate)
         {
             if (_retiring || _disposed) return;
             if (generation != Interlocked.Read(ref _documentGeneration) ||
                 (!_state.IsLoading && _completedMainFrame == address)) return;
-            var raw = address.AbsoluteUri;
-            if (!(_historyIndex >= 0 && _historyIndex < _history.Count &&
-                  string.Equals(_history[_historyIndex], raw, StringComparison.Ordinal)))
-            {
-                if (_pendingExplicitNavigation && _historyIndex >= 0) _history[_historyIndex] = raw;
-                else
-                {
-                    if (_historyIndex + 1 < _history.Count)
-                        _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
-                    _history.Add(raw);
-                    _historyIndex = _history.Count - 1;
-                }
-            }
-            _pendingExplicitNavigation = false;
+            RememberPage(address, length, false);
+            _priorDocument = null;
             _completedMainFrame = address;
             _state = _state with
             {
@@ -462,20 +531,100 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         RequestCapture();
     }
 
-    private void HandleFragmentEvent(JsonElement parameters)
+    private void RememberPage(Uri address, string? historyLength, bool sameDocument)
     {
-        if (!parameters.TryGetProperty("url", out var urlEl) || urlEl.ValueKind != JsonValueKind.String) return;
-        if (!Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out var uri)) return;
+        var raw = address.AbsoluteUri;
+        var validLength = int.TryParse(historyLength, out var count) && count > 0;
+        if (_historyIndex < 0 || _history[_historyIndex] != raw)
+        {
+            if (sameDocument && _historyIndex >= 0 && validLength && count == _observedHistoryLength)
+                _history[_historyIndex] = raw;
+            else
+            {
+                if (_historyIndex + 1 < _history.Count)
+                    _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
+                _history.Add(raw);
+                _historyIndex = _history.Count - 1;
+            }
+        }
+        if (validLength) _observedHistoryLength = count;
+    }
+
+    private void HandleSameDocument(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("url", out var value) || value.ValueKind != JsonValueKind.String ||
+            !Uri.TryCreate(value.GetString(), UriKind.Absolute, out var address) ||
+            address.Scheme is not ("http" or "https") || !GeckoNavigationPolicy.Assess(address).IsAllowed) return;
+        var generation = Interlocked.Read(ref _documentGeneration);
+        FireAndForget(async () =>
+        {
+            if (_retiring || _disposed || generation != Interlocked.Read(ref _documentGeneration)) return;
+            var location = await EvaluateStringAsync("document.readyState === 'complete' ? location.href : ''",
+                _lifetime.Token).ConfigureAwait(false);
+            if (location != address.AbsoluteUri) return;
+            var length = await EvaluateStringAsync("history.length", _lifetime.Token).ConfigureAwait(false);
+            BrowserSnapshot snapshot;
+            lock (_gate)
+            {
+                if (_retiring || _disposed || _websiteRefusal != null || generation != Interlocked.Read(ref _documentGeneration) ||
+                    (_completedMainFrame ?? _priorDocument)?.GetLeftPart(UriPartial.Authority) !=
+                    address.GetLeftPart(UriPartial.Authority)) return;
+                RememberPage(address, length, true);
+                _priorDocument = null;
+                _completedMainFrame = address;
+                snapshot = _state = _state with
+                {
+                    Address = address, IsLoading = false, Status = "Firefox page loaded.", CanGoBack = _historyIndex > 0,
+                    CanGoForward = _historyIndex < _history.Count - 1
+                };
+            }
+            StateChanged?.Invoke(this, snapshot);
+            RequestCapture();
+        });
+    }
+
+    // Paint a parsed, policy-checked document without issuing a commit,
+    // enabling inspection or granting clipboard access before the load event.
+    private void HandleFirstPaint(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("url", out var value) || value.ValueKind != JsonValueKind.String ||
+            !Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+            !GeckoNavigationPolicy.Assess(uri).IsAllowed ||
+            _websites?.Check(uri) is { } rule && (rule.Refusal != null || rule.Destination != uri)) return;
         lock (_gate)
         {
-            if (_retiring || _disposed) return;
-            if (!GeckoNavigationPolicy.Assess(uri).IsAllowed || _completedMainFrame == null ||
-                _completedMainFrame.GetLeftPart(UriPartial.Path) != uri.GetLeftPart(UriPartial.Path)) return;
-            _completedMainFrame = uri;
-            _state = _state with { Address = uri, IsLoading = false, Status = "Firefox page loaded." };
+            if (_disposed || _retiring || !_state.IsLoading || _state.Address?.AbsoluteUri != uri.AbsoluteUri) return;
+            _paintableGeneration = Interlocked.Read(ref _documentGeneration);
         }
-        Publish(State);
         RequestCapture();
+    }
+
+    private void HandleDeniedDownload()
+    {
+        var generation = Interlocked.Read(ref _documentGeneration);
+        FireAndForget(async () =>
+        {
+            string? location;
+            try { location = await EvaluateStringAsync("location.href", _lifetime.Token).ConfigureAwait(false); }
+            catch (GeckoBiDiException) { location = null; }
+            BrowserSnapshot snapshot;
+            lock (_gate)
+            {
+                if (_retiring || _disposed || generation != Interlocked.Read(ref _documentGeneration)) return;
+                if (_completedMainFrame == null && _priorDocument is { } previous && previous.AbsoluteUri == location)
+                    _completedMainFrame = previous;
+                _priorDocument = null;
+                snapshot = _state = _state with
+                {
+                    Address = _completedMainFrame ?? _state.Address, Title = _completedMainFrame?.Host ?? _state.Title,
+                    IsLoading = false,
+                    CanGoBack = _historyIndex > 0, CanGoForward = _historyIndex < _history.Count - 1,
+                    Status = "Firefox blocked the download. Open the page in Chromium to review the file before saving."
+                };
+            }
+            StateChanged?.Invoke(this, snapshot);
+            RequestCapture();
+        });
     }
 
     private void HandlePopupCreated(string popupContext, JsonElement parameters, string opener)
@@ -531,12 +680,20 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         }
     }
 
+    // Caller holds _gate. An early frame is presentation only. Sensitive
+    // operations still use Current, which requires a completed main frame.
+    private bool CanPaint(long generation) =>
+        !_retiring && !_disposed && _pageVisible && _viewportReady && _websiteRefusal == null &&
+        generation == Interlocked.Read(ref _documentGeneration) &&
+        (_state.IsLoading ? _paintableGeneration == generation : _completedMainFrame != null);
+
     private async Task CapturePumpAsync(CancellationToken token)
     {
         byte[]? previous = null;
         long presented = -1;
         var idle = 0;
         long firstRegion = 0;
+        long lastCapture = 0;
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -547,8 +704,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             {
                 presentation = _presentationGeneration;
                 viewport = _viewport;
-                context = _pageVisible && _viewportReady && !_retiring && _completedMainFrame != null ? _context : null;
                 generation = Interlocked.Read(ref _documentGeneration);
+                context = CanPaint(generation) ? _context : null;
             }
             if (context == null)
             {
@@ -561,7 +718,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             // Firefox has dispatched the action. Wake on its acknowledgement
             // and stay responsive through the next paints, including key-up.
             var large = (long)viewport.CaptureWidth * viewport.CaptureHeight > 2_000_000;
-            var pause = firstRegion != 0 ? 98 : Interactive && !large ? 22 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
+            // Time the interval from the start of the previous capture. Adding a
+            // full sleep after encoding, transport and decoding doubles latency.
+            var interval = firstRegion != 0 ? 56 : Interactive ? 17 : idle > 6 ? 680 : idle > 2 ? 176 : 34;
+            var pause = lastCapture == 0 ? 0 :
+                (int)Math.Clamp(interval - Stopwatch.GetElapsedTime(lastCapture).TotalMilliseconds, 0, interval);
             var requested = await _captureWake.WaitAsync(pause, token).ConfigureAwait(false);
             // Collapse a burst of unpressed pointer positions. A completed
             // click, drag or keyboard operation wakes this wait immediately.
@@ -569,13 +730,22 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             {
                 var started = Stopwatch.GetTimestamp();
                 while (Volatile.Read(ref _hover) is > 0 and var hover &&
-                    Stopwatch.GetElapsedTime(started).TotalMilliseconds < 100)
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds < 32)
                 {
-                    var remaining = 30 - (int)Stopwatch.GetElapsedTime(hover).TotalMilliseconds;
+                    var remaining = 12 - (int)Stopwatch.GetElapsedTime(hover).TotalMilliseconds;
                     if (remaining <= 0 || !await _captureWake.WaitAsync(remaining, token).ConfigureAwait(false)) break;
                 }
             }
-            if (!Current(generation)) { previous = null; continue; }
+            lock (_gate)
+            {
+                if (!CanPaint(generation) || presentation != _presentationGeneration || viewport != _viewport)
+                {
+                    previous = null;
+                    lastCapture = firstRegion = 0;
+                    idle = 0;
+                    continue;
+                }
+            }
             var focus = Volatile.Read(ref _focusRegion);
             Avalonia.Rect? clip = null;
             // For a large display, paint the area of direct interaction first.
@@ -592,6 +762,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 var y = Math.Clamp((int)focus.Y - height / 2, 0, viewport.Height - height);
                 clip = new Avalonia.Rect(x, y, width, height);
             }
+            lastCapture = Stopwatch.GetTimestamp();
             var frame = await CaptureFrameAsync(context, clip, token).ConfigureAwait(false);
             if (frame == null)
             {
@@ -601,7 +772,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             }
             lock (_gate)
             {
-                if (!Current(generation) || viewport != _viewport || presentation != _presentationGeneration)
+                if (!CanPaint(generation) || viewport != _viewport || presentation != _presentationGeneration)
                 {
                     firstRegion = 0;
                     previous = null;
@@ -636,9 +807,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             var request = new Dictionary<string, object?> { ["context"] = context, ["origin"] = "viewport" };
             if (clip is { } rect)
                 request["clip"] = new { type = "box", x = rect.X, y = rect.Y, width = rect.Width, height = rect.Height };
-            var result = await SendCommandAsync("browsingContext.captureScreenshot", request, cancellationToken).ConfigureAwait(false);
-            if (!result.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.String) return null;
-            return dataEl.GetBytesFromBase64();
+            return await _connection.CaptureAsync(request, cancellationToken).ConfigureAwait(false);
         }
         catch (GeckoBiDiException) when (clip != null)
         {
@@ -710,7 +879,7 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             FireAndForget(() => SendVoidAsync("input.releaseActions", new { context = RequireContext() }, _lifetime.Token));
             return;
         }
-        if (args.Type is "mouseMoved" or "mouseWheel" && args.Buttons == 0)
+        if (args.Type == "mouseMoved" || args.Type == "mouseWheel" && args.Buttons == 0)
         {
             QueueMotion(args);
             return;
@@ -724,10 +893,13 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         lock (_queueGate)
         {
             if (_motion is { } pending && pending.Generation == generation &&
-                pending.Last.Type == args.Type && pending.Last.Modifiers == args.Modifiers)
+                pending.Last.Type == args.Type && pending.Last.Buttons == args.Buttons && pending.Last.Modifiers == args.Modifiers)
             {
-                if (args.Type == "mouseMoved") { pending.Last = args; return; }
-                if (Math.Abs(pending.Last.X - args.X) < 1 && Math.Abs(pending.Last.Y - args.Y) < 1 &&
+                // Bound drag backlog without skipping every intermediate sample.
+                if (args.Type == "mouseMoved" && (args.Buttons == 0 ||
+                    Math.Abs(pending.Last.X - args.X) + Math.Abs(pending.Last.Y - args.Y) < 2))
+                { pending.Last = args; return; }
+                if (args.Type == "mouseWheel" && Math.Abs(pending.Last.X - args.X) < 1 && Math.Abs(pending.Last.Y - args.Y) < 1 &&
                     Math.Sign(pending.Last.DeltaY) == Math.Sign(args.DeltaY) &&
                     Math.Sign(pending.Last.DeltaX) == Math.Sign(args.DeltaX))
                 {
@@ -1136,6 +1308,11 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         var failures = new List<Exception>();
         _connection.Event -= OnBiDiEvent;
         _lifetime.Cancel();
+        if (_websiteClock != null)
+        {
+            try { await _websiteClock.ConfigureAwait(false); }
+            catch (Exception error) { failures.Add(error); }
+        }
         if (_frames is { } frames)
         {
             try { await frames.ConfigureAwait(false); }

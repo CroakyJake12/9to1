@@ -60,15 +60,18 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("The Firefox (Gecko) engine is Linux-only.");
-        if (!IsEngineSupported(request.Engine)) throw new PlatformNotSupportedException(UnsupportedReasonFor(request.Engine));
+        if (request.Engine != BrowseEngineKind.Gecko || request.RuntimeManifest == null && !IsEngineSupported(request.Engine)) throw new PlatformNotSupportedException(UnsupportedReasonFor(request.Engine));
         if (request.TabId == Guid.Empty) throw new ArgumentException("A canonical tab id is required.", nameof(request));
         if (!Path.IsPathFullyQualified(request.ProfileDirectory)) throw new ArgumentException("The tab must supply an absolute engine-isolated profile.", nameof(request));
 
         var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken,
-            privateProfile: request.Privacy == BrowserTabPrivacy.Private).ConfigureAwait(false);
+            privateProfile: request.Privacy == BrowserTabPrivacy.Private, packages: request.ContentPackages,
+            runtimeManifest: request.RuntimeManifest).ConfigureAwait(false);
         GeckoEngineTab? tab = null;
         try
         {
+            if (request.BindPermissions is { } bind && lease.Connection is IBrowsePermissionEndpoint endpoint)
+                await bind(endpoint, cancellationToken).ConfigureAwait(false);
             tab = await _uiMarshal(() => new GeckoEngineTab(request, lease)).ConfigureAwait(false);
             await tab.InitializeAsync(cancellationToken).ConfigureAwait(false);
             return tab;
@@ -96,8 +99,11 @@ public sealed class GeckoEngineFactory : IBrowseEngineHostFactory, IBrowseEngine
 /// wires this single factory in place of ChromiumEngineFactory; no DevTools or
 /// shared UI contracts are changed here.
 /// </summary>
-public sealed class LinuxBrowseEngineFactory : IBrowseEngineHostFactory, IBrowseEngineAvailability
+public sealed class LinuxBrowseEngineFactory : IBrowseEngineHostFactory, IBrowseEngineAvailability, IBrowseRuntimeHost
 {
+    Task<string> IBrowseRuntimeHost.VerifyRuntimeAsync(BrowseEngineKind engine, string source, string profileDirectory,
+        CancellationToken token) => Task.Run(() => VerifiedBrowserRuntime.VerifyAsync(engine, source, profileDirectory, token), token);
+
     private readonly ChromiumEngineFactory _chromium;
     private readonly GeckoEngineFactory _gecko;
 

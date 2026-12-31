@@ -83,15 +83,18 @@ public sealed class ChromiumEngineFactory : IBrowseEngineHostFactory, IBrowseEng
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("The installed-Chromium engine is Linux-only.");
-        if (!IsEngineSupported(request.Engine)) throw new PlatformNotSupportedException(UnsupportedReasonFor(request.Engine));
+        if (request.Engine != BrowseEngineKind.Chromium || request.RuntimeManifest == null && !IsEngineSupported(request.Engine)) throw new PlatformNotSupportedException(UnsupportedReasonFor(request.Engine));
         if (request.TabId == Guid.Empty) throw new ArgumentException("A canonical tab id is required.", nameof(request));
         if (!Path.IsPathFullyQualified(request.ProfileDirectory)) throw new ArgumentException("The tab must supply an absolute engine-isolated profile.", nameof(request));
 
-        var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken).ConfigureAwait(false);
+        var lease = await _pool.AcquireAsync(request.ProfileDirectory, cancellationToken,
+            request.Privacy == Haven.Core.BrowserTabPrivacy.Standard ? request.ContentPackages : [], request.RuntimeManifest).ConfigureAwait(false);
         ChromiumEngineTab? tab = null;
         try
         {
             // Construct on the UI thread; the tab's surface is a Control.
+            if (request.BindPermissions is { } bind && lease.Connection is IBrowsePermissionEndpoint endpoint)
+                await bind(endpoint, cancellationToken).ConfigureAwait(false);
             tab = await _uiMarshal(() => new ChromiumEngineTab(request, lease,
                 downloadTransport: _downloadTransport, nativeDownloads: _nativeDownloads)).ConfigureAwait(false);
             await tab.InitializeAsync(cancellationToken).ConfigureAwait(false);

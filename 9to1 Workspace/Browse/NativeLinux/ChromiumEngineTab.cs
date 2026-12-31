@@ -21,6 +21,7 @@ namespace HavenOS.Apps.Browse;
 internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrowseNativeSelectedEnginePresentation, IBrowseOriginalPageCommitSource, IBrowseEngineRetirementGuard, IBrowseOriginalDownloadContentSource, IBrowseOriginalPendingDownloadSource
 {
     private readonly Uri _initialAddress;
+    private readonly BrowserRenderingPreferences _rendering;
     private readonly ChromiumLease _lease;
     private readonly IChromiumEndpoint _connection;
     private readonly IChromiumEngineView _view;
@@ -144,9 +145,12 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         _initialAddress = request.InitialAddress;
         _lease = lease ?? throw new ArgumentNullException(nameof(lease));
         _connection = _lease.Connection;
-        _view = engineView ?? new ChromiumEngineSurface();
+        _rendering = request.Rendering;
+        _view = engineView ?? new ChromiumEngineSurface(_rendering.ForceSystemDpi);
         if ((downloadTransport is null) != (nativeDownloads is null)) throw new ArgumentException("The same transport and approval owner are required together.");
         _downloadTransport = downloadTransport; _nativeDownloads = nativeDownloads;
+        _websites = request.WebsitePolicy;
+        _inspectorPreferences = request.InspectorPreferences;
         _private = request.Privacy == BrowserTabPrivacy.Private;
         _state = new BrowserSnapshot(request.InitialAddress, request.InitialAddress.Host, false, false, false, "Chromium is connecting.");
         if (_view is ChromiumEngineSurface surface)
@@ -211,6 +215,14 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             await SendVoidAsync("Page.enable", null, cancellationToken).ConfigureAwait(false);
             await SendVoidAsync("Page.setLifecycleEventsEnabled", new Dictionary<string, object?> { ["enabled"] = true }, cancellationToken).ConfigureAwait(false);
             await SendVoidAsync("Runtime.enable", null, cancellationToken).ConfigureAwait(false);
+            // These controls are per page session. An unset preference leaves
+            // existing engine or enterprise restrictions untouched.
+            if (_rendering.DoNotTrack)
+                await SendVoidAsync("Network.setExtraHTTPHeaders", new { headers = new { DNT = "1" } },
+                    cancellationToken).ConfigureAwait(false);
+            if (_rendering.BlockThirdPartyCookiesInChromium)
+                await SendVoidAsync("Network.setCookieControls", new { enableThirdPartyCookieRestriction = true },
+                    cancellationToken).ConfigureAwait(false);
             // Intercept requests BEFORE any forbidden document loads so the HTTP(S)-only
             // top-level document/redirect policy is enforced up front, not after a bad
             // frame has already navigated. Subresources are continued; only Document
@@ -218,7 +230,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             await SendVoidAsync("Fetch.enable", new Dictionary<string, object?>
             {
                 ["patterns"] = new object[] {
-                    new { urlPattern = "*", requestStage = "Request" },
+                    new { urlPattern = "*", resourceType = "Document", requestStage = "Request" },
                     new { urlPattern = "*", resourceType = "Document", requestStage = "Response" }
                 },
                 ["handleAuthRequests"] = false
@@ -272,6 +284,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             Publish(_state with { Status = "Chromium page is ready." });
             _stage = "navigate";
             await NavigateAsync(_initialAddress, cancellationToken).ConfigureAwait(false);
+            _websiteClock = _websites?.ObserveAsync(() => _pageVisible ? CompletedMainFrame : null,
+                RestrictWebsiteAsync, _settledCaptureLifetime.Token);
         }
         catch
         {
@@ -391,7 +405,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         await SendVoidAsync("Page.bringToFront", null, CancellationToken.None).ConfigureAwait(false);
         if (!OriginalSelectionCurrent(generation, target, session)) return;
         if (Interlocked.Increment(ref _activationDiagnostics) <= 16)
-            EmitDiagnostic($"Chromium selected target activated selection={generation} target={target} session={session}");
+            EmitDiagnostic($"Chromium selected tab activated selection={generation}");
         RequestSettledCapture();
     }
 
@@ -518,6 +532,16 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         ThrowIfDisposed();
         var assessment = ChromiumNavigationPolicy.Assess(address);
         if (!assessment.IsAllowed) throw new ArgumentException(assessment.Reason, nameof(address));
+        if (_websites?.Check(address) is { } decision)
+        {
+            if (decision.Refusal != null)
+            {
+                await LeaveRestrictedWebsiteAsync(decision.Refusal, address).ConfigureAwait(false);
+                return;
+            }
+            address = decision.Destination;
+        }
+        _websiteRefusal = null;
         lock (_gate) _loadingMainFrame = _completedMainFrame = null;
         Publish(State with { Address = address, Title = address.Host, IsLoading = true, Status = "Loading…" });
         var result = await SendCommandAsync("Page.navigate", new Dictionary<string, object?> { ["url"] = address.AbsoluteUri }, cancellationToken).ConfigureAwait(false);
@@ -542,12 +566,22 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             Publish(State with { Status = delta < 0 ? "No previous page." : "No forward page." });
             return;
         }
+        if (!Uri.TryCreate(entries[target].GetProperty("url").GetString(), UriKind.Absolute, out var expected) ||
+            !ChromiumNavigationPolicy.Assess(expected).IsAllowed || expected.Scheme is not ("http" or "https"))
+            throw new InvalidOperationException("This history entry is unavailable.");
+        if (_websites?.Check(expected) is { } rule && (rule.Refusal != null || rule.Destination != expected))
+        {
+            await NavigateAsync(expected, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var entryId = entries[target].GetProperty("id").GetInt32();
         _ = await SendCommandAsync("Page.navigateToHistoryEntry", new Dictionary<string, object?> { ["entryId"] = entryId }, cancellationToken).ConfigureAwait(false);
         Publish(State with { CanGoBack = target > 0, CanGoForward = target < entries.GetArrayLength() - 1 });
     }
 
-    public Task ReloadAsync(CancellationToken cancellationToken) => SendVoidAsync("Page.reload", null, cancellationToken);
+    public Task ReloadAsync(CancellationToken cancellationToken) =>
+        _websiteRefusal != null && State.Address is { } address
+            ? NavigateAsync(address, cancellationToken) : SendVoidAsync("Page.reload", null, cancellationToken);
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
@@ -623,6 +657,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         }
         switch (e.Method)
         {
+            case "Page.navigatedWithinDocument":
+                HandleSameDocument(e.Params);
+                break;
             case "Page.frameNavigated":
                 HandleFrameNavigated(e.Params);
                 break;
@@ -653,6 +690,32 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         }
     }
 
+    private void HandleSameDocument(JsonElement parameters)
+    {
+        if (_mainFrameId == null || !parameters.TryGetProperty("frameId", out var frame) ||
+            frame.GetString() != _mainFrameId || !parameters.TryGetProperty("url", out var url) ||
+            !Uri.TryCreate(url.GetString(), UriKind.Absolute, out var address) ||
+            address.Scheme is not ("http" or "https") || !ChromiumNavigationPolicy.Assess(address).IsAllowed) return;
+        BrowserSnapshot snapshot;
+        lock (_gate)
+        {
+            if (_retiring || _disposed || _websiteRefusal != null || _navigationBlocked ||
+                _committedAddress?.GetLeftPart(UriPartial.Authority) != address.GetLeftPart(UriPartial.Authority)) return;
+            _committedAddress = address;
+            if (_loadingMainFrame != null) _loadingMainFrame = address;
+            else _completedMainFrame = address;
+            snapshot = _state = _state with
+            {
+                Address = address, IsLoading = _loadingMainFrame != null,
+                Status = _loadingMainFrame == null ? "Page updated." : "Loading…"
+            };
+        }
+        // A route change is not a new document or a new popup approval.
+        StateChanged?.Invoke(this, snapshot);
+        _ = QueueInputAsync(RefreshHistoryStateAsync);
+        RequestSettledCapture();
+    }
+
     private void HandleFrameNavigated(JsonElement parameters)
     {
         if (!parameters.TryGetProperty("frame", out var frame) || frame.TryGetProperty("parentId", out _)) return;
@@ -676,6 +739,21 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             return;
         }
 
+        if (uri.Scheme == "about" && _websiteRefusal != null) return;
+        if (_websites?.Check(uri) is { } decision)
+        {
+            if (decision.Refusal != null)
+            {
+                _ = QueueInputAsync(() => LeaveRestrictedWebsiteAsync(decision.Refusal, uri));
+                return;
+            }
+            if (decision.Destination != uri)
+            {
+                _ = QueueInputAsync(() => NavigateAsync(decision.Destination, CancellationToken.None));
+                return;
+            }
+        }
+        _websiteRefusal = null;
         _navigationBlocked = false;
         _mainFrameId = frame.TryGetProperty("id", out var id) ? id.GetString() : null;
         _committedAddress = uri;
@@ -914,10 +992,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             {
                 if (!retirement && _popupObservationReports >= MaxPopupObservationReports) return;
                 if (!retirement) ++_popupObservationReports;
-                // Only the existing original session/target IDs plus fixed counters.
+                // Only fixed counters. No session or target identifiers.
                 // URL array order: missing, empty, blank, web scheme, other, malformed,
                 // oversize. Web scheme is a category, NOT a policy approval.
-                line = $"Chromium popup observation reason={reason} ownerTarget={_targetId ?? "-"} ownerSession={_sessionId ?? "-"} " +
+                line = $"Chromium popup observation reason={reason} " +
                     $"pageIntent={_popupIntent} rootCreatedDeliveries={_popupRootCreated} rootMalformed={_popupRootMalformed} rootSelf={_popupRootSelf} " +
                     $"rootNoOpenerPage={_popupNoOpenerPage} rootNoOpenerOther={_popupNoOpenerOther} rootForeignOpener={_popupForeignOpener} " +
                     $"rootExactOpener={_popupExactOpener} exactPage={_popupExactPage} exactOtherType={_popupExactOtherType} exactMissingType={_popupExactMissingType} " +
@@ -934,9 +1012,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private void HandleTargetCreated(JsonElement parameters)
     {
         if (_targetId is null || _disposed || !parameters.TryGetProperty("targetInfo", out var info)) return;
-        if (info.TryGetProperty("type", out var type) && type.GetString() != "page") return;
+        if (!info.TryGetProperty("type", out var type) || type.GetString() != "page") return;
         if (!info.TryGetProperty("targetId", out var targetIdEl) || targetIdEl.ValueKind != JsonValueKind.String) return;
         var targetId = targetIdEl.GetString()!;
+        if (targetId == _targetId || string.IsNullOrEmpty(targetId)) return;
         // Only popups opened by THIS page (opener id matches) belong to this tab; a
         // managed sibling tab in the same profile is never surfaced or closed.
         if (!info.TryGetProperty("openerId", out var opener) || opener.GetString() != _targetId) return;
@@ -953,7 +1032,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             CloseUnmanagedTarget(targetId);
             return;
         }
-        PopupRequested?.Invoke(this, new BrowsePopupRequest(uri));
+        // The managed admission creates a separate tab. Its decision (including
+        // a refusal) must never leave the unsolicited target running invisibly.
+        try { PopupRequested?.Invoke(this, new BrowsePopupRequest(uri)); }
+        finally { CloseUnmanagedTarget(targetId); }
     }
 
     private void HandleFetchRequestPaused(JsonElement parameters)
@@ -986,7 +1068,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             FailFetch(requestId, "AccessDenied");
             return;
         }
-        ContinueFetch(requestId);
+        if (!ApplyRequestRule(parameters, uri, requestId)) ContinueFetch(requestId);
     }
 
     private void ContinueFetch(string requestId) =>
@@ -1049,7 +1131,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if (!_firstFrameReported)
         {
             _firstFrameReported = true;
-            EmitDiagnostic($"first frame accepted bytes={data.GetString()!.Length} frames={frames}");
+            EmitDiagnostic($"first frame received frames={frames}");
         }
         bool offered = false, duplicate = false;
         try
@@ -1060,15 +1142,15 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 ChromiumFrameStamp? stamp;
                 lock (_gate)
                 {
-                    if (!_pageVisible || _retiring || _disposed) return;
+                    if (!_pageVisible || _retiring || _disposed || _websiteRefusal != null) return;
                     expected = _frameViewport;
                     stamp = ObserveFrameLocked(expected);
                 }
                 // Old compositor frames, including screenshot resizes, must
                 // never replace the last correctly sized, interactive frame.
-                if (expected != surface.RequestedViewport || MatchScreencastViewport(parameters, expected) == null) return;
-                var frame = data.GetBytesFromBase64();
-                if (!FitsViewport(frame, expected, stream: true))
+                if (expected != surface.RequestedViewport) return;
+                var frame = MatchScreencastViewport(parameters, expected) == null ? null : data.GetBytesFromBase64();
+                if (frame is null || !FitsViewport(frame, expected, stream: true))
                 {
                     lock (_gate)
                     {
@@ -1127,7 +1209,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             !metadata.TryGetProperty("deviceHeight", out var height) || height.ValueKind != JsonValueKind.Number ||
             !width.TryGetDouble(out var w) || !height.TryGetDouble(out var h) ||
             !double.IsFinite(w) || !double.IsFinite(h) ||
-            Math.Abs(w - expected.Width) > .5 || Math.Abs(h - expected.Height) > .5) return null;
+            // Metadata is the physical compositor size divided by its device
+            // scale. Allow a pixel of rounding. PNG dimensions are checked too.
+            w <= 0 || h <= 0 || Math.Abs(w - expected.Width) * expected.Scale > 1.01 ||
+            Math.Abs(h - expected.Height) * expected.Scale > 1.01) return null;
         return expected;
     }
 
@@ -1194,7 +1279,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if (reason != "retirement" && Interlocked.Increment(ref _frameSummaryReports) > 24) return;
         var surface = _view as ChromiumEngineSurface;
         var published = surface?.LatestChromiumPublication;
-        EmitDiagnostic($"Chromium frame summary reason={reason} target={scope.Target} session={scope.Session} " +
+        EmitDiagnostic($"Chromium frame summary reason={reason} " +
             $"document={scope.Document} presentation={scope.Presentation} arrived={Interlocked.Read(ref _framesAccepted)} " +
             $"offered={Interlocked.Read(ref _streamOffered)} rejected={Interlocked.Read(ref _streamRejected)} " +
             $"duplicate={Interlocked.Read(ref _streamDuplicate)} acked={Interlocked.Read(ref _streamAcknowledged)} " +
@@ -1234,7 +1319,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
 
     private bool SettledCaptureCanRun()
     {
-        lock (_gate) return !_retiring && !_disposed && _pageVisible;
+        lock (_gate) return !_retiring && !_disposed && _pageVisible && _websiteRefusal == null;
     }
 
     private void ReportSettledFailure(string kind)
@@ -1714,11 +1799,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         // including Page.navigate (which calls SendCommandAsync directly), so the next
         // native run sees begin/ok for the exact pending candidate. Diagnostics are
         // bounded (init-only) and payload-free (method/session/target/stage only).
-        EmitInitCommand("begin", method, _sessionId);
+        EmitInitCommand("begin", method);
         try
         {
             var result = await _connection.SendAsync(_sessionId, method, parameters, cancellationToken).ConfigureAwait(false);
-            EmitInitCommand("ok", method, _sessionId);
+            EmitInitCommand("ok", method);
             return result;
         }
         catch (ChromiumCdpException original) { throw Enrich(original, method, _sessionId!); }
@@ -1736,11 +1821,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         // Browser-level commands have no page session; they still carry target and
         // stage provenance so a failure is observable in context. Covered by the
         // same bounded begin/ok instrumentation.
-        EmitInitCommand("begin", method, null);
+        EmitInitCommand("begin", method);
         try
         {
             var result = await _connection.SendAsync(null, method, parameters, cancellationToken).ConfigureAwait(false);
-            EmitInitCommand("ok", method, null);
+            EmitInitCommand("ok", method);
             return result;
         }
         catch (ChromiumCdpException original) { throw Enrich(original, method, sessionId: null); }
@@ -1759,28 +1844,26 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             Stage = _stage
         };
         // Guaranteed bounded payload-free diagnostic: the failing CDP method plus
-        // owned session/target/lifetime-stage IDs, written directly to Console.Error
+        // lifetime stage, written directly to Console.Error
         // (Trace may have no listeners in ordinary Release Linux). No raw original
         // message, URL, request params, cookie/profile/user text, or personal data.
         // A logging failure must never replace the original CDP failure, so it is
         // caught and ignored while the original fault is always rethrown.
-        SafeWriteDiagnostic(method, sessionId, _targetId, _stage, _retiring);
+        SafeWriteDiagnostic(method, _stage, _retiring);
         return enriched;
     }
 
-    private void SafeWriteDiagnostic(string method, string? sessionId, string? targetId, string stage, bool retiring)
+    private void SafeWriteDiagnostic(string method, string stage, bool retiring)
     {
         EmitDiagnostic(string.Format(
-            "Chromium CDP command failed: method={0} session={1} target={2} stage={3} retiring={4}",
-            method, sessionId ?? "-", targetId ?? "-", stage, retiring));
+            "Chromium command failed: method={0} stage={1} retiring={2}", method, stage, retiring));
     }
 
-    private void EmitInitCommand(string kind, string method, string? sessionId)
+    private void EmitInitCommand(string kind, string method)
     {
         if (!_instrumentInit) return;
         EmitDiagnostic(string.Format(
-            "init cmd {0} method={1} session={2} target={3} stage={4}",
-            kind, method, sessionId ?? "-", _targetId ?? "-", _stage));
+            "init cmd {0} method={1} stage={2}", kind, method, _stage));
     }
 
     private Task QueueInputAsync(Func<Task> action)
@@ -1864,6 +1947,8 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         // Cancel a pending settled-frame screenshot before joining sources so a slow
         // compositor never delays tab retirement.
         try { _settledCaptureLifetime.Cancel(); } catch (ObjectDisposedException) { }
+
+        await Join(_websiteClock);
 
         // A failed original transfer retirement keeps its real endpoint and view
         // attached; do not destroy its source while merely retaining an exception.

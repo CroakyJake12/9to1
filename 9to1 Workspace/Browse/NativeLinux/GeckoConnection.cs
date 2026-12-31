@@ -13,6 +13,12 @@ internal interface IGeckoEndpoint : IAsyncDisposable
 {
     event EventHandler<GeckoBiDiEvent>? Event;
     Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken);
+    async Task<byte[]?> CaptureAsync(object request, CancellationToken token)
+    {
+        var result = await SendAsync("browsingContext.captureScreenshot", request, token).ConfigureAwait(false);
+        return result.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.String
+            ? data.GetBytesFromBase64() : null;
+    }
     Task<string> AcquireTabContextAsync(CancellationToken cancellationToken);
     Task CloseTabContextAsync(string context, CancellationToken cancellationToken);
 
@@ -54,6 +60,8 @@ internal sealed class GeckoProfilePool
         public int RefCount;
         public Task<IGeckoEndpoint>? Connecting;
         public bool IsPrivate;
+        public string? RuntimeManifest;
+        public IReadOnlyList<BrowserContentPackage> Packages = [];
         public Task? Closing;
         public Task<IGeckoEndpoint>? OriginalStartup;
         public Task<IGeckoEndpoint>? OriginalConnectionStartup;
@@ -82,7 +90,8 @@ internal sealed class GeckoProfilePool
             FirefoxRuntime runtime;
             try
             {
-                runtime = await Task.Run(r.ForLaunch, token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
+                runtime = await Task.Run(() => entry.RuntimeManifest is { } manifest
+                    ? r.ForAttachment(manifest) : r.ForLaunch(), token).ConfigureAwait(false) ?? throw new PlatformNotSupportedException(
                     "No verified Firefox (Gecko) runtime is available on this Linux system.");
                 token.ThrowIfCancellationRequested();
             }
@@ -94,7 +103,7 @@ internal sealed class GeckoProfilePool
             }
             // Keep the actual original connection in this same profile entry
             // BEFORE any start, including failure paths which return no endpoint.
-            var original = entry.OriginalStartupOwner = GeckoConnection.ReserveOriginal(runtime, privateProfile);
+            var original = entry.OriginalStartupOwner = GeckoConnection.ReserveOriginal(runtime, privateProfile, entry.Packages);
             var actual = entry.OriginalConnectionStartup = original.StartReservedAsync(profile, token);
             return await actual.ConfigureAwait(false);
         };
@@ -108,7 +117,7 @@ internal sealed class GeckoProfilePool
     }
 
     internal async Task<GeckoLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken,
-        bool privateProfile = false)
+        bool privateProfile = false, IReadOnlyList<BrowserContentPackage>? packages = null, string? runtimeManifest = null)
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
         var normalized = Path.GetFullPath(profileDirectory);
@@ -120,13 +129,15 @@ internal sealed class GeckoProfilePool
             {
                 if (_entries.Count >= MaximumReservedProfiles)
                     throw new InvalidOperationException("Firefox retains too many original profile reservations. Settle the existing owners before opening another profile.");
-                entry = new Entry { IsPrivate = privateProfile };
+                entry = new Entry { IsPrivate = privateProfile, Packages = privateProfile ? [] : packages ?? [], RuntimeManifest = runtimeManifest };
                 start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 connecting = entry.Connecting = ConnectOriginalAsync(start.Task, normalized, entry, cancellationToken);
                 _entries[normalized] = entry;
             }
             else
             {
+                if (entry.RuntimeManifest != runtimeManifest)
+                    throw new InvalidOperationException("Close Firefox tabs before switching packages.");
                 if (entry.IsPrivate != privateProfile)
                     throw new InvalidOperationException("A Firefox connection cannot change its privacy mode.");
                 if (entry.Closing is { } closing)
@@ -229,7 +240,7 @@ internal sealed class GeckoProfilePool
     }
 }
 
-internal sealed class GeckoConnection : IGeckoEndpoint
+internal sealed partial class GeckoConnection : IGeckoEndpoint
 {
     private static readonly Regex EndpointPattern = new(@"WebDriver BiDi listening on (ws://\S+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
@@ -254,18 +265,20 @@ internal sealed class GeckoConnection : IGeckoEndpoint
     private int _originalNaturalExitConfirmed;
     public bool OriginalNaturalExitConfirmed => Volatile.Read(ref _originalNaturalExitConfirmed) != 0;
 
-    private GeckoConnection(FirefoxRuntime runtime, bool privateProfile)
+    private readonly IReadOnlyList<BrowserContentPackage> _packages;
+    private GeckoConnection(FirefoxRuntime runtime, bool privateProfile, IReadOnlyList<BrowserContentPackage>? packages)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _privateProfile = privateProfile;
+        _packages = privateProfile ? [] : packages ?? [];
         _client.Event += OnClientEvent;
     }
 
     public event EventHandler<GeckoBiDiEvent>? Event;
     private void OnClientEvent(object? sender, GeckoBiDiEvent e) => Event?.Invoke(this, e);
 
-    internal static GeckoConnection ReserveOriginal(FirefoxRuntime runtime, bool privateProfile) =>
-        new(runtime, privateProfile);
+    internal static GeckoConnection ReserveOriginal(FirefoxRuntime runtime, bool privateProfile,
+        IReadOnlyList<BrowserContentPackage>? packages = null) => new(runtime, privateProfile, packages);
 
     internal Task<IGeckoEndpoint> StartReservedAsync(string profileDirectory, CancellationToken cancellationToken)
     {
@@ -405,13 +418,20 @@ internal sealed class GeckoConnection : IGeckoEndpoint
                 browserName.ValueKind != JsonValueKind.String ||
                 !string.Equals(browserName.GetString(), "firefox", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The WebDriver BiDi endpoint did not report a Firefox browser.");
+            // A headless browser cannot show the normal save prompt. Do not
+            // let its default folder bypass Haven's original-transfer review.
+            await _client.SendAsync("browser.setDownloadBehavior",
+                new { downloadBehavior = new { type = "denied" } }, startup.Token).ConfigureAwait(false);
+            foreach (var package in _packages)
+                await NativeBrowserExtensions.InstallFirefoxAsync(_client, package, startup.Token).ConfigureAwait(false);
             await _client.SendAsync("session.subscribe", new Dictionary<string, object?>
             {
                 ["events"] = new[]
                 {
                     "browsingContext.load", "browsingContext.navigationStarted",
                     "browsingContext.fragmentNavigated", "browsingContext.contextCreated",
-                    "browsingContext.contextDestroyed"
+                    "browsingContext.contextDestroyed", "browsingContext.downloadWillBegin",
+                    "browsingContext.domContentLoaded", "browsingContext.historyUpdated"
                 }
             }, startup.Token).ConfigureAwait(false);
         }
@@ -561,6 +581,9 @@ internal sealed class GeckoConnection : IGeckoEndpoint
 
     public Task<JsonElement> SendAsync(string method, object? parameters, CancellationToken cancellationToken) =>
         _client.SendAsync(method, parameters, cancellationToken);
+
+    public Task<byte[]?> CaptureAsync(object request, CancellationToken token) =>
+        _client.CaptureAsync(request, token);
 
     public async Task<string> AcquireTabContextAsync(CancellationToken cancellationToken)
     {

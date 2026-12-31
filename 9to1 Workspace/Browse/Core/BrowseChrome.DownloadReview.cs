@@ -106,10 +106,10 @@ public sealed partial class BrowseChrome
     {
         ThrowIfCannotAccept(); token.ThrowIfCancellationRequested();
         if (_automation is null)
-        { _status = "Downloads are unavailable because no canonical download service is registered."; return Publish(); }
+        { _status = "Downloads are unavailable in this window."; return Publish(); }
         await RefreshDownloadDataAsync(token).ConfigureAwait(false);
         var pending = ObserveCurrentPendingDownloads().Count;
-        _status = $"{pending} download request{(pending == 1 ? string.Empty : "s")} awaiting review in this profile; {_downloads.Count} completed.";
+        _status = $"{pending} download request{(pending == 1 ? string.Empty : "s")} awaiting review in this profile · {_downloads.Count} completed.";
         return Publish();
     }
 

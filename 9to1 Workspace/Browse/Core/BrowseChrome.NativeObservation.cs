@@ -108,7 +108,7 @@ public sealed partial class BrowseChrome
             return RefuseStaleOriginalPopup();
         if (notice.IssuedDecision is not { } issued)
             return new(BrowserPopupDisposition.BlockAsk,
-                "Popup blocked because the original page's site permission receipt is unavailable. Reopen its tab and retry the action.");
+                "Pop-up blocked. Reopen the original tab and check its site permissions.");
         var originalDecision = BrowserNativeRequestPolicy.AssessPopup(document.Address, notice.RequestedAddress, issued);
         if (!originalDecision.IsAllowed) return originalDecision; // never upgrade a previously refused notice
         // Exact original tab-local private permission or the already resolved
@@ -264,7 +264,7 @@ public sealed partial class BrowseChrome
         await originalSession.ConfigureAwait(false);
         if (!_nativeRetiring && !_disposed) Publish();
     }
-    private bool IsEngineAvailable(BrowseEngineKind engine) => EngineAvailable &&
+    private bool IsEngineAvailable(BrowseEngineKind engine) => HasRuntimeFor(engine) || EngineAvailable &&
         (_engineFactory is not IBrowseEngineAvailability availability || availability.IsEngineSupported(engine));
     private string EngineUnavailableReason(BrowseEngineKind engine) =>
         _engineFactory is IBrowseEngineAvailability availability ? availability.UnsupportedReasonFor(engine) : EngineUnsupportedReason;
@@ -350,7 +350,7 @@ public sealed partial class BrowseChrome
     /// per-engine capability signal is treated as unknown, never as a basis for a
     /// fallback offer. Legacy private admission semantics are untouched.</summary>
     public bool QueryEngineCapability(BrowseEngineKind engine) =>
-        _engineFactory is IBrowseEngineAvailability availability && availability.IsEngineSupported(engine);
+        HasRuntimeFor(engine) || _engineFactory is IBrowseEngineAvailability availability && availability.IsEngineSupported(engine);
 
     public BrowserSitePermissionDecision ObserveOriginPermission(Guid tabId, IBrowseEngineTab originalEngine,
         Uri origin, BrowserSitePermissionKind kind)

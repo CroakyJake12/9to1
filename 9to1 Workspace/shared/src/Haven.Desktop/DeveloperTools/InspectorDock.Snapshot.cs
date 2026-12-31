@@ -30,6 +30,7 @@ internal sealed partial class InspectorDock
         if (_target is not { } target) return;
         var generation = _generation;
         if (!Current(generation)) { Unavailable(); return; }
+        if (_loader == null) { Update(); Mount(); }
         var watch = Stopwatch.StartNew();
         var selector = Picked?.Selector;
         var old = _web;
@@ -180,7 +181,7 @@ internal sealed partial class InspectorDock
 
     private HavenInspectorElement[] VisibleNodes()
     {
-        var query = _filter.Text?.Trim() ?? "";
+        var query = _filter?.Text?.Trim() ?? "";
         var matching = new HashSet<string>();
         var byId = _nodes.ToDictionary(r => r.Id);
         if (query.Length > 0)
@@ -239,7 +240,7 @@ internal sealed partial class InspectorDock
         _view.Set("Nodes", rows.Skip(interval.Start).Take(interval.Count).Select(n =>
         {
             var selected = _selected.Contains(n.Id);
-            var collapsed = _closedBranches.Contains(n.Id) && string.IsNullOrWhiteSpace(_filter.Text);
+            var collapsed = _closedBranches.Contains(n.Id) && string.IsNullOrWhiteSpace(_filter?.Text);
             return new Dictionary<string, object?>
             {
                 ["Id"] = n.Id, ["Tag"] = _tags[n.Id], ["Name"] = Preview(n), ["Title"] = n.Selector + " " + Preview(n),
@@ -393,6 +394,7 @@ internal sealed partial class InspectorDock
             (page.Timing.LoadEventMs is { } load ? $"   ·   Load {load:0} ms" : "") : "");
         _view.Set("Resources", _web == null ? "" : string.Join("\n", _web.Resources.Entries.Select(item =>
             $"{item.Kind,-14} {item.DurationMs,7:0.#} ms    {item.TransferSizeBytes,8} B    {Limit(item.SanitizedUrl, 460)}")));
+        SyncNetwork();
         PublishTree();
         PublishEdits();
         PublishAnnotation();

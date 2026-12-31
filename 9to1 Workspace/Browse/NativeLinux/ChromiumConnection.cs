@@ -1,3 +1,4 @@
+using Haven.Browser;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -14,7 +15,7 @@ namespace HavenOS.Apps.Browse;
 /// are drained; the child exit and every source task are joined on close. This
 /// process is terminated only after the last attached tab retires.
 /// </summary>
-internal sealed class ChromiumConnection : IChromiumEndpoint
+internal sealed partial class ChromiumConnection : IChromiumEndpoint
 {
     private static readonly Regex EndpointPattern = new(@"DevTools listening on (ws://\S+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(20);
@@ -25,6 +26,7 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
     private readonly CancellationTokenSource _lifetime = new();
     private readonly object _gate = new();
     private Process? _process;
+    private DirectoryInfo? _extensionStage;
     private Task? _stderrDrain, _stdoutDrain, _closeTask;
 
     private ChromiumConnection(string profileDirectory, string binaryPath)
@@ -39,16 +41,25 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
 
     private void OnClientRecv(object? sender, CdpEvent e) => Recv?.Invoke(this, e);
 
-    public static async Task<IChromiumEndpoint> StartAsync(string profileDirectory, string binaryPath, CancellationToken cancellationToken)
+    public static async Task<IChromiumEndpoint> StartAsync(string profileDirectory, string binaryPath, CancellationToken cancellationToken,
+        IReadOnlyList<BrowserContentPackage>? packages = null)
     {
         ArgumentNullException.ThrowIfNull(profileDirectory);
         ArgumentNullException.ThrowIfNull(binaryPath);
         var connection = new ChromiumConnection(profileDirectory, binaryPath);
-        await connection.StartCoreAsync(cancellationToken).ConfigureAwait(false);
-        return connection;
+        try
+        {
+            await connection.StartCoreAsync(packages ?? [], cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch
+        {
+            connection._extensionStage?.Delete(recursive: true);
+            throw;
+        }
     }
 
-    private async Task StartCoreAsync(CancellationToken cancellationToken)
+    private async Task StartCoreAsync(IReadOnlyList<BrowserContentPackage> packages, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(_profileDirectory);
@@ -63,6 +74,12 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
         var display = await LinuxBrowserDisplay.CurrentAsync(cancellationToken).ConfigureAwait(false);
         if (display != null)
             start.ArgumentList.Add("--force-device-scale-factor=" + display.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (packages.Count != 0)
+        {
+            _extensionStage = Directory.CreateTempSubdirectory("haven-chromium-");
+            start.ArgumentList.Add(await NativeBrowserExtensions.StageChromiumAsync(
+                _extensionStage, packages, cancellationToken).ConfigureAwait(false));
+        }
         foreach (var argument in ChromiumArguments.Build(_profileDirectory, _binaryPath)) start.ArgumentList.Add(argument);
 
         var endpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -232,8 +249,26 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
 
     private async Task CloseCoreAsync()
     {
-        _lifetime.Cancel();
+        // Last lease only. Let Chromium commit its own profile and release its
+        // locks before falling back to forced termination of this owned child.
         var failures = new List<Exception>();
+        if (_process is { HasExited: false } child)
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                await _client.SendAsync(null, "Browser.close", null, deadline.Token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is OperationCanceledException or ChromiumCdpException or
+                System.Net.WebSockets.WebSocketException or InvalidOperationException or IOException)
+            {
+                // The browser can close the socket before acknowledging the command.
+            }
+            try { await child.WaitForExitAsync(deadline.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+        }
+        _lifetime.Cancel();
+        _client.Recv -= OnClientRecv;
         async Task Join(Task? task) { if (task is null) return; try { await task.ConfigureAwait(false); } catch (Exception failure) { failures.Add(failure); } }
 
         await Join(_client.DisposeAsync().AsTask());
@@ -241,6 +276,14 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
         await Join(_stderrDrain);
         await Join(_stdoutDrain);
         await Join(WaitForProcessExitAsync());
+        if (_process is { HasExited: false })
+            failures.Add(new InvalidOperationException("Chromium could not release its profile."));
+        else
+        {
+            _process?.Dispose();
+            try { _extensionStage?.Delete(recursive: true); }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { failures.Add(failure); }
+        }
         _lifetime.Dispose();
         if (failures.Count != 0) throw new AggregateException("Chromium retained its process source failures.", failures);
     }

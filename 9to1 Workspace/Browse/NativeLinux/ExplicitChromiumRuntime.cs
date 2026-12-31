@@ -10,7 +10,7 @@ internal static class ExplicitChromiumRuntime
 {
     internal const string EnvironmentKey = "HAVEN_CHROMIUM_RUNTIME_MANIFEST";
     internal const string InstalledRoot = "/opt/9to1";
-    private const string PinnedInventory = "edc4a0a8f29cc9d57f708bac52e78c0dac6c32b7e8bcf969d2c43dcc07921c13";
+    internal const string PinnedInventory = "edc4a0a8f29cc9d57f708bac52e78c0dac6c32b7e8bcf969d2c43dcc07921c13";
 
     // The Ubuntu installer provisions this exact executable for all accounts.
     // A path or environment variable alone never identifies it as our runtime.
@@ -79,7 +79,7 @@ internal static class ExplicitChromiumRuntime
         catch (Exception) { return 0; }
     }
 
-    internal static string? Find(string? manifestPath)
+    internal static string? Find(string? manifestPath, bool requirePin = false)
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
             string.IsNullOrWhiteSpace(manifestPath) || !Path.IsPathFullyQualified(manifestPath)) return null;
@@ -94,7 +94,7 @@ internal static class ExplicitChromiumRuntime
         var rootTicks = cacheRoot is null ? 0 : DirTicks(cacheRoot);
         lock (CacheGate)
         {
-            if (Cache is { } hit && hit.Manifest == manifestPath && hit.ManifestLength == mLen &&
+            if (!requirePin && Cache is { } hit && hit.Manifest == manifestPath && hit.ManifestLength == mLen &&
                 hit.ManifestTicks == mTicks && hit.BinaryLength == bLen && hit.BinaryTicks == bTicks &&
                 hit.BinDirTicks == binDirTicks && hit.RootTicks == rootTicks)
                 return hit.Binary;
@@ -107,8 +107,8 @@ internal static class ExplicitChromiumRuntime
             for (DirectoryInfo? parent = root; parent is not null; parent = parent.Parent)
                 if (parent.LinkTarget is not null) return null;
             var inventory = File.ReadAllBytes(manifest.FullName);
-            if (installed && (!Convert.ToHexStringLower(SHA256.HashData(inventory)).Equals(PinnedInventory, StringComparison.Ordinal) ||
-                !ProtectedPath(manifest.FullName))) return null;
+            if ((installed || requirePin) && Convert.ToHexStringLower(SHA256.HashData(inventory)) != PinnedInventory) return null;
+            if (installed && !ProtectedPath(manifest.FullName)) return null;
             using var json = JsonDocument.Parse(inventory);
             var value = json.RootElement;
             if (value.GetProperty("schema").GetString() != "9to1.chromium-explicit-runtime/v1" ||
