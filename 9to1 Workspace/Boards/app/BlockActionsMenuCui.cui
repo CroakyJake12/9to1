@@ -49,7 +49,7 @@
               Height="34" MinHeight="34" AccessibleDescription="{Binding MoveMenuDescription}" />
       <Container Type="Vertical Stack" ID="BlockMoveMenu" CellGap="2" Active="{Binding IsMoveExpanded}"
                  AccessibleName="Move block submenu" Padding="26 0 0 0">
-        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveUp" Content="Move up" IconSource="icon:chevron-down" Action="MoveUp"
+        <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveUp" Content="Move up" IconSource="icon:chevron-up" Action="MoveUp"
                 IsEnabled="{Binding CanMoveUp}" AccessibleName="Move block up" Height="30" MinHeight="30" />
         <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveDown" Content="Move down" IconSource="icon:chevron-down" Action="MoveDown"
                 IsEnabled="{Binding CanMoveDown}" AccessibleName="Move block down" Height="30" MinHeight="30" />

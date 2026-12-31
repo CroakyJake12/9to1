@@ -20,6 +20,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Apps.Boards.Contract;
 using CakeOS.Cui.Runtime;
+using HavenOS.Home.NativeUI;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -1397,146 +1398,18 @@ public static class BlockRenderer
     private static Control BuildTable(BoardsViewModel vm, RichBoardBlock block)
     {
         var shell = BlockShell(vm, block);
-        var rows = block.TableRows > 0 ? block.TableRows : DerivedMax(block, row: true) + 1;
-        var cols = block.TableCols > 0 ? block.TableCols : DerivedMax(block, row: false) + 1;
-        rows = Math.Clamp(rows, 1, 100);
-        cols = Math.Clamp(cols, 1, 50);
-
-        var tableCornerRadius = new CornerRadius(Math.Clamp(block.TableStyle.CornerRadius, 0, 16));
-        var tableBorderWidth = Math.Clamp(block.TableStyle.BorderWidth > 0 ? block.TableStyle.BorderWidth : 1, 0.5, 8);
-        var tableBorder = new Border
+        var grid = MergeDeltas.TableContent(block);
+        var table = WorkTableView.Create(grid, BoardsCuiDocuments.CreateLoader(), (box, cell) =>
         {
-            Name = "BoardTableFrame_" + block.Id,
-            BorderBrush = TableBorderBrush(block),
-            BorderThickness = new Thickness(tableBorderWidth),
-            CornerRadius = tableCornerRadius,
-            Margin = new Thickness(0, 4, 0, 4),
-            Width = block.TableStyle.Width > 0 ? block.TableStyle.Width : double.NaN,
-            HorizontalAlignment = block.TableStyle.Alignment switch
-            {
-                "left" => HorizontalAlignment.Left,
-                "center" => HorizontalAlignment.Center,
-                "right" => HorizontalAlignment.Right,
-                _ => HorizontalAlignment.Stretch,
-            },
-        };
-        var hasTableBackground = TryBrush(block.TableStyle.Background, out var tableBackground);
-        if (hasTableBackground)
-            tableBorder.Background = tableBackground;
-        else
-            tableBorder.Background = BoardsTheme.CardBrush;
-
-        var grid = new Grid();
-        for (var r = 0; r < rows; r++)
-        {
-            var height = r < block.RowHeights.Count ? block.RowHeights[r] : 0;
-            grid.RowDefinitions.Add(new RowDefinition(height > 0 ? new GridLength(height) : GridLength.Auto));
-        }
-        for (var c = 0; c < cols; c++)
-        {
-            var width = c < block.ColumnWidths.Count && block.ColumnWidths[c] > 0
-                ? block.ColumnWidths[c]
-                : double.NaN;
-            grid.ColumnDefinitions.Add(new ColumnDefinition(
-                double.IsNaN(width) ? GridLength.Star : new GridLength(width)));
-        }
-
-        for (var r = 0; r < rows; r++)
-            for (var c = 0; c < cols; c++)
-            {
-                var key = $"{r},{c}";
-                var isHeaderCell = block.TableStyle.HasHeaderRow && r == 0 ||
-                    block.TableStyle.HasHeaderColumn && c == 0;
-                // Defaults follow the active CUI theme. Explicit cell and table
-                // colours below still win when the document carries an override.
-                var palette = BoardsTheme.SharedPalette;
-                var headerBackground = new SolidColorBrush(palette.AccentSoft);
-                block.CellSpans.TryGetValue(key, out var cellSpan);
-                if (cellSpan?.CoveredByCellId is not null) continue;
-                var rowSpan = Math.Clamp(cellSpan?.RowSpan ?? 1, 1, rows - r);
-                var columnSpan = Math.Clamp(cellSpan?.ColumnSpan ?? 1, 1, cols - c);
-                block.TableCells.TryGetValue(key, out var cellText);
-                block.CellStyles.TryGetValue(key, out var cellStyle);
-                var box = new TextBox
-                {
-                    Name = $"cell_{block.Id}_{r}_{c}",
-                    Text = cellText ?? string.Empty,
-                    // Table cell text is canonical board content: one undo owner, the session history.
-                    UndoLimit = 0,
-                    FontSize = 14,
-                    AcceptsReturn = true,
-                    TextWrapping = TextWrapping.Wrap,
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(0),
-                    Padding = new Thickness(8, 6),
-                    FontWeight = cellStyle?.Bold == true || isHeaderCell ? FontWeight.Bold : FontWeight.Normal,
-                    FontStyle = cellStyle?.Italic == true ? FontStyle.Italic : FontStyle.Normal,
-                    MinHeight = 30,
-                };
-                string? resolvedBackgroundHex = null;
-                if (cellStyle is not null && TryBrush(cellStyle.Background, out var cellBackground))
-                {
-                    box.Background = cellBackground;
-                    resolvedBackgroundHex = cellStyle.Background;
-                }
-                else if (hasTableBackground)
-                {
-                    box.Background = tableBackground;
-                    resolvedBackgroundHex = block.TableStyle.Background;
-                }
-                else if (isHeaderCell)
-                {
-                    box.Background = headerBackground;
-                    resolvedBackgroundHex = headerBackground.Color.ToString();
-                }
-                else if (block.TableStyle.AlternatingRows && r % 2 == 1)
-                {
-                    box.Background = new SolidColorBrush(palette.Panel3);
-                    resolvedBackgroundHex = palette.Panel3.ToString();
-                }
-                if (cellStyle is not null && TryBrush(cellStyle.Foreground, out var cellForeground))
-                    box.Foreground = cellForeground;
-                else
-                    box.Foreground = BoardsTheme.ContrastText(resolvedBackgroundHex);
-                ThemeApplier.SetDocumentTextSurface(box, box.Background ?? Brushes.Transparent);
-                box.TextAlignment = ParseAlignment(cellStyle?.AlignH ?? "inherit");
-                box.VerticalAlignment = cellStyle?.AlignV switch
-                {
-                    "top" => VerticalAlignment.Top,
-                    "bottom" => VerticalAlignment.Bottom,
-                    _ => VerticalAlignment.Center,
-                };
-                AutomationProperties.SetName(box, $"Table cell row {r + 1} column {c + 1}");
-                var rr = r;
-                var cc = c;
-                var captured = block.Id;
-                BindChangedText(box, value => vm.EditText($"cell_{captured}_{rr}_{cc}", value));
-                box.GotFocus += (_, _) => vm.FocusCell(captured, rr, cc);
-                var frame = new Border
-                {
-                    Child = box,
-                    BorderBrush = BoardsTheme.BorderBrush,
-                    BorderThickness = new Thickness(0, 0, c + columnSpan < cols ? 1 : 0, r + rowSpan < rows ? 1 : 0),
-                    Background = box.Background,
-                };
-                box.Background = Brushes.Transparent;
-                Grid.SetRow(frame, r);
-                Grid.SetColumn(frame, c);
-                Grid.SetRowSpan(frame, rowSpan);
-                Grid.SetColumnSpan(frame, columnSpan);
-                grid.Children.Add(frame);
-            }
-        // Clip cell fills to the rounded table interior without clipping the
-        // outer stroke itself. Clipping the frame can shave the border at its
-        // corners and at the maximum stroke width.
-        tableBorder.Child = new Border
-        {
-            Name = "BoardTableClip_" + block.Id,
-            CornerRadius = new CornerRadius(Math.Max(0, tableCornerRadius.TopLeft - tableBorderWidth)),
-            ClipToBounds = true,
-            Child = grid,
-        };
-        shell.Children.Add(tableBorder);
+            var input = $"cell_{block.Id}_{cell.Row}_{cell.Column}";
+            box.Name = input;
+            box.IsReadOnly = !vm.IsEditMode || !vm.CanEdit;
+            BindChangedText(box, value => vm.EditText(input, value));
+            box.GotFocus += (_, _) => vm.FocusCell(block.Id, cell.Row, cell.Column);
+        });
+        table.Name = "BoardTableFrame_" + block.Id;
+        table.Margin = new Thickness(0, 4);
+        shell.Children.Add(table);
         return shell;
     }
 
@@ -2140,21 +2013,6 @@ public static class BlockRenderer
         parent.Children.Add(button);
     }
 
-    private static int DerivedMax(RichBoardBlock block, bool row)
-    {
-        var best = 0;
-        foreach (var key in block.TableCells.Keys)
-        {
-            var cut = key.IndexOf(',');
-            if (cut < 0)
-                continue;
-            var part = row ? key[..cut] : key[(cut + 1)..];
-            if (int.TryParse(part, out var value))
-                best = Math.Max(best, value);
-        }
-        return best;
-    }
-
     private static TextAlignment ParseAlignment(string alignment) => alignment?.ToLowerInvariant() switch
     {
         "center" => TextAlignment.Center,
@@ -2185,11 +2043,6 @@ public static class BlockRenderer
             return brush;
         return new SolidColorBrush(Color.Parse(fallback));
     }
-
-    private static IBrush TableBorderBrush(RichBoardBlock block) =>
-        TryBrush(block.TableStyle.BorderColor, out var brush) && brush is not null
-            ? brush
-            : BoardsTheme.AccentBrush;
 
     /// <summary>Checklist view ids are "parentId:itemId"; plain ids map to themselves with '_' separators.</summary>
     private static string NameSuffix(string viewId) => viewId.Replace(':', '_');

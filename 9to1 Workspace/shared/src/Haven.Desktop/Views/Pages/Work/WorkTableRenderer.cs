@@ -1,6 +1,7 @@
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.UI;
+using HavenOS.Home.NativeUI;
 
 namespace Haven.Desktop.Views.Pages.Work;
 
@@ -18,32 +19,18 @@ internal static class WorkTableRenderer
             "justify" => HavenParagraphAlignment.Justify,
             _ => HavenParagraphAlignment.Left
         };
-        var fill = Brush(cell.Background, DocumentTable.Paper);
-        var ink = string.IsNullOrWhiteSpace(cell.Foreground)
-            ? Contrast(fill) : Brush(cell.Foreground, DocumentTable.Ink);
+        var ink = Brush(WorkTableColours.Ink(cell));
         return HavenSceneControl.ShapeParagraph([new HavenParagraphRun(cell.Cell.Text, "Montserrat",
             Math.Max(1, DocumentTable.TextSize * scale), cell.Header || format?.Bold == true ? 600 : 400,
             format?.Italic == true, ink, Underline: format?.Underline == true)],
             Math.Max(1, cell.Width - 12 * scale), alignment: alignment);
     }
 
-    private static HavenSolidBrush Brush(string? value, string fallback)
-    {
-        if (!Avalonia.Media.Color.TryParse(value ?? "", out var colour) || colour.A == 0)
-            colour = Avalonia.Media.Color.Parse(fallback);
-        return new(colour.A, colour.R, colour.G, colour.B);
-    }
+    private static HavenSolidBrush Brush(string? value, string fallback) =>
+        Brush(WorkTableColours.Resolve(value, fallback));
 
-    private static HavenSolidBrush Contrast(HavenSolidBrush fill)
-    {
-        static double Linear(byte channel)
-        {
-            var c = channel / 255d;
-            return c <= .04045 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4);
-        }
-        var luminance = .2126 * Linear(fill.R) + .7152 * Linear(fill.G) + .0722 * Linear(fill.B);
-        return luminance > .179 ? Brush(DocumentTable.Ink, DocumentTable.Ink) : Brush(DocumentTable.Paper, DocumentTable.Paper);
-    }
+    private static HavenSolidBrush Brush(Avalonia.Media.Color colour) =>
+        new(colour.A, colour.R, colour.G, colour.B);
 
     public static HavenPoint Origin(DocumentCellLayout cell, HavenRect rect, HavenParagraphLayout paragraph, double scale)
     {

@@ -5,6 +5,7 @@
 // blocks, ink strokes) survives editor round-trips untouched.
 
 using CakeOS.Apps.Boards.Contract;
+using Haven.Core;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -367,6 +368,55 @@ internal static class MergeDeltas
         block.Layout = viewBlock.Layout; block.X = viewBlock.X; block.Y = viewBlock.Y;
         block.Width = viewBlock.Width; block.Height = viewBlock.Height; block.ZOrder = viewBlock.ZOrder;
         return block;
+    }
+
+    // The mounted draft can be newer than the last committed table. Resolve
+    // its visible slots without mutating the authoritative cell identities.
+    internal static NotesTableData TableContent(RichBoardBlock block)
+    {
+        int Count(bool rows)
+        {
+            var explicitSize = rows ? block.TableRows : block.TableCols;
+            if (explicitSize > 0) return explicitSize;
+            var best = 0;
+            foreach (var key in block.TableCells.Keys)
+            {
+                var cut = key.IndexOf(',');
+                if (cut >= 0 && int.TryParse(rows ? key[..cut] : key[(cut + 1)..], out var value))
+                    best = Math.Max(best, value);
+            }
+            return best + 1;
+        }
+        var rows = Math.Clamp(Count(true), 1, 100);
+        var columns = Math.Clamp(Count(false), 1, 100);
+        var style = block.TableStyle;
+        var grid = new NotesTableData
+        {
+            HeaderRow = style.HasHeaderRow, HasCoveredSlots = true,
+            Format = new DocumentTableFormat(style.HasHeaderColumn, style.AlternatingRows, style.Background,
+                style.BorderColor, style.BorderWidth, style.BorderStyle, style.CornerRadius, style.Alignment,
+                style.Width, block.ColumnWidths.Take(columns).ToArray(), block.RowHeights.Take(rows).ToArray())
+        };
+        for (var y = 0; y < rows; y++)
+        {
+            var row = new NotesTableRow { IsHeader = style.HasHeaderRow && y == 0 };
+            grid.Rows.Add(row);
+            for (var x = 0; x < columns; x++)
+            {
+                var key = $"{y},{x}";
+                block.CellSpans.TryGetValue(key, out var span);
+                var cell = block.CellStyles.GetValueOrDefault(key) ?? new RichCellStyleView();
+                row.Cells.Add(new NotesTableCell
+                {
+                    Text = block.TableCells.GetValueOrDefault(key) ?? "",
+                    ColumnSpan = span?.ColumnSpan ?? 1, RowSpan = span?.RowSpan ?? 1,
+                    Background = cell.Background, VerticalAlignment = cell.AlignV,
+                    Format = new DocumentCellFormat(cell.Bold, cell.Italic, cell.Underline,
+                        cell.Foreground, cell.AlignH, cell.Baseline)
+                });
+            }
+        }
+        return grid;
     }
 
     public static bool HasChanges(RichBoardDocument view, RichBoardDocument baseline) =>
@@ -1020,59 +1070,7 @@ internal static class MergeDeltas
             case "table":
             {
                 var block = HavenRichNotesOps.ImportBlock(page, HavenRichBlockKind.Table, viewBlock.Id);
-                if (block.Table is not null)
-                {
-                    var targetRows = Math.Clamp(viewBlock.TableRows, 1, 100);
-                    while (block.Table.Rows.Count < targetRows)
-                    {
-                        var row = new HavenRichTableRow();
-                        for (var c = 0; c < 3; c++)
-                            row.Cells.Add(new HavenRichTableCell());
-                        block.Table.Rows.Add(row);
-                    }
-                    while (block.Table.Rows.Count > targetRows)
-                        block.Table.Rows.RemoveAt(block.Table.Rows.Count - 1);
-                    var targetCols = Math.Clamp(viewBlock.TableCols, 1, 50);
-                    foreach (var row in block.Table.Rows)
-                    {
-                        while (row.Cells.Count < targetCols)
-                            row.Cells.Add(new HavenRichTableCell());
-                        while (row.Cells.Count > targetCols)
-                            row.Cells.RemoveAt(row.Cells.Count - 1);
-                    }
-                    foreach (var (key, text) in viewBlock.TableCells)
-                    {
-                        if (TryCellPosition(key, block.Table, out var row, out var col))
-                            block.Table.Rows[row].Cells[col].Text = text;
-                    }
-                    foreach (var (key, style) in viewBlock.CellStyles)
-                    {
-                        if (TryCellPosition(key, block.Table, out var row, out var col))
-                        {
-                            var cell = block.Table.Rows[row].Cells[col];
-                            cell.AlignmentH = ParseAlignment(style.AlignH);
-                            cell.AlignmentV = ParseCellV(style.AlignV);
-                            cell.Background = style.Background;
-                            cell.Foreground = style.Foreground;
-                            cell.Bold = style.Bold;
-                            cell.Italic = style.Italic;
-                            cell.Underline = style.Underline;
-                            cell.Baseline = ParseBaseline(style.Baseline);
-                        }
-                    }
-                    block.Table.Background = viewBlock.TableStyle.Background;
-                    block.Table.BorderColor = viewBlock.TableStyle.BorderColor;
-                    block.Table.BorderWidth = viewBlock.TableStyle.BorderWidth;
-                    block.Table.BorderStyle = ParseBorderStyle(viewBlock.TableStyle.BorderStyle);
-                    block.Table.CornerRadius = viewBlock.TableStyle.CornerRadius;
-                    block.Table.AlternatingRows = viewBlock.TableStyle.AlternatingRows;
-                    block.Table.HasHeaderRow = viewBlock.TableStyle.HasHeaderRow;
-                    block.Table.HasHeaderColumn = viewBlock.TableStyle.HasHeaderColumn;
-                    block.Table.Width = viewBlock.TableStyle.Width;
-                    block.Table.Alignment = ParseAlignment(viewBlock.TableStyle.Alignment);
-                    block.Table.ColumnWidths = [.. viewBlock.ColumnWidths];
-                    block.Table.RowHeights = [.. viewBlock.RowHeights];
-                }
+                block.Table = BoardWorkContent.ImportTable(TableContent(viewBlock));
                 if (!string.IsNullOrEmpty(viewBlock.StyleId))
                     block.StyleId = viewBlock.StyleId;
                 break;
