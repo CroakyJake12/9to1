@@ -34,7 +34,7 @@
         <Button content="Evaluations" action="Evaluations" id="studio-button-evaluations-011" />
         <Button content="Test Suites" action="TestSuites" id="studio-button-testsuites-012" />
         <Button content="Replay" action="Replay" id="studio-button-replay-013" />
-        <Button id="studio-engine-navigation" content="Engine self-check" action="EngineCheck" />
+        <Button IsVisible="{Binding EngineEnabled}" id="studio-engine-navigation" content="Engine self-check" action="EngineCheck" />
         <Text text="Resources" font-weight="Bold" margin="0,18,0,6" id="studio-text-014" />
         <Button content="Schemas" action="Schemas" id="studio-button-schemas-015" />
         <Button content="Model Routers" action="ModelRouters" id="studio-button-modelrouters-016" />

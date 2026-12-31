@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Text.Json;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
-using NineToOne.Dulche.Training;
 
 namespace HavenOS.AIStudio;
 
@@ -32,11 +31,10 @@ public sealed record StudioCuiRow(string Id, string Kind, string Title, string D
 }
 
 /// <summary>Typed Studio operations and projections. All controls/layout are authored in Studio.cui.</summary>
-public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability,
+public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability,
     INotifyPropertyChanged, IAsyncDisposable
 {
     private readonly AIStudioApi _api;
-    private readonly StudioEngineCheckController _engine;
     private readonly IStudioFileDialogs _files;
     private readonly Action<Action> _publish;
     private string _page = "Home";
@@ -46,7 +44,6 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
     private string _search = "", _name = "", _definition = "", _description = "", _instructions = "", _input = "";
     private string _noticeTitle = "", _notice = "";
     private bool _busy, _closed;
-    private Task? _engineAction;
     private static readonly Dictionary<string, StudioResourceKind> ResourcePages = new(StringComparer.Ordinal)
     {
         ["Evaluations"] = StudioResourceKind.EvaluationSuite, ["Test Suites"] = StudioResourceKind.TestSuite,
@@ -56,12 +53,20 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
     private static readonly string[] Pages = ["Home", "Projects", "Harnesses", "Tools", "Agents", "Playground",
         "Evaluations", "Test Suites", "Replay", "Schemas", "Model Routers", "Generative UI", "Run Profiles", "Templates", "Engine self-check"];
 
-    public StudioCuiBindings(AIStudioApi api, StudioEngineCheckController engine, IStudioFileDialogs files, Action<Action> publish)
-    { _api = api; _engine = engine; _files = files; _publish = publish; _engine.Changed += EngineChanged; }
+    public StudioCuiBindings(AIStudioApi api, IStudioFileDialogs files, Action<Action> publish)
+    {
+        _api = api;
+        _files = files;
+        _publish = publish;
+    }
+
+    private bool _engineEnabled = false;
+    partial void ReadEngine(string path, ref object? value);
+    partial void RequestEngine(string command, object? parameter, CancellationToken token, ref Task? operation);
+    partial void CloseEngine(ref Task? operation);
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify() { if (!_closed) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty)); }
-    private void EngineChanged(StudioEngineCheckState state) => _publish(Notify);
     private void Notice(string title, string message) { _noticeTitle = title; _notice = message; Notify(); }
     public void ReportHostNotice(string title, string message) => Notice(title, message);
     private bool Success<T>(StudioResult<T> result)
@@ -69,7 +74,6 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
 
     public bool TryGetValue(string path, out object? value)
     {
-        var engine = _engine.State;
         value = path switch
         {
             "Page" => _page, "Title" => _project?.Name ?? _resource?.Name ?? (_page == "Home" ? "Build with Dulche" : _page),
@@ -85,22 +89,13 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
             "ShowHarnessCreation" => _project is null && (_page is "Projects" or "Harnesses"),
             "ShowTemplates" => _page == "Templates", "ShowToolTypes" => _page == "Tools" && _project is null,
             "ShowAgents" => _page == "Agents", "ShowPlayground" => _page == "Playground", "ShowReplay" => _page == "Replay",
-            "ShowEngine" => _page == "Engine self-check", "ShowSearch" => _project is null && _resource is null && _page is "Projects" or "Templates" or "Harnesses" or "Tools",
+            "ShowEngine" => _engineEnabled && _page == "Engine self-check", "ShowSearch" => _project is null && _resource is null && _page is "Projects" or "Templates" or "Harnesses" or "Tools",
             "IsHarness" => _project?.ProjectType == StudioProjectType.Harness, "IsTool" => _project?.ProjectType == StudioProjectType.Tool,
             "IsEvaluation" => _resource?.Kind == StudioResourceKind.EvaluationSuite, "IsTestSuite" => _resource?.Kind == StudioResourceKind.TestSuite,
-            "EngineTitle" => StudioEngineCheckState.Title, "EngineDescription" => StudioEngineCheckState.Description,
-            "EngineReady" => engine.Ready is null ? "Readiness has not been checked." : engine.Ready.Value ? "Local CPU self-check is available." : "Local CPU self-check is unavailable or awaiting resources.",
-            "EngineError" => engine.Error ?? "", "EngineUnknown" => engine.OutcomeUnknown,
-            "EngineSummary" => engine.Selected is null ? "Choose a retained attempt or run a self-check."
-                : $"{engine.Selected.Status} · updates: {engine.Selected.CompletedUpdates?.ToString() ?? "unknown"} · verified artifacts: {engine.Selected.Artifacts.Count}",
-            "EngineReason" => engine.Selected?.Reason ?? "", "EnginePausePending" => engine.PauseRequested,
-            "CanEngineRun" => !_closed && engine.CanLaunch, "CanEnginePause" => !_closed && engine.CanPause,
-            "CanEngineRecover" => !_closed && engine.CanCheckRecovery, "CanEngineMore" => !_closed && engine.Next is not null,
-            "EngineRows" => engine.History.Select(item => new StudioCuiRow(item.Identity.AttemptId.ToString("D"), "attempt",
-                item.Status + " · " + item.Identity.AttemptId.ToString("D"),
-                $"Updates: {item.CompletedUpdates?.ToString() ?? "unknown"} · artifacts: {item.Artifacts.Count}", item.Identity)).ToArray(),
+            "EngineEnabled" => _engineEnabled,
             _ => null
         };
+        if (value is null && _engineEnabled) ReadEngine(path, ref value);
         return value is not null;
     }
 
@@ -124,12 +119,6 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
     {
         if (IsActionAvailable(command) != true) return;
         if (command == "DismissNotice") { _notice = ""; Notify(); return; }
-        if (command == "EngineRun" || command == "EngineRecover")
-        {
-            if (command == "EngineRun" ? !_engine.State.CanLaunch : !_engine.State.CanCheckRecovery) return;
-            _engineAction = ObserveEngineAsync(command == "EngineRun" ? _engine.LaunchAsync(cancellationToken) : _engine.CheckRecoveryAsync(cancellationToken));
-            Notify(); return; // Retain the task; do not block the CUI queue's Pause action.
-        }
         _busy = true; Notify();
         try
         {
@@ -177,10 +166,11 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
                 case "RecoverResource": if (_resource is { } recovered) { var result = await _api.DeleteResourceAsync(recovered.ResourceId, recovered.Version, cancellationToken); if (Success(result)) { _resource = null; await LoadPageAsync(cancellationToken); } } break;
                 case "RunEvaluation": if (_resource is { } evaluation) { var result = await _api.RunEvaluationAsync(evaluation.ResourceId, cancellationToken: cancellationToken); if (Success(result)) Notice("Evaluation results", string.Join("\n", result.Value!.Results.Select(row => $"{row.Status} · {row.CaseId} · {string.Join("; ", row.DeterministicFacts)}"))); } break;
                 case "RunTestSuite": if (_resource is { } suite) { var result = await _api.RunTestSuiteAsync(suite.ResourceId, cancellationToken: cancellationToken); if (Success(result)) Notice("Test results", string.Join("\n", result.Value!.Results.Select(row => $"{row.Status} · {row.CaseId} · {row.StructuredErrorCode}"))); } break;
-                case "EngineRefresh": await _engine.RefreshAsync(cancellationToken); break;
-                case "EnginePause": await _engine.PauseAsync(cancellationToken); break;
-                case "EngineMore": await _engine.LoadMoreAsync(cancellationToken); break;
-                case "SelectAttempt": if (parameter is StudioCuiRow { Identity: LocalTrainingAttempt attempt }) await _engine.SelectAsync(attempt, cancellationToken); break;
+                case "EngineRun" or "EngineRecover" or "EnginePause" or "EngineRefresh" or "EngineMore" or "SelectAttempt" when _engineEnabled:
+                    Task? operation = null;
+                    RequestEngine(command, parameter, cancellationToken, ref operation);
+                    if (operation is not null) await operation;
+                    break;
                 default: throw new InvalidOperationException("Unknown Studio action.");
             }
         }
@@ -190,15 +180,15 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
         finally { _busy = false; Notify(); }
     }
 
-    private async Task ObserveEngineAsync(Task operation)
-    {
-        try { await operation.ConfigureAwait(false); }
-        catch (Exception error) { _publish(() => Notice("Self-check status unavailable", error.Message)); }
-    }
-
     private async Task LoadPageAsync(CancellationToken token)
     {
-        if (_page == "Engine self-check") { await _engine.RefreshAsync(token); return; }
+        if (_page == "Engine self-check" && _engineEnabled)
+        {
+            Task? operation = null;
+            RequestEngine("EngineRefresh", null, token, ref operation);
+            if (operation is not null) await operation;
+            return;
+        }
         if (_page == "Templates")
             _rows = StudioTemplateCatalog.Search(_search).Select(template => new StudioCuiRow(template.TemplateId, "template", template.Name, $"v{template.Version} · {template.Description}", template.TemplateId)).ToArray();
         else if (ResourcePages.TryGetValue(_page, out var kind) && _resource is null)
@@ -276,9 +266,10 @@ public sealed class StudioCuiBindings : ICuiWritableBindingContext, ICuiActionDi
     public async ValueTask DisposeAsync()
     {
         if (_closed) return;
-        _closed = true; _engine.Changed -= EngineChanged;
-        await _engine.DisposeAsync();
-        if (_engineAction is not null) await _engineAction;
+        _closed = true;
+        Task? operation = null;
+        CloseEngine(ref operation);
+        if (operation is not null) await operation;
         PropertyChanged = null;
     }
 }
