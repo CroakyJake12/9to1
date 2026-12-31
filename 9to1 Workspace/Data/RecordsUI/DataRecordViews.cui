@@ -2,26 +2,129 @@
   <Actions>
     <Action name="SelectView" command="SelectView" parameter="{Binding view.ID}" />
     <Action name="SelectField" command="SelectField" parameter="{Binding field.ID}" />
+    <Action name="OpenRecord" command="OpenRecord" parameter="{Binding item.ID}" />
+    <Action name="MoveCard" command="MoveCard" parameter="{Binding choice.Index}" />
   </Actions>
   <Theme Name="user_preference">
-    <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" Background="{Resource CuiBackgroundBrush}" Padding="0" CellGap="0" AccessibleName="Data record views">
-      <Container Type="Horizontal Stack" Row="0" CellGap="8" Padding="7 10" HorizontalScrolling="True" VerticalScrolling="False">
+    <Container Type="Grid" RowSizes="Auto Auto Auto 1fr Auto" Background="{Resource CuiPanelBrush}" Padding="10" CellGap="7"
+               CornerRadius="12" AccessibleName="Data records">
+      <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8">
+        <Container Type="Vertical Stack" CellGap="2" VerticalAlignment="Center">
+          <Text Text="{Binding Source}" Tooltip="{Binding Source}" MaxLines="1" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" />
+          <Text Text="{Binding Edition}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+        </Container>
+        <Button Column="1" Content="Refresh" Action="Refresh" Active="{Binding CanRefresh}" Interactive="{Binding Idle}" />
+        <Button Column="2" Content="Add record" Action="AddRecord" Active="{Binding CanAdd}" Interactive="{Binding Idle}" />
+      </Container>
+      <Container Row="1" Type="Horizontal Stack" CellGap="4" HorizontalScrolling="True" HorizontalOverflowArrows="True"
+                 Active="{Binding Browsing}" Interactive="{Binding Idle}">
         <Repeat Source="{Binding Views}" As="view" Key="{Binding view.ID}">
-          <Button id="DataRecordViewTab" AccessibleName="{Binding view.Name}" Content="{Binding view.Name}" Selected="{Binding view.Selected}" Action="SelectView" Padding="12 7" CornerRadius="8" />
+          <Button Content="{Binding view.Name}" Selected="{Binding view.Selected}" SelectionRole="Navigation"
+                  Action="SelectView" AccessibleName="{Binding view.Name}" Padding="10 6" />
+        </Repeat>
+        <Button Content="Filter and sort" Selected="{Binding Filtering}" Action="ToggleFilter" Active="{Binding HasFields}" />
+        <Button Content="{Binding UndatedLabel}" Selected="{Binding Undated}" Action="Undated" Active="{Binding HasCalendar}" />
+        <Button Content="Undo" AccessibleName="Undo Data edit" Action="Undo" Active="{Binding CanUndo}" />
+        <Button Content="Redo" AccessibleName="Redo Data edit" Action="Redo" Active="{Binding CanRedo}" />
+      </Container>
+      <Container Row="2" Type="Wrap" CellGap="5" Active="{Binding Filtering}" Interactive="{Binding Idle}">
+        <Container Type="Menu">
+          <Button Type="Menu Item" Content="{Binding FieldName}" AccessibleName="Choose a field">
+            <Repeat Source="{Binding Fields}" As="field" Key="{Binding field.ID}">
+              <Button Type="Menu Item" Content="{Binding field.Name}" Action="SelectField" />
+            </Repeat>
+          </Button>
+        </Container>
+        <Input Type="Text" Value="{Binding FilterText, mode=TwoWay}" SubmitAction="Filter" PlaceholderText="Contains…"
+               Width="120" AccessibleName="Filter value" />
+        <Button Content="Apply" Action="Filter" Tooltip="{Binding FilterHint}" />
+        <Button Content="Sort ↑" Action="SortAscending" AccessibleName="Sort from first to last" />
+        <Button Content="Sort ↓" Action="SortDescending" AccessibleName="Sort from last to first" />
+        <Button Content="Clear" Action="ClearFilter" AccessibleName="Clear filter and sort" />
+        <Text Text="{Binding FilterHint}" VerticalAlignment="Center" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+      </Container>
+
+      <Container Row="3" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="True"
+                 Active="{Binding Browsing}" Interactive="{Binding Idle}" CellGap="4" ScrollBarThickness="6">
+        <Container Type="Vertical Stack" Active="{Binding Table}" CellGap="3">
+          <Container Type="Horizontal Stack" CellGap="8" Padding="8 4">
+            <Repeat Source="{Binding Headers}" As="field" Key="{Binding field.ID}" Panel="Horizontal Stack">
+              <Text Text="{Binding field.Name}" Tooltip="{Binding field.Name}" FontWeight="SemiBold" Width="144" TextTrimming="CharacterEllipsis" />
+            </Repeat>
+          </Container>
+          <Repeat Source="{Binding Records}" As="item" Key="{Binding item.ID}">
+            <Button Action="OpenRecord" AccessibleName="{Binding item.Open}" HorizontalContentAlignment="Left"
+                    Padding="8 6" Background="{Resource CuiPanel2Brush}" CornerRadius="6" BorderWidth="0">
+              <Container Type="Horizontal Stack" CellGap="0" IsHitTestVisible="False">
+                <Repeat Source="{Binding item.Cells}" As="cell" Key="{Binding cell.ID}" Panel="Horizontal Stack">
+                  <Text Text="{Binding cell.Text}" Width="144" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                </Repeat>
+              </Container>
+            </Button>
+          </Repeat>
+        </Container>
+        <Container Type="Horizontal Stack" Active="{Binding Board}" CellGap="10">
+          <Repeat Source="{Binding Groups}" As="group" Key="{Binding group.Key}" Panel="Horizontal Stack">
+            <Container Type="Vertical Stack" CellGap="6" Width="222" Margin="0 0 8 0" Padding="9"
+                       Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+              <Text Text="{Binding group.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <Repeat Source="{Binding group.Items}" As="item" Key="{Binding item.ID}">
+                <Button Action="OpenRecord" AccessibleName="{Binding item.Open}" Padding="10" HorizontalContentAlignment="Stretch"
+                        Background="{Resource CuiPanelBrush}" CornerRadius="8">
+                  <Container Type="Vertical Stack" CellGap="5" IsHitTestVisible="False">
+                    <Text Text="{Binding item.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Text Text="{Binding item.Detail}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+          </Repeat>
+        </Container>
+        <Container Type="Vertical Stack" Active="{Binding Calendar}" CellGap="5">
+          <Text Text="{Binding RangeCaption}" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+          <Repeat Source="{Binding Records}" As="item" Key="{Binding item.ID}">
+            <Button Action="OpenRecord" AccessibleName="{Binding item.Open}" HorizontalContentAlignment="Stretch"
+                    Padding="9 6" Background="{Resource CuiPanel2Brush}" BorderWidth="0" CornerRadius="7">
+              <Container Type="Vertical Stack" CellGap="5" IsHitTestVisible="False">
+                <Container Type="Horizontal Stack" CellGap="12">
+                  <Text Text="{Binding item.When}" FontWeight="SemiBold" />
+                  <Text Text="{Binding item.Title}" MaxWidth="280" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                </Container>
+                <Container Type="Overlay" Active="{Binding item.Dated}" Width="{Binding item.Duration}" Height="6"
+                           Margin="{Binding item.Offset}" Background="{Resource CuiAccentBrush}" CornerRadius="3" HorizontalAlignment="Left" />
+              </Container>
+            </Button>
+          </Repeat>
+        </Container>
+        <Text Text="{Binding EmptyLabel}" Active="{Binding Empty}" Margin="6 10" Foreground="{Resource CuiTextSoftBrush}" />
+      </Container>
+
+      <Container Row="3" Type="Vertical Stack" VerticalScrolling="True" Active="{Binding Editing}" CellGap="8" Interactive="{Binding Idle}">
+        <Text Text="{Binding RecordLabel}" FontRole="SectionTitle" FontSize="16" TextTrimming="CharacterEllipsis" />
+        <Container Type="Menu" Active="{Binding CanMove}">
+          <Button Type="Menu Item" Content="Move to…" AccessibleName="Move this card to a group">
+            <Repeat Source="{Binding Choices}" As="choice" Key="{Binding choice.Index}">
+              <Button Type="Menu Item" Content="{Binding choice.Name}" Action="MoveCard" />
+            </Repeat>
+          </Button>
+        </Container>
+        <Repeat Source="{Binding Editors}" As="field" Key="{Binding field.ID}">
+          <Container Type="Grid" ColumnSizes="0.7fr 1.3fr" CellGap="8" Margin="0 2">
+            <Text Text="{Binding field.Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Input Column="1" Type="Text" Active="{Binding field.TextInput}" Value="{Binding field.Value, mode=TwoWay}"
+                   IsReadOnly="{Binding field.Locked}" PlaceholderText="{Binding field.Hint}" AccessibleName="{Binding field.Name}" />
+            <Input Column="1" Type="Select" Active="{Binding field.Pick}" ItemsSource="{Binding field.Choices}"
+                   SelectedIndex="{Binding field.Index, mode=TwoWay}" AccessibleName="{Binding field.Name}" />
+          </Container>
         </Repeat>
       </Container>
-      <Container Type="Wrap" Row="1" CellGap="8" Padding="8 22" Interactive="{Binding Idle}">
-        <Container Type="Menu"><Button Type="Menu Item" Content="{Binding FieldName}">
-          <Repeat Source="{Binding Fields}" As="field" Key="{Binding field.ID}"><Button Type="Menu Item" Content="{Binding field.Name}" Action="SelectField" /></Repeat>
-        </Button></Container>
-        <Input Type="Text" Value="{Binding FilterText}" PlaceholderText="Contains…" Width="150" AccessibleName="Filter value" />
-        <Button Content="Filter" Action="Filter" Tooltip="Save this view's filter; records are retained" />
-        <Button Content="Sort ↑" Action="SortAscending" /><Button Content="Sort ↓" Action="SortDescending" />
-        <Button Content="Discard field changes" Action="DiscardDrafts" Interactive="{Binding HasDrafts}" Tooltip="Discard uncommitted field edits in this database view; saved records are unchanged" />
-        <Button Content="Add record" Action="AddRecord" /><Button Content="Undo" Action="Undo" Interactive="{Binding CanUndo}" /><Button Content="Redo" Action="Redo" Interactive="{Binding CanRedo}" />
+      <Container Row="4" Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="5">
+        <Text Text="{Binding Status}" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12" />
+        <Button Column="1" Content="Previous" Action="Previous" Active="{Binding Previous}" Interactive="{Binding Idle}" />
+        <Button Column="2" Content="Next" Action="Next" Active="{Binding Next}" Interactive="{Binding Idle}" />
+        <Button Column="2" Content="{Binding LeaveLabel}" Action="DiscardDrafts" Active="{Binding Editing}" Interactive="{Binding Idle}" />
+        <Button Column="3" Content="Save record" Action="SaveRecord" Active="{Binding CanSave}" Interactive="{Binding SaveReady}" />
       </Container>
-      <Object Type="data.record-body" Row="2" AccessibleName="Canonical Data records" />
-      <Text Text="{Binding Status}" Row="3" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
     </Container>
   </Theme>
 </Cui>
