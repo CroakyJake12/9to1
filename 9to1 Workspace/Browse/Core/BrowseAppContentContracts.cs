@@ -36,6 +36,8 @@ public interface IBrowseAppContentFactory
     /// <summary>Pure address-bar preflight. No session or permission is acquired.
     /// Factories without a static catalogue still decide at session creation.</summary>
     bool HasNativeBinding(string authority) => true;
+    /// <summary>The public name of a registered app, for presentation only.</summary>
+    string? RegisteredTitle(string authority) => null;
     /// <summary>Pure preflight of a typed destination in its selected tab. The
     /// current registration must still be checked again when opening.</summary>
     bool RecognizesTypedRequest(BrowseAppContentRequest request) => HasNativeBinding(request.Address.Authority);

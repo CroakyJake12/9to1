@@ -23,8 +23,9 @@ public sealed partial class BrowseNativeWorkspace
         Changed();
     }
 
-    private static string AppLocationLabel(AppContentAddress address)
+    private string AppLocationLabel(AppContentAddress address)
     {
+        if (_chrome.RegisteredAppTitle(address) is { Length: > 0 } name) return name;
         if (address.Namespace == AppContentNamespace.Browse && address.Authority == "newtab") return "New Tab";
         if (address.Namespace == AppContentNamespace.Browse && address.Authority == "home")
             return address.ResourceSegments.FirstOrDefault() switch

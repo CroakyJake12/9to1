@@ -32,6 +32,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
     internal Func<string, bool, CancellationToken, Task<bool>>? ReviewUnsaved { get; set; }
     internal HavenLayoutPreferences<PreviewApps>? Preview { get; init; }
     private readonly IReadOnlyDictionary<string, NativeAppContentRegistration> _bindings;
+    private readonly IReadOnlyDictionary<string, string> _displayNames;
 
     internal NativeAppContentRegistry(IModeRegistry apps, IEnumerable<NativeAppContentRegistration> bindings,
         Func<bool> hostIsCurrent)
@@ -48,7 +49,18 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
                 throw new ArgumentException("Native app bindings require unique canonical app keys and identities.", nameof(bindings));
         }
         _bindings = registered;
+        // A failed or still opening native tab has no published page title.
+        // Use the same labels as Home, without treating them as admission.
+        var records = BuiltInModeSeed.Modes
+            .Where(mode => registered.TryGetValue(mode.Key, out var binding) && binding.AppId == mode.Id)
+            .Select(mode => new Views.Pages.Home.HomeAppItem(mode.Key, mode.Name, mode.Description, mode.IconKey,
+                CanonicalId: mode.Id, Source: mode.Source)).ToArray();
+        _displayNames = Views.Pages.Home.HomeAppHubCatalogue.Catalogue(records)
+            .Where(item => item.IsInstalled && item.CanonicalId.HasValue)
+            .ToDictionary(item => item.Key, item => item.Name, StringComparer.Ordinal);
     }
+
+    public string? RegisteredTitle(string authority) => _displayNames.GetValueOrDefault(authority);
 
     public bool PreviewRequired(string authority) => _bindings.ContainsKey(authority) &&
         Preview is { } preference && !PreviewApps.Allows(authority, preference.Current?.Value);

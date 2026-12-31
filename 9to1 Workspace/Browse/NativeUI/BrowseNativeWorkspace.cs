@@ -1698,7 +1698,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         // which can carry opaque GUID segments.
         var title = tab.Title;
         if (!string.IsNullOrWhiteSpace(title) && !AppContentAddress.IsReserved(title)) return title;
-        return System.Globalization.CultureInfo.CurrentUICulture.TextInfo.ToTitleCase(tab.Address.Authority);
+        return AppLocationLabel(tab.Address);
     }
 
     /// <summary>Retains the real deferred focus operation with the scene's other UI sources.</summary>

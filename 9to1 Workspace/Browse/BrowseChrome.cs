@@ -692,6 +692,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         return OpenContentAsync(AppContentAddress.Parse(web.AbsoluteUri), openInNewTab: false, cancellationToken: cancellationToken);
     }
 
+    public string? RegisteredAppTitle(AppContentAddress address) =>
+        address.Namespace == AppContentNamespace.NativeApp ? _appContentFactory?.RegisteredTitle(address.Authority) : null;
+
     public const string PreviewAppMessage = "Turn on Preview apps in Home → Apps to open this app.";
 
     /// <summary>Do not admit a typed, unbound native name to the transition
@@ -814,7 +817,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         }
         if (openInNewTab || source.IsHome)
         {
-            var created = await AddRuntimeAsync(Guid.NewGuid(), FormatAuthorityTitle(address.Authority), address, source.Privacy,
+            var created = await AddRuntimeAsync(Guid.NewGuid(), RegisteredAppTitle(address) ?? FormatAuthorityTitle(address.Authority), address, source.Privacy,
                 source.Group, cancellationToken, source.ProfileId, savedLocation: savedLocation).ConfigureAwait(false);
             var selectedRecovery = savedLocation is null || TrySelectSavedLocationDestination(savedLocation, created, existing: false, out _);
             if (savedLocation is null && activate) SelectTabPresentation(created.Id);
@@ -1250,7 +1253,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.EngineState = tab.Address.IsWeb ? BrowseEngineState.Crashed : BrowseEngineState.Unsupported;
                 tab.Status = tab.Address.IsWeb ? "The web page couldn’t start." : DescribeAppFailure(failure);
                 if (!tab.Address.IsWeb)
-                    tab.RestoreGuidance = "Try reopening this app from Apps. Details are available in Browser tools under Diagnostics.";
+                    tab.RestoreGuidance = "Close this tab and try opening the app again from Home.";
             }
             throw;
         }
@@ -1290,7 +1293,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                     BrowseStacksRouteReopenRequired when address.Authority == "dev" => "Reopen this Stacks project from Files.",
                     UnauthorizedAccessException => "Access is no longer available. Check your profile and reopen the app from Apps.",
                     FileNotFoundException => "The saved item couldn’t be found. Check its location in Files.",
-                    _ => "The saved location is still here. Try reopening it from Apps. You can find details in Browser tools under Diagnostics."
+                    _ => "The saved location is still here. Try reopening it from Apps."
                 };
                 var drained = false;
                 try

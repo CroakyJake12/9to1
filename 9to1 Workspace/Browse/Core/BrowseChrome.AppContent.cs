@@ -226,7 +226,7 @@ public sealed partial class BrowseChrome
         tab.BoardPageRestoreHint = owner is not null ? CaptureBoardPageHint(tab, owner.Session, tab.Address)
             : tab.BoardPageRestoreHint is { } retained && retained.Matches(tab.Id, tab.ProfileId, tab.Address) ? retained : null;
         tab.NativePage = Haven.Browser.BrowserNativePage.None;
-        tab.Title = owner?.Session.Title ?? (IsHomeAddress(address) ? "Home" : address == NewTabAddress ? "New tab" : FormatAuthorityTitle(address.Authority));
+        tab.Title = owner?.Session.Title ?? RegisteredAppTitle(address) ?? (IsHomeAddress(address) ? "Home" : address == NewTabAddress ? "New tab" : FormatAuthorityTitle(address.Authority));
         tab.IconKey = owner?.Session.IconKey ?? (IsHomeAddress(address) ? "home" : "apps");
         tab.EngineState = owner is null ? BrowseEngineState.Unsupported : BrowseEngineState.NativeApp;
         tab.CanGoBack = false; tab.CanGoForward = false; tab.IsLoading = false;
