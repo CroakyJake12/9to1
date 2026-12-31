@@ -9,8 +9,6 @@ using HavenOS.Home.NativeUI;
 
 namespace Haven.Desktop.Views.Pages.Present;
 
-internal enum PresentClipboardCommand { Copy, Cut, Paste }
-
 public sealed partial class PresentPage
 {
     // Preserve slide-only details (grouping, layout and existing asset links)

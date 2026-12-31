@@ -4,6 +4,7 @@ using Haven.UI;
 
 namespace Haven.Desktop.Views.Pages.Present;
 
+internal enum PresentClipboardCommand { Copy, Cut, Paste }
 internal enum PresentTextEditTarget { None = 0, SlideTitle = 1, Element = 2, TableCell = 3 }
 
 internal sealed partial class PresentSlideCanvas
