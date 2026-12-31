@@ -31,6 +31,14 @@ public sealed partial class CanvasNativeCuiSurface
     private IReadOnlyList<HomeProductivityObject> CollectObjects(HomeProductivityEngine engine, bool all)
     {
         if (_page is not { } page || _viewport is null) return [];
+        static HomeProductivityObject Project(CanvasObject block)
+        {
+            var item = CanvasWorkContent.Read(block);
+            if (item.ObjectType != "drawing.vector") return item;
+            var shape = HomeVectorShapeObjectHandler.ReadCanonical(item.Content, item.ObjectId);
+            var units = CanvasWorkContent.Units(block);
+            return new WorkShapeFrame(block.Geometry.Width / units, block.Geometry.Height / units).Project(shape);
+        }
         var values = new List<HomeProductivityObject>();
         if (all)
         {
@@ -40,9 +48,9 @@ public sealed partial class CanvasNativeCuiSurface
                 if (strokes.TryGetValue(id, out var stroke)) values.Add(CanvasWorkContent.Stroke(engine, stroke));
             foreach (var draft in _viewport.InkDraft.Pending)
                 values.Add(CanvasWorkContent.PendingStroke(engine, draft, page.LayerOrder[0]));
-            values.AddRange(_blocks.Select(CanvasWorkContent.Read));
+            values.AddRange(_blocks.Select(Project));
         }
-        else if (SelectedBlock is { } selected) values.Add(CanvasWorkContent.Read(selected));
+        else if (SelectedBlock is { } selected) values.Add(Project(selected));
         else if (SelectedStroke is { } id && page.Strokes.FirstOrDefault(item => item.StrokeId == id) is { } target)
             values.Add(CanvasWorkContent.Stroke(engine, target));
         return values;
@@ -173,9 +181,7 @@ public sealed partial class CanvasNativeCuiSurface
             if (value.ObjectType == "drawing.vector")
             {
                 var shape = HomeVectorShapeObjectHandler.ReadCanonical(value.Content, value.ObjectId);
-                var ratio = Math.Clamp(shape.ViewBox.Width / shape.ViewBox.Height, .05, 20);
-                w = Math.Min(230, Math.Min(230 * ratio, area.Width));
-                h = w / ratio;
+                (w, h) = WorkShapeFrame.Read(value, shape).Fit(area.Width, area.Height);
             }
             else
             {

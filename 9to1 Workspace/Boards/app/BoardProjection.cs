@@ -162,7 +162,7 @@ internal static class Projector
                 case HavenRichBlockKind.Drawing when block.Drawing is not null:
                     blocks.Add(new RichBoardBlock
                     {
-                        Id = block.Id, Kind = "drawing",
+                        Id = block.Id, Kind = "drawing", IsVector = block.Drawing.Shape is not null,
                         Text = block.Drawing.Shape?.Name ?? "Drawing"
                     });
                     break;
@@ -1457,6 +1457,7 @@ internal static class MergeDeltas
         TableCols = source.TableCols,
         ColumnWidths = [.. source.ColumnWidths],
         RowHeights = [.. source.RowHeights],
+        IsVector = source.IsVector,
         Image = source.Image,
         Divider = source.Divider,
         Graph = source.Graph,

@@ -17,7 +17,12 @@ namespace CakeOS.Apps.Boards.App;
 internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
     : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
 {
-    private readonly RichImageView _picture = block.Image ?? new() { DisplayName = block.Text, Width = block.Width };
+    private readonly RichImageView _picture = block.Image ?? new()
+    {
+        DisplayName = block.Text, Width = block.Width,
+        Height = block.IsVector ? block.Height : 0,
+        KeepAspectRatio = !block.IsVector, FitMode = block.IsVector ? "fill" : "contain"
+    };
     private bool IsDrawing => block.Kind == "drawing";
     private HomeProductivityCuiObjectSession? _drawing;
     private readonly IBrush _outline = owner.SelectedBlockId == block.Id ? BoardsTheme.AccentBrush : Brushes.Transparent;

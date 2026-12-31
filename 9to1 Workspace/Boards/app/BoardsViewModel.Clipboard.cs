@@ -149,12 +149,11 @@ public sealed partial class BoardsViewModel
             if (item.ObjectType == "drawing.vector")
             {
                 var shape = HomeVectorShapeObjectHandler.ReadCanonical(item.Content, item.ObjectId);
-                var ratio = Math.Clamp(shape.ViewBox.Width / shape.ViewBox.Height, .05, 20);
-                var width = Math.Min(230, 230 * ratio);
+                var frame = WorkShapeFrame.Read(item, shape).Fit(720, 720);
                 result.Add(new HavenRichBlock
                 {
                     Kind = HavenRichBlockKind.Drawing, Drawing = new BoardDrawing { Shape = shape },
-                    Width = width, Height = width / ratio
+                    Width = frame.Width, Height = frame.Height
                 });
             }
             else if (item.ObjectType == "drawing.ink")
@@ -229,7 +228,7 @@ public sealed partial class BoardsViewModel
                 if (source.Kind == HavenRichBlockKind.Drawing && source.Drawing is { } drawing)
                 {
                     if (field is not null || split.Length > 1) return;
-                    objects = drawing.Shape is { } shape ? [new HomeVectorShapeObjectHandler().Project(shape)] :
+                    objects = drawing.Shape is { } shape ? [new WorkShapeFrame(source.Width, source.Height).Project(shape)] :
                         drawing.Ink.Select(stroke => CanvasWorkContent.Stroke(owner.Engine, stroke)).ToArray();
                     text = drawing.Shape?.Name ?? "Drawing";
                 }
