@@ -115,13 +115,16 @@ internal sealed partial class BlitzLiveEngine
         var host = new CuiSceneHost
         {
             IsHitTestVisible = binding.Interactive,
+            // Even an explicitly positioned teaching card cannot cover Stop.
+            ZIndex = markup == Banner ? 2 : markup == Ask ? 1 : 0,
             HorizontalAlignment = at is null ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             VerticalAlignment = markup == Ask ? VerticalAlignment.Center : VerticalAlignment.Top,
             MaxWidth = Math.Min(360, Math.Max(1, surface.Bounds.Width - 16)),
             MaxHeight = Math.Max(1, surface.Bounds.Height - 16),
             Margin = markup == Banner && surface is (NewChatPage or ChatSpacePage)
                 ? new Thickness(8, 58, 8, 8)
-                : markup == Feedback || markup == AnswerCard ? new Thickness(8, 64, 8, 8) : new Thickness(8)
+                : markup == Feedback || markup == AnswerCard
+                    ? new Thickness(8, (_banner?.Bottom ?? 56) + 8, 8, 8) : new Thickness(8)
         };
         if (markup == Markup)
         {
@@ -156,6 +159,7 @@ internal sealed partial class BlitzLiveEngine
 
     private sealed class Overlay(AdornerLayer layer, CuiSceneHost host) : IDisposable
     {
+        internal double Bottom => host.Margin.Top + Math.Max(46, host.Bounds.Height);
         internal IBrush? Brush(string key) => host.TryFindResource(key, out var resource) ? resource as IBrush : null;
 
         public void Dispose()

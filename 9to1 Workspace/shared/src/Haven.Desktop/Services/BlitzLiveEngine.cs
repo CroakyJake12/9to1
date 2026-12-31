@@ -331,7 +331,9 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             surface = app == "canvas" ? Unique(c => c is CanvasNativeViewport &&
                 c.FindAncestorOfType<CanvasNativeCuiSurface>() is not null && c.GetVisualAncestors().Contains(view)) : view;
         }
-        if (_current is not null && DemandLive(context, switching: true).Paused)
+        // A different participant in the same conversation has its own
+        // interaction lease. Only the current participant can switch surfaces.
+        if (_current is not null && DemandLive(context).Paused)
             throw new UnauthorizedAccessException("The user paused Blitz. Wait until they resume.");
         token.ThrowIfCancellationRequested();
         if (!context.InteractionLifetime.CanBeCanceled || context.InteractionLifetime.IsCancellationRequested ||
@@ -367,11 +369,11 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
         (session.Reference is null || session.Owner is NewChatPage page && page.BlitzAttachments.Contains(session.Reference) &&
             session.Reference.View() is { } root && (root == session.Surface || session.Surface.GetVisualAncestors().Contains(root)));
 
-    private Session DemandLive(PlatformToolInvocation context, bool switching = false)
+    private Session DemandLive(PlatformToolInvocation context)
     {
         if (_current is { } prior && !StillVisible(prior)) Retire();
         if (_current is not { } session || session.Branch != context.BranchId || session.Conversation != context.ConversationId ||
-            !switching && session.Turn != context.InteractionLifetime)
+            session.Turn != context.InteractionLifetime)
             throw new InvalidOperationException("Start Blitz on the visible surface of this branch first.");
         return session;
     }
