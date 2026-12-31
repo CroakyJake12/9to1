@@ -12,12 +12,13 @@ public sealed record DocumentTableFormat(bool HeaderColumn = false, bool Alterna
 
 /// <summary>The Notes table is Home's canonical editable transfer representation. Use one
 /// geometry calculation for validation, covered cells and hit testing across surfaces.</summary>
-public static class DocumentTable
+public static partial class DocumentTable
 {
     /// <summary>Adapt compact Write rows without modifying the source or its edit history.</summary>
     public static NotesTableData Expand(NotesTableData source)
     {
-        if (source.HasCoveredSlots || !source.Rows.Any(r => r.Cells.Any(c => c.ColumnSpan > 1 || c.RowSpan > 1)))
+        if (source.HasCoveredSlots ||
+            source.Rows.All(r => r.Cells.Count == source.Rows[0].Cells.Count && r.Cells.All(c => c.ColumnSpan == 1 && c.RowSpan == 1)))
             return source;
         if (source.Rows.Count is 0 or > 100)
             throw new InvalidDataException("The number of rows is unsupported.");
