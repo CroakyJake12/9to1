@@ -20,7 +20,7 @@ public sealed partial class PlayPage
         if (_page == "Test") return "Test · First question · No match or score will be recorded.";
         if (_setup is { } game)
             return $"Setup · Revision {game.Revision} · {Rounds(game.Questions.Count)} · Capacity {game.MinimumContestants}–{game.MaximumContestants}\n"
-                + $"You · {_opponents.Count} AI opponents · {(_limit is TimeSpan length ? $"{length.TotalSeconds:g} seconds per round" : "Untimed")}"
+                + $"You · {(_opponents.Count == 1 ? "1 AI opponent" : $"{_opponents.Count} AI opponents")} · {(_limit is TimeSpan length ? $"{length.TotalSeconds:g} seconds per round" : "Untimed")}"
                 + (Startable ? "" : "\nReview the contestant count and availability before starting.");
         if (_match is { } match)
         {
@@ -116,12 +116,12 @@ public sealed partial class PlayPage
         var board = _active?.Turns?.FirstOrDefault(turn => turn.Index == _seek)?.Board ?? chess.Board;
         if (board.Length != 64) return [];
         var legal = _selectedSquare is int from ? _sessions.GetLegalChessMoves(chess, from) : Array.Empty<int>();
-        return Enumerable.Range(0, 8).Select(rank => new Row($"rank-{rank}", "", Cells: Enumerable.Range(rank * 8, 8).Select(index =>
+        return Enumerable.Range(0, 8).Select(rank => new Row($"rank-{rank}", (8 - rank).ToString(), Cells: Enumerable.Range(rank * 8, 8).Select(index =>
         {
             var piece = board[index];
             var color = piece == '.' ? "" : char.IsUpper(piece) ? "White " : "Black ";
             var selected = index == _selectedSquare || legal.Contains(index);
-            var glyph = piece == '.' ? (selected ? "•" : (index + rank) % 2 == 0 ? "" : "·") : PieceGlyph(piece);
+            var glyph = piece == '.' ? (selected ? "•" : "") : PieceGlyph(piece);
             return new Row($"cell-{index}", glyph, $"{SquareName(index)} · {color}{PieceName(piece)}",
                 Index: index, Selected: selected, Playable: !Finished && chess.WhiteToMove);
         }).ToArray())).ToArray();

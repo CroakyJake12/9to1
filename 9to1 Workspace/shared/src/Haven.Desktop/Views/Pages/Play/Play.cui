@@ -13,45 +13,48 @@
         <Text Text="{Binding Title}" TextWrapping="Wrap" FontSize="26" FontWeight="Bold" />
         <Button Content="Create with 9to1" action="Create" IsVisible="{Binding CanCreate}" />
       </Container>
-      <Text Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding HasStatus}" />
+      <Text id="play-status" Text="{Binding Status}" MinHeight="22" Role="status" TextWrapping="Wrap" IsVisible="{Binding ShowStatus}" />
       <Container Type="Wrap" CellGap="8" IsVisible="{Binding ConfirmDiscard}">
         <Text Text="Discard this unsaved quiz?" VerticalAlignment="Center" />
         <Button Content="Keep editing" Action="KeepQuiz" />
         <Button Content="Discard quiz" Action="DiscardQuiz" />
       </Container>
-      <If Condition="{Binding Home}">
-        <Input id="play-search" Type="Text" Value="{Binding Search, Mode=TwoWay}" placeholder-text="Search games and matches" accessible-name="Search Play" />
+      <Container Type="Vertical Stack" CellGap="14" IsVisible="{Binding Home}">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+          <Input id="play-search" Type="Text" Value="{Binding Search, Mode=TwoWay}" placeholder-text="Search games and matches" accessible-name="Search Play" />
+          <Button Column="1" Content="Clear" AccessibleName="Clear search" Action="ClearSearch" Interactive="{Binding CanClear}" />
+        </Container>
         <Container Type="Wrap" CellGap="8">
           <Button Content="Games" action="Games" Selected="{Binding Games}" />
           <Button Content="Continue" action="Continue" Selected="{Binding Continue}" />
           <Button Content="Results and replay" action="Results" Selected="{Binding Results}" />
           <Button Content="Create maths quiz" action="Compose" />
         </Container>
-        <If Condition="{Binding Games}">
-          <Container Type="Wrap" CellGap="8">
+        <Container Type="Wrap" CellGap="8" IsVisible="{Binding Games}">
             <Button Content="All" action="All" Selected="{Binding All}" />
             <Button Content="Quiz" action="Quiz" Selected="{Binding Quiz}" />
             <Button Content="Strategy" action="Strategy" Selected="{Binding Strategy}" />
-          </Container>
-        </If>
+        </Container>
         <Text Text="No matching games or sessions." IsVisible="{Binding Empty}" />
         <Repeat Source="{Binding Items}" As="item" Key="{Binding item.Id}">
-          <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="16" CellGap="8" CornerRadius="16">
+          <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="16" Margin="0 0 0 10" CellGap="8" CornerRadius="16">
             <Text Text="{Binding item.Name}" TextWrapping="Wrap" FontWeight="Bold" FontSize="18" />
             <Text Text="{Binding item.Detail}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
             <Button Content="{Binding item.Action}" action="Open" HorizontalAlignment="Left" />
           </Container>
         </Repeat>
-      </If>
-      <If Condition="{Binding Compose}">
+      </Container>
+      <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Compose}" MaxWidth="820" HorizontalAlignment="Left" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16">
         <Text Text="Draft · Differentiation quiz" FontSize="18" FontWeight="Bold" />
-        <Input id="play-draft" Type="Text" Value="{Binding Prompt, Mode=TwoWay}" placeholder-text="A maths quiz with 10 questions" accessible-name="Maths quiz description and question count" />
+        <Text Text="Give your quiz a name and choose 1–100 questions. You can try the first question before saving." TextWrapping="Wrap" />
+        <Input id="play-title" Type="Text" Value="{Binding QuizName, Mode=TwoWay}" placeholder-text="Quiz name (optional)" accessible-name="Quiz name" />
+        <Input id="play-draft" Type="Text" Value="{Binding Prompt, Mode=TwoWay}" placeholder-text="Number of questions or maths quiz description" accessible-name="Number of questions or maths quiz description" />
         <Container Type="Wrap" CellGap="10">
           <Button Content="Validate" action="Validate" />
           <Button Content="Test first question" action="Test" IsVisible="{Binding Valid}" />
           <Button Content="Save game" action="Save" IsVisible="{Binding Valid}" />
         </Container>
-      </If>
+      </Container>
       <Text Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
       <If Condition="{Binding Setup}">
         <Container Type="Vertical Stack" CellGap="12" Background="{Resource CuiPanelBrush}" Padding="16" CornerRadius="16">
@@ -65,7 +68,8 @@
               <Button Content="Remove" action="Remove" />
             </Container>
           </Repeat>
-          <Container Type="Wrap" CellGap="8">
+          <Text Text="A temporary AI uses your selected model for the current question only. You choose when to run each round." TextWrapping="Wrap" IsVisible="{Binding MayAdd}" />
+          <Container Type="Wrap" CellGap="8" IsVisible="{Binding MayAdd}">
             <Button Content="Choose opponent" action="Pick" IsVisible="{Binding CanPick}" />
             <Button Content="Add temporary AI" action="Temporary" IsVisible="{Binding MayAdd}" />
           </Container>
@@ -77,24 +81,37 @@
           <Text Text="{Binding QuestionText}" FontSize="21" FontWeight="Bold" TextWrapping="Wrap" />
           <Text Text="Choose one answer, then submit. No tools or assistance." TextWrapping="Wrap" />
           <Repeat Source="{Binding Choices}" As="choice" Key="{Binding choice.Id}">
-            <Button Content="{Binding choice.Name}" action="Answer" Selected="{Binding choice.Selected}" Padding="16,12" MinHeight="48" HorizontalAlignment="Stretch" />
+            <Button Content="{Binding choice.Name}" HorizontalContentAlignment="Left" action="Answer" Selected="{Binding choice.Selected}" Padding="16,12" MinHeight="48" HorizontalAlignment="Stretch" />
           </Repeat>
           <Text Text="{Binding DraftState}" TextWrapping="Wrap" />
           <Button Content="Submit answer" action="Submit" Interactive="{Binding CanSubmit}" HorizontalAlignment="Left" />
         </Container>
       </If>
       <If Condition="{Binding HasBoard}">
-        <Container Type="Vertical Stack" MaxWidth="540" CellGap="2">
+        <Container Type="Vertical Stack" MaxWidth="456" CellGap="4">
           <Repeat Source="{Binding Ranks}" As="rank" Key="{Binding rank.Id}">
-            <Container Type="Grid" ColumnSizes="1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr" CellGap="2">
-              <Repeat Source="{Binding rank.Cells}" As="square" ItemColumn="{Binding square.Column}" Key="{Binding square.Id}">
-                <Button Content="{Binding square.Name}" action="Square" accessible-name="{Binding square.Detail}" FontSize="22" MinHeight="40" Padding="0" Selected="{Binding square.Selected}" Interactive="{Binding square.Playable}" />
-              </Repeat>
+            <Container Type="Grid" ColumnSizes="24 1fr" CellGap="6">
+              <Text id="play-rank" Text="{Binding rank.Name}" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Container Column="1" Type="Grid" ColumnSizes="1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr" CellGap="2">
+                <Repeat Source="{Binding rank.Cells}" As="square" ItemColumn="{Binding square.Column}" Key="{Binding square.Id}">
+                  <Container Type="Overlay" Background="{Resource CuiPanelBrush}" CornerRadius="5">
+                    <Container Type="Overlay" IsVisible="{Binding square.Shaded}" Background="{Resource CuiLineStrongBrush}" CornerRadius="5" IsHitTestVisible="False" />
+                    <Button Content="{Binding square.Name}" action="Square" AccessibleName="{Binding square.Detail}" Tooltip="{Binding square.Detail}"
+                            FontSize="28" Height="52" MinWidth="0" Padding="0" CornerRadius="5" Background="{Resource CuiTransparentBrush}" BorderWidth="0"
+                            Selected="{Binding square.Selected}" Interactive="{Binding square.Playable}" HorizontalAlignment="Stretch" />
+                  </Container>
+                </Repeat>
+              </Container>
             </Container>
           </Repeat>
+          <Container Type="Grid" Margin="30 0 0 0" ColumnSizes="1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr" CellGap="2">
+            <Repeat Source="{Binding Files}" As="file" ItemColumn="{Binding file.Column}" Key="{Binding file.Id}">
+              <Text id="play-file" Text="{Binding file.Name}" Foreground="{Resource CuiTextSoftBrush}" HorizontalAlignment="Center" />
+            </Repeat>
+          </Container>
         </Container>
       </If>
-      <Container Type="Wrap" CellGap="8">
+      <Container Type="Wrap" CellGap="8" IsVisible="{Binding ShowMatchControls}">
         <Button Content="Run AI turns" action="Think" IsVisible="{Binding CanThink}" />
         <Button Content="Stop AI turns" action="Stop" IsVisible="{Binding Thinking}" />
         <Button Content="Reveal answers" action="Reveal" IsVisible="{Binding CanReveal}" />

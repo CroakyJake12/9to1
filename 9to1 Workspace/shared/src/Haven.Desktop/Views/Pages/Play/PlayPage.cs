@@ -156,6 +156,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
             {
                 "Id" => Id, "Name" => Name, "Detail" => Detail, "Action" => Action,
                 "Selected" => Selected, "Playable" => Playable, "Cells" => Cells, "Column" => Index % 8,
+                "Shaded" => (Index + Index / 8) % 2 == 1,
                 _ => null
             };
             return value is not null;
@@ -227,7 +228,9 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
             "Question" => Question() is not null, "QuestionText" => Question()?.Prompt ?? "",
             "Choices" => Choices(), "CanSubmit" => !_busy && _choice.HasValue && Question() is not null,
             "DraftState" => _submitting ? "Submitting…" : _choice is int index ? $"{(char)('A' + index)} selected · Not submitted" : "No answer selected",
-            "HasBoard" => Chess is not null, "Ranks" => Board(),
+            "HasBoard" => Chess is not null, "Ranks" => Board(), "Files" => Files,
+            "ShowMatchControls" => _match is not null || _setup is not null || _active is not null,
+            "ShowStatus" => _page is "Compose" or "Test" or "Setup" or "Match" || _status.Length > 0,
             "CanReveal" => CanReveal, "Next" => !Finished && _match is not null && _seek.HasValue,
             "CanPause" => _match?.Status == PlayMatchStatus.Active && !_seek.HasValue && !CanReveal,
             "CanResume" => _match?.Status == PlayMatchStatus.Paused,
@@ -555,10 +558,13 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
         return false;
     }
 
+    private static readonly Row[] Files = Enumerable.Range(0, 8)
+        .Select(i => new Row($"file-{i}", ((char)('a' + i)).ToString(), Index: i)).ToArray();
+
     private static string PieceGlyph(char piece) => piece switch
     {
         'K' => "♔", 'Q' => "♕", 'R' => "♖", 'B' => "♗", 'N' => "♘", 'P' => "♙",
-        'k' => "♚", 'q' => "♛", 'r' => "♜", 'b' => "♝", 'n' => "♞", 'p' => "♟",
+        'k' => "♚", 'q' => "♛", 'r' => "♜", 'b' => "♝", 'n' => "♞", 'p' => "♟\uFE0E",
         _ => string.Empty
     };
 
