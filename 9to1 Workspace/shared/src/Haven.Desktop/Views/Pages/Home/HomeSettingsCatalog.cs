@@ -268,6 +268,7 @@ internal static class HomeSettingsCatalog
         "account-mesh" => "settings-mesh",
         "local-apps" => "settings-apps",
         "local-models" => "settings-installed-models",
+        "notifications" => "settings-notifications-focus",
         "local-notifications" => "settings-notifications",
         _ => "settings-" + destination.Key
     };
