@@ -12,6 +12,7 @@ public static class OpenDocumentPresentation
 {
     private static readonly XNamespace Draw = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
     private static readonly XNamespace Style = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
+    private static readonly XNamespace LibreOffice = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
     private static readonly XNamespace Table = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
     private static readonly XNamespace Text = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
     private static readonly XNamespace Fo = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
@@ -98,7 +99,9 @@ public static class OpenDocumentPresentation
                     for (var depth = 0; depth < 16 && !string.IsNullOrEmpty(name) &&
                         styles.TryGetValue(("table-cell", name), out var style); depth++)
                     {
-                        var graphic = style.Element(Style + "graphic-properties");
+                        // Impress writes table fills in loext even when shape fills use style.
+                        var graphic = style.Element(Style + "graphic-properties") ??
+                            style.Element(LibreOffice + "graphic-properties");
                         var fill = (string?)graphic?.Attribute(Draw + "fill") == "solid"
                             ? (string?)graphic?.Attribute(Draw + "fill-color")
                             : (string?)style.Element(Style + "table-cell-properties")?.Attribute(Fo + "background-color");
