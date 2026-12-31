@@ -175,16 +175,34 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
     // This is a private authoring draft. Preview never adds a game or begins a match.
     public static PlayApiResult<PlayGameDefinition> PrepareQuiz(string prompt)
     {
-        if (string.IsNullOrWhiteSpace(prompt)) return Error<PlayGameDefinition>("InvalidGameDefinition", "Describe the game you want to create.", "GenerateGame");
-        if (!prompt.Contains("math", StringComparison.OrdinalIgnoreCase) && !prompt.Contains("quiz", StringComparison.OrdinalIgnoreCase))
-            return Error<PlayGameDefinition>("InvalidGameDefinition", "This local generator currently supports structured maths quizzes. No game was created.", "GenerateGame", true);
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 2048)
+            return Error<PlayGameDefinition>("InvalidGameDefinition", "Enter the number of differentiation questions.", "GenerateGame");
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
+        var text = prompt.Trim();
+        if (Regex.IsMatch(text, @"^[0-9]+$", options)) text += " questions";
+        if (!Regex.IsMatch(text, @"\b(math|maths|mathematics|differentiation|derivatives?)\b", options)
+            && !Regex.IsMatch(text, @"^[0-9]+\s*(?:-?questions?|rounds?)$", options))
+            return Error<PlayGameDefinition>("InvalidGameDefinition",
+                "This template makes differentiation questions. Enter a round count or a maths quiz description.", "GenerateGame", true);
 
-        var count = ParseBoundedNumber(prompt, @"(?<n>\d{1,3})\s*(?:-question|question|questions|round|rounds)", 15, 1, 100);
-        var agents = ParseBoundedNumber(prompt, @"(?<n>\d{1,2})\s*(?:AI\s*)?(?:agents?|opponents?|contestants?)", 10, 0, 63);
+        static int Count(string text, string pattern, int fallback, int minimum, int maximum)
+        {
+            var found = Regex.Matches(text, pattern, options);
+            if (found.Count == 0) return fallback;
+            return found.Count == 1 && int.TryParse(found[0].Groups["n"].Value, out var number) &&
+                number >= minimum && number <= maximum ? number : -1;
+        }
+
+        var count = Count(text, @"(?<n>[+\-]?[0-9.]+)\s*(?:-?questions?|rounds?)\b", 15, 1, MaximumQuestions);
+        var agents = Count(text, @"(?<n>[+\-]?[0-9.]+)\s*(?:AI\s*)?(?:agents?|opponents?|contestants?)\b",
+            10, 0, MaximumContestants - 1);
+        if (count < 0 || agents < 0)
+            return Error<PlayGameDefinition>("InvalidGameDefinition",
+                "Use one whole round count from 1 to 100 and up to 63 opponents.", "GenerateGame", true);
         var now = DateTimeOffset.UtcNow;
         var seed = StableHash(prompt);
         var questions = Enumerable.Range(0, count).Select(index => CreateMathQuestion(index, seed)).ToArray();
-        var game = new PlayGameDefinition(Guid.NewGuid(), 1, "Generated maths quiz", "Quiz", 1, Math.Clamp(agents + 1, 1, MaximumContestants), false, true,
+        var game = new PlayGameDefinition(Guid.NewGuid(), 1, "Differentiation quiz", "Quiz", 1, Math.Clamp(agents + 1, 1, MaximumContestants), false, true,
             PlayTimingModel.Simultaneous, new PlayScoringPolicy("deterministic.maths.v1", true, false, false, "Exact deterministic option validation."),
             [new("web.search", PlayCapabilityAccess.Denied), new("code.execution", PlayCapabilityAccess.Denied), new("calculator", PlayCapabilityAccess.Denied), new("files.read", PlayCapabilityAccess.Denied), new("plugins.invoke", PlayCapabilityAccess.Denied)],
             questions, now, now, prompt.Trim());
@@ -716,7 +734,6 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
     private static DateTimeOffset? GetDeadline(TimeSpan? limit, DateTimeOffset now) => limit is TimeSpan duration && duration > TimeSpan.Zero && duration <= TimeSpan.FromHours(24) ? now + duration : null;
     private static string CleanName(string name) => string.IsNullOrWhiteSpace(name) ? "Contestant" : name.Trim()[..Math.Min(name.Trim().Length, 80)];
     private static string NormalizeStrategy(string strategy) => strategy?.Trim().ToLowerInvariant() is "careful" or "accurate" or "fast" or "risky" or "balanced" ? strategy.Trim().ToLowerInvariant() : "balanced";
-    private static int ParseBoundedNumber(string text, string pattern, int fallback, int minimum, int maximum) => int.TryParse(Regex.Match(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Groups["n"].Value, out var value) ? Math.Clamp(value, minimum, maximum) : fallback;
     private static int StableHash(string value)
     {
         unchecked

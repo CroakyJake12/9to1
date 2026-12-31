@@ -4,11 +4,22 @@ namespace Haven.Desktop.Views.Pages.Play;
 
 public sealed partial class PlayPage
 {
+    private static string Rounds(int count) => count == 1 ? "1 round" : $"{count} rounds";
+
+    private string MatchRules()
+    {
+        var limit = _match?.MatchState.SubmissionLimit ?? _limit;
+        var timing = limit is TimeSpan duration ? $"{duration.TotalSeconds:g} seconds per round." : "Untimed.";
+        return $"{timing} One point per correct answer. Answers stay sealed until everyone answers" +
+            (limit is null ? ". " : " or time expires. Only Pause stops the clock. ") +
+            "The highest score wins. Equal leaders tie. No tools or outside assistance.";
+    }
+
     private string Summary()
     {
         if (_page == "Test") return "Test · First question · No match or score will be recorded.";
         if (_setup is { } game)
-            return $"Setup · Revision {game.Revision} · {game.Questions.Count} rounds · Capacity {game.MinimumContestants}–{game.MaximumContestants}\n"
+            return $"Setup · Revision {game.Revision} · {Rounds(game.Questions.Count)} · Capacity {game.MinimumContestants}–{game.MaximumContestants}\n"
                 + $"You · {_opponents.Count} AI opponents · {(_limit is TimeSpan length ? $"{length.TotalSeconds:g} seconds per round" : "Untimed")}"
                 + (Startable ? "" : "\nReview the contestant count and availability before starting.");
         if (_match is { } match)
@@ -23,7 +34,7 @@ public sealed partial class PlayPage
                 if (players.Length == 0) return "Result unavailable · Missing contestants";
                 var best = players.Max(p => p.Score);
                 var winners = players.Where(p => p.Score == best).Select(p => p.DisplayName).ToArray();
-                return $"Final result · {count} rounds · " + (players.Length == 1 ? $"Solo score {best}/{count}"
+                return $"Final result · {Rounds(count)} · " + (players.Length == 1 ? $"Solo score {best}/{count}"
                     : (winners.Length == 1 ? "Winner · " : "Tie · ") + string.Join(", ", winners));
             }
             if (_seek is int index) return $"Round {index + 1} resolved";
@@ -33,12 +44,12 @@ public sealed partial class PlayPage
             var progress = Expired ? "Time expired" : CanThink && _turns?.Available != true
                 ? "Submitted · Opponents unavailable. Reconnect to continue." : _view?.HasSubmitted == true ? "Submitted · Answer sealed"
                 : Question() is null ? "Answer unavailable · Check your contestant and round" : "One point available";
-            return $"Live · Round {state.RoundIndex + 1} of {count} · {time} · {progress}";
+            return $"Live · Revision {match.GameRevision} · Round {state.RoundIndex + 1} of {count} · {time} · {progress}";
         }
         if (Quiz is { } quiz)
             return (quiz.Completed ? $"Final score · {quiz.Score}/{quiz.Questions.Count}" :
                 $"Live · Question {quiz.QuestionIndex + 1} of {quiz.Questions.Count} · One point available · Score {quiz.Score}")
-                + "   " + FormatQuizFeedback(quiz);
+                + (quiz.Completed ? "" : "   " + FormatQuizFeedback(quiz));
         if (Chess is { } chess)
             return Finished ? $"Final result · {chess.Result}" : !chess.WhiteToMove ? "Black to move · Reopen to resume."
                 : _selectedSquare is int from ? $"{SquareName(from)} selected · Choose a highlighted destination." : "White to move · Select a piece.";
@@ -49,7 +60,7 @@ public sealed partial class PlayPage
     {
         if (_match is null) return "";
         var players = _match.Contestants.Where(p => p.IsEligible).OrderByDescending(p => p.Score).ToArray();
-        return $"Standings after {_match.MatchState.Reveals.Count} rounds\n" + string.Join("\n", players.Select(player =>
+        return $"Standings after {Rounds(_match.MatchState.Reveals.Count)}\n" + string.Join("\n", players.Select(player =>
         {
             var rank = 1 + players.Count(p => p.Score > player.Score);
             var role = player.Kind switch
@@ -58,7 +69,7 @@ public sealed partial class PlayPage
                 PlayContestantKind.DulcheAgent => " · AI",
                 _ => ""
             };
-            return $"{rank}.  {player.DisplayName}{role}   {player.Score} pts";
+            return $"{rank}.  {player.DisplayName}{role}   {player.Score} {(player.Score == 1 ? "point" : "points")}";
         }));
     }
 

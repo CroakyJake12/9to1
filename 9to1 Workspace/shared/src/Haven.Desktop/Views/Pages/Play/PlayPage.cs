@@ -29,7 +29,8 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     private PlayContestantView? _view;
     private PlaySessionSnapshot? _active;
     private Guid _startId;
-    private bool _busy, _rules, _leaders;
+    private bool _busy, _rules, _leaders, _submitting;
+    private string _quizName = "";
     private int? _choice, _selectedSquare, _seek;
 
     internal CuiThemePreferenceContext? InterfaceTheme { get; init; }
@@ -40,7 +41,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     private bool _retiring, _confirmDiscard;
     internal Task? OriginalClose => _work.OriginalClose;
     internal bool CanClose => !_busy && !EditingQuiz && _work.HasQuiescentOriginalLedger;
-    private bool EditingQuiz => _page is "Compose" or "Test" && _prompt.Length != 0;
+    private bool EditingQuiz => (_page is "Compose" or "Test") && (_prompt.Length != 0 || _quizName.Length != 0);
 
     bool ILocalWorkspaceContent.CanLeave => PreparePlayClose();
     internal bool PreparePlayClose()
@@ -171,7 +172,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                 yield return new("quiz", "Quick quiz", $"Solo · {_sessions.Questions.Count} questions · One point per correct answer", "Play quiz");
                 foreach (var game in _games)
                     yield return new($"game-{game.GameDefinitionId}", game.Title,
-                        $"{game.Category} · {game.Questions.Count} rounds · Revision {game.Revision} · {game.CreatedAt.LocalDateTime:g}", "Review setup");
+                        $"{game.Category} · {Rounds(game.Questions.Count)} · {game.MinimumContestants}–{game.MaximumContestants} players · Revision {game.Revision} · {game.CreatedAt.LocalDateTime:g}", "Review setup");
             }
             yield break;
         }
@@ -210,9 +211,10 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     {
         value = path switch
         {
-            "Title" => _match?.PinnedGame.Title ?? _active?.Title ?? _setup?.Title ?? (_page == "Compose" ? "Create a game" : "Play"),
+            "Title" => _match?.PinnedGame.Title ?? _active?.Title ?? _setup?.Title ?? (_page is "Compose" or "Test" ? "Create a game" : "Play"),
             "Status" => _status, "HasStatus" => _status.Length > 0, "Search" => _search,
-            "Prompt" => _prompt, "Home" => Home, "Away" => !Home, "CanCreate" => Home && (OpenDraft is not null || CreateRequested is not null),
+            "Prompt" => _prompt, "QuizName" => _quizName, "CanClear" => _search.Length > 0,
+            "Home" => Home, "Away" => !Home, "CanCreate" => Home && (OpenDraft is not null || CreateRequested is not null),
             "ConfirmDiscard" => _confirmDiscard,
             "Games" or "Continue" or "Results" or "Setup" => _page == path,
             "Quiz" or "Strategy" or "All" => _filter == path,
@@ -224,14 +226,14 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
             "Thinking" => _stop is not null,
             "Question" => Question() is not null, "QuestionText" => Question()?.Prompt ?? "",
             "Choices" => Choices(), "CanSubmit" => !_busy && _choice.HasValue && Question() is not null,
-            "DraftState" => _busy ? "Working…" : _choice is int index ? $"{(char)('A' + index)} selected · Not submitted" : "No answer selected",
+            "DraftState" => _submitting ? "Submitting…" : _choice is int index ? $"{(char)('A' + index)} selected · Not submitted" : "No answer selected",
             "HasBoard" => Chess is not null, "Ranks" => Board(),
             "CanReveal" => CanReveal, "Next" => !Finished && _match is not null && _seek.HasValue,
-            "CanPause" => _match?.Status == PlayMatchStatus.Active && !_seek.HasValue,
+            "CanPause" => _match?.Status == PlayMatchStatus.Active && !_seek.HasValue && !CanReveal,
             "CanResume" => _match?.Status == PlayMatchStatus.Paused,
             "Refreshable" => _match is not null && !Finished && !_seek.HasValue,
             "ShowRules" => _match is not null || _setup is not null, "Rules" => _rules,
-            "RuleText" => "One point per correct answer. Responses are sealed until everyone answers or time expires. Highest score wins. Equal leaders tie. No tools allowed.",
+            "RuleText" => MatchRules(),
             "Competitive" => _match is not null && !Finished, "Leaders" => _leaders || Finished && _match is not null,
             "Leaderboard" => Leaderboard(), "Again" => Finished || _active is not null,
             "History" => Finished || _seek.HasValue, "Turns" => Turns(), "Evidence" => Evidence(),
@@ -242,13 +244,18 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
 
     public bool TrySetValue(string path, object? value)
     {
-        if (_busy || path == "Prompt" && _page is not ("Compose" or "Test")) return false;
+        if (_retiring || _busy || (path is "Prompt" or "QuizName") && _page is not ("Compose" or "Test")) return false;
         var text = value as string ?? "";
         if ((path == "Search" && _search == text) || (path == "Prompt" && _prompt == text)) return true;
         if (path == "Search") _search = text;
-        else if (path == "Prompt")
+        else if (path is "Prompt" or "QuizName")
         {
-            _prompt = text;
+            if (path == "QuizName")
+            {
+                if (text == _quizName) return true;
+                _quizName = text;
+            }
+            else _prompt = text;
             _confirmDiscard = false;
             _draft = null;
             _choice = null;
@@ -282,7 +289,8 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
             Notify();
             return;
         }
-        _status = command == "Submit" ? "Submitting…" : "";
+        _submitting = command == "Submit";
+        _status = "";
         Notify();
         try
         {
@@ -293,15 +301,16 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                 throw new PlayException("Review storage access in Settings under Security & Privacy, then reopen Play.");
             switch (command)
             {
+                case "ClearSearch" when Home: _search = ""; break;
                 case "KeepQuiz": _confirmDiscard = false; break;
                 case "DiscardQuiz" when _confirmDiscard:
-                    _prompt = "";
+                    _quizName = _prompt = "";
                     goto case "Home";
                 case "Home" when EditingQuiz:
                     _confirmDiscard = true;
                     break;
                 case "Games": case "Continue": case "Results": case "Home":
-                    Reset(command == "Home" ? "Games" : command);
+                    Reset(command is "Results" or "Continue" ? command : "Games");
                     await LoadLibraryAsync(token);
                     break;
                 case "All": case "Quiz": case "Strategy":
@@ -316,9 +325,14 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                     break;
                 case "Compose": Reset("Compose"); break;
                 case "Validate" when _page is "Compose" or "Test":
-                    _draft = Require(PlayMatchService.PrepareQuiz(_prompt));
+                    var name = _quizName.Trim();
+                    if (name.Length > 120 || name.Any(char.IsControl))
+                        throw new PlayException("Use up to 120 printable characters for the quiz name.");
+                    var definition = Require(PlayMatchService.PrepareQuiz(_prompt));
+                    _draft = name.Length == 0 ? definition : definition with { Title = name };
+                    _choice = null;
                     _page = "Compose";
-                    _status = $"Validation passed · {_draft.Questions.Count} rounds · Not saved";
+                    _status = $"Validated · {_draft.Title} · {Rounds(_draft.Questions.Count)} · Not saved";
                     break;
                 case "Test" when _draft is not null:
                     _choice = null;
@@ -326,7 +340,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                     break;
                 case "Save" when _draft is not null:
                     Review(Require(await Matches.CreateGameAsync(_draft, token)));
-                    _prompt = "";
+                    _quizName = _prompt = "";
                     _status = "Game saved to Play.";
                     break;
                 case "Pick" when MayAdd && _turns?.CanPick == true:
@@ -400,7 +414,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                 case "Seek" when parameter is Row turn && Turns().Contains(turn):
                     _seek = turn.Index;
                     break;
-                case "Pause" when _match is not null:
+                case "Pause" when _match is not null && !CanReveal:
                     await OpenMatchAsync(Require(await Matches.PauseMatchAsync(_match.MatchId, token)), token);
                     break;
                 case "Resume" when _match is not null:
@@ -417,7 +431,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
         catch (PlayException error) { _status = error.Message; }
         catch (OperationCanceledException) { _status = "Cancelled. Reopen the game to check its latest state."; }
         catch (Exception) { _status = "Play couldn’t finish that action. Reopen the game and try again."; }
-        finally { _busy = false; Notify(); }
+        finally { _submitting = _busy = false; Notify(); }
     }
 
     private sealed class PlayException(string message) : Exception(message) { }
