@@ -4,6 +4,7 @@ using Haven.Core;
 using Haven.Desktop.Views.Shell.NativePresentation;
 using Haven.Desktop.ViewModels;
 using Haven.Desktop.Views.Pages.Present;
+using Haven.Desktop.Views.Pages.Play;
 using Haven.Desktop.Views.Pages.Write;
 using Haven.Desktop.Views.Pages.Spaces;
 using Haven.Desktop.Views.Pages.Tasks;
@@ -111,6 +112,7 @@ internal sealed class OriginalDocumentClosePreflight
             }
             var prepared = document switch
             {
+                PlayPage play => play.PreparePlayClose(),
                 WritePage write => await write.PrepareToCloseAsync("Save before closing Write", caller),
                 PresentPage present => await present.PrepareToCloseAsync("Save before closing Present", caller),
                 NativeSpacesPage spaces => await spaces.PrepareToCloseAsync(caller),
@@ -141,6 +143,7 @@ internal sealed class OriginalDocumentClosePreflight
                 }
                 else if (document switch
                 {
+                    PlayPage play => !play.CanClose,
                     WritePage write => !write.IsOriginalDocumentClosePrepared,
                     PresentPage present => !present.IsOriginalDocumentClosePrepared,
                     NativeSpacesPage spaces => !spaces.IsOriginalClosePrepared,
@@ -170,7 +173,7 @@ internal sealed class OriginalDocumentClosePreflight
         }
     }
 
-    private static bool IsPreflightDocument(object? document) => document is WritePage or PresentPage or NativeSpacesPage or NativeTasksSpacePage or NativeAutomationsPage
+    private static bool IsPreflightDocument(object? document) => document is PlayPage or WritePage or PresentPage or NativeSpacesPage or NativeTasksSpacePage or NativeAutomationsPage
 #if !ANDROID
         || document is NativeAssistantsDesktopPage or NativeAssistantsSetupDesktopPage
 #endif
@@ -178,6 +181,7 @@ internal sealed class OriginalDocumentClosePreflight
 
     private static Task? OriginalClose(object document) => document switch
     {
+        PlayPage play => play.OriginalClose,
         WritePage write => write.OriginalClose,
         PresentPage present => present.OriginalClose,
         NativeSpacesPage spaces => spaces.OriginalClose,

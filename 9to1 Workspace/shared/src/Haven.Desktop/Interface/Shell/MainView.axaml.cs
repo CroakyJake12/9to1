@@ -1162,9 +1162,10 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
 
     private void OpenPlay()
     {
+        if (_playPage?.OriginalClose is { IsCompletedSuccessfully: true }) _playPage = null;
         _playPage ??= CreatePlayPage();
+        // The shell activates IActivatablePage once when it selects the tab.
         AddOrSelectTab("play", "Play", _playPage, false, HavenSurface.Play);
-        _ = _playPage.ActivateAsync(CancellationToken.None);
     }
 
     private PlayPage CreatePlayPage()
