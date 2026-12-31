@@ -52,6 +52,37 @@ public sealed partial class CanvasArtifactSession
         });
     }
 
+    /// <summary>Remove a whole selection as one reversible document edit.
+    /// Missing, referenced or locked items reject the complete selection.</summary>
+    public CanvasApiResult<CanvasMutationResult> RemoveSharedObjects(CanvasMutationRequest request,
+        Guid pageId, IReadOnlyList<Guid> objectIds)
+    {
+        const string action = "Objects.RemoveShared";
+        if (!CaptureBounded(objectIds, MaximumSharedObjectTransaction, out var ids) || ids.Count == 0 ||
+            ids.Contains(Guid.Empty) || ids.Distinct().Count() != ids.Count)
+            return Failure<CanvasMutationResult>(CanvasApiErrorCode.InvalidArgument, action, "Choose distinct objects.", pageId);
+        var remove = ids.ToHashSet();
+        return Mutate(request, action, pageId, new { pageId, objectIds = ids }, artifact =>
+        {
+            var index = artifact.Pages.FindIndex(value => value.PageId == pageId);
+            if (index < 0) return MutationFailure(CanvasApiErrorCode.NotFound, "The page is unavailable.");
+            var page = artifact.Pages[index];
+            var selected = page.Objects.Where(item => remove.Contains(item.ObjectId)).ToArray();
+            if (selected.Length != remove.Count)
+                return MutationFailure(CanvasApiErrorCode.NotFound, "The selected objects changed.");
+            if (selected.Any(item => item.SharedObjectRef is not null || item.SharedPayload is null ||
+                !page.Layers.Any(layer => layer.LayerId == item.LayerId && !layer.IsLocked)))
+                return MutationFailure(CanvasApiErrorCode.PermissionDenied, "Choose editable objects on an unlocked layer.");
+            artifact.Pages[index] = page with
+            {
+                Objects = page.Objects.Where(item => !remove.Contains(item.ObjectId)).ToList(),
+                ObjectOrder = page.ObjectOrder.Where(id => !remove.Contains(id)).ToList(),
+                RevisionId = Guid.NewGuid()
+            };
+            return MutationChanged([pageId, .. ids]);
+        });
+    }
+
     public CanvasApiResult<CanvasMutationResult> UpdateSharedObject(CanvasMutationRequest request, Guid pageId,
         CanvasObject proposed)
     {
