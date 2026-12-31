@@ -39,7 +39,7 @@ public static class WorkTableView
         new CuiRichParser().Parse(Template, "WorkTableView.cui"));
 
     public static Control Create(NotesTableData source, CuiControlLoader loader,
-        Action<TextBox, DocumentCellLayout> bind)
+        Action<TextBox, DocumentCellLayout> bind, bool fillFrame = false)
     {
         try
         {
@@ -76,7 +76,10 @@ public static class WorkTableView
             for (var i = 0; i < rows; i++)
             {
                 var h = format?.RowHeights is { } heights && i < heights.Length ? heights[i] : 0;
-                layout.RowDefinitions.Add(new RowDefinition(GridLength.Auto) { MinHeight = h > 0 ? h : DocumentTable.RowHeight });
+                var rowHeight = h > 0 ? h : DocumentTable.RowHeight;
+                layout.RowDefinitions.Add(fillFrame
+                    ? new RowDefinition(new GridLength(rowHeight, GridUnitType.Star))
+                    : new RowDefinition(GridLength.Auto) { MinHeight = rowHeight });
             }
             view.HorizontalAlignment = format?.Alignment.ToLowerInvariant() switch
             {
@@ -85,7 +88,12 @@ public static class WorkTableView
                 "center" => HorizontalAlignment.Center,
                 _ => HorizontalAlignment.Stretch
             };
-            if (format?.Width > 0) view.Width = format.Width;
+            if (fillFrame)
+            {
+                view.HorizontalAlignment = HorizontalAlignment.Stretch;
+                view.VerticalAlignment = VerticalAlignment.Stretch;
+            }
+            else if (format?.Width > 0) view.Width = format.Width;
             view.CornerRadius = new CornerRadius(Math.Clamp(format?.CornerRadius ?? 0, 0, 128));
             view.ClipToBounds = true;
             loader.WireBindings(view);
