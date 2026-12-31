@@ -26,31 +26,68 @@ internal sealed partial class WordWriteHavenScene
     private void AddTableContextControls(NotesBlock block)
     {
         var editor = _editor!;
-        RibbonContent.Add(Caption("Table"));
-        AddContextButton("Write.Table.AddRow", "+ Row", () => editor.AddTableRow());
-        AddContextButton("Write.Table.RemoveRow", "− Row", () => editor.RemoveTableRow());
-        AddContextButton("Write.Table.AddColumn", "+ Column", () => editor.AddTableColumn());
-        AddContextButton("Write.Table.RemoveColumn", "− Column", () => editor.RemoveTableColumn());
+        var table = block.Table!;
+        var selected = DocumentSurface.ActiveTableCellId;
+        var row = table.Rows.FirstOrDefault(r => r.Cells.Any(c => c.Id == selected));
+        var cell = row?.Cells.FirstOrDefault(c => c.Id == selected);
+        bool editable = editor.AllowsDirectEdit && !_hostReadOnly;
+        bool Current() => ReferenceEquals(_editor, editor) && ReferenceEquals(editor.SelectedBlock, block) &&
+            ReferenceEquals(block.Table, table) && selected == DocumentSurface.ActiveTableCellId;
 
-        if (DocumentSurface.ActiveTableCellId is not { } cellId) return;
-        var cell = block.Table!.Rows.SelectMany(row => row.Cells).FirstOrDefault(value => value.Id == cellId);
-        if (cell is null) return;
+        Action Edit(Action operation) => () => OwnOriginalCallback(() =>
+        {
+            if (!Current() || !editor.AllowsDirectEdit || _hostReadOnly) return;
+            operation();
+            DocumentSurface.SyncTableSelection();
+            RebuildRibbon();
+        });
+        void Copy() => OwnOriginalCallback(() =>
+        {
+            if (Current()) DocumentSurface.RequestClipboard(WriteClipboardCommand.CopyBlock);
+        });
+        void Paste() => OwnOriginalCallback(() =>
+        {
+            if (Current() && editor.AllowsDirectEdit && !_hostReadOnly)
+                DocumentSurface.RequestClipboard(WriteClipboardCommand.Paste);
+        });
 
-        AddContextButton("Write.Table.MergeRight", "Merge right", () => editor.MergeTableCellRight(cellId));
-        AddContextButton("Write.Table.SplitCell", "Split cell", () => editor.SplitTableCell(cellId));
-        foreach (var colour in new[]
+        var actions = DocumentOmnibar.TableCommands(Copy, editable ? Paste : null,
+            editable && table.Rows.Count < 100 ? Edit(editor.AddTableRow) : null,
+            editable && table.Rows.Count > 1 ? Edit(editor.RemoveTableRow) : null,
+            editable && table.Rows.All(r => r.Cells.Sum(c => c.ColumnSpan) < 100) ? Edit(editor.AddTableColumn) : null,
+            editable && table.Rows.All(r => r.Cells.Count > 1) ? Edit(editor.RemoveTableColumn) : null);
+        var tableButton = Btn("Write.Table.Menu", "Table");
+        DocumentOmnibar.ConfigureCommand(tableButton, "table", "Table actions", _commandSpace >= 220 ? "Table" : "");
+        tableButton.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
-            ("Clear", "#00000000"),
-            ("Blue cell", "#FFEAF2FF"),
-            ("Gold cell", "#FFFFF1C7"),
-            ("Mint cell", "#FFE3F7EC")
-        })
+            if (Current()) ShowPopup(tableButton, actions, "Write.Table.Actions", "Table actions");
+        });
+        RibbonContent.Add(tableButton);
+        if (_commandSpace >= 138)
         {
-            var captured = colour;
-            AddContextButton("Write.Table.CellBackground." + captured.Item1.Replace(" ", string.Empty), captured.Item1,
-                () => editor.SetTableCellBackground(cellId, captured.Item2));
+            var copy = Btn("Write.Table.Copy", "Copy table");
+            DocumentOmnibar.ConfigureCommand(copy, "copy", "Copy table", _commandSpace >= 420 ? "Copy table" : "");
+            copy.Invoked += (_, _) => Copy();
+            RibbonContent.Add(copy);
         }
-        RibbonContent.Add(Caption($"Cell span {Math.Max(1, cell.RowSpan)}×{Math.Max(1, cell.ColumnSpan)}"));
+        if (!editable || cell is null || row is null) return;
+        var cellButton = Btn("Write.Table.Cell", "Cell");
+        DocumentOmnibar.ConfigureCommand(cellButton, "paint-bucket", "Cell formatting", _commandSpace >= 260 ? "Cell" : "");
+        cellButton.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (!Current()) return;
+            var options = DocumentOmnibar.CellCommands(
+                colour => Edit(() => editor.SetTableCellBackground(cell.Id, colour))(),
+                row.Cells.IndexOf(cell) < row.Cells.Count - 1 ? Edit(() => editor.MergeTableCellRight(cell.Id)) : null,
+                cell.ColumnSpan > 1 ? Edit(() => editor.SplitTableCell(cell.Id)) : null);
+            ShowPopup(cellButton, options, "Write.Table.CellActions", "Cell formatting");
+        });
+        RibbonContent.Add(cellButton);
+        if (_commandSpace < 540) return;
+        if (table.Rows.Count < 100)
+            AddContextButton("Write.Table.AddRow", "+ Row", Edit(editor.AddTableRow));
+        if (table.Rows.All(r => r.Cells.Sum(c => c.ColumnSpan) < 100))
+            AddContextButton("Write.Table.AddColumn", "+ Column", Edit(editor.AddTableColumn));
     }
 
     private void AddMediaContextControls(NotesBlock block)

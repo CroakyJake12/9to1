@@ -24,6 +24,32 @@ public static class DocumentOmnibar
         else button.ClearValue(HavenProperties.Width, HavenValueSource.Explicit);
     }
 
+    /// <summary>Each editor supplies only the operations its active selection permits.
+    /// The same order and terminology apply in a compact menu and a full toolbar.</summary>
+    public static IReadOnlyList<PopupMenuItem> TableCommands(Action copy, Action? paste,
+        Action? addRow, Action? removeRow, Action? addColumn, Action? removeColumn)
+    {
+        var items = new List<PopupMenuItem> { new("Copy table", copy, IconKey: "copy") };
+        if (paste is not null) items.Add(new("Paste", paste, IconKey: "paste"));
+        if (addRow is not null) items.Add(new("Add row below", addRow));
+        if (addColumn is not null) items.Add(new("Add column to the right", addColumn));
+        if (removeRow is not null) items.Add(new("Remove row", removeRow));
+        if (removeColumn is not null) items.Add(new("Remove column", removeColumn));
+        return items;
+    }
+
+    public static IReadOnlyList<PopupMenuItem> CellCommands(Action<string> applyFill, Action? mergeRight, Action? split)
+    {
+        var items = new List<PopupMenuItem>();
+        if (mergeRight is not null) items.Add(new("Merge right", mergeRight));
+        if (split is not null) items.Add(new("Split cell", split));
+        items.Add(new("Clear fill", () => applyFill("#00000000")));
+        items.Add(new("Blue fill", () => applyFill("#FFEAF2FF")));
+        items.Add(new("Gold fill", () => applyFill("#FFFFF1C7")));
+        items.Add(new("Mint fill", () => applyFill("#FFE3F7EC")));
+        return items;
+    }
+
     public static void ConfigureChoice(Select choice, double width)
     {
         choice.SetValue(HavenProperties.MinWidth, HavenLength.Px(width));

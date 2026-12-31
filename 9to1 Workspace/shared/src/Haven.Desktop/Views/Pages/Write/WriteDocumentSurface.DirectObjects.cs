@@ -18,7 +18,15 @@ internal sealed partial class WriteDocumentSurface
     private double _startMediaHeight;
     private DocumentVectorTransform? _startVectorTransform;
 
-    public Guid? ActiveTableCellId => _activeTableCellId;
+    public Guid? ActiveTableCellId => ActiveTableCell()?.Id;
+
+    internal void SyncTableSelection()
+    {
+        _activeTableCellId = _editor?.SelectedTableCellId;
+        _tableCellSelection = null;
+        _tableCellCaret = Math.Clamp(_tableCellCaret, 0, ActiveTableCell()?.Text.Length ?? 0);
+        RefreshAfterEdit();
+    }
 
     /// <summary>Test hook: places the document caret without pointer geometry.</summary>
     internal void SetCaretForTest(Guid blockId, int offset)
