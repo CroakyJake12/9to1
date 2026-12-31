@@ -332,7 +332,7 @@
                     </Container>
                     <Repeat id="story-books" Source="{Binding story.books}" As="entry" Key="{Binding entry.key}">
                       <Button AccessibleName="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="36">
-                        <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                        <Text id="story-book-label" Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
                       </Button>
                     </Repeat>
                     <Container Type="Vertical Stack" MaxWidth="680" HorizontalAlignment="Left" IsVisible="{Binding story.canCreate}" Padding="16" CornerRadius="14" CellGap="10" Background="{Resource CuiPanelBrush}">
@@ -397,7 +397,7 @@
                         </If>
                         <Repeat id="story-outline" Source="{Binding story.steps}" As="entry" Key="{Binding entry.key}">
                           <Button AccessibleName="{Binding entry.label}" Selected="{Binding entry.selected}" Action="StoryEntry" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch" MinHeight="36">
-                            <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                            <Text id="story-step-label" Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
                           </Button>
                         </Repeat>
                       </Container>
@@ -429,7 +429,7 @@
                             <Text Text="Add another step to choose where this one leads." TextWrapping="Wrap" IsVisible="{Binding story.needsTarget}" />
                             <Repeat id="story-edges" Source="{Binding story.routes}" As="entry" Key="{Binding entry.key}">
                               <Button AccessibleName="{Binding entry.label}" Action="StoryEntry" Selected="{Binding entry.selected}" HorizontalAlignment="Left" MinHeight="36">
-                                <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                                <Text id="story-route-label" Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
                               </Button>
                             </Repeat>
                             <If Condition="{Binding story.canConnect}">
@@ -461,7 +461,7 @@
                     <Text Text="{Binding story.readerBody}" TextWrapping="Wrap" />
                     <Repeat id="story-answers" Source="{Binding story.routes}" As="entry" Key="{Binding entry.key}">
                       <Button AccessibleName="{Binding entry.label}" Action="StoryEntry" HorizontalAlignment="Left" AccentRole="Primary" MinHeight="36">
-                        <Text Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                        <Text id="story-answer-label" Text="{Binding entry.label}" TextWrapping="Wrap" IsHitTestVisible="False" />
                       </Button>
                     </Repeat>
                     <Text Text="End of story" IsVisible="{Binding story.finished}" FontWeight="650" />
