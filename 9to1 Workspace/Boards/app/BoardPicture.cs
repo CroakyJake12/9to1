@@ -54,28 +54,15 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
                 string.Join(", ", diagnostics.Select(diagnostic => diagnostic.Code)));
         }
         loader.WireBindings(root);
-        // The drawing adapter supplies the document's authored geometry only. The
-        // image, label, selection outline and recovery actions are owned by 9UI.
+        // Loading must not depend on realising the initially hidden image frame.
+        root.PointerPressed += (_, _) =>
+        {
+            if (_pixels is not null) owner.FocusBlock(block.Id);
+        };
         root.Loaded += (_, _) =>
         {
             if (_lifetime is not null) return;
             _lifetime = new CancellationTokenSource();
-            var display = BoardsCuiControlFinder.FindByAutomationId<Image>(root, "PicturePixels");
-            if (display is null)
-            {
-                owner.ShowEditIssue("Couldn’t show the picture. Reopen this page to try again.");
-                return;
-            }
-            if (_picture.FitMode != "natural" && _picture.Width > 0) display.Width = _picture.Width;
-            if (_picture.FitMode == "cover")
-                display.Height = _picture.Height > 0 ? _picture.Height : _picture.Width > 0 ? Math.Min(720, _picture.Width * .67) : double.NaN;
-            else if (!_picture.KeepAspectRatio && _picture.Height > 0) display.Height = _picture.Height;
-            if (Math.Abs(_picture.RotationDegrees) > .001)
-            {
-                display.RenderTransformOrigin = RelativePoint.Center;
-                display.RenderTransform = new RotateTransform(_picture.RotationDegrees);
-            }
-            display.PointerPressed += (_, _) => owner.FocusBlock(block.Id);
             _ = LoadAsync(_lifetime.Token);
         };
         root.DetachedFromVisualTree += (_, _) =>
@@ -143,6 +130,21 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         }
     }
 
+    private Size DisplaySize
+    {
+        get
+        {
+            if (_pixels is null) return new Size(1, 1);
+            var size = _pixels.Size;
+            var width = _picture.FitMode == "natural" || _picture.Width <= 0 ? size.Width : _picture.Width;
+            var height = _picture.FitMode == "cover"
+                ? _picture.Height > 0 ? _picture.Height : _picture.Width > 0 ? width * .67 : size.Height
+                : _picture.KeepAspectRatio || _picture.Height <= 0 ? width * size.Height / size.Width : _picture.Height;
+            var scale = Math.Min(1, 720 / Math.Max(width, height));
+            return new Size(width * scale, height * scale);
+        }
+    }
+
     private void Changed() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
@@ -166,6 +168,9 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             "Alignment" => _picture.Alignment switch { "center" => "Center", "right" => "Right", _ => "Left" },
             "Fit" => _picture.FitMode switch { "cover" => "UniformToFill", "fill" => "Fill", "natural" => "None", _ => "Uniform" },
             "Pixels" => _pixels,
+            "DisplayWidth" => DisplaySize.Width,
+            "DisplayHeight" => DisplaySize.Height,
+            "Rotation" => _picture.RotationDegrees,
             "Ready" => _pixels is not null,
             "Outline" => _outline,
             "Loading" => _pixels is null && _error is null,

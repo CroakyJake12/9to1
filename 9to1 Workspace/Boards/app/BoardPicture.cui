@@ -4,8 +4,8 @@
                HorizontalAlignment="{Binding Alignment}" AccessibleName="{Binding Alternative}">
       <Container Type="Grid" ID="PictureFrame" CornerRadius="6" BorderWidth="2"
                  BorderBrush="{Binding Outline}" Active="{Binding Ready}">
-        <Image ID="PicturePixels" Source="{Binding Pixels}" Stretch="{Binding Fit}" MaxWidth="720" MaxHeight="720"
-               AccessibleName="{Binding Alternative}" />
+        <Image ID="PicturePixels" Source="{Binding Pixels}" Stretch="{Binding Fit}" Rotate="{Binding Rotation}"
+               Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}" AccessibleName="{Binding Alternative}" />
       </Container>
       <Text Text="Loading image…" Active="{Binding Loading}" Foreground="{Resource CuiTextSoftBrush}" />
       <Container Type="Wrap" Active="{Binding Failed}" CellGap="8" Padding="10 8" CornerRadius="8"
