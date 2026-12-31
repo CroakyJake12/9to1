@@ -8,7 +8,11 @@ public sealed record FormResponseSessionScope(Guid StoreID, AuthenticatedResourc
 /// <summary>Presentation projection of the retained version. It deliberately excludes authored marking rules,
 /// Data target bindings, audience grants and question banks; it is not a saveable authored project.</summary>
 public sealed record FormResponsePresentation(Guid FormID, long ProjectRevision, string Title, FormModeKind Mode,
-    IReadOnlyList<FormPage> Pages, IReadOnlyList<FormField> Fields, int ComponentCount, FormThemeReference Theme);
+    IReadOnlyList<FormPage> Pages, IReadOnlyList<FormField> Fields, int ComponentCount, FormThemeReference Theme)
+{
+    public FormScreens Screens { get; init; } = new();
+    public TimeSpan? TimeLimit { get; init; }
+}
 public sealed record FormResponseDefinitionResult(bool Success, string? Code, FormResponsePresentation? Presentation, FormResponse? Response,
     FormResponseSessionScope? Scope = null);
 
@@ -101,7 +105,11 @@ public sealed partial class FormResponseSessionService(FormPublicationService pu
         var project = loaded.Project!;
         var presentation = new FormResponsePresentation(project.FormID, project.Revision, project.Title, project.ModeDefinition.Kind,
             project.Pages, project.Fields.Select(field => field with { Assessment = null, DataBindingID = null, Branch = null }).ToArray(),
-            project.Components.Count, project.Theme);
+            FormScreens.OtherComponentCount(project), project.Theme)
+        {
+            Screens = FormScreens.Read(project),
+            TimeLimit = project.RuntimeSettings.TimeLimit
+        };
         return new(true, null, presentation, loaded.Response, new(loaded.StoreID, loaded.Actor!));
     }
 

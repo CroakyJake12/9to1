@@ -18,6 +18,7 @@
         <Button action="9to1.Forms.ListResponses" content="Attempts and responses" IsVisible="{Binding CanListResponses}" />
         <Input Type="Select" AccessibleName="My responses" ItemsSource="{Binding AttemptNames}" SelectedIndex="{Binding AttemptIndex, mode=TwoWay, type=int}" IsVisible="{Binding HasAttempts}" />
         <Button action="9to1.Forms.Export" content="Export response CSV" IsVisible="{Binding CanExport}" />
+        <Text id="published-welcome" Text="{Binding StartInstructions}" IsVisible="{Binding HasIntroduction}" TextWrapping="Wrap" MaxWidth="360" MaxLines="6" />
         <Button action="9to1.Forms.NewResponse" content="{Binding StartLabel}" IsVisible="{Binding CanNewResponse}" />
         <Button action="9to1.Forms.Respond" content="{Binding RespondLabel}" IsVisible="{Binding CanRespond}" />
         <Button action="9to1.Forms.CancelPublish" content="Cancel" IsVisible="{Binding ReviewingPublication}" />
@@ -26,19 +27,49 @@
       </Container>
       <Container margin="16" Type="Grid" Row="1" ColumnSizes="{Binding Columns, fallback=246 1fr 300}" CellGap="16" IsVisible="{Binding HasForm}">
         <Container accessible-name="Questions" Type="Sidebar Stack" IsVisible="{Binding ShowQuestions}" CellGap="8" VerticalScrolling="True">
-          <Text Text="Questions" FontSize="18" />
-          <Input ItemsSource="{Binding PaletteNames}" SelectedIndex="{Binding SelectedPaletteIndex, mode=TwoWay, type=int}" accessible-name="Field type" Type="Select" IsVisible="{Binding CanAddField}" />
-          <Button action="9to1.Forms.AddField" content="+ Add question" IsVisible="{Binding CanAddField}" />
-          <Button action="9to1.Forms.AddPage" content="Add section" IsVisible="{Binding CanAdd}" />
-          <Input ItemsSource="{Binding PageNames}" SelectedIndex="{Binding SelectedPageIndex, mode=TwoWay, type=int}" accessible-name="Select page" Type="Select" IsVisible="{Binding CanSelectPage}" />
-          <Input ItemsSource="{Binding FieldNames}" SelectedIndex="{Binding SelectedFieldIndex, mode=TwoWay, type=int}" accessible-name="Select field" Type="Select" IsVisible="{Binding CanSelectField}" />
-          <Button action="9to1.Forms.MoveEarlier" content="Move field earlier" IsVisible="{Binding CanMoveEarlier}" />
-          <Button action="9to1.Forms.MoveLater" content="Move field later" IsVisible="{Binding CanMoveLater}" />
-          <Button action="9to1.Forms.MoveToPage" content="Move to selected section" IsVisible="{Binding CanMovePage}" />
+          <Button id="outline-welcome" action="9to1.Forms.Welcome" Content="Welcome" />
+          <Button id="outline-questions" action="9to1.Forms.Questions" Content="Questions" />
+          <Container id="question-actions" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowFields}">
+            <Input ItemsSource="{Binding PaletteNames}" SelectedIndex="{Binding SelectedPaletteIndex, mode=TwoWay, type=int}" accessible-name="Field type" Type="Select" IsVisible="{Binding CanAddField}" />
+            <Button action="9to1.Forms.AddField" content="+ Add question" IsVisible="{Binding CanAddField}" />
+            <Button action="9to1.Forms.AddPage" content="Add section" IsVisible="{Binding CanAdd}" />
+            <Input ItemsSource="{Binding PageNames}" SelectedIndex="{Binding SelectedPageIndex, mode=TwoWay, type=int}" accessible-name="Select page" Type="Select" IsVisible="{Binding CanSelectPage}" />
+            <Input ItemsSource="{Binding FieldNames}" SelectedIndex="{Binding SelectedFieldIndex, mode=TwoWay, type=int}" accessible-name="Select field" Type="Select" IsVisible="{Binding CanSelectField}" />
+            <Button action="9to1.Forms.MoveEarlier" content="Move field earlier" IsVisible="{Binding CanMoveEarlier}" />
+            <Button action="9to1.Forms.MoveLater" content="Move field later" IsVisible="{Binding CanMoveLater}" />
+            <Button action="9to1.Forms.MoveToPage" content="Move to selected section" IsVisible="{Binding CanMovePage}" />
+          </Container>
+          <Button id="outline-finish" action="9to1.Forms.Finish" Content="Finish" />
         </Container>
         <Container Type="Vertical Stack" Column="1" CellGap="10" VerticalScrolling="True" AccessibleName="Form preview" IsVisible="{Binding ShowBody}">
           <Text Text="{Binding Title}" FontSize="22" />
-          <Container Type="Vertical Stack" id="form-body" CellGap="12" />
+          <Container id="welcome-preview" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowEntry}">
+            <Text id="welcome-state" Text="{Binding WelcomeToggle}" />
+            <Text id="intro-preview" Text="{Binding Introduction}" TextWrapping="Wrap" />
+            <Text id="begin-preview" Text="{Binding BeginLabel}" />
+          </Container>
+          <Container id="finish-preview" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowFinish}">
+            <Text id="completion-preview" Text="{Binding Completion}" TextWrapping="Wrap" />
+            <Text id="return-preview" Text="{Binding ReturnLabel}" />
+          </Container>
+          <Container Type="Vertical Stack" id="form-body" CellGap="12" IsVisible="{Binding ShowQuestionsPreview}" />
+        </Container>
+        <Container id="screen-settings" Type="Vertical Stack" Column="2" CellGap="8" VerticalScrolling="True" IsVisible="{Binding ShowScreenSettings}">
+          <Text id="screen-title" Text="{Binding SectionTitle}" FontSize="18" />
+          <Container id="welcome-settings" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowEntry}">
+            <Button id="toggle-welcome" action="9to1.Forms.ToggleWelcome" Content="{Binding WelcomeToggle}" />
+            <Text id="intro-label" Text="Instructions" />
+            <Input id="intro-input" Type="Long" AccessibleName="Instructions" Text="{Binding Introduction, Mode=TwoWay}" />
+            <Text id="begin-label" Text="Begin button" />
+            <Input id="begin-input" Type="Text" AccessibleName="Begin label" Text="{Binding BeginLabel, Mode=TwoWay}" />
+          </Container>
+          <Container id="finish-settings" Type="Vertical Stack" CellGap="8" IsVisible="{Binding ShowFinish}">
+            <Text id="completion-label" Text="Completion message" />
+            <Input id="completion-input" Type="Long" AccessibleName="Completion message" Text="{Binding Completion, Mode=TwoWay}" />
+            <Text id="return-label" Text="Return to" />
+            <Input id="return-target" Type="Select" AccessibleName="Return to" ItemsSource="{Binding ReturnOptions}" SelectedIndex="{Binding ReturnIndex, mode=TwoWay, type=int}" />
+          </Container>
+          <Button id="save-screens" action="9to1.Forms.SaveScreens" Content="Save Welcome and Finish" IsVisible="{Binding CanSaveScreens}" />
         </Container>
         <Container IsVisible="{Binding ShowInspector}" accessible-name="Field inspector" Type="Overlay" Column="2" VerticalScrolling="True" HorizontalScrolling="False">
           <Container Type="Vertical Stack" CellGap="8">

@@ -14,6 +14,10 @@ public sealed class FormAuthoringService(FormPublicationService publications, Ti
         var project = FormProjectEditor.Create(title, mode, _clock.GetUtcNow());
         return publications.CreateAsync(project.FormID, FormProjectEditor.Project(project), token);
     }
+    public Task<FormPublicationResult> SaveScreensAsync(Guid formID, long publicationRevision,
+        FormScreens screens, CancellationToken token = default) =>
+        EditAsync(formID, publicationRevision, project => screens.Apply(project, _clock.GetUtcNow()), token);
+
     public Task<FormPublicationResult> UpdateSettingsAsync(Guid formID, long publicationRevision, string title,
         TimeSpan? limit, CancellationToken token = default) =>
         EditAsync(formID, publicationRevision, project =>

@@ -62,6 +62,7 @@ public sealed class FormsPage : CuiContainerControl
         navigation.SetThemePreferenceContext(_theme);
         if (navigation.LoadMarkup("""<Cui><Button Content="Back to builder" /></Cui>""").Root is not Button back)
             throw new InvalidDataException("The builder cannot be displayed.");
+        if (response?.ReturnToAttempts == true) back.Content = "Back to responses";
         var close = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         back.Click += (_, _) =>
         {

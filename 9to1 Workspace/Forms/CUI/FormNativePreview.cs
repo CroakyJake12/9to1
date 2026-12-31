@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
+using Haven.Application;
 using Haven.Core.Forms;
 
 namespace HavenOS.Forms;
@@ -19,6 +20,8 @@ public enum FormPreviewViewportKind { Desktop, Tablet, Mobile, Embedded }
 public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged, IDisposable
 {
     private readonly FormProject _project;
+    private readonly FormScreens _screens;
+    private bool _started;
     private readonly FormResponseRuntime _runtime;
     private readonly List<(Guid FieldID, Control Input)> _inputs = [];
     private readonly List<Action> _detach = [];
@@ -41,7 +44,8 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
     private FormNativePreview(FormProject project, FormResponseRuntime? runtime, TimeProvider? clock)
     {
         _project = FormProjectCodec.Capture(project);
-        RequireNativeLayout(_project.Fields, _project.Pages, _project.Components.Count, _project.Theme);
+        _screens = FormScreens.Read(_project);
+        RequireNativeLayout(_project.Fields, _project.Pages, FormScreens.OtherComponentCount(_project), _project.Theme);
         _runtime = runtime ?? new(_project, Guid.NewGuid(), clock);
         var response = _runtime.Read();
         if (response.FormID != _project.FormID || response.ProjectRevision != _project.Revision)
@@ -51,7 +55,9 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
     internal static void RequireNativeLayout(IReadOnlyList<FormField> fields, IReadOnlyList<FormPage> pages,
         int componentCount, FormThemeReference theme, bool originalReferenceProviderAvailable = false)
     {
-        if (componentCount != 0 || fields.Any(field => !CanRender(field.Kind)
+        var placements = pages.SelectMany(page => page.Children).ToArray();
+        if (componentCount != 0 || placements.Any(child => child.Kind != FormChildKind.Field)
+            || placements.Select(child => child.ID).Distinct().Count() != placements.Length || fields.Any(field => !CanRender(field.Kind)
                 || !originalReferenceProviderAvailable && field.Table?.Columns.Any(column => column.Type == FormTableCellType.Reference) == true)
             || fields.Any(field => field.Layout.Columns != 1)
             || theme.ThemeID != "default" || theme.StyleAssetID is not null)
@@ -67,6 +73,9 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
     public void Register(CuiControlRegistry registry)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        registry.RegisterObjectRenderer("forms.welcome", _ =>
+            new CuiMarkdownView { Text = _screens.ShowWelcome ? _screens.Introduction : "" });
+        registry.RegisterObjectRenderer("forms.finish", _ => new CuiMarkdownView { Text = _screens.Completion });
         registry.RegisterObjectRenderer("forms.page-title", component =>
         {
             if (component.Name is not { } name || !name.StartsWith("title-", StringComparison.Ordinal)
@@ -110,9 +119,23 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
                 writer.WriteAttributeString("action", "9to1.Forms.Preview.Viewport." + viewport);
                 writer.WriteAttributeString("content", viewport + " layout"); writer.WriteEndElement();
             }
+            writer.WriteStartElement("Text"); writer.WriteAttributeString("id", "preview-title");
+            writer.WriteAttributeString("Text", "{Binding Title}"); writer.WriteEndElement();
+            writer.WriteStartElement("Object"); writer.WriteAttributeString("id", "preview-welcome");
+            writer.WriteAttributeString("Type", "forms.welcome");
+            writer.WriteAttributeString("IsVisible", "{Binding ShowWelcome}"); writer.WriteEndElement();
+            writer.WriteStartElement("Button"); writer.WriteAttributeString("id", "preview-begin");
+            writer.WriteAttributeString("action", "9to1.Forms.Preview.Begin");
+            writer.WriteAttributeString("Content", "{Binding BeginLabel}");
+            writer.WriteAttributeString("IsVisible", "{Binding CanBegin}"); writer.WriteEndElement();
+            writer.WriteStartElement("Object"); writer.WriteAttributeString("id", "preview-finish");
+            writer.WriteAttributeString("Type", "forms.finish");
+            writer.WriteAttributeString("IsVisible", "{Binding Finished}"); writer.WriteEndElement();
             foreach (var page in _project.Pages)
             {
-                writer.WriteStartElement("Container"); writer.WriteAttributeString("Type", "Vertical Stack");
+                writer.WriteStartElement("Container");
+                writer.WriteAttributeString("id", "section-" + page.PageID.ToString("N"));
+                writer.WriteAttributeString("IsVisible", "{Binding Page" + page.PageID.ToString("N") + "}"); writer.WriteAttributeString("Type", "Vertical Stack");
                 writer.WriteAttributeString("CellGap", page.Layout.Gap.ToString(CultureInfo.InvariantCulture));
                 if (page.Layout.MinimumWidth is { } minimum) writer.WriteAttributeString("min-width", minimum.ToString(CultureInfo.InvariantCulture));
                 if (page.Layout.MaximumWidth is { } maximum) writer.WriteAttributeString("max-width", maximum.ToString(CultureInfo.InvariantCulture));
@@ -181,7 +204,7 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
 
     private void Answer(Guid fieldID, JsonElement value)
     {
-        if (_disposed) return;
+        if (_disposed || !_started) return;
         var result = _runtime.Answer(Response.Revision, fieldID, value);
         if (result.Success) _invalidDrafts.Remove(fieldID); else _invalidDrafts[fieldID] = result.Code ?? "ValidationFailed";
         if (_validationLabels.TryGetValue(fieldID, out var label)) label.Text = result.Success ? "" : "Check this answer.";
@@ -206,11 +229,12 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
     {
         var response = Response;
         foreach (var (fieldID, input) in _inputs)
-            input.IsEnabled = !_disposed && response.State == FormResponseState.InProgress
+            input.IsEnabled = _started && !_disposed && response.State == FormResponseState.InProgress
                 && (_project.ModeDefinition.Kind != FormModeKind.Quiz || response.CurrentFieldID == fieldID);
         foreach (var (fieldID, group) in _groups)
             group.IsVisible = _project.ModeDefinition.Kind != FormModeKind.Quiz || response.CurrentFieldID == fieldID
-                || response.State == FormResponseState.Submitted;
+                || response.State == FormResponseState.Submitted && (response.Answers.Any(answer => answer.FieldID == fieldID)
+                    || response.ReleasedResults.ContainsKey(fieldID));
         foreach (var (fieldID, label) in _markLabels)
             label.Text = response.ReleasedResults.TryGetValue(fieldID, out var mark)
                 ? $"{mark.AwardedPoints} / {mark.MaximumPoints}" : "";
@@ -218,15 +242,27 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
     public bool TryGetValue(string path, out object? value)
     {
         var response = Response;
+        if (path.StartsWith("Page", StringComparison.Ordinal) && Guid.TryParseExact(path[4..], "N", out var pageID))
+        {
+            var page = _project.Pages.Single(item => item.PageID == pageID);
+            value = _started && (_project.ModeDefinition.Kind != FormModeKind.Quiz ||
+                page.Children.Any(child => response.State == FormResponseState.Submitted
+                    ? response.Answers.Any(answer => answer.FieldID == child.ID) || response.ReleasedResults.ContainsKey(child.ID)
+                    : response.CurrentFieldID == child.ID));
+            return true;
+        }
         value = path switch
         {
+            "Title" => _project.Title, "CanBegin" => !_started,
+            "BeginLabel" => _screens.BeginLabel, "ShowWelcome" => !_started && _screens.ShowWelcome,
+            "Finished" => response.State == FormResponseState.Submitted,
             "PreviewWidth" => PreviewWidth, "ViewportLabel" => (SampleAnswers ? "Sample answers · No Data writes · " : "Preview · ") + Viewport,
             "CanAdvance" => IsActionAvailable("9to1.Forms.Preview.Advance"), "CanSubmit" => IsActionAvailable("9to1.Forms.Preview.Submit"),
             "Status" => ValidationCode is not null ? "Check your answers before continuing." : response.State == FormResponseState.Submitted ? "Preview submitted" : "Preview in progress",
             "Score" => _project.ModeDefinition.Kind == FormModeKind.Form ? "" : response.AwardedPoints is { } score ? $"{score} / {response.MaximumPoints}" : "Results are not released yet",
             _ => null
         };
-        return path is "CanAdvance" or "CanSubmit" or "Status" or "Score" or "PreviewWidth" or "ViewportLabel";
+        return value is not null;
     }
     private static FormPreviewViewportKind? ViewportForAction(string action) => action switch
     {
@@ -237,13 +273,15 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
         _ => null
     };
     public bool? IsActionAvailable(string action) => !_disposed && (ViewportForAction(action) is not null
-        || _invalidDrafts.Count == 0 && Response.State == FormResponseState.InProgress
-        && (action == "9to1.Forms.Preview.Submit" || action == "9to1.Forms.Preview.Advance" && _project.ModeDefinition.Kind == FormModeKind.Quiz && Response.CurrentFieldID is not null));
+        || action == "9to1.Forms.Preview.Begin" && !_started
+        || _started && _invalidDrafts.Count == 0 && Response.State == FormResponseState.InProgress
+        && (action == "9to1.Forms.Preview.Submit" && Response.CurrentFieldID is null || action == "9to1.Forms.Preview.Advance" && _project.ModeDefinition.Kind == FormModeKind.Quiz && Response.CurrentFieldID is not null));
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (parameter is not null || IsActionAvailable(command) != true) throw new InvalidOperationException("Preview action is unavailable.");
         if (ViewportForAction(command) is { } viewport) { Viewport = viewport; Notify(); }
+        else if (command == "9to1.Forms.Preview.Begin") { _started = true; RefreshInputs(); Notify(); }
         else if (command == "9to1.Forms.Preview.Advance") Advance(); else Submit();
         return ValueTask.CompletedTask;
     }
