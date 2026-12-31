@@ -258,6 +258,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     internal void Hide()
     {
         if (!Visible) return;
+        StopNetwork();
         _layout = _layout.Close();
         RestoreDock();
         CancelPicking();
@@ -291,6 +292,7 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private void ClearTarget(bool preserveEdits = false)
     {
         _generation++;
+        StopNetwork();
         _layout = _layout.Close();
         RestoreDock();
         CancelPicking();
@@ -352,6 +354,15 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             { _detail = command[15..]; if (_detail == "Markup") LoadMarkup(); }
             else switch (command)
             {
+                case "inspect.network.pause" when _networkLifetime != null:
+                    _networkPaused = !_networkPaused;
+                    break;
+                case "inspect.network.errors" when _networkLifetime != null:
+                    _networkFailures = !_networkFailures;
+                    break;
+                case "inspect.network.clear" when _networkLifetime != null:
+                    _networkCleared = _networkRows.LastOrDefault()?.Sequence ?? 0;
+                    break;
                 case "inspect.position": OpenPositionMenu(); return;
                 case "inspect.left" or "inspect.right" or "inspect.bottom" or "inspect.popOut" or "inspect.grow":
                     await MovePanelAsync(command, generation, token);

@@ -393,6 +393,7 @@ internal sealed partial class InspectorDock
             (page.Timing.LoadEventMs is { } load ? $"   ·   Load {load:0} ms" : "") : "");
         _view.Set("Resources", _web == null ? "" : string.Join("\n", _web.Resources.Entries.Select(item =>
             $"{item.Kind,-14} {item.DurationMs,7:0.#} ms    {item.TransferSizeBytes,8} B    {Limit(item.SanitizedUrl, 460)}")));
+        SyncNetwork();
         PublishTree();
         PublishEdits();
         PublishAnnotation();
