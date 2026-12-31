@@ -408,7 +408,16 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         catch (Exception ex)
         {
             _work.Executing?.Retain(ex);
-            Publish(() => _route.SetStatus("Couldn't save this document: " + ex.Message));
+            var reasonText = ex switch
+            {
+                InvalidDataException when ex.Message.Contains(".table", StringComparison.Ordinal) =>
+                    "Check the merged cells and row sizes in your table.",
+                InvalidDataException => "Check the document contents and try again.",
+                UnauthorizedAccessException => "Check your access to the save location.",
+                IOException => "Check the save location and available space.",
+                _ => "Try saving again or save a copy."
+            };
+            Publish(() => _route.SetStatus("Couldn’t save the document. " + reasonText));
             return false;
         }
         finally

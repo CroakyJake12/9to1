@@ -14,23 +14,26 @@ public sealed record DocumentTableFormat(bool HeaderColumn = false, bool Alterna
 /// geometry calculation for validation, covered cells and hit testing across surfaces.</summary>
 public static partial class DocumentTable
 {
+    public const int MaxDocumentRows = 10_000;
+    public const int MaxDocumentColumns = 500;
+
     /// <summary>Adapt compact Write rows without modifying the source or its edit history.</summary>
     public static NotesTableData Expand(NotesTableData source)
     {
         if (source.HasCoveredSlots ||
             source.Rows.All(r => r.Cells.Count == source.Rows[0].Cells.Count && r.Cells.All(c => c.ColumnSpan == 1 && c.RowSpan == 1)))
             return source;
-        if (source.Rows.Count is 0 or > 100)
+        if (source.Rows.Count is 0 or > MaxDocumentRows)
             throw new InvalidDataException("The number of rows is unsupported.");
-        var slots = new NotesTableCell?[source.Rows.Count, 100];
+        var slots = new NotesTableCell?[source.Rows.Count, MaxDocumentColumns];
         var width = 0;
         for (var y = 0; y < source.Rows.Count; y++)
         {
             var x = 0;
             foreach (var cell in source.Rows[y].Cells)
             {
-                while (x < 100 && slots[y, x] is not null) x++;
-                if (cell.ColumnSpan < 1 || cell.ColumnSpan > 100 - x ||
+                while (x < MaxDocumentColumns && slots[y, x] is not null) x++;
+                if (cell.ColumnSpan < 1 || cell.ColumnSpan > MaxDocumentColumns - x ||
                     cell.RowSpan < 1 || cell.RowSpan > source.Rows.Count - y)
                     throw new InvalidDataException("The merged cell falls outside the table.");
                 for (var row = y; row < y + cell.RowSpan; row++)
@@ -71,8 +74,9 @@ public static partial class DocumentTable
 
     public static (int Row, int Column)[,] Anchors(NotesTableData table)
     {
-        if (table.Rows is not { Count: > 0 and <= 100 } || table.Rows[0]?.Cells is not { Count: > 0 and <= 100 } first)
-            throw new InvalidDataException("Choose a table with up to 100 rows and 100 columns.");
+        if (table.Rows is not { Count: > 0 and <= MaxDocumentRows } ||
+            table.Rows[0]?.Cells is not { Count: > 0 and <= MaxDocumentColumns } first)
+            throw new InvalidDataException("The table dimensions are outside the document limits.");
         var rows = table.Rows.Count;
         var columns = first.Count;
         if (table.Format is { } style &&
