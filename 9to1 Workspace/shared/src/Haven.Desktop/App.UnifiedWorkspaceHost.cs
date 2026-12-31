@@ -613,6 +613,7 @@ public sealed partial class App
                         "motion", "Motion", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
                             new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run)))
                     .Concat(TerminalRegistration(actualTheme.Context))
+                    .Concat(ExperimentRegistrations(actualTheme.Context))
                     .Append(ModelWorkspaceAppContentFactory.Voice(_services, _home, _appLifetime, _windowLifetime))
                     .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent)
             {

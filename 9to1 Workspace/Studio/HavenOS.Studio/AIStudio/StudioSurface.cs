@@ -8,9 +8,11 @@ using CakeOS.Cui.Runtime;
 namespace HavenOS.AIStudio;
 
 /// <summary>Single 9UI scene owner for both the Haven route and the standalone window.</summary>
-public sealed class StudioSurface : UserControl, IStudioFileDialogs, IAsyncDisposable
+public sealed partial class StudioSurface : UserControl, IStudioFileDialogs, IAsyncDisposable
 {
     private readonly CuiSceneHost _host = new();
+    public CakeOS.Cui.Themes.CuiThemePreferenceContext? InterfaceTheme { get; init; }
+    internal Func<Func<Task>, Task>? InTab { init => _bindings.InTab = value; }
     private readonly StudioCuiBindings _bindings;
     private readonly CancellationTokenSource _view = new();
     private Task? _initialization, _closingTask;
@@ -50,7 +52,11 @@ public sealed class StudioSurface : UserControl, IStudioFileDialogs, IAsyncDispo
         if (parser.Diagnostics.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
             throw new InvalidDataException("Studio CUI document is invalid.");
         var scene = new CuiNativeScene("app.studio", "9to1 AI Studio", "Studio", document, _bindings, _bindings,
-            new PresentationReadiness()) { IsPublicationCurrent = () => _closingTask is null };
+            new PresentationReadiness())
+        {
+            IsPublicationCurrent = () => _closingTask is null && !_view.IsCancellationRequested,
+            ThemePreference = InterfaceTheme
+        };
         var readiness = await _host.ShowAsync(scene, _view.Token);
         if (readiness.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(readiness.Message);
         await _bindings.InitializeAsync(_view.Token);
@@ -61,9 +67,9 @@ public sealed class StudioSurface : UserControl, IStudioFileDialogs, IAsyncDispo
     private async Task DrainAsync()
     {
         await Task.Yield();
-        await _bindings.DisposeAsync();
         _view.Cancel();
-        await _host.CloseOriginalAsync();
+        try { await _bindings.DisposeAsync(); }
+        finally { await _host.CloseOriginalAsync(); }
         try { if (_initialization is not null) await _initialization; }
         catch (Exception error) { Console.Error.WriteLine("Studio initialization stopped: " + error.GetType().Name); }
         _host.Dispose();

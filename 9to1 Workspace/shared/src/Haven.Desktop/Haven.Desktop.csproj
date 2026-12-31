@@ -331,6 +331,14 @@
     <EmbeddedResource Include="../../../Terminal/Terminal.cui" LogicalName="Haven.Desktop.Terminal.cui" />
     <EmbeddedResource Include="../../../MiniComputer/MiniComputer.cui" LogicalName="Haven.Desktop.MiniComputer.cui" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Views/Pages/Play/Play.cui" LogicalName="Haven.Desktop.Play.cui" />
+    <EmbeddedResource Include="Views/Pages/StudioProject/Project.cui" LogicalName="Haven.Desktop.Project.cui" />
+    <EmbeddedResource Include="../../../Studio/HavenOS.Studio/CUI/Studio.cui" LogicalName="HavenOS.AIStudio.Studio.cui" />
+    <Compile Include="../../../Studio/HavenOS.Studio/AIStudio/*.cs"
+             Exclude="../../../Studio/HavenOS.Studio/AIStudio/StudioEngineCheckController.cs;../../../Studio/HavenOS.Studio/AIStudio/StudioWorkerRegistration.cs"
+             Link="Views/Pages/Studio/Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
   <Import Project="../../../Terminal/Native/Terminal.targets" />
   <Import Project="../../../Boards/engine/Boards.targets" />
 </Project>

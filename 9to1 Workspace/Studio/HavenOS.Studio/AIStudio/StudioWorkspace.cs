@@ -142,7 +142,30 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         ? !_busy || command is "DismissNotice" or "EnginePause" : command == "StopRun");
     public Task InitializeAsync(CancellationToken token = default) => LoadPageAsync(token);
 
-    public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+    internal Func<Func<Task>, Task>? InTab { get; set; }
+
+    internal bool CanLeave()
+    {
+        if (_busy || _run is not null) return false;
+        if (CreatingSuite)
+        {
+            Notice("Finish the case first", "Save or cancel the suite before leaving.");
+            return false;
+        }
+        if (!Dirty) return true;
+        _confirmDiscard = true;
+        Notice("Unsaved changes", "Save the draft or discard changes before leaving.");
+        return false;
+    }
+
+    public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+    {
+        if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        Task Run() => ExecuteAsync(command, parameter, cancellationToken);
+        return new ValueTask(InTab is null || command == "StopRun" ? Run() : InTab(Run));
+    }
+
+    private async Task ExecuteAsync(string command, object? parameter, CancellationToken cancellationToken)
     {
         if (IsActionAvailable(command) != true) return;
         if (command == "DismissNotice") { _notice = ""; Notify(); return; }

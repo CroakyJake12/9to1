@@ -14,6 +14,11 @@
         <Button Content="Create with 9to1" action="Create" IsVisible="{Binding CanCreate}" />
       </Container>
       <Text Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding HasStatus}" />
+      <Container Type="Wrap" CellGap="8" IsVisible="{Binding ConfirmDiscard}">
+        <Text Text="Discard this unsaved quiz?" VerticalAlignment="Center" />
+        <Button Content="Keep editing" Action="KeepQuiz" />
+        <Button Content="Discard quiz" Action="DiscardQuiz" />
+      </Container>
       <If Condition="{Binding Home}">
         <Input id="play-search" Type="Text" Value="{Binding Search, Mode=TwoWay}" placeholder-text="Search games and matches" accessible-name="Search Play" />
         <Container Type="Wrap" CellGap="8">

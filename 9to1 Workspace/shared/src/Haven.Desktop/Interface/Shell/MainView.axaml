@@ -6,7 +6,6 @@
              xmlns:sidebar="using:Haven.Desktop.Views.Shell.Sidebar"
              xmlns:vm="using:Haven.Desktop.ViewModels"
              xmlns:views="using:Haven.Desktop.Views"
-             xmlns:studio="using:Haven.Desktop.Views.Pages.StudioProject"
              x:Class="Haven.Desktop.Views.Shell.MainView"
              x:Name="MainViewRoot">
 
@@ -17,7 +16,6 @@
     <DataTemplate DataType="{x:Type vm:TrainingPageViewModel}"><views:TrainingView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:LessonSettingsPageViewModel}"><views:LessonSettingsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:ProjectCreatorPageViewModel}"><views:ProjectCreatorView /></DataTemplate>
-    <DataTemplate DataType="{x:Type studio:StudioProjectPage}"><views:StudioProjectHavenView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:ArchivePageViewModel}"><views:ArchiveView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:ActivityLogPageViewModel}"><views:ActivityLogView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:ModeLibraryPageViewModel}"><views:ModeLibraryView /></DataTemplate>

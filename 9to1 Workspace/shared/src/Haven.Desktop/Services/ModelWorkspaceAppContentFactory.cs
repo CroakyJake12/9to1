@@ -20,7 +20,7 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     private readonly HomeNativeWindowsComposition _home;
     private readonly CancellationToken _app, _host;
     private readonly ModeDefinition _mode;
-    private Func<AuthenticatedResourceActor, WorkspaceAction, ILocalWorkspaceContent>? LocalPage { get; init; }
+    private Func<AuthenticatedResourceActor, WorkspaceAction, BrowseAppContentRequest, ILocalWorkspaceContent>? LocalPage { get; init; }
     private Func<AuthenticatedResourceActor, WorkspaceAction, Guid?, ILocalWorkspaceContent>? PlannerPage { get; init; }
 
     internal static NativeAppContentRegistration Planner(IServiceProvider services, HomeNativeWindowsComposition home,
@@ -41,7 +41,12 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
 
     internal static NativeAppContentRegistration Local(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken app, CancellationToken host, string key, string title, HavenAppRouteKind kind,
-        Func<AuthenticatedResourceActor, WorkspaceAction, ILocalWorkspaceContent> open)
+        Func<AuthenticatedResourceActor, WorkspaceAction, ILocalWorkspaceContent> open) =>
+        Local(services, home, app, host, key, title, kind, (actor, run, _) => open(actor, run));
+
+    internal static NativeAppContentRegistration Local(IServiceProvider services, HomeNativeWindowsComposition home,
+        CancellationToken app, CancellationToken host, string key, string title, HavenAppRouteKind kind,
+        Func<AuthenticatedResourceActor, WorkspaceAction, BrowseAppContentRequest, ILocalWorkspaceContent> open)
     {
         var mode = BuiltInModeSeed.Modes.Single(item => item.Key == key);
         return new(mode.Id, mode.Key, kind,
@@ -97,7 +102,7 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
             (ledger, actor, retain) => ledger.Invoke(() =>
             {
                 var host = new LocalWorkspaceContent(_home.Profiles, actor, run => PlannerPage?.Invoke(actor, run, initialTask)
-                    ?? LocalPage?.Invoke(actor, run) ?? _mode.Key switch
+                    ?? LocalPage?.Invoke(actor, run, request) ?? _mode.Key switch
                 {
                     "vision" => new VoiceWorkspace(_services.GetRequiredService<IProviderModelClient>(),
                         _services.GetRequiredService<ICallCoordinator>(), _services.GetRequiredService<ISpeechModelManager>(), run),

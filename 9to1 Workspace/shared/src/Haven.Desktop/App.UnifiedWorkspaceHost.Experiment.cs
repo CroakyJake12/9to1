@@ -1,0 +1,78 @@
+#if !ANDROID
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using CakeOS.Cui.Themes;
+using Haven.Application;
+using Haven.Application.Play;
+using Haven.Browser;
+using Haven.Core;
+using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Play;
+using Haven.Desktop.Views.Shell;
+using HavenOS.AIStudio;
+using HavenOS.Apps.Browse;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Haven.Desktop;
+
+public sealed partial class App
+{
+    internal sealed partial class UnifiedWorkspaceHost
+    {
+        private IEnumerable<NativeAppContentRegistration> ExperimentRegistrations(CuiThemePreferenceContext theme)
+        {
+            bool Current(BrowseAppContentRequest request) => IsCurrent && OriginalClose is null &&
+                request.Privacy == BrowserTabPrivacy.Standard && _actor?.ProfileId == request.ProfileId &&
+                _chrome?.State.SelectedTabId == request.TabId &&
+                _chrome.ObserveOriginalAppContent(request.TabId) is { IsPublicationCurrent: true } origin &&
+                origin.Address == request.Address;
+
+            async Task Open(BrowseAppContentRequest request, AppContentAddress destination, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!Current(request) || _workspace is not { } workspace ||
+                    !workspace.TryQueueNavigationOriginal(new(request.TabId, destination, true), Task.CompletedTask, out var movement) ||
+                    movement is null) throw new InvalidOperationException("Keep this tab open while navigating.");
+                await movement;
+                if (_chrome?.State.SelectedTab.Address != destination)
+                    throw new InvalidOperationException("Could not open the requested destination.");
+            }
+
+            yield return ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
+                "play", "Play", HavenAppRouteKind.Play, (actor, run, request) =>
+                    new PlayPage(_services.GetRequiredService<PlaySessionService>(),
+                        _services.GetRequiredService<GenerativeUiEventRouter>(), _services.GetService<IPlayDulcheTurns>())
+                    {
+                        InterfaceTheme = theme, RunInTab = run, AdmitLibrary = EnsureLayoutStoreAsync,
+                        OpenDraft = async token =>
+                        {
+                            const string prompt = "Help me design a new Play game. Ask me who is playing and what kind of game I want.";
+                            var address = await CreateChatDraftAsync(request, prompt, () => Current(request), token);
+                            await Open(request, address, token);
+                        }
+                    });
+            yield return ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
+                "studio", "AI Studio", HavenAppRouteKind.ModeWorkspace, (actor, run, request) =>
+                {
+                    var profile = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(actor.ProfileId)));
+                    var directory = Path.Combine(_services.GetRequiredService<IAppPaths>().DataDirectory, "AIStudio", profile);
+                    var api = new AIStudioApi(new JsonStudioProjectStore(directory),
+                        _services.GetService<IStudioRuntimeAdapter>() ?? new UnavailableStudioRuntimeAdapter(),
+                        _services.GetService<ICanonicalAgentBuilderAdapter>() ?? new UnavailableCanonicalAgentBuilderAdapter(),
+                        new JsonStudioResourceStore(directory),
+                        _services.GetService<IStudioPermissionSimulationAdapter>() ?? new UnavailableStudioPermissionSimulationAdapter(),
+                        _services.GetService<IStudioContextInspectorAdapter>() ?? new UnavailableStudioContextInspectorAdapter(),
+                        _services.GetService<IStudioReplayAdapter>() ?? new UnavailableStudioReplayAdapter());
+                    var assistants = AppContentAddress.Parse($"9to1://spaces/selected/{SpaceRegistry.AgentSpaceId:D}");
+                    return new StudioSurface(api, new StudioAgentDestinations(
+                        token => Open(request, assistants, token), null), _services.GetService<StudioSpeech>())
+                    {
+                        InterfaceTheme = theme,
+                        InTab = action => run(action)
+                    };
+                });
+        }
+    }
+}
+#endif

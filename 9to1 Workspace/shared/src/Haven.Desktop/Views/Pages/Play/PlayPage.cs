@@ -1,5 +1,8 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.IO;
+using CakeOS.Cui.Themes;
+using Haven.Desktop.Services;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -9,7 +12,7 @@ using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Play;
 
-public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritableBindingContext,
+public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceContent, IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard, ICuiWritableBindingContext,
     ICuiActionDispatcher, ICuiActionAvailability, ICuiSceneReadiness, INotifyPropertyChanged
 {
     private readonly CuiSceneHost _host = new();
@@ -29,15 +32,59 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
     private bool _busy, _rules, _leaders;
     private int? _choice, _selectedSquare, _seek;
 
-    public PlayPage(PlaySessionService sessions, GenerativeUiEventRouter router, IPlayDulcheTurns? turns = null)
+    internal CuiThemePreferenceContext? InterfaceTheme { get; init; }
+    internal WorkspaceAction? RunInTab { get; init; }
+    internal Func<CancellationToken, Task<bool>>? AdmitLibrary { get; init; }
+    internal Func<CancellationToken, Task>? OpenDraft { get; init; }
+    private readonly DesktopOriginalWorkLifetime _work;
+    private bool _retiring, _confirmDiscard;
+    internal Task? OriginalClose => _work.OriginalClose;
+    internal bool CanClose => !_busy && !EditingQuiz && _work.HasQuiescentOriginalLedger;
+    private bool EditingQuiz => _page is "Compose" or "Test" && _prompt.Length != 0;
+
+    bool ILocalWorkspaceContent.CanLeave => PreparePlayClose();
+    internal bool PreparePlayClose()
     {
+        if (_busy || _work.IsRetiring) return false;
+        if (!EditingQuiz) return CanClose;
+        _confirmDiscard = true;
+        Notify();
+        return false;
+    }
+
+    public void Deactivate()
+    {
+        // The alternate shell also calls this on a reversible tab switch.
+        _clock.Stop();
+        if (RunInTab is not null) RequestRetirement();
+    }
+
+    private Task StopPlayAsync()
+    {
+        _retiring = true;
+        _clock.Stop();
+        _stop?.Cancel();
+        return Task.CompletedTask;
+    }
+
+    Task ILocalWorkspaceContent.FinishAsync() => CloseAsync();
+    public void DemandExternalOriginalRetirementJoin() => _work.DemandExternalClose();
+    public void RequestRetirement() => _work.RequestRetirement();
+    public Task CloseAndDrainAsync() => _work.CloseAndDrainAsync();
+    public Task CloseAsync() => CloseAndDrainAsync();
+    public override void Dispose() => RequestRetirement();
+
+    public PlayPage(PlaySessionService sessions, GenerativeUiEventRouter router, IPlayDulcheTurns? turns = null)
+        : base("Overlay")
+    {
+        _work = new(StopPlayAsync, ReleasePlayAsync);
         _sessions = sessions;
         _router = router;
         _turns = turns;
         _clock.Tick += (_, _) => { if (Expired) _clock.Stop(); Notify(); };
         AttachedToVisualTree += (_, _) => { SyncClock(); Notify(); };
         DetachedFromVisualTree += (_, _) => _clock.Stop();
-        Content = _host;
+        AddChild(_host);
     }
 
     public event EventHandler? CreateRequested;
@@ -50,7 +97,10 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         return ValueTask.FromResult(new CuiSceneAvailability(CuiSceneAvailabilityState.Ready, "Play", "Play is available."));
     }
 
-    public async Task ActivateAsync(CancellationToken cancellationToken)
+    public Task ActivateAsync(CancellationToken cancellationToken) =>
+        _work.RunAsync(original => original.AwaitAsync(ActivatePlayAsync(cancellationToken)));
+
+    private async Task ActivatePlayAsync(CancellationToken cancellationToken)
     {
         if (_show is null || _show.IsCanceled || _show.IsFaulted)
         {
@@ -58,18 +108,33 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
                 ?? throw new InvalidDataException("Play scene missing.");
             using var reader = new StreamReader(stream);
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "Play.cui");
-            _show = _host.ShowAsync(new("app.play", "Play", "Play", document, this, this, this), cancellationToken);
+            _show = _host.ShowAsync(new("app.play", "Play", "Play", document, this, this, this)
+            {
+                ThemePreference = InterfaceTheme,
+                IsPublicationCurrent = () => !_retiring
+            }, cancellationToken);
         }
-        if ((await _show).State == CuiSceneAvailabilityState.Ready && Home)
-            await DispatchAsync("Home", null, cancellationToken);
+        var ready = await _show;
+        if (ready.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(ready.Message);
+        if (Home) await ExecuteAsync("Home", null, cancellationToken);
+        else SyncClock();
     }
 
-    public async Task CloseAsync()
+    private async Task ReleasePlayAsync()
     {
-        _clock.Stop();
-        _stop?.Cancel();
-        if (_thinking is not null) await _thinking;
-        await _host.CloseOriginalAsync();
+        try
+        {
+            if (_thinking is not null) await _thinking;
+        }
+        finally
+        {
+            try { await _host.CloseOriginalAsync(); }
+            finally
+            {
+                _host.Dispose();
+                base.Dispose();
+            }
+        }
     }
 
     private bool Home => _page is "Games" or "Continue" or "Results";
@@ -147,7 +212,8 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         {
             "Title" => _match?.PinnedGame.Title ?? _active?.Title ?? _setup?.Title ?? (_page == "Compose" ? "Create a game" : "Play"),
             "Status" => _status, "HasStatus" => _status.Length > 0, "Search" => _search,
-            "Prompt" => _prompt, "Home" => Home, "Away" => !Home, "CanCreate" => Home && CreateRequested is not null,
+            "Prompt" => _prompt, "Home" => Home, "Away" => !Home, "CanCreate" => Home && (OpenDraft is not null || CreateRequested is not null),
+            "ConfirmDiscard" => _confirmDiscard,
             "Games" or "Continue" or "Results" or "Setup" => _page == path,
             "Quiz" or "Strategy" or "All" => _filter == path,
             "Items" => Items(), "Empty" => !Items().Any(), "Compose" => _page is "Compose" or "Test",
@@ -183,6 +249,7 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         else if (path == "Prompt")
         {
             _prompt = text;
+            _confirmDiscard = false;
             _draft = null;
             _choice = null;
             _page = "Compose";
@@ -193,10 +260,18 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         return true;
     }
 
-    public bool? IsActionAvailable(string command) => !_busy || command == "Stop" && _stop is not null;
+    public bool? IsActionAvailable(string command) => !_retiring && (!_busy || command == "Stop" && _stop is not null);
 
-    public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+    public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+        Task Run() => _work.RunAsync(original => original.AwaitAsync(ExecuteAsync(command, parameter, cancellationToken)));
+        return new ValueTask(RunInTab is null || command == "Stop" ? Run() : RunInTab(Run));
+    }
+
+    private async Task ExecuteAsync(string command, object? parameter, CancellationToken cancellationToken)
+    {
+        if (_retiring) return;
         if (command == "Stop") { _stop?.Cancel(); return; }
         if (_busy) return;
         _busy = true;
@@ -212,8 +287,19 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         try
         {
             var token = cancellationToken;
+            if (AdmitLibrary is not null && command is ("Home" or "Games" or "Continue" or "Results" or "DiscardQuiz" or "Save" or "Start"
+                or "Again" or "Submit" or "Reveal" or "Next" or "Refresh" or "Pause" or "Resume" or "Open" or "Square") &&
+                !await AdmitLibrary(token))
+                throw new PlayException("Review storage access in Settings under Security & Privacy, then reopen Play.");
             switch (command)
             {
+                case "KeepQuiz": _confirmDiscard = false; break;
+                case "DiscardQuiz" when _confirmDiscard:
+                    _prompt = "";
+                    goto case "Home";
+                case "Home" when EditingQuiz:
+                    _confirmDiscard = true;
+                    break;
                 case "Games": case "Continue": case "Results": case "Home":
                     Reset(command == "Home" ? "Games" : command);
                     await LoadLibraryAsync(token);
@@ -224,7 +310,10 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
                 case "Open" when parameter is Row item && Items().Contains(item):
                     await OpenAsync(item.Id, token);
                     break;
-                case "Create" when Home: CreateRequested?.Invoke(this, EventArgs.Empty); break;
+                case "Create" when Home:
+                    if (OpenDraft is not null) await OpenDraft(token);
+                    else CreateRequested?.Invoke(this, EventArgs.Empty);
+                    break;
                 case "Compose": Reset("Compose"); break;
                 case "Validate" when _page is "Compose" or "Test":
                     _draft = Require(PlayMatchService.PrepareQuiz(_prompt));
@@ -237,6 +326,7 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
                     break;
                 case "Save" when _draft is not null:
                     Review(Require(await Matches.CreateGameAsync(_draft, token)));
+                    _prompt = "";
                     _status = "Game saved to Play.";
                     break;
                 case "Pick" when MayAdd:
@@ -336,6 +426,7 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         _opponents.Clear();
         _limit = null;
         _page = page;
+        _confirmDiscard = false;
         _draft = _setup = null;
         _active = null;
         _match = null;
