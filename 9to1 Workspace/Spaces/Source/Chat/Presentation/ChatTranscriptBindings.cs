@@ -158,7 +158,10 @@ internal sealed class ChatTranscriptBindings :
             _outputChoices.Remove(id);
         _activities = nextActivities;
         _published = rows.AsReadOnly();
-        NotifyAll();
+        // Rebind the keyed list before evaluating its children. A broad
+        // notification would first ask about rows from the previous snapshot,
+        // whose actions and metadata are intentionally no longer accessible.
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Messages"));
     }
 
     internal void SetContentMaxWidth(double maxWidth)
