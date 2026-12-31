@@ -319,7 +319,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
             if (_captured is null || !Current(_captured) || _pointer != args.Pointer || !IsEffectivelyEnabled || !IsHitTestVisible) { CancelCapture(); return; }
             foreach (var point in args.GetIntermediatePoints(this))
             {
-                if (_selectionOrigin is { } start && (point.Position - start).Length > 3)
+                if (_selectionOrigin is { } start && ((Vector)(point.Position - start)).Length > 3)
                     _selectionOrigin = null;
                 if (!Add(point.Position, point.Properties, args.Pointer.Type)) return;
             }
@@ -331,7 +331,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private void Released(object? sender, PointerReleasedEventArgs args)
     {
         if (_pointer != args.Pointer || _disposed || _retiring || _submitting) return;
-        if (_selectionOrigin is { } start && (args.GetPosition(this) - start).Length <= 3)
+        if (_selectionOrigin is { } start && ((Vector)(args.GetPosition(this) - start)).Length <= 3)
         {
             args.Handled = true;
             CancelCapture();
