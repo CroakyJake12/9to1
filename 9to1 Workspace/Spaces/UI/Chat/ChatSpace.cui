@@ -204,7 +204,11 @@
                       </Container>
                       <Container Type="Vertical Stack" Column="1" CellGap="4">
                         <Text Text="Tools" FontSize="12" FontWeight="600" />
-                        <Input id="roster-model-tools" Type="Select" ItemsSource="{Binding Instance.ToolChoices}" SelectedIndex="{Binding Instance.Tools, mode=TwoWay, type=int}" MinHeight="34" AccessibleName="Tool availability" />
+                        <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8" MinHeight="34">
+                          <Input id="roster-model-tools" Type="Switch" IsChecked="{Binding Instance.ToolsEnabled, mode=TwoWay, type=bool}"
+                                 VerticalAlignment="Center" AccessibleName="Use permitted tools" Tooltip="Use only the tools already allowed in this chat. Approval rules still apply." />
+                          <Text Column="1" Text="{Binding Instance.ToolLabel}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Container>
                       </Container>
                       <Container Type="Vertical Stack" Column="2" CellGap="4" IsVisible="{Binding Instance.ShowPosition}">
                         <Text Text="Position" FontSize="12" FontWeight="600" />

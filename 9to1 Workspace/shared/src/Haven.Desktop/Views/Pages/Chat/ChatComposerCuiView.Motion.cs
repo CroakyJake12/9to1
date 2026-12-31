@@ -39,6 +39,10 @@ public sealed partial class ChatComposerCuiView
             }
         }
         if (_draftRegion is null || _leading is null || _trailing is null) return;
+        // Once the editor expands, its action strip can move under a
+        // stationary pointer. Flipped hints must clear the entire draft row.
+        CuiToolTips.KeepClear(_leading, _draftRegion);
+        CuiToolTips.KeepClear(_trailing, _draftRegion);
         _motionConnected = true;
         _restLeft = _bindings.Source.HasAdd ? _bindings.ControlSize : 0;
         _leading.SizeChanged += ControlsMeasured;

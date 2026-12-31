@@ -30,12 +30,11 @@ public sealed partial class ChatSpacePage
         internal string Role = original?.Role ?? "";
         internal string Instructions = original?.Instructions ?? "";
         internal int Effort = (int)(original?.Effort ?? EffortLevel.Medium);
-        internal int Tools = original?.ToolsEnabled == false ? 1 : 0;
+        internal bool ToolsEnabled = original?.ToolsEnabled ?? true;
         internal int Position = lead ? 1 : 0;
     }
 
     private static readonly string[] EffortLabels = ["Quick", "Balanced", "Careful", "Maximum"];
-    private static readonly string[] ToolLabels = ["Permitted tools", "No tools"];
     private static readonly string[] PositionLabels = ["Worker", "Coordinator"];
 
     private static string ModelLabel(ChatSpaceModelChoice model) =>
@@ -189,6 +188,13 @@ public sealed partial class ChatSpacePage
         _modelEditor = new(routes, original, selected, original is not null && original.ParticipantId == _draftLeaderId,
             bulk ? routes.OrderByDescending(row => row.Name == state.Composer.SelectedModelName)
                 .Select((row, index) => new BulkChoice(row, index)).ToArray() : null);
+        // A new roster needs two people. With a single eligible route
+        // propose that minimum for review. Never pick among providers.
+        if (_draftParticipantIds.Count == 0 && _modelEditor.Batch is [var only])
+        {
+            _modelEditor.Total = AssistantTeam.MinimumChatMembers;
+            only.Copies = _modelEditor.Total.ToString(CultureInfo.InvariantCulture);
+        }
         if (original is not null && selected < 0)
             _modeNotice = "This model is unavailable. Choosing another model starts a new context.";
     }
@@ -237,7 +243,7 @@ public sealed partial class ChatSpacePage
             if (!names.Add(name)) throw new ArgumentException("That name is already in the roster. Use a distinct name for @mentions.");
             var key = existing is not null && existing.Model == identity ? existing.Id : Guid.NewGuid();
             var member = new ChatModelInstance(key, identity, name, role, edit.Instructions.Trim(),
-                (EffortLevel)edit.Effort, edit.Tools == 0).Validate();
+                (EffortLevel)edit.Effort, edit.ToolsEnabled).Validate();
             if (FindRoute(_controller.State, member) is null)
                 throw new ArgumentException("This model changed. Cancel and choose it again.");
             added.Add(member);
@@ -350,8 +356,10 @@ public sealed partial class ChatSpacePage
             case "Instance.Instructions" when value is string instructions: edit.Instructions = instructions; break;
             case "Instance.Effort" when value is int effort && effort >= 0 && effort < EffortLabels.Length:
                 edit.Effort = effort; break;
-            case "Instance.Tools" when value is int tools && tools >= 0 && tools < ToolLabels.Length:
-                edit.Tools = tools; break;
+            case "Instance.ToolsEnabled" when value is bool enabled:
+                edit.ToolsEnabled = enabled;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Instance.ToolLabel"));
+                break;
             case "Instance.Position" when value is int position && position >= 0 && position < PositionLabels.Length:
                 edit.Position = position; break;
             default: return false;
@@ -403,8 +411,8 @@ public sealed partial class ChatSpacePage
         "Instance.Instructions" => _modelEditor?.Instructions ?? "",
         "Instance.Efforts" => EffortLabels,
         "Instance.Effort" => _modelEditor?.Effort ?? 1,
-        "Instance.ToolChoices" => ToolLabels,
-        "Instance.Tools" => _modelEditor?.Tools ?? 0,
+        "Instance.ToolsEnabled" => _modelEditor?.ToolsEnabled == true,
+        "Instance.ToolLabel" => _modelEditor?.ToolsEnabled == true ? "Permitted tools" : "No tools",
         "Instance.Positions" => PositionLabels,
         "Instance.Position" => _modelEditor?.Position ?? 0,
         _ => null
