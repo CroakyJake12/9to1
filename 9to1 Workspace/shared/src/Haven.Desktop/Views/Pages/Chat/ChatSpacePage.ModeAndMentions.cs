@@ -1076,6 +1076,8 @@ public sealed partial class ChatSpacePage
         try { shown.DemandRoster(roster); }
         catch (InvalidOperationException) { return DeliveryTargets.Blocked(saveRoster); }
 
+        if (shown.Roster.ModelInstances.Any(instance => FindRoute(state, instance) is null))
+            return DeliveryTargets.Blocked("A saved model is unavailable. Open Members to review it before sending.");
         var members = roster.Participants;
         var lead = roster.LeaderParticipantId;
         if (_mode == ChatConversationMode.Swarm)
@@ -1182,8 +1184,10 @@ public sealed partial class ChatSpacePage
             : _choosingAssistant ? "Choose from your saved assistants."
             : _advancedEditorOpen ? "Manage teams of saved assistants. Models added in chat stay in that chat."
             : _mode == ChatConversationMode.Swarm
-                ? "Choose a coordinator and one or more workers. Use @name to ask a worker directly."
-                : "Add at least two members. Everyone replies unless you @mention someone.");
+                ? _draftParticipantIds.Count == 0 ? "Choose a coordinator and one or more workers."
+                    : "The coordinator replies by default. Use @name to ask a worker directly."
+                : _draftParticipantIds.Count == 0 ? "Add at least two members. Each gets its own context in this chat."
+                    : "Everyone replies unless you @mention someone.");
         var columns = _stackedModeWidth ? "1fr" : _compactModeWidth ? "1fr Auto" : "1fr Auto 1fr";
         var rows = _stackedModeWidth ? "Auto Auto" : "Auto";
         var modeColumn = _compactModeWidth ? 0 : 1;
@@ -1276,6 +1280,8 @@ public sealed partial class ChatSpacePage
         var modelHint = _controller.State.Models.Count == 0
             ? "Choose an available model or connect a provider before sending."
             : string.Empty;
+        if (hasRoster && _draftModels.Any(item => FindRoute(_controller.State, item) is null))
+            return ("Review your models", "A member’s model is unavailable. Choose a model in Members to continue.", modelHint, "Review members");
         if (_draftDirty)
             return ("Review your changes", "Save or discard your changes before sending a message.", modelHint, "Review members");
         if (!hasRoster || !aligned)
@@ -1309,7 +1315,8 @@ public sealed partial class ChatSpacePage
         if (_draftParticipantIds.Count < AssistantTeam.MinimumChatMembers)
             return _mode == ChatConversationMode.Swarm
                 ? "A swarm needs a coordinator and at least one worker."
-                : "Add at least two members to start a team.";
+                : _draftParticipantIds.Count == 1 ? "Add one more member to start a team."
+                    : "Add at least two members to start a team.";
         return _mode == ChatConversationMode.Swarm && DraftName(_draftLeaderId) is null
             ? "Choose a coordinator to save this swarm." : string.Empty;
     }

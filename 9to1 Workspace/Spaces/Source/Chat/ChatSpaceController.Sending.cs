@@ -559,6 +559,22 @@ public sealed partial class ChatSpaceController
                             : exception is OperationCanceledException
                                 ? "Sending interrupted. Draft content was recovered; review the conversation before resending."
                                 : exception.Message;
+                if (item.Team is not null && exception is not OperationCanceledException)
+                {
+                    // Participant exceptions can contain provider diagnostics or
+                    // details of other work. Describe only the confirmed state.
+                    failureStatus = acknowledged
+                        ? "The response finished. Reopen the chat to refresh it."
+                        : hasAcceptedInput
+                            ? "Your message was saved. Some replies did not finish. Check the conversation before sending again."
+                            : exception switch
+                            {
+                                ConversationDraftConflictException => "The draft changed in another view. Review both versions before sending.",
+                                UnauthorizedAccessException => "Check this chat’s permissions before sending again.",
+                                System.Net.Http.HttpRequestException => "Check the model connection before sending again.",
+                                _ => "Couldn’t send this message. Review the members and their models, then try again."
+                            };
+                }
                 var failureTone = exception is OperationCanceledException && !acknowledged && partialPersistenceFailure is null
                     ? ChatSpaceStatusTone.Neutral
                     : ChatSpaceStatusTone.Error;
