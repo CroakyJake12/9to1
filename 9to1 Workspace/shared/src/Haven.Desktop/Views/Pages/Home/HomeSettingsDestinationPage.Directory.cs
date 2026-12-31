@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 
 namespace Haven.Desktop.Views.Pages.Home;
@@ -14,11 +13,9 @@ internal sealed partial class HomeSettingsDestinationPage
     private IPointer? _directoryPointer;
     private double _directoryOffset;
 
-    private void BindDirectory(Control root)
+    private void BindDirectory(SettingsControlIndex controls)
     {
-        var directory = root.GetVisualDescendants().OfType<CuiContainerControl>()
-            .FirstOrDefault(control => control.Name == "home-settings-nav");
-        if (directory == null) return;
+        var directory = controls.Get<CuiContainerControl>("home-settings-nav");
         directory.PointerEntered += (_, _) =>
         {
             if (!_directoryCollapsed || _narrowLayout != false) return;
@@ -37,9 +34,7 @@ internal sealed partial class HomeSettingsDestinationPage
             _peekDirectory = false;
             AnimateDirectory();
         };
-        var edge = root.GetVisualDescendants().OfType<CuiContainerControl>()
-            .FirstOrDefault(control => control.Name == "settings-resize-edge");
-        if (edge == null) return;
+        var edge = controls.Get<CuiContainerControl>("settings-resize-edge");
         edge.Cursor = new Cursor(StandardCursorType.SizeWestEast);
         edge.PointerPressed += (_, args) =>
         {

@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.LogicalTree;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -79,10 +78,10 @@ public sealed partial class ContainerSettingsPage : UserControl, ICuiActionDispa
             throw new InvalidDataException("Could not open the settings editor.");
         _loader.WireBindings(root);
         Content = root;
-        var controls = root.GetLogicalDescendants().OfType<Button>().ToArray();
+        var controls = new SettingsControlIndex(root);
         foreach (var key in new[] { "Save", "Discard", "Archive", "Delete", "CancelDelete", "ConfirmDelete" })
         {
-            var button = controls.Single(control => control.Name == "Container" + key);
+            var button = controls.Get<Button>("Container" + key);
             _actions.Add(key, button);
             var path = EventPath(key);
             bus?.RegisterElement(path, button);

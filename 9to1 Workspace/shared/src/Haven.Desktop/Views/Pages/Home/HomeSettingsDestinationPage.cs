@@ -161,7 +161,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             throw new InvalidDataException("Home Settings could not be rendered: " + string.Join("; ",
                 loaded.Diagnostics.Select(item => item.Code + " " + item.Message)));
         _loader.WireBindings(loaded.Root);
-        BindDirectory(loaded.Root);
+        var controls = new SettingsControlIndex(loaded.Root);
+        BindDirectory(controls);
         // Keep the live coordinator and its focus in the page's own host as
         // Settings replaces the active navigation/content subtree.
         _assistantSlot.Margin = new Avalonia.Thickness(12, 8, 18, 16);
