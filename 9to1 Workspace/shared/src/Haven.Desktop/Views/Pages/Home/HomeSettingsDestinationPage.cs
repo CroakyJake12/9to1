@@ -994,6 +994,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             "global-general" => false,
             "extensions" => BrowserOwner?.Invoke()?.CanManageBrowserExtensions == true,
             "site-permissions" => BrowserOwner?.Invoke() != null,
+            "developer-tools" => BrowserOwner?.Invoke()?.EngineAvailable == true,
             "contextual-agents" => V10ContextualAgents != null,
             "active-work" => V10ActiveWork != null,
             "scheduled-work" => V10ScheduledWork != null,

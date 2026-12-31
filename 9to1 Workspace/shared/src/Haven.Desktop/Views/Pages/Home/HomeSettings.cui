@@ -136,6 +136,34 @@
             </Container>
             <Container id="home-browser-settings" Type="Vertical Stack" CellGap="16" IsVisible="{Binding BrowserPanelVisible, fallback=false}">
               <Text Text="{Binding BrowserNotice}" IsVisible="{Binding BrowserHasNotice, fallback=false}" Role="status" FontSize="13" TextWrapping="Wrap" />
+              <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding InspectorVisible, fallback=false}">
+                <Text Text="Developer Tools defaults" FontSize="16" FontRole="SectionTitle" />
+                <Container Type="Vertical Stack" CellGap="16" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                  <Text Text="Default panel" FontWeight="SemiBold" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Button Action="Browser.Elements" Selected="{Binding InspectorElements}" SelectionRole="Navigation" Content="Elements" CornerRadius="18" />
+                    <Button Action="Browser.Console" Selected="{Binding InspectorConsole}" SelectionRole="Navigation" Content="Console" CornerRadius="18" />
+                    <Button Action="Browser.Network" Selected="{Binding InspectorNetwork}" SelectionRole="Navigation" Content="Network" CornerRadius="18" />
+                  </Container>
+                  <Text Text="Dock position" FontWeight="SemiBold" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Button Action="Browser.Right" Selected="{Binding InspectorRight}" SelectionRole="Navigation" Content="Right" CornerRadius="18" />
+                    <Button Action="Browser.Bottom" Selected="{Binding InspectorBottom}" SelectionRole="Navigation" Content="Bottom" CornerRadius="18" />
+                    <Button Action="Browser.Detached" Selected="{Binding InspectorDetached}" SelectionRole="Navigation" Content="Detached" CornerRadius="18" />
+                  </Container>
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                    <Container Type="Vertical Stack" CellGap="4">
+                      <Text Text="Preserve network log on navigation" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Text Text="Keeps requests in memory for the same site and standard tab." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                    <Input Type="Switch" Column="1" AccessibleName="Preserve network log" IsChecked="{Binding PreserveNetworkLog, Mode=TwoWay, type=bool}" VerticalAlignment="Center" />
+                  </Container>
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" IsVisible="{Binding InspectorCacheVisible, fallback=false}">
+                    <Text Text="Disable cache while Developer Tools are open" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Input Type="Switch" Column="1" AccessibleName="Disable cache while Developer Tools are open" IsChecked="{Binding DisableInspectorCache, Mode=TwoWay, type=bool}" />
+                  </Container>
+                </Container>
+              </Container>
               <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserEnginesVisible, fallback=false}">
                 <Text Text="Default web engine" FontRole="SectionTitle" FontSize="16" />
                 <Container Type="Wrap" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">

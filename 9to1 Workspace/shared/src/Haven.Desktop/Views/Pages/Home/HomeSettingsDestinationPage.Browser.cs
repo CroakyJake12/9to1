@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Haven.Browser;
+using Haven.Desktop.Services;
 using HavenOS.Apps.Browse;
 
 namespace Haven.Desktop.Views.Pages.Home;
@@ -26,6 +27,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private void RegisterBrowserPreferences()
     {
         RegisterWebsiteInputs();
+        HomeSettingsInputs.BindSwitch(_bindings, "PreserveNetworkLog", () => RequestInspectorChange("Browser.Preserve"));
+        HomeSettingsInputs.BindSwitch(_bindings, "DisableInspectorCache", () => RequestInspectorChange("Browser.Cache"));
         _bindings.Set("BrowserSiteFilter", "");
         _bindings.Set("BrowserDomain", "");
         _bindings.OnInput("BrowserSiteFilter", value =>
@@ -48,6 +51,10 @@ internal sealed partial class HomeSettingsDestinationPage
         if (!_active || !IsAlive || _unavailable || _browserSaving || BrowserOwner?.Invoke() is not { } browser) return false;
         return command switch
         {
+            "Browser.Elements" or "Browser.Console" or "Browser.Network" or "Browser.Right" or
+                "Browser.Bottom" or "Browser.Detached" or "Browser.Preserve" =>
+                _category == "developer-tools" && browser.EngineAvailable,
+            "Browser.Cache" => _category == "developer-tools" && CanDisableCache(browser),
             "Browser.AttachChromium" or "Browser.AttachFirefox" or "Browser.DetachRuntime" or
                 "Browser.ConfirmRuntime" or "Browser.CancelRuntime" => _category == "browser-engines" && browser.CanAttachBrowserRuntime,
             "Browser.DefaultFirefox" or "Browser.DefaultChromium" or "Browser.SiteFirefox" or
@@ -66,19 +73,32 @@ internal sealed partial class HomeSettingsDestinationPage
     private void PublishBrowserPreferences()
     {
         var browser = BrowserOwner?.Invoke();
+        var inspector = _category == "developer-tools" && browser?.EngineAvailable == true;
+        _bindings.Set("InspectorVisible", inspector);
         var engines = _category == "browser-engines" && browser != null;
         var permissions = _category == "site-permissions" && browser != null;
         var packages = _category == "extensions" && browser?.CanManageBrowserExtensions == true;
         _bindings.Set("BrowserEnginesVisible", engines);
         _bindings.Set("BrowserPermissionsVisible", permissions);
         _bindings.Set("BrowserPackagesVisible", packages);
-        _bindings.Set("BrowserPanelVisible", engines || permissions || packages);
-        if (browser == null || !(engines || permissions || packages)) return;
+        _bindings.Set("BrowserPanelVisible", engines || permissions || packages || inspector);
+        if (browser == null || !(engines || permissions || packages || inspector)) return;
         _bindings.Set("BrowserReady", !_browserSaving && !_unavailable);
         _bindings.Set("BrowserNotice", _browserSaving ? "Updating…" : _browserNotice);
         _bindings.Set("BrowserHasNotice", _browserSaving || _browserNotice.Length > 0);
         _bindings.Set("BrowserFirefox", browser.QueryEngineCapability(BrowseEngineKind.Gecko));
         _bindings.Set("BrowserChromium", browser.QueryEngineCapability(BrowseEngineKind.Chromium));
+        if (inspector)
+        {
+            var preferences = browser.DeveloperToolsPreferences;
+            foreach (var panel in new[] { "Elements", "Console", "Network" })
+                _bindings.Set("Inspector" + panel, preferences.DefaultPanel == panel);
+            foreach (var dock in new[] { "Right", "Bottom", "Detached" })
+                _bindings.Set("Inspector" + dock, preferences.DockPosition == dock);
+            _bindings.Set("PreserveNetworkLog", preferences.PreserveNetworkLog);
+            _bindings.Set("DisableInspectorCache", preferences.DisableCache);
+            _bindings.Set("InspectorCacheVisible", CanDisableCache(browser));
+        }
         if (engines)
         {
             PublishBrowserRuntimes(browser);
@@ -133,6 +153,17 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("BrowserReviewAction", _reviewRemoval ? "Remove extension" : "Enable extension");
     }
 
+    private static bool CanDisableCache(BrowseChrome browser) => OperatingSystem.IsLinux() &&
+        (browser.QueryEngineCapability(BrowseEngineKind.Chromium) || browser.QueryEngineCapability(BrowseEngineKind.Gecko));
+
+    private void RequestInspectorChange(string command)
+    {
+        if (!CanEditBrowser(command)) return;
+        var action = DispatchAsync(command, null).AsTask();
+        _settingsInputWrite = _settingsInputWrite.IsCompleted ? action : Task.WhenAll(_settingsInputWrite, action);
+        ObserveNotification(action);
+    }
+
     private static string PermissionLabel(BrowserSitePermissionKind kind) => kind switch
     {
         BrowserSitePermissionKind.Geolocation => "Location",
@@ -165,6 +196,25 @@ internal sealed partial class HomeSettingsDestinationPage
                 var engine = command.EndsWith("Firefox", StringComparison.Ordinal) ? BrowseEngineKind.Gecko : BrowseEngineKind.Chromium;
                 switch (command)
                 {
+                    case "Browser.Elements":
+                    case "Browser.Console":
+                    case "Browser.Network":
+                    case "Browser.Right":
+                    case "Browser.Bottom":
+                    case "Browser.Detached":
+                    case "Browser.Preserve":
+                    case "Browser.Cache":
+                        var preferences = browser.DeveloperToolsPreferences;
+                        var option = command["Browser.".Length..];
+                        var next = option switch
+                        {
+                            "Elements" or "Console" or "Network" => preferences with { DefaultPanel = option },
+                            "Right" or "Bottom" or "Detached" => preferences with { DockPosition = option },
+                            "Preserve" => preferences with { PreserveNetworkLog = !preferences.PreserveNetworkLog },
+                            _ => preferences with { DisableCache = !preferences.DisableCache }
+                        };
+                        if (next != preferences) await browser.SaveDeveloperToolsPreferencesAsync(next, token);
+                        break;
                     case "Browser.AttachChromium":
                     case "Browser.AttachFirefox":
                     case "Browser.DetachRuntime":

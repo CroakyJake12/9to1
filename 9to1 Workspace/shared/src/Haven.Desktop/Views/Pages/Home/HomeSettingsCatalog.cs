@@ -124,6 +124,8 @@ internal static class HomeSettingsCatalog
         new("haven-general", "global", "Browser & Web", "browse", "Manage browsing, engines and saved pages.", "browse engine history startup restore tabs"),
         new("browser-engines", "haven-general", "Browser Engines", "browse", "Choose the engine used for new pages."),
         new("extensions", "haven-general", "Extensions", "plugin", "Manage installed browser extensions."),
+        new("developer-tools", "haven-general", "Developer Tools", "layout", "Set the defaults for the next time you open Developer Tools.",
+            "devtools inspector network log console elements cache dock detached"),
         new("site-permissions", "haven-general", "Site Permissions & Privacy", "shield", "Review site permissions and exceptions."),
         new("navigation", "global", "Navigation, Shortcuts & Input", "layout", "Configure keyboard and pointer behaviour."),
         new("haven-newtab", "appearance", "New Tab", "window", "Explore and your Home destinations.",
