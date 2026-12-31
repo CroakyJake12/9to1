@@ -76,12 +76,30 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
         var existing = await drafts.GetAsync(localId, cancellationToken).ConfigureAwait(false);
         if (ExistingDraftWriteFailure(existing, draft.AccountId) is { } blocked) return blocked;
         CalendarAccount? account = null;
-        MailDraft local = draft with { LocalId = localId, UpdatedAt = DateTimeOffset.UtcNow, PersistenceState = MailDraftPersistenceState.Saving, LastSafeError = null };
+        if (RevisionChanged(existing, draft))
+        {
+            // Retain both revisions. The new copy is local until its owner edits or saves it.
+            var copy = draft with
+            {
+                LocalId = Guid.NewGuid(), DraftId = null, UpdatedAt = DateTimeOffset.UtcNow,
+                PersistenceState = MailDraftPersistenceState.Unsaved, LastSafeError = null
+            };
+            await drafts.UpsertAsync(copy, cancellationToken).ConfigureAwait(false);
+            return new(true, "Draft changed elsewhere. Saved your edits as a separate local draft.", LocalDraftId: copy.LocalId);
+        }
+        MailDraft local = draft with { LocalId = localId, DraftId = draft.DraftId ?? existing?.DraftId, UpdatedAt = DateTimeOffset.UtcNow, PersistenceState = MailDraftPersistenceState.Saving, LastSafeError = null };
         try
         {
             account = await ResolveAccountAsync(draft.AccountId, cancellationToken).ConfigureAwait(false);
             local = NormalizeDraft(local, account.Provider, MailDraftPersistenceState.Saving);
             await drafts.UpsertAsync(local, cancellationToken).ConfigureAwait(false);
+            if (local.To.Concat(local.Cc).Concat(local.Bcc)
+                .Any(address => !System.Net.Mail.MailAddress.TryCreate(address.Address, out _)))
+            {
+                await drafts.UpsertAsync(local with { PersistenceState = MailDraftPersistenceState.Unsaved }, cancellationToken)
+                    .ConfigureAwait(false);
+                return new(true, "Saved locally. Complete the address to sync.", LocalDraftId: localId);
+            }
             var result = await providers.Get(account.Provider).SaveDraftAsync(local, cancellationToken).ConfigureAwait(false);
             if (!result.Succeeded)
             {
@@ -149,6 +167,8 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
         if (ExistingDraftWriteFailure(existing, draft.AccountId) is { } blocked) return blocked;
 
         CalendarAccount? account = null;
+        if (RevisionChanged(existing, draft))
+            return new(false, "Draft changed elsewhere. Save a copy and review before sending.", MailFailureKind.InvalidRequest);
         MailDraft sending = draft with { LocalId = localId, DraftId = draft.DraftId ?? existing?.DraftId };
         var submissionStarted = false;
         var providerAccepted = false;
@@ -242,6 +262,10 @@ public sealed class MailService(IPlannerRepository planner, IMailProviderRegistr
 
     private static MailOperationResult AlreadySent(MailDraft sent) =>
         new(true, "Message was already sent.", ProviderId: sent.SendReceiptId ?? sent.DraftId, LocalDraftId: sent.LocalId);
+
+    private static bool RevisionChanged(MailDraft? existing, MailDraft draft) =>
+        draft.UpdatedAt is not null && (existing is null
+            || existing.UpdatedAt != draft.UpdatedAt && !SameDraftContent(existing, draft));
 
     private static bool SameDraftContent(MailDraft left, MailDraft right) =>
         left.AccountId == right.AccountId && left.ResponseKind == right.ResponseKind

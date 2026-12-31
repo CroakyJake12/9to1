@@ -30,6 +30,9 @@ public sealed class ConnectedAccountAccessTokenProvider(
             token = await RefreshAsync(provider, token, cancellationToken).ConfigureAwait(false);
             await tokenStore.SaveAsync(accountId, token, cancellationToken).ConfigureAwait(false);
             scopes = ParseScopes(token.Scope);
+            if (requiredScopes.Any(scope => !scopes.Contains(scope)))
+                throw new MailProviderException(MailFailureKind.PermissionDenied,
+                    "The renewed account session does not grant this action.");
         }
 
         return new ConnectedAccountAccessToken(token.AccessToken, scopes, token.ExpiresAt);

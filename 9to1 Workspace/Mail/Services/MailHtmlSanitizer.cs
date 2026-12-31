@@ -35,9 +35,9 @@ public sealed class MailHtmlSanitizer
         sanitizer.AllowedCssProperties.Clear();
         sanitizer.AllowedSchemes.Clear();
         var safe = sanitizer.Sanitize(html);
-        return System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(safe, "<[^>]+>", " "))
-            .Replace('\u00a0', ' ')
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Aggregate(string.Empty, (text, word) => text.Length == 0 ? word : text + " " + word);
+        var text = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(
+            safe, "<[^>]+>", " ", System.Text.RegularExpressions.RegexOptions.NonBacktracking));
+        return string.Join(" ", text.Replace('\u00a0', ' ')
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 }

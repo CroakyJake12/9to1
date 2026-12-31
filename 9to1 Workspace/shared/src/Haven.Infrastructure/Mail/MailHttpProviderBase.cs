@@ -25,9 +25,13 @@ public abstract class MailHttpProviderBase(
         Uri uri,
         HttpContent? content,
         CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? headers = null)
+        IReadOnlyDictionary<string, string>? headers = null,
+        IReadOnlyCollection<string>? additionalScopes = null)
     {
-        var token = await GetTokenAsync(accountId, cancellationToken).ConfigureAwait(false);
+        var token = additionalScopes is null
+            ? await GetTokenAsync(accountId, cancellationToken).ConfigureAwait(false)
+            : await Tokens.GetAsync(accountId, ProviderKind, Scopes.Concat(additionalScopes).ToArray(),
+                cancellationToken).ConfigureAwait(false);
         using var request = new HttpRequestMessage(method, uri) { Content = content };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
         if (headers is not null)

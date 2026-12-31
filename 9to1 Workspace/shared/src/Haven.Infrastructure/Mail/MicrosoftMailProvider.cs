@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using HavenOS.Mail.Services;
 using Haven.Application;
 using Haven.Core;
 
@@ -109,7 +109,7 @@ public sealed class MicrosoftMailProvider(
         return new MailMessage(
             Text(root, "id"), Default(Text(root, "conversationId"), Text(root, "id")), Text(root, "internetMessageId"),
             Address(root, "from"), Addresses(root, "toRecipients"), Addresses(root, "ccRecipients"), Addresses(root, "bccRecipients"),
-            Text(root, "subject"), contentType.Equals("html", StringComparison.OrdinalIgnoreCase) ? StripHtml(body) : body,
+            Text(root, "subject"), contentType.Equals("html", StringComparison.OrdinalIgnoreCase) ? new MailHtmlSanitizer().ToPlainText(body) : body,
             contentType.Equals("html", StringComparison.OrdinalIgnoreCase) ? body : null, ParseDate(Text(root, "receivedDateTime")), Bool(root, "isRead"),
             Flagged(root), Important(root), Categories(root), attachments);
     }
@@ -360,7 +360,6 @@ public sealed class MicrosoftMailProvider(
     private static long LongNumber(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : 0;
     private static string Default(string value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value;
     private static DateTimeOffset ParseDate(string value) => DateTimeOffset.TryParse(value, out var date) ? date : DateTimeOffset.MinValue;
-    private static string StripHtml(string value) => Regex.Replace(value, "<[^>]+>", " " ).Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal).Trim();
     private static MailFolderKind FolderKind(string display) => display.Trim().ToLowerInvariant() switch { "inbox" => MailFolderKind.Inbox, "drafts" => MailFolderKind.Drafts, "sent items" => MailFolderKind.Sent, "archive" => MailFolderKind.Archive, "deleted items" => MailFolderKind.Trash, "junk email" => MailFolderKind.Spam, _ => MailFolderKind.Custom };
     private static int FolderOrder(MailFolderKind kind) => kind switch { MailFolderKind.Inbox => 0, MailFolderKind.Drafts => 1, MailFolderKind.Sent => 2, MailFolderKind.Archive => 3, MailFolderKind.Trash => 4, MailFolderKind.Spam => 5, _ => 10 };
     private static Uri Query(Uri uri, IEnumerable<KeyValuePair<string, string>> pairs) => new(uri + "?" + string.Join('&', pairs.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}")));
