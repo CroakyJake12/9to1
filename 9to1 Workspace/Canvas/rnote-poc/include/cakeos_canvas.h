@@ -135,6 +135,8 @@ CakeCanvasStatus cake_canvas_split_erase_candidate(
 
 CakeCanvasStatus cake_canvas_set_stroke_tool(void* handle, uint32_t tool);
 CakeCanvasStatus cake_canvas_set_shape(void* handle, uint32_t shape);
+/* Select a pencil grain after choosing the pen or shaper. A new tool clears it. */
+CakeCanvasStatus cake_canvas_set_texture(void* handle, uint32_t seed);
 
 /* Per-tool stroke appearance (ABI 3). Only pen, highlighter and shape accept
  * a style; other tools report invalid-argument. Width is in Rnote document

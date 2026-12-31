@@ -113,6 +113,8 @@ public sealed class RnoteCanvasEngine : IDisposable
             Check(Native.SetTool(_handle, resolved.Tool), "select ink instrument");
             Check(Native.SetPenStyle(_handle, resolved.Tool, resolved.Red, resolved.Green, resolved.Blue, resolved.Alpha,
                 style.BaseWidth), "configure ink style");
+            if (style.TextureSeed is { } seed)
+                Check(Native.SetTexture(_handle, seed), "set pencil texture");
             if (style.IsShape)
             {
                 if (samples.Length != 2) throw new InvalidDataException("A shape needs two endpoints.");
@@ -449,6 +451,7 @@ public sealed class RnoteCanvasEngine : IDisposable
         [DllImport(Library, EntryPoint = "cake_canvas_end_stroke", CallingConvention = CallingConvention.Cdecl)] internal static extern int End(EngineHandle handle, RnotePointerSample sample);
         [DllImport(Library, EntryPoint = "cake_canvas_set_pen_style", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetPenStyle(EngineHandle handle, uint tool, double red, double green, double blue, double alpha, double width);
         [DllImport(Library, EntryPoint = "cake_canvas_set_stroke_tool", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetTool(EngineHandle handle, uint tool);
+        [DllImport(Library, EntryPoint = "cake_canvas_set_texture", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetTexture(EngineHandle handle, uint seed);
         [DllImport(Library, EntryPoint = "cake_canvas_set_shape", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetShape(EngineHandle handle, uint shape);
         [DllImport(Library, EntryPoint = "cake_canvas_set_eraser", CallingConvention = CallingConvention.Cdecl)] internal static extern int SetEraser(EngineHandle handle, double width, uint style);
         [DllImport(Library, EntryPoint = "cake_canvas_stroke_mutation_api_version", CallingConvention = CallingConvention.Cdecl)] internal static extern uint StrokeMutationApiVersion();

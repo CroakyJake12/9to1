@@ -118,7 +118,7 @@ public sealed class CanvasInkObjectHandler : IHomeProductivityObjectHandler, IHo
     {
         var brush = stroke.ResolvedBrushProperties;
         if (brush.EngineId != "rnote" || !brush.EngineParameters.TryGetValue("brushStyle", out var style) || style.ValueKind != JsonValueKind.String ||
-            brush.EngineParameters.Keys.Any(key => key != "brushStyle"))
+            brush.EngineParameters.Keys.Any(key => key is not ("brushStyle" or "textureSeed")))
             throw new NotSupportedException("Shared ink retains these brush properties but this native renderer cannot reproduce them.");
         var kind = style.GetString() switch
         {
@@ -128,6 +128,12 @@ public sealed class CanvasInkObjectHandler : IHomeProductivityObjectHandler, IHo
             _ => throw new NotSupportedException("The requested donor brush is unavailable in this renderer.")
         };
         var resolved = new CanvasRnoteInkStyle(kind, brush.Color, brush.BaseWidth, brush.Opacity);
+        if (brush.EngineParameters.TryGetValue("textureSeed", out var grain))
+        {
+            if (grain.ValueKind != JsonValueKind.Number || !grain.TryGetUInt32(out var seed) || kind == CanvasRnoteInkKind.Marker)
+                throw new InvalidDataException("The drawing contains invalid pencil settings.");
+            resolved = resolved with { TextureSeed = seed };
+        }
         if (stroke.ToolDefinitionId != resolved.ToolId || resolved.IsShape && stroke.Samples.Count != 2)
             throw new InvalidDataException("The saved geometry does not match the drawing tool.");
         return resolved;

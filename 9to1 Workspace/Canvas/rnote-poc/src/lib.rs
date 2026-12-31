@@ -8,13 +8,16 @@ pub mod ffi;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::path::Path;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
+#[cfg(test)]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use nalgebra::Vector2;
 use rnote_compose::penevent::PenEvent;
 use rnote_compose::penpath::Element;
 use rnote_compose::style::smooth::SmoothOptions;
+use rnote_compose::style::textured::TexturedOptions;
 use rnote_compose::utils::{add_xml_header, wrap_svg_root};
 use rnote_compose::builders::{PenPathBuilderType, ShapeBuilderType};
 use rnote_compose::Color;
@@ -244,6 +247,7 @@ pub struct HeadlessCanvasEngine {
     stroke_active: bool,
     tool: CanvasTool,
     shape: CanvasShape,
+    texture_seed: Option<u32>,
     pen_style: CanvasPenStyle,
     marker_style: CanvasPenStyle,
     shaper_style: CanvasPenStyle,
@@ -277,6 +281,7 @@ impl HeadlessCanvasEngine {
             stroke_active: false,
             tool: CanvasTool::Pen,
             shape: CanvasShape::Rectangle,
+            texture_seed: None,
             pen_style: seeded.pen,
             marker_style: seeded.marker,
             shaper_style: seeded.shaper,
@@ -303,6 +308,7 @@ impl HeadlessCanvasEngine {
             anyhow::bail!("cannot change Canvas stroke tool while a stroke is active");
         }
         self.tool = tool;
+        self.texture_seed = None;
         self.configure_tool();
         Ok(())
     }
@@ -316,6 +322,17 @@ impl HeadlessCanvasEngine {
         if self.tool == CanvasTool::Shape {
             self.configure_tool();
         }
+        Ok(())
+    }
+
+    /// Set a repeatable grain for this pen or shape only. Selecting another
+    /// instrument returns to its ordinary style, including on an older client.
+    pub fn set_texture(&mut self, seed: u32) -> Result<()> {
+        if self.stroke_active || !matches!(self.tool, CanvasTool::Pen | CanvasTool::Shape) {
+            anyhow::bail!("Texture needs an idle pen or shape");
+        }
+        self.texture_seed = Some(seed);
+        self.configure_tool();
         Ok(())
     }
 
@@ -340,6 +357,29 @@ impl HeadlessCanvasEngine {
                 .apply_to(&mut config.pens_config.brush_config.marker_options);
             self.shaper_style
                 .apply_to(&mut config.pens_config.shaper_config.smooth_options);
+            config.pens_config.brush_config.replay_seed = None;
+            config.pens_config.shaper_config.textured_options = None;
+            if let Some(seed) = self.texture_seed {
+                let style = if self.tool == CanvasTool::Shape {
+                    &config.pens_config.shaper_config.smooth_options
+                } else {
+                    &config.pens_config.brush_config.solid_options
+                };
+                let texture = TexturedOptions {
+                    stroke_color: style.stroke_color,
+                    stroke_width: style.stroke_width,
+                    seed: Some(u64::from(seed)),
+                    ..TexturedOptions::default()
+                };
+                if self.tool == CanvasTool::Shape {
+                    config.pens_config.shaper_config.textured_options = Some(texture);
+                } else {
+                    let pen = &mut config.pens_config.brush_config;
+                    pen.style = BrushStyle::Textured;
+                    pen.replay_seed = texture.seed;
+                    pen.textured_options = texture;
+                }
+            }
             config.pens_config.eraser_config.width = self.eraser_width;
             config.pens_config.eraser_config.style = if self.eraser_split_colliding {
                 EraserStyle::SplitCollidingStrokes
@@ -1070,6 +1110,7 @@ impl HeadlessCanvasEngine {
             stroke_active: false,
             tool: CanvasTool::Pen,
             shape: CanvasShape::Rectangle,
+            texture_seed: None,
             pen_style: seeded.pen,
             marker_style: seeded.marker,
             shaper_style: seeded.shaper,

@@ -8,7 +8,7 @@ use futures::executor::block_on;
 
 use crate::{
     CanvasCoordinateSpace, CanvasPenStyle, CanvasPointerSample, CanvasRenderFormat, CanvasShape,
-    CanvasTool, CanvasViewport, HeadlessCanvasEngine,
+    CanvasTool, HeadlessCanvasEngine,
 };
 
 pub const CAKE_CANVAS_ABI_VERSION: u32 = 3;
@@ -485,6 +485,15 @@ pub extern "C" fn cake_canvas_set_shape(
             Ok(()) => CakeCanvasStatus::Ok,
             Err(_) => CakeCanvasStatus::InvalidState,
         }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_set_texture(handle: *mut c_void, seed: u32) -> CakeCanvasStatus {
+    guard_status(|| match with_engine_mut(handle, |engine| engine.set_texture(seed)) {
+        None => CakeCanvasStatus::InvalidHandle,
+        Some(Err(_)) => CakeCanvasStatus::InvalidState,
+        Some(Ok(())) => CakeCanvasStatus::Ok,
     })
 }
 
