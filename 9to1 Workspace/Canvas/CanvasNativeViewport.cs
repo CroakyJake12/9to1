@@ -66,8 +66,9 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         LostFocus += (_, _) => _temporaryPan = false;
         _camera.Children.Add(_image);
         InkDraft = new CanvasInkDraft(this);
+        Blocks = new WorkLayer(this);
         Aids = new DrawingAids(this);
-        Content = new Grid { Children = { _camera, InkDraft, Aids, _status, _selectionFeedback } };
+        Content = new Grid { Children = { _camera, InkDraft, Blocks, Aids, _status, _selectionFeedback } };
         PointerWheelChanged += Wheel;
         PointerPressed += BeginPan;
         PointerMoved += ContinuePan;
@@ -118,6 +119,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
                 _raster = raster;
                 _frameIdentity = snapshot;
                 _image.Source = bitmap;
+                Blocks.IsVisible = true;
+                Blocks.InvalidateArrange();
                 _status.IsVisible = false;
                 old?.Dispose();
                 _selectionFeedback.Reproject();
@@ -268,6 +271,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         ReleasePan();
         _selectionFeedback.Clear();
         InkDraft.InvalidateVisual();
+        Blocks.IsVisible = false;
         _image.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;
@@ -288,6 +292,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             var errors = new List<Exception>();
             try { _lifetime.Cancel(); } catch (Exception error) { errors.Add(error); }
             try { Clear("Canvas viewport closed."); } catch (Exception error) { errors.Add(error); }
+            try { Blocks.Release(); } catch (Exception error) { errors.Add(error); }
             try { InkDraft.ReleasePaint(); } catch (Exception error) { errors.Add(error); }
             try { Aids.Dispose(); } catch (Exception error) { errors.Add(error); }
             try { _selectionBrushBinding.Dispose(); } catch (Exception error) { errors.Add(error); }
