@@ -169,10 +169,14 @@ public sealed class CardCuiWorkspace(
     private int _bulkCreateExcludedEmpty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    public event Func<CancellationToken, Task>? BackRequested;
     public string SetTitle => _set?.Title ?? "Decks";
     public string Status => _status;
+    private string _titleDraft = "";
+    private bool CanReorder => IsEditing && _navigation.Preferences.Grouping == CardGroupingKind.Set &&
+        string.IsNullOrWhiteSpace(_navigation.SearchText) && Selected is not null;
     public string SearchText => _navigation.SearchText;
-    public string ModeLabel => _navigation.Mode == CardInteractionMode.Edit ? "Switch to view" : "Switch to edit";
+    public string ModeLabel => IsEditing ? "View" : "Edit";
     public string OrientationLabel => _navigation.Preferences.Navigation == CardNavigationDirection.Vertical
         ? "Navigation: vertical" : "Navigation: horizontal";
     public bool CanChangeOrientation => !_busy && _set is not null;
@@ -186,7 +190,7 @@ public sealed class CardCuiWorkspace(
     public int SelectedGroupIndex => GroupNames.ToList().FindIndex(name =>
         string.Equals(name, _navigation.SelectedGroup, StringComparison.Ordinal));
     public bool CanGroup => !_busy && _set is not null;
-    public bool CanSelectGroup => CanGroup && GroupNames.Count > 0;
+    public bool CanSelectGroup => CanGroup && _navigation.Preferences.Grouping != CardGroupingKind.Set && GroupNames.Count > 0;
     public string SideLabel => _navigation.FrontVisible ? "Front" : "Back";
     public bool CanOpen => !_busy && reviews?.HasPendingReview != true;
     public bool CanChangeMode => !_busy && _set is not null;
@@ -350,6 +354,11 @@ public sealed class CardCuiWorkspace(
     {
         value = path switch
         {
+            "TitleDraft" => _titleDraft,
+            "CanRename" => IsActionAvailable("9to1.Cards.Rename"),
+            "CanEarlier" => CanReorder && CanPrevious,
+            "CanLater" => CanReorder && CanNext,
+            "CanBack" => BackRequested is not null && CanOpen,
             "Editing" => IsEditing, "Viewing" => !IsEditing,
             "HasTopics" => _topicOptions.Count != 0,
             "HasHistory" => _historyRecords.Count != 0,
@@ -405,6 +414,12 @@ public sealed class CardCuiWorkspace(
     public bool TrySetValue(string path, object? value)
     {
         if (_busy) return false;
+        if (path == "TitleDraft" && IsEditing && value is string title)
+        {
+            _titleDraft = title;
+            Changed();
+            return true;
+        }
         if (path == "ReviewOrderMode" && value is string orderMode
             && (orderMode == "Set order" || orderMode == "Shuffle"))
         {
@@ -514,6 +529,10 @@ public sealed class CardCuiWorkspace(
 
     public bool? IsActionAvailable(string action) => !_busy && (action switch
     {
+        "9to1.Cards.Rename" => IsEditing && !string.IsNullOrWhiteSpace(_titleDraft) && _titleDraft.Trim() != SetTitle,
+        "9to1.Cards.Earlier" => CanReorder && CanPrevious,
+        "9to1.Cards.Later" => CanReorder && CanNext,
+        "9to1.Cards.Back" => BackRequested is not null && CanOpen,
         "9to1.Cards.Open" => CanOpen,
         "9to1.Cards.Next" => CanNext,
         "9to1.Cards.Previous" => CanPrevious,
@@ -570,6 +589,24 @@ public sealed class CardCuiWorkspace(
             {
                 switch (command)
                 {
+                    case "9to1.Cards.Rename":
+                    case "9to1.Cards.Earlier":
+                    case "9to1.Cards.Later":
+                    {
+                        var original = _set!;
+                        var operation = Guid.NewGuid().ToString("D");
+                        CardMutation change = command == "9to1.Cards.Rename"
+                            ? new CardMutation.Rename(operation, original.SetId, original.Revision, CardInteractionMode.Edit, _titleDraft)
+                            : new CardMutation.Move(operation, original.SetId, original.Revision, CardInteractionMode.Edit,
+                                Selected!.CardId, _navigation.Index + (command == "9to1.Cards.Earlier" ? -1 : 1));
+                        var outcome = await mutations.ExecuteAsync(change, cancellationToken);
+                        await ReloadAfterCommitAsync(original, outcome, "Set updated", cancellationToken);
+                        if (change is CardMutation.Rename && _set != original) _titleDraft = SetTitle;
+                        break;
+                    }
+                    case "9to1.Cards.Back":
+                        await BackRequested!(cancellationToken);
+                        break;
                     case "9to1.Cards.Open":
                         await OpenAsync(cancellationToken);
                         break;
@@ -739,7 +776,7 @@ public sealed class CardCuiWorkspace(
                 }
             }
             catch (Exception error) when (error is IOException or InvalidDataException or CardOperationException
-                or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+                or InvalidOperationException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Text.Json.JsonException)
             {
                 _status = "The action could not be confirmed. Check your access and reopen the set.";
             }
@@ -766,6 +803,7 @@ public sealed class CardCuiWorkspace(
         if (savedPreferences is not null)
             _navigation.ApplyPreferences(savedPreferences);
         _set = loaded;
+        _titleDraft = loaded.Title;
         _reviewActive = false;
         _lastRated = null;
         _historyRecords = [];
