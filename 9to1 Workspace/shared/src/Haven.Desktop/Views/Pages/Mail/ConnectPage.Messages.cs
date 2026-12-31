@@ -184,7 +184,7 @@ public sealed partial class ConnectPage
         var now = DateTimeOffset.UtcNow;
         try
         {
-            await _notices.PublishAsync(new HavenNotification(Guid.NewGuid(), HavenNotificationKind.UserActionRequired,
+            await _notices.PublishAsync(new Haven.Core.HavenNotification(Guid.NewGuid(), HavenNotificationKind.UserActionRequired,
                 HavenNotificationPriority.Warning, "connect", "Connect", "Check message status",
                 "A provider did not confirm submission. Review the message in Connect before trying again.",
                 false, false, false, true, null, new HavenNavigationTarget(), [], now, now), _lifetime.Token);
