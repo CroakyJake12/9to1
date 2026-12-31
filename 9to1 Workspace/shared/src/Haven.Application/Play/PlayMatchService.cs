@@ -90,7 +90,10 @@ public sealed record PlayMatchConfiguration(
     int? ReviewedRevision = null,
     Guid? StartRequestId = null,
     bool WaitForNextRound = false);
-public sealed record PlayContestantInput(PlayContestantKind Kind, string DisplayName, Guid? AgentId = null, int? AgentDefinitionRevision = null, Guid? TeamId = null);
+public sealed record PlayContestantInput(PlayContestantKind Kind, string DisplayName, Guid? AgentId = null, int? AgentDefinitionRevision = null, Guid? TeamId = null)
+{
+    public string? SessionModelPolicy { get; init; }
+}
 
 public sealed record PlayContestantView(
     Guid MatchId,
@@ -259,7 +262,7 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
                 var name = CleanName(input.DisplayName);
                 contestants.Add(new(Guid.NewGuid(), input.Kind, name, input.AgentId,
                     input.Kind == PlayContestantKind.DulcheAgent ? input.AgentDefinitionRevision : null,
-                    input.Kind == PlayContestantKind.SessionAgent ? new PlaySessionAgentProfile(name, "balanced", config.ModelPolicy) : null,
+                    input.Kind == PlayContestantKind.SessionAgent ? new PlaySessionAgentProfile(name, "balanced", input.SessionModelPolicy ?? config.ModelPolicy) : null,
                     input.TeamId, 0, true, input.Kind == PlayContestantKind.Human));
             }
             for (var i = 0; i < config.SessionAgentCount; i++)

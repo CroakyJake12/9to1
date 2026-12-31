@@ -66,7 +66,7 @@
             </Container>
           </Repeat>
           <Container Type="Wrap" CellGap="8">
-            <Button Content="Choose opponent" action="Pick" IsVisible="{Binding MayAdd}" />
+            <Button Content="Choose opponent" action="Pick" IsVisible="{Binding CanPick}" />
             <Button Content="Add temporary AI" action="Temporary" IsVisible="{Binding MayAdd}" />
           </Container>
           <Button Content="Start match" action="Start" HorizontalAlignment="Left" IsVisible="{Binding Startable}" />

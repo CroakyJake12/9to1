@@ -218,7 +218,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
             "Quiz" or "Strategy" or "All" => _filter == path,
             "Items" => Items(), "Empty" => !Items().Any(), "Compose" => _page is "Compose" or "Test",
             "Valid" => _draft is not null, "Summary" => Summary(), "HasSummary" => !Home,
-            "Startable" => Startable, "MayAdd" => MayAdd, "Opponents" => Opponents(),
+            "Startable" => Startable, "MayAdd" => MayAdd, "CanPick" => MayAdd && _turns?.CanPick == true, "Opponents" => Opponents(),
             "Timed" => _limit is not null, "Untimed" => _limit is null,
             "CanThink" => CanThink && _turns?.Available == true && _stop is null,
             "Thinking" => _stop is not null,
@@ -329,7 +329,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                     _prompt = "";
                     _status = "Game saved to Play.";
                     break;
-                case "Pick" when MayAdd:
+                case "Pick" when MayAdd && _turns?.CanPick == true:
                     if (await _turns!.PickAsync(token) is { } opponent)
                     {
                         if (!Supported(opponent) || opponent.AgentId is Guid id && _opponents.Any(p => p.AgentId == id))
@@ -340,8 +340,12 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                     break;
                 case "Temporary" when MayAdd:
                     var slot = 1;
-                    while (_opponents.Any(p => p.DisplayName == $"Opponent {slot}")) slot++;
-                    _opponents.Add(new(PlayContestantKind.SessionAgent, $"Opponent {slot}"));
+                    while (_opponents.Any(p => p.DisplayName == $"Opponent {slot}" ||
+                        p.DisplayName.StartsWith($"Opponent {slot} · ", StringComparison.Ordinal))) slot++;
+                    var temporary = await _turns!.TemporaryAsync($"Opponent {slot}", token);
+                    if (temporary is not { Kind: PlayContestantKind.SessionAgent } || !Supported(temporary))
+                        throw new PlayException("Choose an available local model in the top bar before adding a temporary opponent.");
+                    _opponents.Add(temporary);
                     _startId = Guid.NewGuid();
                     break;
                 case "Remove" when parameter is Row row && Opponents().Contains(row):

@@ -7,6 +7,9 @@ namespace Haven.Desktop.Views.Pages.Play;
 public interface IPlayDulcheTurns
 {
     bool Available { get; }
+    bool CanPick => true;
+    Task<PlayContestantInput?> TemporaryAsync(string name, CancellationToken token) =>
+        Task.FromResult<PlayContestantInput?>(new(PlayContestantKind.SessionAgent, name));
     Task<PlayContestantInput?> PickAsync(CancellationToken token);
     Task<bool> CanPlayAsync(PlayContestantInput opponent, CancellationToken token);
     Task<int> ChooseOptionAsync(PlayContestantInput opponent, PlayContestantView round, CancellationToken token);
@@ -51,7 +54,8 @@ public sealed partial class PlayPage
     }
 
     private static PlayContestantInput Input(PlayContestant contestant) => new(contestant.Kind, contestant.DisplayName,
-        contestant.AgentId, contestant.AgentDefinitionRevision, contestant.TeamId);
+        contestant.AgentId, contestant.AgentDefinitionRevision, contestant.TeamId)
+        { SessionModelPolicy = contestant.SessionProfile?.ModelPolicy };
 
     private async Task RunOpponentsAsync(PlayMatchSnapshot match, IPlayDulcheTurns turns, CancellationTokenSource owner)
     {
@@ -79,7 +83,7 @@ public sealed partial class PlayPage
         }
         catch (OperationCanceledException) { _status = "Stopped. Accepted answers remain sealed."; }
         catch (PlayException error) { _status = error.Message; }
-        catch (Exception) { _status = "The opponent couldn’t answer. Check the connection before retrying."; }
+        catch (Exception) { _status = "Opponent turn interrupted. Check the selected model and retry the remaining turns."; }
         finally
         {
             _stop = null;

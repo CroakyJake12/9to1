@@ -40,10 +40,20 @@ public sealed partial class App
                     throw new InvalidOperationException("Could not open the requested destination.");
             }
 
+            SelectedLocalText? LocalText(AuthenticatedResourceActor actor, BrowseAppContentRequest request) =>
+                _services.GetService<HomeModelSelectionSource>() is { } selection
+                    ? new SelectedLocalText(_services.GetRequiredService<IProviderModelClient>(), selection,
+                        _services.GetRequiredService<UserPreferencesService>(), actor, () => actor == _actor && Current(request))
+                    : null;
+
             yield return ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                 "play", "Play", HavenAppRouteKind.Play, (actor, run, request) =>
-                    new PlayPage(_services.GetRequiredService<PlaySessionService>(),
-                        _services.GetRequiredService<GenerativeUiEventRouter>(), _services.GetService<IPlayDulcheTurns>())
+                {
+                    var turns = _services.GetService<IPlayDulcheTurns>();
+                    if (turns is null && LocalText(actor, request) is { } local)
+                        turns = new LocalPlayTurns(local);
+                    return new PlayPage(_services.GetRequiredService<PlaySessionService>(),
+                        _services.GetRequiredService<GenerativeUiEventRouter>(), turns)
                     {
                         InterfaceTheme = theme, RunInTab = run, AdmitLibrary = EnsureLayoutStoreAsync,
                         OpenDraft = async token =>
@@ -52,18 +62,16 @@ public sealed partial class App
                             var address = await CreateChatDraftAsync(request, prompt, () => Current(request), token);
                             await Open(request, address, token);
                         }
-                    });
+                    };
+                });
             yield return ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                 "studio", "AI Studio", HavenAppRouteKind.ModeWorkspace, (actor, run, request) =>
                 {
                     var profile = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(actor.ProfileId)));
                     var directory = Path.Combine(_services.GetRequiredService<IAppPaths>().DataDirectory, "AIStudio", profile);
                     var runtime = _services.GetService<IStudioRuntimeAdapter>();
-                    if (runtime is null && _services.GetService<HomeModelSelectionSource>() is { } selection)
-                        runtime = new StudioLocalTextRuntime(new SelectedLocalText(
-                            _services.GetRequiredService<IProviderModelClient>(), selection,
-                            _services.GetRequiredService<UserPreferencesService>(), actor,
-                            () => actor == _actor && Current(request)));
+                    if (runtime is null && LocalText(actor, request) is { } local)
+                        runtime = new StudioLocalTextRuntime(local);
                     var api = new AIStudioApi(new JsonStudioProjectStore(directory),
                         runtime ?? new UnavailableStudioRuntimeAdapter(),
                         _services.GetService<ICanonicalAgentBuilderAdapter>() ?? new UnavailableCanonicalAgentBuilderAdapter(),
@@ -71,9 +79,11 @@ public sealed partial class App
                         _services.GetService<IStudioPermissionSimulationAdapter>() ?? new UnavailableStudioPermissionSimulationAdapter(),
                         _services.GetService<IStudioContextInspectorAdapter>() ?? new UnavailableStudioContextInspectorAdapter(),
                         _services.GetService<IStudioReplayAdapter>() ?? new UnavailableStudioReplayAdapter());
-                    var assistants = AppContentAddress.Parse($"9to1://spaces/selected/{SpaceRegistry.AgentSpaceId:D}");
+                    var assistants = SpacesBrowseAppContentSession.CreateAssistantRouteAddress(null);
+                    var specialists = AppContentAddress.Parse($"9to1://spaces/selected/{SpaceRegistry.ChatSpaceId:D}/specialists");
                     return new StudioSurface(api, new StudioAgentDestinations(
-                        token => Open(request, assistants, token), null), _services.GetService<StudioSpeech>())
+                        token => Open(request, assistants, token), token => Open(request, specialists, token)),
+                        _services.GetService<StudioSpeech>())
                     {
                         InterfaceTheme = theme,
                         InTab = action => run(action)

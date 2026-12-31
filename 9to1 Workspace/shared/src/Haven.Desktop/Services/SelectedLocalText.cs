@@ -15,6 +15,7 @@ internal sealed class SelectedLocalText(IProviderModelClient models, HomeModelSe
 {
     internal sealed record Reply(string Text, ModelProviderIdentity Model, string? Reasoning);
     private long _generation;
+    internal bool CanSelect => Dispatcher.UIThread.CheckAccess() && !RuntimeSafetyState.IsSafeMode && current();
 
     private static readonly ModelRequestRoutingConstraints LocalOnly = new(AllowCloud: false, AllowFallback: false)
         { AllowMesh = false };
