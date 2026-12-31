@@ -96,6 +96,7 @@ public sealed partial class DecksPage : CuiContainerControl, ICardCuiCardCreator
         loader.BindAuthoredControl("deck-card", _ => _card = new CuiContainerControl("Vertical Stack") { Focusable = true });
         var view = loader.Load(CardCuiWorkspace.LoadDocument()) ?? throw new InvalidDataException();
         loader.WireBindings(view);
+        view.SizeChanged += (_, change) => set.SetCompact(change.NewSize.Width < 720);
         _reader = view;
         _set = set;
         _setLoader = loader;

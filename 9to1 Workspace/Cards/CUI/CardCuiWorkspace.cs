@@ -124,6 +124,15 @@ public sealed class CardCuiWorkspace(
     private readonly HashSet<Guid> _rated = [];
     private Guid? _pendingCard;
     public CardSide? CurrentSide => _navigation.FrontVisible ? Selected?.Front : Selected?.Back;
+    private bool _compact, _railOpen;
+    public void SetCompact(bool compact)
+    {
+        if (_compact == compact) return;
+        _compact = compact;
+        _railOpen = false;
+        Changed();
+    }
+
     public bool IsEditing => _navigation.Mode == CardInteractionMode.Edit;
     public bool IsBusy => _busy;
     public Guid? SetId => _set?.SetId;
@@ -358,6 +367,9 @@ public sealed class CardCuiWorkspace(
             "CanRename" => IsActionAvailable("9to1.Cards.Rename"),
             "CanEarlier" => CanReorder && CanPrevious,
             "CanLater" => CanReorder && CanNext,
+            "Compact" => _compact, "PaneLabel" => _railOpen ? "Review" : "Browse cards",
+            "Columns" => !_compact ? "246 1fr" : _railOpen ? "1fr 0" : "0 1fr",
+            "ShowRail" => !_compact || _railOpen, "ShowReader" => !_compact || !_railOpen,
             "CanBack" => BackRequested is not null && CanOpen,
             "Editing" => IsEditing, "Viewing" => !IsEditing,
             "HasTopics" => _topicOptions.Count != 0,
@@ -532,6 +544,7 @@ public sealed class CardCuiWorkspace(
         "9to1.Cards.Rename" => IsEditing && !string.IsNullOrWhiteSpace(_titleDraft) && _titleDraft.Trim() != SetTitle,
         "9to1.Cards.Earlier" => CanReorder && CanPrevious,
         "9to1.Cards.Later" => CanReorder && CanNext,
+        "9to1.Cards.Pane" => _compact,
         "9to1.Cards.Back" => BackRequested is not null && CanOpen,
         "9to1.Cards.Open" => CanOpen,
         "9to1.Cards.Next" => CanNext,
@@ -604,6 +617,9 @@ public sealed class CardCuiWorkspace(
                         if (change is CardMutation.Rename && _set != original) _titleDraft = SetTitle;
                         break;
                     }
+                    case "9to1.Cards.Pane":
+                        _railOpen = !_railOpen;
+                        break;
                     case "9to1.Cards.Back":
                         await BackRequested!(cancellationToken);
                         break;

@@ -33,6 +33,13 @@ public sealed partial class FormsCuiWorkspace
         return updated;
     }
 
+    private bool _compact;
+    private int _pane;
+    private string Columns => !_compact ? "246 1fr 300" : _pane switch
+    {
+        0 => "1fr 0 0", 1 => "0 1fr 0", _ => "0 0 1fr"
+    };
+
     private int _mode;
     private string _minutes = "";
     private string _marks = "1", _weight = "1", _key = "";
@@ -142,6 +149,13 @@ public sealed partial class FormsCuiWorkspace
         loader.BindAuthoredControl("form-body", _ => _live = FormControls.Group());
         var root = loader.Load(LoadDocument()) ?? throw new InvalidDataException("Could not display the builder.");
         loader.WireBindings(root);
+        root.SizeChanged += (_, change) =>
+        {
+            var compact = change.NewSize.Width < 900;
+            if (_compact == compact) return;
+            _compact = compact;
+            Changed();
+        };
         root.DetachedFromVisualTree += (_, _) => ReleaseSampleInputs();
         root.AttachedToVisualTree += (_, _) => UpdateBody();
         return root;

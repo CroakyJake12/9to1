@@ -220,6 +220,11 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
     {
         value = path switch
         {
+            "Compact" => _compact,
+            "Columns" => !_compact ? "256 1fr" : _outlineOpen ? "1fr 0" : "0 1fr",
+            "ShowOutline" => !_compact || _outlineOpen,
+            "ShowDocument" => !_compact || !_outlineOpen,
+            "PaneLabel" => _outlineOpen ? "Document" : "Flow outline",
             "Title" => Title,
             "EditedTitle" => EditedTitle,
             "Editing" => Editing,
@@ -332,6 +337,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
 
     public bool? IsActionAvailable(string action) => !_busy && action switch
     {
+        "9to1.Flow.Pane" => _compact,
         "9to1.Flow.New" => CanNew,
         "9to1.Flow.Open" => CanOpen,
         "9to1.Flow.Continue" => _session is { HasRetainedRunDraft: true, PendingIntent: null },
@@ -382,6 +388,9 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
                     case "9to1.Flow.Continue":
                         await _session!.ContinueRetainedRunAsync(_session.Editor!, cancellationToken);
                         _status = "Later edits restored. Save to keep them.";
+                        break;
+                    case "9to1.Flow.Pane":
+                        _outlineOpen = !_outlineOpen;
                         break;
                     case "9to1.Flow.View": Editing = false; break;
                     case "9to1.Flow.Edit": Editing = true; break;
@@ -675,6 +684,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
         var run = HomeNotesSharedObjects.Read(paragraph).Runs.FirstOrDefault()
             ?? throw new InvalidOperationException("The selected paragraph has no editable run.");
         await session.SelectRunAsync(entry.ObjectId, run.Id, cancellationToken);
+        _outlineOpen = false;
         _status = "Editing paragraph in the shared editor. Save commits through Home review.";
         CaptionText = session.Artifact.CaptionOf(entry.ObjectId) ?? string.Empty;
     }

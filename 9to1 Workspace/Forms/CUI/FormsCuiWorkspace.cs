@@ -146,7 +146,13 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
             "PublishLabel" => _publishReview is not null ? "Publish this version" : "Publish",
             "ReviewingPublication" => _publishReview is not null,
             "Modes" => new[] { "Form", "Test", "Quiz" }, "Mode" => _mode,
+            "CanNew" => IsActionAvailable("9to1.Forms.New"),
             "CanSetup" => _opened is null && IsActionAvailable("9to1.Forms.Create") == true,
+            "Columns" => Columns, "Compact" => _compact && _project is not null,
+            "Panes" => Field is null ? new[] { "Questions", "Form" } : new[] { "Questions", "Form", "Answer settings" },
+            "Pane" => _pane, "ShowQuestions" => !_compact || _pane == 0,
+            "ShowBody" => !_compact || _pane == 1,
+            "ShowInspector" => Field is not null && (!_compact || _pane == 2),
             "HasForm" => _project is not null,
             "SettingsDirty" => IsActionAvailable("9to1.Forms.Settings"),
             "Minutes" => _minutes,
@@ -221,6 +227,8 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
     public bool TrySetValue(string path, object? value)
     {
         if (_busy) return false;
+        if (path == "Pane" && value is int pane && pane >= 0 && pane <= (Field is null ? 1 : 2))
+        { _pane = pane; Changed(); return true; }
         if (path == "FormIndex" && value is int formIndex && formIndex >= 0 && formIndex < _forms.Count)
         { _formIndex = formIndex; Changed(); return true; }
         if (path == "AttemptIndex" && value is int attemptIndex && attemptIndex >= 0 && attemptIndex < _attempts.Count)
@@ -333,6 +341,7 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
         "9to1.Forms.ClearKey" => Assessable && Field?.Assessment is not null,
         "9to1.Forms.Branch" => CanBranch && Choice is not null && !HasDirtyInspector,
         "9to1.Forms.TestBinding" => CanTestBinding && !HasDirtyInspector,
+        "9to1.Forms.New" => _opened is not null && !HasDirtyInspector,
         "9to1.Forms.Browse" => !HasDirtyInspector,
         "9to1.Forms.CancelPublish" => _publishReview is not null,
         "9to1.Forms.ListResponses" => responseSessions is not null && _opened?.Versions.Count > 0 && !HasDirtyInspector,
@@ -382,6 +391,20 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
             FormPublicationResult? result = null;
             switch (command)
             {
+                case "9to1.Forms.New":
+                    _project = null;
+                    _opened = null;
+                    _pageID = _fieldID = _optionID = _columnID = _fixedRowID = null;
+                    _title = "Untitled form";
+                    _minutes = "";
+                    _mode = _pane = 0;
+                    _attempts = [];
+                    _remainingAttempts = null;
+                    _attemptIndex = -1;
+                    ReleaseSampleInputs();
+                    if (_live is not null) FormControls.Clear(_live);
+                    _status = "Choose a mode and enter a title.";
+                    return;
                 case "9to1.Forms.Browse":
                     _forms = [];
                     _formIndex = -1;
@@ -450,7 +473,11 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
                         JsonSerializer.SerializeToElement(new { }), false, new(), Options: options,
                         Table: kind == FormFieldKind.TableInput ? new(addedFieldID, [new(Guid.NewGuid(), "Column 1", FormTableCellType.Text)]) : null);
                     result = await authoring.AddFieldAsync(opened!.FormID, opened.Revision, page!.PageID, addedField, cancellationToken);
-                    if (result.Success) _fieldID = addedField.FieldID;
+                    if (result.Success)
+                    {
+                        _fieldID = addedField.FieldID;
+                        if (_compact) _pane = 2;
+                    }
                     break;
                 case "9to1.Forms.AddChoice":
                     var addedChoice = new FormChoiceOption(Guid.NewGuid(), $"Option {field!.Options!.Count + 1}");
@@ -585,6 +612,7 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
                 {
                     _attempts = [];
                     _attemptIndex = -1;
+                    _pane = 0;
                 }
                 _remainingAttempts = null;
                 _opened = result.Publication!;

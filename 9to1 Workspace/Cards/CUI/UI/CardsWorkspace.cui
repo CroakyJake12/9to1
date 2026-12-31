@@ -1,6 +1,7 @@
 <Cui id="9to1.Cards" version="1">
   <Container Type="Grid" RowSizes="Auto 1fr Auto" accessible-name="9to1 Decks">
     <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+      <Button action="9to1.Cards.Pane" content="{Binding PaneLabel}" IsVisible="{Binding Compact}" />
       <Button action="9to1.Cards.Back" content="Your study sets" IsVisible="{Binding CanBack}" />
       <Input Type="Text" Text="{Binding TitleDraft, Mode=TwoWay}" IsVisible="{Binding Editing}" AccessibleName="Set title" />
       <Button action="9to1.Cards.Rename" content="Rename" IsVisible="{Binding CanRename}" />
@@ -13,8 +14,8 @@
       <Button action="9to1.Cards.Later" content="Move later" IsVisible="{Binding CanLater}" />
       <Button id="cards-delete" action="9to1.Cards.Delete" content="Delete card" accessible-name="Review deleting the selected flashcard with recoverable deletion" IsVisible="{Binding CanDelete}" />
     </Container>
-    <Container Type="Grid" Row="1" ColumnSizes="248 1fr" accessible-name="Decks workspace and navigation">
-      <Container Type="Vertical Stack" Column="0" CellGap="8" VerticalScrolling="True" accessible-name="Subjects and topics">
+    <Container Type="Grid" Row="1" ColumnSizes="{Binding Columns, fallback=246 1fr}" accessible-name="Decks workspace and navigation">
+      <Container Type="Sidebar Stack" IsVisible="{Binding ShowRail}" Column="0" CellGap="8" VerticalScrolling="True" accessible-name="Subjects and topics">
         <Input Type="Text" id="cards-search" text="{Binding SearchText, Mode=TwoWay}" accessible-name="Search flashcards" PlaceholderText="Search cards" />
         <Button id="cards-orientation" action="9to1.Cards.ToggleOrientation" content="{Binding OrientationLabel}" accessible-name="Switch vertical or horizontal card navigation preferences" IsVisible="{Binding CanChangeOrientation}" />
         <Button id="cards-grouping" action="9to1.Cards.CycleGrouping" content="{Binding GroupModeLabel}" accessible-name="Switch between sets, subjects and topics" IsVisible="{Binding CanGroup}" />
@@ -28,7 +29,7 @@
           <Button id="cards-recovery-next" action="9to1.Cards.RecoveryNext" content="More deleted cards" accessible-name="Next deleted cards page" IsVisible="{Binding CanNextRecoveryPage}" />
         </Container>
       </Container>
-      <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Column="1" accessible-name="Focused vertical flashcard viewer">
+      <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Column="1" accessible-name="Flashcard viewer" IsVisible="{Binding ShowReader}">
         <Container Type="Vertical Stack" CellGap="12" accessible-name="Cards in vertical order">
           <Button id="cards-prev" action="9to1.Cards.Previous" content="Previous card" accessible-name="Previous flashcard" IsVisible="{Binding CanPrevious}" />
           <Text text="{Binding PreviousPreview}" accessible-name="Partially visible previous card preview" />

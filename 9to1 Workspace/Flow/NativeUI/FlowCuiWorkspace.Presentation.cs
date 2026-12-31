@@ -16,6 +16,7 @@ public sealed partial class FlowCuiWorkspace : IAsyncDisposable
     private CuiContainerControl? _column;
     private CuiThemePreferenceContext? _theme;
     private Guid? _rendered;
+    private bool _compact, _outlineOpen;
     private Control? _mountedEditor;
     private int _selected = -1;
     private string? _pendingCommand;
@@ -128,6 +129,14 @@ public sealed partial class FlowCuiWorkspace : IAsyncDisposable
         _loader.BindAuthoredControl("flow-body", _ => _column = new CuiContainerControl("Vertical Stack"));
         var root = _loader.Load(LoadDocument()) ?? throw new InvalidDataException("Cannot open Flow.");
         _loader.WireBindings(root);
+        root.SizeChanged += (_, change) =>
+        {
+            var compact = change.NewSize.Width < 720;
+            if (_compact == compact) return;
+            _compact = compact;
+            _outlineOpen = false;
+            PropertyChanged?.Invoke(this, new(null));
+        };
         PropertyChanged += OnWorkspaceChanged;
         return root;
     }
