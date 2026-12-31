@@ -741,7 +741,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         // the visual tree. Check both; never treat an inside submenu press as outside.
         var controls = source is null ? Enumerable.Empty<Control>() :
             source.GetVisualAncestors().OfType<Control>().Concat(source.GetLogicalAncestors().OfType<Control>()).Prepend(source);
-        if (controls.Any(control => control.Name is "BrowseBookmarkEditor" or "BrowseNavigationMenu" or "BrowseToolbarOverflow" or "BrowseToolbarOverflowButton" or "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
+        if (controls.Any(control => control.Name is "BrowseFindPageSection" or "BrowseBookmarkEditor" or "BrowseNavigationMenu" or "BrowseToolbarOverflow" or "BrowseToolbarOverflowButton" or "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
             or "BrowseTabSearchOverlay" or "BrowseTabSearchButton" or "BrowseWindowMenu" or "BrowseCaptionDragRegion" or "BrowseTabNameOverlay" or "BrowseTabGroupMoveOverlay")) return;
         _workspace.DismissTransientMenus();
         // Preserve the original pointer target/default action and its focus/caret.
@@ -1013,7 +1013,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 await _workspace.FocusFindControlAsync(() =>
                 {
                     if (!ReferenceEquals(_findKeyScope, scope) || _workspace.State.SelectedTabId != tabId ||
-                        !_workspace.TryGetValue("ProfileMenuOpen", out var open) || open is not true) return;
+                        !_workspace.TryGetValue("FindPageOpen", out var open) || open is not true) return;
                     var current = scope.GetLogicalDescendants().OfType<TextBox>()
                         .SingleOrDefault(control => control.Name == "BrowseFindBox");
                     if (current?.IsEffectivelyVisible == true) { current.Focus(); current.SelectAll(); }
@@ -1024,8 +1024,21 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         catch (Exception failure)
         { System.Diagnostics.Trace.TraceError("Browse retained its original page-find task: {0}", failure); }
     }
+    private bool _findVisible;
     private void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
+        var showFind = _workspace.TryGetValue("FindPageOpen", out var visible) && visible is true;
+        if (showFind && !_findVisible && _findKeyScope is { } scope)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(_findKeyScope, scope) || !_findVisible) return;
+                var box = scope.GetLogicalDescendants().OfType<TextBox>()
+                    .FirstOrDefault(control => control.Name == "BrowseFindBox" && control.IsEffectivelyVisible);
+                if (box?.Focus() == true) box.SelectAll();
+            }, DispatcherPriority.Loaded);
+        }
+        _findVisible = showFind;
         if (_tabDragSource is not null && !IsTabDragContextCurrent()) ClearTabDrag();
         RefreshOriginalViews();
         UpdateTabStops(CurrentSceneFocus());

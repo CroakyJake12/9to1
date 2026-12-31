@@ -99,6 +99,28 @@ public sealed partial class BrowseNativeWorkspace
         }
     }
 
+    private sealed record SiteRule(Guid Tab, string Address, BrowserSitePermissionKind Kind,
+        string Name, BrowserSitePermissionDecision Decision);
+
+    private SiteRule[] SiteRules()
+    {
+        var tab = _snapshot.SelectedTab;
+        if (!IsReady || !_profileMenuOpen || !_toolsOpen || !_engineOptionsOpen || !tab.Address.IsWeb ||
+            _chrome.State.SelectedTabId != tab.Id || _chrome.State.SelectedTab.Address != tab.Address) return [];
+        return Enum.GetValues<BrowserSitePermissionKind>().Select(kind => new SiteRule(tab.Id, tab.Address.Value,
+            kind, kind switch
+            {
+                BrowserSitePermissionKind.Geolocation => "Location",
+                BrowserSitePermissionKind.WindowManagement => "Pop-ups",
+                BrowserSitePermissionKind.ClipboardRead => "Read clipboard",
+                BrowserSitePermissionKind.MultipleAutomaticDownloads => "Automatic downloads",
+                BrowserSitePermissionKind.FileReadWrite => "File access",
+                BrowserSitePermissionKind.LocalFonts => "Local fonts",
+                BrowserSitePermissionKind.MidiSystemExclusiveMessages => "MIDI device messages",
+                _ => kind.ToString()
+            }, _chrome.SelectedPermission(kind))).ToArray();
+    }
+
     private bool PageMenuValue(string path, out object? value)
     {
         value = path switch

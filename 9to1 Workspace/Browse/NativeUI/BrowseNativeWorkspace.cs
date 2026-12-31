@@ -342,7 +342,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "SiteUsesFirefox" => selected.SiteEnginePreference == BrowseEngineKind.Gecko,
             "SiteUsesChromium" => selected.SiteEnginePreference == BrowseEngineKind.Chromium,
             "SiteUsesDefault" => selected.SiteEnginePreference == null,
-            "DiagnosticsOpen" => _diagnosticsOpen,
+            "DiagnosticsAvailable" => MonitorDebug,
+            "DiagnosticsOpen" => MonitorDebug && _diagnosticsOpen,
+            "SiteRules" => SiteRules(),
             "FindPageOpen" => _findPageOpen,
             "TabLayoutOpen" => _tabLayoutOpen,
             "SplitOptionsOpen" => _splitOptionsOpen,
@@ -829,7 +831,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.Home" => IsEmbeddedHost,
             "9to1.Browse.PreviewAction" => ShowPreviewCard,
             "9to1.Browse.OpenLayout" => CanSearchLocal,
-            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleEngineOptions" or "9to1.Browse.ToggleDiagnostics" or "9to1.Browse.ToggleFindPage" or "9to1.Browse.ToggleTabLayout" or "9to1.Browse.ToggleSplitOptions" or "9to1.Browse.ToggleTabActions" or "9to1.Browse.ToggleTabSearch" => true,
+            "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleEngineOptions" or "9to1.Browse.ToggleTabLayout" or "9to1.Browse.ToggleSplitOptions" or "9to1.Browse.ToggleTabActions" or "9to1.Browse.ToggleTabSearch" => true,
             "9to1.Browse.CloseTabSearch" => _tabSearchOpen,
             "9to1.Browse.RunPageCommand" => CanRunPageCommand(_pageCommand),
             "9to1.Browse.CloseTools" => _toolsOpen,
@@ -839,6 +841,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.ToggleProfileMenu" => true,
             "9to1.Browse.ToggleResourceMonitor" => _profileMenuOpen && _hostContext is IHavenResourceMonitorContext,
             "9to1.Browse.RefreshResourceMonitor" => _monitorOpen && _monitorError is not null,
+            "9to1.Browse.ToggleDiagnostics" => MonitorDebug,
+            "9to1.Browse.SiteAsk" or "9to1.Browse.SiteAllow" or "9to1.Browse.SiteBlock" =>
+                _profileMenuOpen && _toolsOpen && _engineOptionsOpen && tab.Address.IsWeb,
+            "9to1.Browse.OpenModels" or "9to1.Browse.OpenSecurity" or
             "9to1.Browse.OpenAppearance" or "9to1.Browse.OpenAllSettings" => CanSearchLocal,
             "9to1.Browse.CloseProfileMenu" => HasOpenTransientMenu,
             "9to1.Browse.OpenManageUsers" => true,
@@ -1188,12 +1194,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     break;
                 }
                 case "9to1.Browse.OpenLayout":
+                case "9to1.Browse.OpenModels":
+                case "9to1.Browse.OpenSecurity":
                 case "9to1.Browse.OpenAppearance":
                 case "9to1.Browse.OpenAllSettings":
                     DismissTransientMenus();
                     var settings = command switch
                     {
                         "9to1.Browse.OpenLayout" => "browse://home/settings/settings-layout",
+                        "9to1.Browse.OpenModels" => "browse://home/settings/settings-ai",
+                        "9to1.Browse.OpenSecurity" => "browse://home/settings/settings-security",
                         "9to1.Browse.OpenAppearance" => "browse://home/settings/appearance",
                         _ => "browse://home/settings/settings-general"
                     };
@@ -1407,9 +1417,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.RejectPendingDownload":
                     await DecideOriginalPendingDownloadAsync(parameter!, command == "9to1.Browse.ApprovePendingDownload", token); break;
                 case "9to1.Browse.OpenFind":
-                    CloseResourceMonitor();
-                    _profileMenuOpen = _managePageOpen = _findPageOpen = true;
-                    _manageUsersOpen = _toolsOpen = _workspaceToolsOpen = _storagePanelOpen = false;
+                    DismissTransientMenus();
+                    _findPageOpen = true;
                     break;
                 case "9to1.Browse.FindNext": await Operation(() => _chrome.FindAsync(_find, false, token)); break;
                 case "9to1.Browse.FindPrevious": await Operation(() => _chrome.FindAsync(_find, true, token)); break;
@@ -1479,7 +1488,22 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     break;
                 case "9to1.Browse.ToggleEngineOptions": _engineOptionsOpen = !_engineOptionsOpen; break;
                 case "9to1.Browse.ToggleDiagnostics": _diagnosticsOpen = !_diagnosticsOpen; break;
-                case "9to1.Browse.ToggleFindPage": _findPageOpen = !_findPageOpen; break;
+                case "9to1.Browse.SiteAsk":
+                case "9to1.Browse.SiteAllow":
+                case "9to1.Browse.SiteBlock":
+                    if (parameter is SiteRule rule && _chrome.State.SelectedTabId == rule.Tab &&
+                        _chrome.State.SelectedTab.Address.Value == rule.Address &&
+                        _chrome.SelectedPermission(rule.Kind) == rule.Decision)
+                    {
+                        var decision = command switch
+                        {
+                            "9to1.Browse.SiteAllow" => BrowserSitePermissionDecision.Allow,
+                            "9to1.Browse.SiteBlock" => BrowserSitePermissionDecision.Deny,
+                            _ => BrowserSitePermissionDecision.Ask
+                        };
+                        await Operation(() => _chrome.SetPermissionAsync(rule.Kind, decision, token));
+                    }
+                    break;
                 case "9to1.Browse.ToggleTabLayout": _tabLayoutOpen = !_tabLayoutOpen; break;
                 case "9to1.Browse.ToggleSplitOptions": _splitOptionsOpen = !_splitOptionsOpen; break;
                 case "9to1.Browse.ToggleTabActions": _tabActionsOpen = !_tabActionsOpen; break;
@@ -1488,6 +1512,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     if (_profileMenuOpen || _manageUsersOpen) DismissTransientMenus();
                     else
                     {
+                        DismissTransientMenus();
                         CloseTabSearch(restoreFocus: false);
                         _windowMenuOpen = false;
                         _profileMenuOpen = true;
@@ -1612,7 +1637,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
             _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage)
         {
-            if (_profileMenuOpen || _manageUsersOpen || _toolbarOpen || _bookmarkEdit != null || _navigationMenu != null) DismissTransientMenus();
+            if (_findPageOpen || _profileMenuOpen || _manageUsersOpen || _toolbarOpen || _bookmarkEdit != null || _navigationMenu != null) DismissTransientMenus();
         }
         if (snapshot.SelectedTabId != _reviewHistoryTab || snapshot.SelectedTab.NativePage != BrowserNativePage.History ||
             snapshot.History.Count == 0) _reviewHistoryTab = null;
@@ -1653,7 +1678,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return original;
     }
 
-    internal bool HasOpenTransientMenu => _bookmarkEdit != null || _navigationMenu != null || _toolbarOpen || _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
+    internal bool HasOpenTransientMenu => _findPageOpen || _bookmarkEdit != null || _navigationMenu != null || _toolbarOpen || _siteInformation || _profileMenuOpen || _manageUsersOpen || _tabSearchOpen || _windowMenuOpen || TabNameOpen || TabGroupMoveOpen;
 
     // Presentation-only dismissal is also available while an original command is busy.
     // It neither cancels that command nor acquires/discards document or account authority.
@@ -1944,7 +1969,16 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (TryGetDownloadDestinationItem(item, path, out value)) return true;
         if (TryGetPendingDownloadItem(item, path, out value)) return true;
         value = null;
-        if (item is BrowseHistoryStep step)
+        if (item is SiteRule rule)
+            value = path switch
+            {
+                "Key" => rule.Kind.ToString(), "Target" => rule, "Name" => rule.Name,
+                "Ask" => rule.Decision == BrowserSitePermissionDecision.Ask,
+                "Allow" => rule.Decision == BrowserSitePermissionDecision.Allow,
+                "Block" => rule.Decision == BrowserSitePermissionDecision.Deny,
+                _ => null
+            };
+        else if (item is BrowseHistoryStep step)
             value = path switch
             {
                 "Key" => step.EntryId.ToString(CultureInfo.InvariantCulture),
