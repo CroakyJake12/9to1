@@ -253,14 +253,24 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     public Task GoBackAsync(CancellationToken cancellationToken) => HistoryStepAsync(-1, cancellationToken);
     public Task GoForwardAsync(CancellationToken cancellationToken) => HistoryStepAsync(+1, cancellationToken);
 
-    private async Task HistoryStepAsync(int delta, CancellationToken cancellationToken)
+    private async Task HistoryStepAsync(int delta, CancellationToken cancellationToken, BrowseHistoryStep? step = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
         await Enqueue(async () =>
         {
             int target;
-            lock (_gate) target = _historyIndex + delta;
+            lock (_gate)
+            {
+                if (step != null)
+                {
+                    if (step.Source != _historySource || step.EntryId < 0 || step.EntryId >= _history.Count ||
+                        _history[step.EntryId] != step.Address || step.EntryId == _historyIndex)
+                        throw new InvalidOperationException("Navigation history changed. Choose a page again.");
+                    delta = step.EntryId - _historyIndex;
+                }
+                target = _historyIndex + delta;
+            }
             if (target < 0 || target >= _history.Count)
             {
                 Publish(State with { Status = delta < 0 ? "No previous page." : "No forward page." });
@@ -303,7 +313,10 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
         }).ConfigureAwait(false);
     }
 
-    public async Task ReloadAsync(CancellationToken cancellationToken)
+    public Task ReloadAsync(CancellationToken cancellationToken) => ReloadCoreAsync(false, cancellationToken);
+    public Task ReloadIgnoringCacheAsync(CancellationToken token) => ReloadCoreAsync(true, token);
+
+    private async Task ReloadCoreAsync(bool ignoreCache, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
@@ -315,12 +328,18 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
             {
                 await SendVoidAsync("browsingContext.reload", new Dictionary<string, object?>
                 {
-                    ["context"] = RequireContext()
+                    ["context"] = RequireContext(),
+                    ["ignoreCache"] = ignoreCache
                 }, cancellationToken).ConfigureAwait(false);
             }
-            catch (GeckoBiDiException)
+            catch (GeckoBiDiException) when (!ignoreCache)
             {
                 await EvaluateStringAsync("(()=>{location.reload();return true})()", cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                Publish(State with { IsLoading = false, Status = "Could not reload the page." });
+                throw;
             }
         }).ConfigureAwait(false);
     }

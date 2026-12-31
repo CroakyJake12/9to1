@@ -140,6 +140,23 @@ public sealed class BrowserDataService : IDisposable
         address.Namespace == AppContentNamespace.NativeApp ||
         address.Namespace == AppContentNamespace.Browse && address.Authority != "newtab";
 
+    public Task SaveAppBookmarkAsync(string title, AppContentAddress address, string profileId,
+        string folder, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        if (!IsAppBookmark(address)) throw new ArgumentException("Choose a saved app location.", nameof(address));
+        return MutateAndSaveAsync(data =>
+        {
+            var existing = data.Bookmarks.FirstOrDefault(bookmark =>
+                bookmark.AppProfileId == profileId && bookmark.Address == address.Value);
+            var entry = new BrowserBookmark(existing?.Id ?? Guid.NewGuid(), title.Trim(), address.Value,
+                string.IsNullOrWhiteSpace(folder) ? "Apps" : folder.Trim(), existing?.CreatedAt ?? DateTimeOffset.UtcNow)
+                { AppProfileId = profileId };
+            return data with { Bookmarks = data.Bookmarks.Where(item => item.Id != entry.Id).Append(entry).ToArray() };
+        }, cancellationToken);
+    }
+
     public async Task<bool> ToggleAppBookmarkAsync(string title, AppContentAddress address, string profileId,
         CancellationToken cancellationToken)
     {
