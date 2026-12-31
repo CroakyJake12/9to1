@@ -1408,6 +1408,7 @@ public sealed partial class ChatSessionService(
             generationOptions?.OriginalPersistentMemoryInput is null && generationOptions?.OriginalAttachmentInput is null &&
             originalSpacePolicy?.Snapshot.CapturedContext is null;
         var blockActions = false;
+        var libraryNeedsSetup = false;
         ChatToolSelection? chatTools = null;
         if (eligibleChat && ordinaryOriginal?.ChatCapabilityRegistry is { } registry &&
             _conversationApprovalPolicies is { } policyOwner)
@@ -1423,6 +1424,7 @@ public sealed partial class ChatSessionService(
                     ? originalSpacePolicy?.CatalogueReader : null;
                 var library = read is null ? null :
                     await ordinaryOriginal.Read(() => read(cancellationToken), cancellationToken).ConfigureAwait(false);
+                libraryNeedsSetup = library?.State == CapabilityOriginalCatalogueState.SetupRequired;
                 var available = library is not null && generationOptions?.ChatToolScope is { } scope
                     ? ChatToolRegisterPreview.VisibleCapabilities(library.Definitions, scope)
                     : availableCapabilities ?? [];
@@ -1575,7 +1577,9 @@ public sealed partial class ChatSessionService(
         {
             var reason = !turnModel.Supports(ToolCapability.Tools)
                 ? "This model cannot call the selected tool. Choose a model that supports tools."
-                : "The selected tool is unavailable for this message. Check this Space’s permissions and the attached tools.";
+                : libraryNeedsSetup
+                    ? "Open Settings → Permissions → Check tool library. Review and connect the local library, then retry."
+                    : "The selected tool is unavailable for this message. Check this Space’s permissions and the attached tools.";
             var missing = new CapabilityRequirement(ToolCapability.Tools, reason);
             execution.Fail("Tool unavailable", reason);
             execution.Changed -= PublishExecution;
@@ -2683,7 +2687,8 @@ public sealed partial class ChatSessionService(
                         : reviewPasses > 1 ? "Reviewing the draft" : "Checking the answer");
                     review = new ObjectiveReview(prompt, buffer.ToString(), toolActivities,
                         canonicalTask?.Steers ?? [], callBudget.Remaining == 0,
-                        canonicalIntent ? null : budget.AnsweredQuestions.Concat(steering?.Received() ?? []).ToArray());
+                        canonicalIntent ? null : budget.AnsweredQuestions.Concat(steering?.Received() ?? []).ToArray(),
+                        answerOnly: !goalExecution && language == null);
                 }
                 var responseTextStart = buffer.Length;
                 var firstChunk = true;

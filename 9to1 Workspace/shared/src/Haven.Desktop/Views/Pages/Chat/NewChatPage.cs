@@ -4185,6 +4185,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         FocusComposer();
     }
 
+    private Guid? _toolNoticeOwner;
+
     private void AttachCapability(CapabilityDefinition capability)
     {
         var owner = _availableApps.FirstOrDefault(app => app.Key.Equals(capability.OwnerAppKey, StringComparison.OrdinalIgnoreCase));
@@ -4194,9 +4196,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         if (ActiveCapabilitiesForCurrentChat().Contains(ActiveCapability.FromDefinition(capability)))
             ShowComposerDiagnostic($"{capability.Name} added for this message.");
         else
+        {
             SetProjectionStatus(EffectiveChatActionMode == ChatActionMode.AllowBasicActions
                 ? $"{capability.Name} needs the full tool set. Open Permissions, then Low-risk tools."
                 : $"{capability.Name} is unavailable in the current tool selection.");
+            _toolNoticeOwner = capability.Id;
+        }
     }
 
     private void RefreshAttachmentStatus() =>
@@ -4453,6 +4458,12 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         // The original remediation remains owned by its canonical continuation.
         _inlinePermissionCard.Refresh();
         if (_taskAttachments.Capabilities.Count > 0) RefreshAttachmentStatus();
+        if (_toolNoticeOwner is Guid id)
+        {
+            var attached = _taskAttachments.Capabilities.FirstOrDefault(item => item.Id == id);
+            if (attached is null || ActiveCapabilitiesForCurrentChat().Contains(ActiveCapability.FromDefinition(attached)))
+                SetProjectionStatus(null);
+        }
         _scene.SetResponseState(
             ActiveAgentName,
             EffectiveChatActionMode,
@@ -4502,6 +4513,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void ShowComposerDiagnostic(string text)
     {
         DemandOriginalChatCurrent();
+        _toolNoticeOwner = null;
         _projectionStatus = null;
         _scene.SetDiagnostic(text);
         PublishProjectionState();
@@ -4510,6 +4522,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private void SetProjectionStatus(string? status)
     {
         DemandOriginalChatCurrent();
+        _toolNoticeOwner = null;
         _projectionStatus = string.IsNullOrWhiteSpace(status) ? null : status;
         _scene.SetStatus(_projectionStatus);
         PublishProjectionState();

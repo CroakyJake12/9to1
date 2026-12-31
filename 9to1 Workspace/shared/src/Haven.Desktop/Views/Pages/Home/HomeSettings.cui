@@ -1253,7 +1253,7 @@
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
                   <Container Type="Vertical Stack" CellGap="4">
                     <Text Text="Enable Blitz" FontWeight="SemiBold" />
-                    <Text Text="View Only lets the model see the screen. On also lets it interact with apps during a session." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    <Text Text="View Only shares layout information from a visible 9to1 tab. On also allows supported interactions during a session." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
                   <Input Type="Select" Column="1" AccessibleName="Enable Blitz" ItemsSource="{Binding BlitzModes.Labels}" SelectedIndex="{Binding BlitzModes.SelectedIndex, Mode=TwoWay, type=int}" IsEnabled="{Binding BlitzControlsEnabled, fallback=false}" MinWidth="135" VerticalAlignment="Center" />
                 </Container>

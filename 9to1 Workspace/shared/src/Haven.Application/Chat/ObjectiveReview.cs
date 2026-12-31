@@ -33,7 +33,7 @@ internal sealed class ObjectiveReview
     private readonly bool _actionBudgetReached;
 
     internal ObjectiveReview(string prompt, string result, IReadOnlyList<ToolActivity> actions,
-        IReadOnlyList<SteerInstruction> corrections, bool atLimit, IReadOnlyList<string>? chatDecisions = null)
+        IReadOnlyList<SteerInstruction> corrections, bool atLimit, IReadOnlyList<string>? chatDecisions = null, bool answerOnly = false)
     {
         _attempts = actions.Count == 0 ? "Generated a response" :
             string.Join(", ", actions.Select(action => action.Title).Distinct());
@@ -43,6 +43,13 @@ internal sealed class ObjectiveReview
         _actions = actions.Select(action => new ReviewActionSnapshot(
             action.Title, action.Succeeded, action.HasDeferredInvocations)).ToArray();
         _actionBudgetReached = atLimit;
+        // The goal evaluator consumes a structured packet. Ordinary answer
+        // reviewers write user-facing prose and must not copy that packet.
+        if (answerOnly)
+        {
+            Messages = [new OllamaMessage("user", AnswerEvidence(result))];
+            return;
+        }
         Messages = [new OllamaMessage("user", JsonSerializer.Serialize(new
         {
             objective = _objective,
@@ -51,6 +58,27 @@ internal sealed class ObjectiveReview
             actions = _actions,
             actionBudgetReached = _actionBudgetReached
         }))];
+    }
+
+    private string AnswerEvidence(string draft)
+    {
+        var evidence = new System.Text.StringBuilder();
+        void Quote(string name, string text)
+        {
+            evidence.Append(name).Append('\n').Append("  | ")
+                .Append(text.ReplaceLineEndings("\n  | ")).Append('\n');
+        }
+        Quote("Original request", _objective);
+        foreach (var correction in _corrections)
+            if (correction is not null) Quote("Correction", correction);
+        Quote("Proposed reply", draft);
+        if (_actions.Length == 0) evidence.AppendLine("No action was performed.");
+        foreach (var action in _actions)
+            Quote(!action.Succeeded ? "Unsuccessful action" :
+                action.HasDeferredInvocations ? "Action awaiting completion" : "Completed action", action.Title);
+        if (_actionBudgetReached) evidence.AppendLine("The action limit was reached.");
+        evidence.Append("Give the final reply in the requested format, without the review labels.");
+        return evidence.ToString();
     }
 
     internal IReadOnlyList<OllamaMessage> Messages { get; }
