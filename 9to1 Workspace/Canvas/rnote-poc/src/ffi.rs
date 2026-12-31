@@ -25,6 +25,7 @@ pub const CAKE_CANVAS_SHAPE_ELLIPSE: u32 = 1;
 pub const CAKE_CANVAS_SHAPE_LINE: u32 = 2;
 pub const CAKE_CANVAS_SHAPE_ARROW: u32 = 3;
 pub const CAKE_CANVAS_RENDER_FORMAT_SVG: u32 = 1;
+pub const CAKE_CANVAS_RENDER_FORMAT_BGRA_PREMUL: u32 = 2;
 pub const CAKE_CANVAS_COORDINATE_SPACE_DOCUMENT: u32 = 1;
 
 #[repr(i32)]
@@ -346,6 +347,29 @@ pub extern "C" fn cake_canvas_export_selected_strokes(
                 CakeCanvasStatus::Ok
             }
             _ => CakeCanvasStatus::EngineError,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_engine_from_pdf(
+    data: *const u8, len: usize, first: u32, last: u32, borders: u32, color: u32,
+    out_handle: *mut *mut c_void,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_handle.is_null() { return CakeCanvasStatus::InvalidArgument; }
+        unsafe { *out_handle = ptr::null_mut(); }
+        if data.is_null() || len == 0 || len > MAXIMUM_NATIVE_PAYLOAD_BYTES
+            || borders > 1 || (first == 0 && last != 0) || first > last {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let input = unsafe { slice::from_raw_parts(data, len) };
+        match HeadlessCanvasEngine::from_pdf(input, first, last, borders != 0, color) {
+            Ok(engine) => {
+                unsafe { *out_handle = Box::into_raw(Box::new(engine)).cast::<c_void>(); }
+                CakeCanvasStatus::Ok
+            }
+            Err(_) => CakeCanvasStatus::EngineError,
         }
     })
 }
@@ -803,6 +827,42 @@ fn render_content(
                 height: frame.bounds.height,
                 data: buffer.data,
                 len: buffer.len,
+            };
+        }
+        CakeCanvasStatus::Ok
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cake_canvas_render_pixels(
+    handle: *const c_void, edge: u32, selection: u32,
+    out_frame: *mut CakeCanvasRenderFrame, out_width: *mut u32, out_height: *mut u32,
+) -> CakeCanvasStatus {
+    guard_status(|| {
+        if out_frame.is_null() || out_width.is_null() || out_height.is_null() {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        unsafe {
+            *out_frame = CakeCanvasRenderFrame::default();
+            *out_width = 0;
+            *out_height = 0;
+        }
+        if !(1..=4096).contains(&edge) || selection > 1 {
+            return CakeCanvasStatus::InvalidArgument;
+        }
+        let Some(result) = with_engine(handle, |engine| engine.paint_pixels(edge, selection != 0)) else {
+            return CakeCanvasStatus::InvalidHandle;
+        };
+        let Ok((bounds, width, height, pixels)) = result else { return CakeCanvasStatus::EngineError; };
+        let buffer = owned_buffer(pixels);
+        unsafe {
+            *out_width = width;
+            *out_height = height;
+            *out_frame = CakeCanvasRenderFrame {
+                format: CAKE_CANVAS_RENDER_FORMAT_BGRA_PREMUL,
+                coordinate_space: CAKE_CANVAS_COORDINATE_SPACE_DOCUMENT,
+                x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+                data: buffer.data, len: buffer.len,
             };
         }
         CakeCanvasStatus::Ok

@@ -24,7 +24,9 @@ use rnote_compose::Color;
 use rnote_engine::engine::export::{DocExportFormat, DocExportPrefs};
 use rnote_engine::engine::{EngineConfig, EngineConfigShared};
 use rnote_engine::engine::EngineSnapshot;
-use rnote_engine::engine::import::XoppImportPrefs;
+use rnote_engine::engine::import::{PdfImportPagesType, PdfImportPrefs, XoppImportPrefs};
+use rnote_engine::store::chrono_comp::StrokeLayer;
+use rnote_engine::strokes::BitmapImage;
 use rnote_engine::store::StrokeKey;
 use rnote_engine::fileformats::{FileFormatLoader, xoppformat::XoppFile};
 use rnote_engine::strokes::Stroke;
@@ -670,6 +672,52 @@ impl HeadlessCanvasEngine {
         })
     }
 
+    /// Paint the document directly with Rnote. This keeps bitmap pages out
+    /// of the SVG importer and retains document-space coordinates for input.
+    fn paint_pixels(&self, edge: u32, selection: bool) -> Result<(CanvasDocumentBounds, u32, u32, Vec<u8>)> {
+        if self.stroke_active || !(1..=4096).contains(&edge) {
+            anyhow::bail!("Finish the current stroke before painting a bounded frame");
+        }
+        let mut content = self.engine.extract_document_content();
+        if selection {
+            content.bounds = None;
+            content.background = None;
+        }
+        let mut bounds = content.bounds().context("Empty drawing")?;
+        let size = bounds.extents();
+        if (0..2).any(|i| !bounds.mins[i].is_finite() || !bounds.maxs[i].is_finite()
+            || !size[i].is_finite() || !(0.0..=1_000_000.0).contains(&size[i])) {
+            anyhow::bail!("Unsupported document bounds");
+        }
+        // Image::gen_with_cairo pads by one logical unit in each direction.
+        let scale = (f64::from(edge) / (size.max() + 2.0)).min(if selection { 3.0 } else { 8.0 });
+        for i in 0..2 {
+            if (size[i] + 2.0) * scale < 1.0 {
+                bounds.maxs[i] = bounds.mins[i] + 1.0 / scale - 2.0;
+            }
+        }
+        let image = rnote_engine::Image::gen_with_cairo(
+            |cx| content.draw_to_cairo(cx, !selection, !selection, false, 0.0, scale),
+            bounds, scale,
+        )?;
+        image.assert_valid()?;
+        let extent = image.rect.bounds();
+        let mut pixels = image.data.to_vec();
+        if !matches!(image.memory_format, rnote_engine::image::ImageMemoryFormat::R8g8b8a8Premultiplied)
+            || image.pixel_width > edge || image.pixel_height > edge
+            || pixels.len() != image.pixel_width as usize * image.pixel_height as usize * 4 {
+            anyhow::bail!("Unexpected image format");
+        }
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let frame = CanvasDocumentBounds {
+            x: extent.mins.x, y: extent.mins.y,
+            width: extent.extents().x, height: extent.extents().y,
+        };
+        Ok((frame, image.pixel_width, image.pixel_height, pixels))
+    }
+
     /// Save a native Rnote payload for compatibility/interchange testing.
     pub async fn save_rnote(&self) -> Result<Vec<u8>> {
         self.engine
@@ -1050,6 +1098,39 @@ impl HeadlessCanvasEngine {
             }
         }
         Ok(())
+    }
+
+    /// Import a detached page range as an annotatable document. Owned input
+    /// only, without opening a path, external document links or an editor.
+    fn from_pdf(bytes: &[u8], first: u32, last: u32, borders: bool, color: u32) -> Result<Self> {
+        let mut canvas = Self::new();
+        let format = &mut canvas.engine.document.config.format;
+        format.show_borders = borders;
+        format.border_color = Color::from(color);
+        // Keep the default physical dimensions at a 96 dpi display scale.
+        format.set_width(794.0);
+        let options = PdfImportPrefs {
+            pages_type: PdfImportPagesType::Bitmap,
+            adjust_document: true,
+            bitmap_scalefactor: 1.5,
+            ..PdfImportPrefs::default()
+        };
+        let range = (first > 0).then(|| (first - 1) as usize..last as usize);
+        let pages = BitmapImage::from_pdf_bytes(bytes, options, Vector2::zeros(), range, format, None)?;
+        // Native snapshots carry base64 RGBA. Leave headroom for the document
+        // and subsequent ink below the existing expanded payload allowance.
+        let bytes: usize = pages.iter().map(|page| page.image.data.len()).sum();
+        if pages.is_empty() || bytes > 144 * 1024 * 1024 {
+            anyhow::bail!("Choose a smaller PDF page range");
+        }
+        let mut strokes = Vec::with_capacity(pages.len());
+        for page in pages {
+            let stroke = Stroke::BitmapImage(page);
+            Self::validate_import_bounds(&stroke)?;
+            strokes.push((stroke, Some(StrokeLayer::Document)));
+        }
+        let _ = canvas.engine.import_generated_content(strokes, true);
+        Ok(canvas)
     }
 
     fn validate_import_bounds(stroke: &Stroke) -> Result<()> {

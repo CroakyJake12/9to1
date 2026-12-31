@@ -21,6 +21,7 @@ extern "C" {
 #define CAKE_CANVAS_SHAPE_LINE 2
 #define CAKE_CANVAS_SHAPE_ARROW 3
 #define CAKE_CANVAS_RENDER_FORMAT_SVG 1
+#define CAKE_CANVAS_RENDER_FORMAT_BGRA_PREMUL 2
 #define CAKE_CANVAS_COORDINATE_SPACE_DOCUMENT 1
 
 typedef int32_t CakeCanvasStatus;
@@ -87,6 +88,13 @@ CakeCanvasStatus cake_canvas_engine_from_rnote(
  * Broader Xournal++ parity/compatibility reporting remains an acceptance gate. */
 CakeCanvasStatus cake_canvas_engine_from_xopp(
     const uint8_t* data, size_t len, double dpi, void** out_handle
+);
+
+/* PDF bitmap pages. Page numbers are inclusive, starting at one, or both
+ * zero for the whole document. borders is 0 or 1. color is 0xRRGGBBAA. */
+CakeCanvasStatus cake_canvas_engine_from_pdf(
+    const uint8_t* data, size_t len, uint32_t first, uint32_t last,
+    uint32_t borders, uint32_t color, void** out_handle
 );
 
 /* Each handle must be a live engine owned by this library; callers serialize
@@ -172,6 +180,12 @@ CakeCanvasStatus cake_canvas_redo(void* handle);
 CakeCanvasStatus cake_canvas_render_frame(const void* handle, CakeCanvasRenderFrame* out_frame);
 /* Transparent, cropped drawing. The same frame release owns its buffer. */
 CakeCanvasStatus cake_canvas_render_ink(const void* handle, CakeCanvasRenderFrame* out_frame);
+/* Renderer-owned premultiplied BGRA. Use frame_release. selection=1 crops
+ * transparent ink, selection=0 includes paper. Long edge is at most 4096. */
+CakeCanvasStatus cake_canvas_render_pixels(
+    const void* handle, uint32_t edge, uint32_t selection,
+    CakeCanvasRenderFrame* out_frame, uint32_t* out_width, uint32_t* out_height
+);
 void cake_canvas_render_frame_release(CakeCanvasRenderFrame* frame);
 
 CakeCanvasStatus cake_canvas_save_rnote(const void* handle, CakeCanvasBuffer* out_buffer);
