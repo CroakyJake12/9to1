@@ -158,6 +158,8 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
                 }
                 writer.WriteEndElement();
             }
+            writer.WriteStartElement("Text"); writer.WriteAttributeString("id", "preview-feedback");
+            writer.WriteAttributeString("Text", "{Binding ReleasedFeedback}"); writer.WriteEndElement();
             writer.WriteStartElement("Button"); writer.WriteAttributeString("action", "9to1.Forms.Preview.Advance");
             writer.WriteAttributeString("IsVisible", "{Binding CanAdvance}"); writer.WriteAttributeString("content", "Next question"); writer.WriteEndElement();
             writer.WriteStartElement("Button"); writer.WriteAttributeString("action", "9to1.Forms.Preview.Submit");
@@ -253,6 +255,7 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
         }
         value = path switch
         {
+            "ReleasedFeedback" => _project.ModeDefinition.Kind == FormModeKind.Quiz ? FormResponseReview.ReleasedFeedback(_project.Fields, response) : "",
             "Title" => _project.Title, "CanBegin" => !_started,
             "BeginLabel" => _screens.BeginLabel, "ShowWelcome" => !_started && _screens.ShowWelcome,
             "Finished" => response.State == FormResponseState.Submitted,

@@ -19,14 +19,18 @@ public sealed class FormAuthoringService(FormPublicationService publications, Ti
         EditAsync(formID, publicationRevision, project => screens.Apply(project, _clock.GetUtcNow()), token);
 
     public Task<FormPublicationResult> UpdateSettingsAsync(Guid formID, long publicationRevision, string title,
-        TimeSpan? limit, CancellationToken token = default) =>
+        TimeSpan? limit, CancellationToken token = default, int? attempts = null) =>
         EditAsync(formID, publicationRevision, project =>
         {
             var now = _clock.GetUtcNow();
             if (now < project.ModifiedAt) throw new InvalidOperationException("RevisionConflict");
             return FormProjectCodec.Capture(project with
             {
-                Title = title.Trim(), RuntimeSettings = project.RuntimeSettings with { TimeLimit = limit },
+                Title = title.Trim(),
+                RuntimeSettings = project.RuntimeSettings with
+                {
+                    TimeLimit = limit, MaximumAttempts = attempts ?? project.RuntimeSettings.MaximumAttempts
+                },
                 Revision = checked(project.Revision + 1), ModifiedAt = now
             });
         }, token);

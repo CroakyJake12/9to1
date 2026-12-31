@@ -41,7 +41,8 @@ public sealed partial class FormsCuiWorkspace
     };
 
     private int _mode;
-    private string _minutes = "";
+    private string _minutes = "", _attemptLimit = "1";
+    private bool _afterQuestion;
     private string _marks = "1", _weight = "1", _key = "";
     private int _keyIndex, _destination;
     private bool _assessmentDirty;
@@ -57,6 +58,8 @@ public sealed partial class FormsCuiWorkspace
             [{ Kind: FormMarkingRuleKind.AcceptedText, AcceptedTexts.Length: 1 } or
              { Kind: FormMarkingRuleKind.NumberWithinTolerance, Tolerance: 0 } or
              { Kind: FormMarkingRuleKind.ChoiceSet, ChoiceIDs.Length: 1 }]);
+    private bool CanSetRelease => _project?.ModeDefinition.Kind == FormModeKind.Quiz &&
+        Field?.Assessment?.Release is null or FormResultRelease.AfterSubmission or FormResultRelease.AfterQuestion;
     private bool CanBranch => _project?.ModeDefinition.Kind == FormModeKind.Quiz && ChoiceKey;
     private bool CanTestBinding => PickBinding is not null && showPreview is not null &&
         (TextKey || NumberKey || Field?.Kind is FormFieldKind.Date or FormFieldKind.DateTime or FormFieldKind.Email or FormFieldKind.Phone);
@@ -75,6 +78,7 @@ public sealed partial class FormsCuiWorkspace
         if (_assessmentDirty || Field is not { } field) return;
         var rule = field.Assessment?.Rules.FirstOrDefault();
         _key = rule?.ExpectedNumber?.ToString(CultureInfo.InvariantCulture) ?? rule?.AcceptedTexts?.FirstOrDefault() ?? "";
+        _afterQuestion = field.Assessment?.Release == FormResultRelease.AfterQuestion;
         _marks = (field.Assessment?.MaximumPoints ?? 1m).ToString(CultureInfo.InvariantCulture);
         _weight = (field.Assessment?.Weight ?? 1m).ToString(CultureInfo.InvariantCulture);
         _keyIndex = Math.Max(0, field.Options?.ToList().FindIndex(item =>
@@ -99,7 +103,10 @@ public sealed partial class FormsCuiWorkspace
                 ? new FormMarkingRule(id, FormMarkingRuleKind.NumberWithinTolerance, points, ExpectedNumber: Parse(_key))
                 : new FormMarkingRule(id, FormMarkingRuleKind.AcceptedText, points, AcceptedTexts: [_key],
                     Normalisation: existing?.Normalisation ?? new FormTextNormalisation(Trim: true));
-        return new(points, Parse(_weight), [rule], previous?.Release ?? FormResultRelease.AfterSubmission);
+        var release = CanSetRelease
+            ? _afterQuestion ? FormResultRelease.AfterQuestion : FormResultRelease.AfterSubmission
+            : previous?.Release ?? FormResultRelease.AfterSubmission;
+        return new(points, Parse(_weight), [rule], release);
     }
 
     private FormField WithBranch(FormField field)

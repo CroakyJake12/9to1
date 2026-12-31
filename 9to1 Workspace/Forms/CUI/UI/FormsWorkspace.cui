@@ -7,6 +7,8 @@
         <Input Type="Select" AccessibleName="Builder panel" ItemsSource="{Binding Panes}" SelectedIndex="{Binding Pane, mode=TwoWay, type=int}" IsVisible="{Binding Compact}" />
         <Input accessible-name="Form title" Type="Text" Text="{Binding Title, Mode=TwoWay}" />
         <Input Type="Select" accessible-name="Mode" ItemsSource="{Binding Modes}" SelectedIndex="{Binding Mode, mode=TwoWay, type=int}" IsVisible="{Binding CanSetup}" />
+        <Text id="attempt-limit-label" Text="Attempts" IsVisible="{Binding HasForm}" />
+        <Input id="attempt-limit" Type="Text" AccessibleName="Maximum attempts per learner" Width="80" Text="{Binding AttemptLimit, Mode=TwoWay}" IsVisible="{Binding HasForm}" />
         <Input Type="Text" accessible-name="Time limit in minutes" PlaceholderText="Minutes · blank for untimed" Text="{Binding Minutes, Mode=TwoWay}" IsVisible="{Binding HasForm}" />
         <Button action="9to1.Forms.Settings" content="Save settings" IsVisible="{Binding SettingsDirty}" />
         <Button action="9to1.Forms.DiscardInspector" content="Discard unsaved edits" IsVisible="{Binding CanDiscard}" />
@@ -122,6 +124,7 @@
               <Input Type="Text" AccessibleName="Maximum marks" Text="{Binding Marks, Mode=TwoWay}" />
               <Text Text="Weight" />
               <Input Type="Text" AccessibleName="Weight" Text="{Binding Weight, Mode=TwoWay}" />
+              <Input id="release-timing" Type="Select" AccessibleName="Release this mark" ItemsSource="{Binding ReleaseChoices}" SelectedIndex="{Binding ReleaseIndex, mode=TwoWay, type=int}" IsVisible="{Binding CanSetRelease}" />
               <Button action="9to1.Forms.Assess" content="Save answer key" />
               <Button action="9to1.Forms.ClearKey" content="Remove answer key" IsVisible="{Binding CanClearKey}" />
             </Container>

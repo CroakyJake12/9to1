@@ -177,7 +177,10 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
             "ShowInspector" => OnQuestions && Field is not null && (!_compact || _pane == 2),
             "HasForm" => _project is not null,
             "SettingsDirty" => IsActionAvailable("9to1.Forms.Settings"),
-            "Minutes" => _minutes,
+            "Minutes" => _minutes, "AttemptLimit" => _attemptLimit,
+            "ReleaseChoices" => new[] { "After submission", "After question" },
+            "ReleaseIndex" => _afterQuestion ? 1 : 0,
+            "CanSetRelease" => CanSetRelease,
             "CanAssess" => IsActionAvailable("9to1.Forms.Assess"),
             "CanClearKey" => IsActionAvailable("9to1.Forms.ClearKey"),
             "Marks" => _marks, "Weight" => _weight, "Key" => _key, "KeyIndex" => _keyIndex,
@@ -284,8 +287,15 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
         if (path == "Destination" && CanBranch && value is int destination && destination >= 0 &&
             destination <= OrderedFields.Length - Number + 1)
         { _destination = destination; Changed(); return true; }
+        if (path == "ReleaseIndex" && Assessable && CanSetRelease && value is int release and >= 0 and <= 1)
+        {
+            if (_afterQuestion == (release == 1)) return true;
+            _afterQuestion = release == 1;
+            _assessmentDirty = true;
+            Changed(); return true;
+        }
         if (path == "KeyIndex" && Assessable && ChoiceKey && value is int keyIndex && keyIndex >= 0 && keyIndex < Field!.Options!.Count)
-        { _keyIndex = keyIndex; _assessmentDirty = true; Changed(); return true; }
+        { if (_keyIndex == keyIndex) return true; _keyIndex = keyIndex; _assessmentDirty = true; Changed(); return true; }
         if (path is "Marks" or "Weight" or "Key" && Assessable && value is string entry && entry.Length <= 4096)
         {
             if (path == "Marks") _marks = entry;
@@ -294,11 +304,14 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
             _assessmentDirty = true;
             Changed(); return true;
         }
-        if (path is "Title" or "Minutes" && _project is not null && value is string setting && setting.Length <= 4096)
+        if (path is "Title" or "Minutes" or "AttemptLimit" && _project is not null && value is string setting && setting.Length <= 4096)
         {
-            if (path == "Title") _title = setting; else _minutes = setting;
-            _settingsDirty = _title != _project.Title || _minutes != _project.RuntimeSettings.TimeLimit?.TotalMinutes.ToString(CultureInfo.InvariantCulture)
-                && !(_minutes.Length == 0 && _project.RuntimeSettings.TimeLimit is null);
+            if (path == "Title") _title = setting;
+            else if (path == "Minutes") _minutes = setting;
+            else _attemptLimit = setting;
+            _settingsDirty = _title != _project.Title ||
+                _attemptLimit != _project.RuntimeSettings.MaximumAttempts.ToString(CultureInfo.InvariantCulture) ||
+                _minutes != (_project.RuntimeSettings.TimeLimit?.TotalMinutes.ToString(CultureInfo.InvariantCulture) ?? "");
             Changed(); return true;
         }
         if (path is "RegexPattern" or "RegexExample" or "RegexMatchMode" or "RegexCaseMode")
@@ -457,6 +470,7 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
                     _pageID = _fieldID = _optionID = _columnID = _fixedRowID = null;
                     _title = "Untitled form";
                     _minutes = "";
+                    _attemptLimit = "1";
                     _mode = _pane = 0;
                     _attempts = [];
                     _remainingAttempts = null;
@@ -499,8 +513,14 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
                     if (result.Success) _boundsDirty = false;
                     break;
                 case "9to1.Forms.Settings":
+                    if (!int.TryParse(_attemptLimit, NumberStyles.None, CultureInfo.InvariantCulture, out var attempts)
+                        || attempts is < 1 or > 10000)
+                    { _status = "Enter a maximum of 1 to 10,000 attempts."; return; }
+                    var minutes = _minutes.Length == 0 ? 0 : double.Parse(_minutes, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+                    if (!double.IsFinite(minutes) || _minutes.Length > 0 && (minutes <= 0 || minutes > 43200))
+                    { _status = "Use a positive time limit of at most 30 days, or leave it blank."; return; }
                     result = await authoring.UpdateSettingsAsync(opened!.FormID, opened.Revision, _title,
-                        _minutes.Length == 0 ? null : TimeSpan.FromMinutes(double.Parse(_minutes, CultureInfo.InvariantCulture)), cancellationToken);
+                        _minutes.Length == 0 ? null : TimeSpan.FromMinutes(minutes), cancellationToken, attempts);
                     if (result.Success) _settingsDirty = false;
                     break;
                 case "9to1.Forms.TestBinding":
@@ -696,6 +716,7 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
             {
                 _title = _project.Title;
                 _minutes = _project.RuntimeSettings.TimeLimit?.TotalMinutes.ToString(CultureInfo.InvariantCulture) ?? "";
+                _attemptLimit = _project.RuntimeSettings.MaximumAttempts.ToString(CultureInfo.InvariantCulture);
             }
             _pageID ??= _project?.Pages[0].PageID;
             _fieldID ??= OrderedFields.FirstOrDefault()?.FieldID;

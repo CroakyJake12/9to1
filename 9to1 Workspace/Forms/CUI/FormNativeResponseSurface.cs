@@ -109,6 +109,9 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
             }
             return;
         }
+        if (_project.Mode == FormModeKind.Quiz &&
+            FormResponseReview.ReleasedFeedback(_project.Fields, response) is { Length: > 0 } feedbackText)
+            _root.AddChild(FormControls.Label(feedbackText));
         if (_reviewing)
         {
             _root.AddChild(FormControls.Label("Review submission"));

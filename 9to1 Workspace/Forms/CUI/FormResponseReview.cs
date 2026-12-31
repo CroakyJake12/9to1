@@ -29,6 +29,15 @@ internal static class FormResponseReview
         }
     }
 
+    public static string ReleasedFeedback(IReadOnlyList<FormField> fields, FormResponse response)
+    {
+        if (response.State != FormResponseState.InProgress || response.ReleasedResults.Count == 0) return "";
+        var labels = fields.ToDictionary(field => field.FieldID, field => field.Label);
+        return string.Join(Environment.NewLine, response.ReleasedResults.Where(pair => pair.Key != response.CurrentFieldID)
+            .Select(pair => labels[pair.Key] + " · " + (pair.Value.Outcome == FormMarkingOutcome.NeedsReview
+                ? "Awaiting review" : $"{pair.Value.AwardedPoints} / {pair.Value.MaximumPoints}")));
+    }
+
     public static string Answer(FormField field, JsonElement value)
     {
         if (value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return "Unanswered";
