@@ -467,12 +467,14 @@ public sealed class BoardsTextAndKeyboardOwner : IDisposable
     private void HandleCanonicalUndoRedo(KeyEventArgs e)
     {
         if (_disposed || e.Handled) return;
-        if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.C or Key.V &&
+        if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.C or Key.V or Key.X &&
             _viewModel.RouteBlockClipboard(e))
         {
             e.Handled = true;
             return;
         }
+        if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key == Key.S)
+        { HandleKey(e); return; }
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Key is not (Key.Z or Key.Y)) return;
         if (e.Source is TextBox field &&
             ((field.Name ?? string.Empty) == "NavSearchBox" ||
@@ -498,7 +500,7 @@ public sealed class BoardsTextAndKeyboardOwner : IDisposable
             // handler claims the key first, so this does not double-dispatch.
             Key.Z when e.KeyModifiers.HasFlag(KeyModifiers.Control) => "Undo",
             Key.Y when e.KeyModifiers.HasFlag(KeyModifiers.Control) => "Redo",
-            Key.S when e.KeyModifiers.HasFlag(KeyModifiers.Control) => "SaveBoard",
+            Key.S when e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta => "SaveBoard",
             _ => null
         };
         if (command is not null)

@@ -34,28 +34,30 @@ public sealed partial class BoardsViewModel
         var field = e.Source as TextBox;
         if (field is not null)
         {
-            // Keep ordinary text selection local. Titles, property inputs, search and
-            // other app pickers must never act on a board's last focused block.
-            if (field.IsReadOnly || field.SelectionStart != field.SelectionEnd ||
-                field.Name is not { } name || name != "t_" + SelectedBlockId &&
-                !name.StartsWith("cell_" + SelectedBlockId + "_", StringComparison.Ordinal)) return false;
+            // Titles, property inputs, search and other pickers must never act on
+            // a board's last focused block. Cell text keeps its local selection.
+            if (field.IsReadOnly || field.Name is not { } name) return false;
+            var range = field.SelectionStart != field.SelectionEnd;
+            if (name != "t_" + SelectedBlockId &&
+                (range || !name.StartsWith("cell_" + SelectedBlockId + "_", StringComparison.Ordinal))) return false;
+            if (!range && e.Key == Key.X) return false;
         }
         else if (!ReferenceEquals(e.Source, owner.Root)) return false;
         var id = SelectedBlockId;
-        if (string.IsNullOrEmpty(id) || e.Key == Key.C && !CanCopyBlock(id)) return false;
-        _ = TransferBlockAsync(id, e.Key == Key.C, field);
+        if (string.IsNullOrEmpty(id) || (e.Key is Key.C or Key.X && !CanCopyBlock(id))) return false;
+        _ = TransferBlockAsync(id, e.Key is Key.C or Key.X, field, cut: e.Key == Key.X);
         return true;
     }
 
     internal Task TransferBlockAsync(string id, bool copy, TextBox? field = null,
-        BoardsEngine.PasteFormat format = BoardsEngine.PasteFormat.Original)
+        BoardsEngine.PasteFormat format = BoardsEngine.PasteFormat.Original, bool cut = false)
     {
         if (_clipboard is not { } owner || !owner.Work.IsCompleted) return Task.CompletedTask;
-        return owner.Work = TransferCoreAsync(owner, id, copy, field, format);
+        return owner.Work = TransferCoreAsync(owner, id, copy, field, format, cut);
     }
 
     private async Task TransferCoreAsync(ClipboardOwner owner, string id, bool copy, TextBox? field,
-        BoardsEngine.PasteFormat format)
+        BoardsEngine.PasteFormat format, bool cut)
     {
         var ct = owner.Lifetime;
         if (ct.IsCancellationRequested || !owner.Current() || !CanPasteBlocks ||
@@ -67,6 +69,11 @@ public sealed partial class BoardsViewModel
         var selection = SelectedBlockId;
         var start = field?.SelectionStart;
         var end = field?.SelectionEnd;
+        var from = Math.Min(start ?? 0, end ?? 0);
+        var to = Math.Max(start ?? 0, end ?? 0);
+        var removal = cut && from == to ? adapter.CaptureBlockAction(pageId, id) : null;
+        if (cut && from == to && (removal is null || PageBlocks.Count <= 1 || !AllowDatabaseStructureChange()))
+        { ShowEditIssue("Select the text to cut or choose a different block."); return; }
         var window = TopLevel.GetTopLevel(owner.Root);
         if (window?.Clipboard is not { } clipboard)
         { ShowEditIssue("The clipboard is unavailable in this window."); return; }
@@ -93,11 +100,37 @@ public sealed partial class BoardsViewModel
                 var source = page.Blocks.Single(b => b.Id == split[0]);
                 var selected = BoardWorkContent.Export(source, notes.Styles.FirstOrDefault(s => s.Id == source.StyleId),
                     split.Length == 2 ? split[1] : null);
+                if (from != to && field is not null)
+                {
+                    if (field.Text != source.PlainText || to > source.PlainText.Length)
+                    { ShowEditIssue("The text changed. Select it again."); return; }
+                    selected = DocumentTextEdit.Fragment(selected, from, to);
+                    if (from != 0 || to != source.PlainText.Length)
+                    {
+                        selected.Kind = NotesBlockKind.Paragraph;
+                        selected.StyleId = "normal";
+                    }
+                }
                 var text = WorkTransfer.PlainText(selected);
                 var bytes = WorkTransfer.Encode(owner.Engine, identity, [WorkTransfer.Project(selected)], text);
                 await owner.Demand();
                 if (!Current()) return;
                 await clipboard.SetDataAsync(WorkClipboard.Create(text, bytes));
+                if (!cut) return;
+                await owner.Demand();
+                if (!Current()) { ShowEditIssue("Copied. The board changed, so nothing was removed."); return; }
+                if (field is not null && from != to)
+                {
+                    if (!field.IsReadOnly && field.SelectedText == text) field.SelectedText = string.Empty;
+                    else ShowEditIssue("Copied. Select the text again to remove it.");
+                    return;
+                }
+                var result = await adapter.ApplyBlockActionAsync(removal!, BoardBlockAction.Delete,
+                    () => Active() && !HasUnsettledDatabaseWork, ct);
+                if (!result.Applied) { ShowEditIssue("Copied. The block could not be removed."); return; }
+                _selectedBlockId = result.SelectedBlockId ?? "";
+                InvalidateTextRange();
+                RefreshAfterEdit();
                 return;
             }
 
@@ -130,6 +163,35 @@ public sealed partial class BoardsViewModel
                 var objects = WorkTransfer.Decode(owner.Engine, raw, identity);
                 additions = objects.Select(WorkTransfer.ReadNotes).Select(BoardWorkContent.Import).ToList();
             }
+            if (field is not null && field.Name == "t_" + id &&
+                additions is [{ Kind: HavenRichBlockKind.Paragraph, StyleId: "normal" } paragraph] &&
+                field.Text is { } originalText)
+            {
+                await owner.Demand();
+                if (!Current() || field.IsReadOnly || field.Text != originalText) return;
+                var inserted = await adapter.ApplyPageEditAsync(target, Active, (notes, page) =>
+                {
+                    var block = page.Blocks.Single(b => b.Id == id);
+                    if (block.PlainText != originalText || to > originalText.Length)
+                        throw new InvalidOperationException("The text changed.");
+                    List<HavenRichTextRun> existing = block.Runs.Count == 0
+                        ? [new HavenRichTextRun { Text = originalText }] : block.Runs;
+                    var (left, tail) = BoardTextRanges.SplitAt(existing, originalText, from);
+                    var (_, right) = BoardTextRanges.SplitAt(tail, originalText[from..], to - from);
+                    if (string.Concat(existing.Select(r => r.Text)) != originalText)
+                        throw new InvalidOperationException("The text formatting changed.");
+                    HavenRichNotesOps.SetBlockRuns(notes, pageId, id, [.. left, .. paragraph.Runs, .. right]);
+                }, ct);
+                if (inserted)
+                {
+                    _pendingTextFocus = (pageId, id, from + paragraph.PlainText.Length);
+                    RefreshAfterEdit();
+                }
+                else ShowEditIssue("The text changed. Select it again.");
+                return;
+            }
+            if (from != to)
+            { ShowEditIssue("To paste this block, click where you want it without selecting text."); return; }
             var snapshot = await adapter.GetDetachedContractDocumentAsync(ct);
             if (!Current() || snapshot.DocumentId != owner.Document || snapshot.RichNotes is not { } original)
             { ShowEditIssue("The board changed. Choose the insertion point again."); return; }

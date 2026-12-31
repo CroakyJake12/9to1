@@ -7,6 +7,7 @@
        inside the 32-unit block gutter column. -->
   <Actions>
     <Action name="CopyBlock" command="CopyBlock" />
+    <Action name="CutBlock" command="CutBlock" />
     <Action name="PasteBelow" command="PasteBelow" />
     <Action name="PasteTable" command="PasteTable" />
     <Action name="PasteMarkdown" command="PasteMarkdown" />
@@ -35,6 +36,8 @@
               IsEnabled="{Binding CanManage}" AccessibleName="Duplicate block" Height="34" MinHeight="34" />
       <Button Type="Menu Item" ID="BlockCopy" Content="{Binding CopyLabel}" Active="{Binding CanCopyBlock}"
               IconSource="icon:copy" Action="CopyBlock" AccessibleName="{Binding CopyLabel}" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockCut" Content="Cut block" Active="{Binding CanCutBlock}"
+              IconSource="icon:cut" Action="CutBlock" AccessibleName="Cut block" Height="34" MinHeight="34" />
       <Button Type="Menu Item" ID="BlockPasteBelow" Content="Paste below" Active="{Binding CanPasteBlock}"
               IconSource="icon:paste" Action="PasteBelow" AccessibleName="Paste below this block" Height="34" MinHeight="34" />
       <Button Type="Menu Item" ID="BlockPasteTable" Content="Paste as table" Active="{Binding CanImportText}"

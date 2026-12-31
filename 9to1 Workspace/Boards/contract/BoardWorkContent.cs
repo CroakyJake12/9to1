@@ -43,14 +43,15 @@ public static class BoardWorkContent
                 IndentLeft = Math.Max(0, source.IndentLevel) * 24
             }
         };
-        IReadOnlyList<HavenRichTextRun> runs = source.Runs.Count > 0 ? source.Runs :
+        var inheritMarks = source.Runs.Count == 0;
+        IReadOnlyList<HavenRichTextRun> runs = !inheritMarks ? source.Runs :
             [new HavenRichTextRun { Text = source.PlainText }];
         foreach (var run in runs)
             result.Runs.Add(new NotesTextRun
             {
-                Text = run.Text, Bold = run.Bold || style?.Bold == true, Italic = run.Italic || style?.Italic == true,
-                StrikeThrough = run.StrikeThrough || style?.StrikeThrough == true,
-                Underline = run.Underline || style?.Underline == true,
+                Text = run.Text, Bold = run.Bold || inheritMarks && style?.Bold == true, Italic = run.Italic || inheritMarks && style?.Italic == true,
+                StrikeThrough = run.StrikeThrough || inheritMarks && style?.StrikeThrough == true,
+                Underline = run.Underline || inheritMarks && style?.Underline == true,
                 FontFamily = Value(run.FontFamily, style?.FontFamily, "Montserrat"),
                 FontSize = run.FontSize > 0 ? run.FontSize : style?.FontSize > 0 ? style.FontSize : 14,
                 Foreground = Value(run.Foreground, style?.Foreground, ""),

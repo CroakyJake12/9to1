@@ -313,6 +313,7 @@ internal static class BlockGripCui
             _target = target;
             _values["CanManage"] = canManage;
             _values["CanCopyBlock"] = canManage && viewModel.CanCopyBlock(blockId);
+            _values["CanCutBlock"] = canManage && blocks.Count > 1 && viewModel.CanCopyBlock(blockId);
             _values["CopyLabel"] = eligible && blocks[index].Kind == "table" ? "Copy table" : "Copy block";
             _values["CanPasteBlock"] = canManage && viewModel.CanPasteBlocks;
             _values["CanImportText"] = canManage && viewModel.CanPasteBlocks && BoardsEngine.Supported;
@@ -401,13 +402,14 @@ internal static class BlockGripCui
             }
             if (!_isExpanded || _viewModel.SelectedPageId != _pageId ||
                 !ReferenceEquals(_session, _viewModel.Session) || !_viewModel.IsEditMode) return;
-            if (command is "CopyBlock" or "PasteBelow" or "PasteTable" or "PasteMarkdown")
+            if (command is "CopyBlock" or "CutBlock" or "PasteBelow" or "PasteTable" or "PasteMarkdown")
             {
                 var issued = _target;
                 Close();
                 if (issued is not null && _session is ContractSessionAdapter adapter &&
                     ReferenceEquals(issued, adapter.CaptureBlockAction(_pageId, _blockId)))
-                    await _viewModel.TransferBlockAsync(_blockId, copy: command == "CopyBlock", format: command switch
+                    await _viewModel.TransferBlockAsync(_blockId, copy: command is "CopyBlock" or "CutBlock",
+                        cut: command == "CutBlock", format: command switch
                     {
                         "PasteTable" => BoardsEngine.PasteFormat.Table,
                         "PasteMarkdown" => BoardsEngine.PasteFormat.Markdown,
