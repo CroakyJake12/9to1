@@ -417,7 +417,7 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
         var page = _view.Sections.SelectMany(section => section.Pages).FirstOrDefault(value => value.Id == pageId);
         var index = page?.Blocks.FindIndex(block => block.Id == blockId) ?? -1;
         if (page is null || index < 0 ||
-            page.Blocks[index].Kind is not ("paragraph" or "heading" or "table" or "image" or "divider" or "graph" or
+            page.Blocks[index].Kind is not ("paragraph" or "heading" or "table" or "image" or "drawing" or "divider" or "graph" or
                 "checklist" or "bulleted" or "numbered" or "database" or "tabber"))
         { return null; }
         var count = page.Blocks.Count;
@@ -981,6 +981,23 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
     public Task<HavenRichAttachmentRef> ImportAttachmentAsync(
         string sourcePath, CancellationToken cancellationToken = default) =>
         _real.ImportAttachmentAsync(sourcePath, cancellationToken);
+
+    internal async Task<BoardDrawing> CaptureDrawingAsync(string pageId, string blockId, CancellationToken token)
+    {
+        ThrowIfDisposed();
+        await _mergeGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            ThrowIfDisposed();
+            var page = _real.Rich.Sections.SelectMany(section => section.Pages).SingleOrDefault(p => p.Id == pageId);
+            if (page?.Blocks.SingleOrDefault(b => b.Id == blockId) is not
+                { Kind: HavenRichBlockKind.Drawing, Drawing: { } drawing })
+                throw new InvalidDataException("This drawing is no longer on the page.");
+            return JsonSerializer.Deserialize<BoardDrawing>(JsonSerializer.SerializeToUtf8Bytes(drawing, Json), Json)
+                ?? throw new InvalidDataException("Could not read the drawing.");
+        }
+        finally { _mergeGate.Release(); }
+    }
 
     private HavenRichImage? ImageFor(string blockId)
     {

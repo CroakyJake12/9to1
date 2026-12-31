@@ -568,7 +568,7 @@ public static class BlockRenderer
     /// <summary>Container blocks are the ones the owner allows to be selected as a whole; a plain
     /// paragraph or heading is edited by typing and must not light up.</summary>
     private static bool IsContainerBlockKind(string? kind) =>
-        kind is "bulleted" or "numbered" or "checklist" or "table" or "image" or "graph" or "database"
+        kind is "bulleted" or "numbered" or "checklist" or "table" or "image" or "drawing" or "graph" or "database"
             or "canvas" or "ink" or "callout" or "toggle" or "code" or "embed" or "kanban" or "calendar";
 
     private static Color? AccentColorOf(Control anchor)
@@ -865,7 +865,7 @@ public static class BlockRenderer
         "database" => vm.DatabaseBlocks.Mount(block),
         "table" => BuildTable(vm, block),
         "divider" => BuildDivider(vm, block),
-        "image" => BuildImage(vm, block),
+        "image" or "drawing" => BuildImage(vm, block),
         "graph" => BuildGraph(vm, block),
         _ => BuildTextBlock(vm, block),
     };

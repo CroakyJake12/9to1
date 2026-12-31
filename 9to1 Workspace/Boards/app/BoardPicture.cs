@@ -5,6 +5,8 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
+using HavenOS.Apps.Canvas;
+using HavenOS.Home.NativeUI;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -12,7 +14,9 @@ namespace CakeOS.Apps.Boards.App;
 internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
     : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
 {
-    private readonly RichImageView _picture = block.Image ?? new();
+    private readonly RichImageView _picture = block.Image ?? new() { DisplayName = block.Text, Width = block.Width };
+    private bool IsDrawing => block.Kind == "drawing";
+    private HomeProductivityCuiObjectSession? _drawing;
     private readonly IBrush _outline = owner.SelectedBlockId == block.Id ? BoardsTheme.AccentBrush : Brushes.Transparent;
     private CancellationTokenSource? _lifetime;
     private Bitmap? _bitmap;
@@ -55,9 +59,26 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         }
         loader.WireBindings(root);
         // Loading must not depend on realising the initially hidden image frame.
+        if (IsDrawing)
+        {
+            root.Focusable = true;
+            root.GotFocus += (_, _) => owner.FocusBlock(block.Id);
+            root.KeyDown += (sender, args) =>
+            {
+                if (!args.Handled && !owner.IsDrawMode && owner.SelectedBlockId == block.Id &&
+                    owner.CanCopyBlock(block.Id) && args.KeyModifiers is Avalonia.Input.KeyModifiers.Control or Avalonia.Input.KeyModifiers.Meta &&
+                    args.Key is Avalonia.Input.Key.C or Avalonia.Input.Key.X or Avalonia.Input.Key.V)
+                {
+                    args.Handled = true;
+                    _ = owner.TransferBlockAsync(block.Id, copy: args.Key != Avalonia.Input.Key.V, cut: args.Key == Avalonia.Input.Key.X);
+                }
+            };
+        }
         root.PointerPressed += (_, _) =>
         {
-            if (_pixels is not null) owner.FocusBlock(block.Id);
+            if (_pixels is null) return;
+            if (IsDrawing) root.Focus();
+            owner.FocusBlock(block.Id);
         };
         root.Loaded += (_, _) =>
         {
@@ -74,6 +95,8 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             _pixels = null;
             _error = null;
             Changed();
+            _drawing?.Dispose();
+            _drawing = null;
             _bitmap?.Dispose();
             _bitmap = null;
             loader.Dispose();
@@ -89,6 +112,30 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         Changed();
         try
         {
+            if (IsDrawing)
+            {
+                if (owner.Session is not ContractSessionAdapter adapter)
+                    throw new InvalidOperationException("Open this drawing from its original board.");
+                var page = owner.SelectedPageId;
+                var drawing = await adapter.CaptureDrawingAsync(page, block.Id, token);
+                token.ThrowIfCancellationRequested();
+                if (owner.SelectedPageId != page || !ReferenceEquals(owner.Session, adapter) ||
+                    owner.FindBlock(block.Id)?.Kind != "drawing") return;
+                if (drawing.Shape is { } shape)
+                {
+                    _pixels = WorkBlockView.ShapeImage(shape);
+                }
+                else
+                {
+                    var scene = await Task.Run(() => CanvasSharedInkStrokeFactory.RenderGroup(drawing.Ink), token);
+                    token.ThrowIfCancellationRequested();
+                    if (owner.SelectedPageId != page || !ReferenceEquals(owner.Session, adapter) ||
+                        owner.FindBlock(block.Id)?.Kind != "drawing") return;
+                    _drawing = new HomeProductivityCuiObjectSession(scene.Rendered, drawing.Ink[0].LayerId);
+                    _pixels = _drawing.BorrowRasterImage();
+                }
+                return;
+            }
             var bytes = await owner.ResolveImageBytesAsync(block.Id, token);
             token.ThrowIfCancellationRequested();
             if (bytes is null)
@@ -113,13 +160,19 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
-            ArgumentException or InvalidOperationException or NotSupportedException)
+            ArgumentException or InvalidOperationException or NotSupportedException or System.Text.Json.JsonException or
+            DllNotFoundException or EntryPointNotFoundException)
         {
             if (!token.IsCancellationRequested)
             {
                 _bitmap?.Dispose();
                 _bitmap = null;
-                _error = "Couldn’t display this picture. Check the file and try again.";
+                _drawing?.Dispose();
+                _drawing = null;
+                _pixels = null;
+                _error = IsDrawing
+                    ? "Couldn’t display this drawing. The original is still in the board."
+                    : "Couldn’t display this picture. Check the file and try again.";
             }
         }
         finally
@@ -152,11 +205,12 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (_lifetime is null || cancellationToken.IsCancellationRequested || _error is null ||
-            !ReferenceEquals(owner.FindBlock(block.Id)?.Image, _picture)) return ValueTask.CompletedTask;
+            (IsDrawing ? owner.FindBlock(block.Id)?.Kind != "drawing" : !ReferenceEquals(owner.FindBlock(block.Id)?.Image, _picture)))
+            return ValueTask.CompletedTask;
         return command switch
         {
             "RetryPicture" => new ValueTask(LoadAsync(_lifetime.Token)),
-            "ReplacePicture" when owner.CanChoosePicture && owner.CanEdit && owner.IsEditMode =>
+            "ReplacePicture" when !IsDrawing && owner.CanChoosePicture && owner.CanEdit && owner.IsEditMode =>
                 new ValueTask(owner.ReplaceImageAsync(block.Id)),
             _ => ValueTask.CompletedTask
         };
@@ -178,7 +232,9 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             "Loading" => _pixels is null && _error is null,
             "Message" => _error ?? "",
             "Failed" => _error is not null,
-            "CanReplace" => owner.CanChoosePicture && owner.CanEdit && owner.IsEditMode,
+            "Paper" => IsDrawing ? Brushes.White : Brushes.Transparent,
+            "LoadingLabel" => IsDrawing ? "Loading drawing…" : "Loading image…",
+            "CanReplace" => !IsDrawing && owner.CanChoosePicture && owner.CanEdit && owner.IsEditMode,
             "Caption" => _picture.Caption ?? "",
             "HasCaption" => !string.IsNullOrWhiteSpace(_picture.Caption),
             _ => null

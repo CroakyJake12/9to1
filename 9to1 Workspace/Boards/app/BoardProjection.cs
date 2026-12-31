@@ -157,6 +157,13 @@ internal static class Projector
                 case HavenRichBlockKind.Table when block.Table is not null:
                     blocks.Add(ProjectTable(notes, page, block));
                     break;
+                case HavenRichBlockKind.Drawing when block.Drawing is not null:
+                    blocks.Add(new RichBoardBlock
+                    {
+                        Id = block.Id, Kind = "drawing",
+                        Text = block.Drawing.Shape?.Name ?? "Drawing"
+                    });
+                    break;
                 case HavenRichBlockKind.Image when block.Image is not null:
                     blocks.Add(new RichBoardBlock
                     {
@@ -569,6 +576,12 @@ internal static class MergeDeltas
                     MergeTableStructure(rich, page, contractBlock, viewBlock, baselineBlock);
                     MergeTableCells(rich, page, contractBlock, viewBlock, baselineBlock);
                     MergeTableStyle(rich, page, contractBlock, viewBlock, baselineBlock);
+                    break;
+                case "drawing":
+                    // Layout belongs to the enclosing block. Content edits are
+                    // applied to the original drawing by captured page actions.
+                    if (contractBlock.Drawing is null || contractBlock.Kind != HavenRichBlockKind.Drawing)
+                        throw new InvalidDataException("This drawing has changed.");
                     break;
                 case "image":
                     MergeImage(rich, page, contractBlock, viewBlock, baselineBlock);
@@ -1075,6 +1088,8 @@ internal static class MergeDeltas
                     block.StyleId = viewBlock.StyleId;
                 break;
             }
+            case "drawing":
+                throw new InvalidDataException("Choose the drawing again before inserting it.");
             case "image":
             {
                 if (viewBlock.Image?.DataBase64 is { Length: > 0 } data)

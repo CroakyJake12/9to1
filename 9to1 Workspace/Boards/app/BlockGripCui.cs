@@ -303,7 +303,7 @@ internal static class BlockGripCui
             for (var blockIndex = 0; blockIndex < blocks.Count; blockIndex++)
                 if (blocks[blockIndex].Id == blockId) { index = blockIndex; break; }
             var eligible = index >= 0 &&
-                blocks[index].Kind is "paragraph" or "heading" or "table" or "image" or "divider" or "graph" or
+                blocks[index].Kind is "paragraph" or "heading" or "table" or "image" or "drawing" or "divider" or "graph" or
                     "checklist" or "bulleted" or "numbered" or "database" or "tabber";
             var target = eligible && viewModel.SelectedPageId == _pageId &&
                 ReferenceEquals(_session, viewModel.Session) && viewModel.Session is ContractSessionAdapter adapter
