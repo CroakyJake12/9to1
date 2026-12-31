@@ -29,10 +29,14 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
     private bool _busy, _rules, _leaders;
     private int? _choice, _selectedSquare, _seek;
 
-    public PlayPage(PlaySessionService sessions, GenerativeUiEventRouter router)
+    public PlayPage(PlaySessionService sessions, GenerativeUiEventRouter router, IPlayDulcheTurns? turns = null)
     {
         _sessions = sessions;
         _router = router;
+        _turns = turns;
+        _clock.Tick += (_, _) => { if (Expired) _clock.Stop(); Notify(); };
+        AttachedToVisualTree += (_, _) => { SyncClock(); Notify(); };
+        DetachedFromVisualTree += (_, _) => _clock.Stop();
         Content = _host;
     }
 
@@ -60,7 +64,13 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
             await DispatchAsync("Home", null, cancellationToken);
     }
 
-    public Task CloseAsync() => _host.CloseOriginalAsync();
+    public async Task CloseAsync()
+    {
+        _clock.Stop();
+        _stop?.Cancel();
+        if (_thinking is not null) await _thinking;
+        await _host.CloseOriginalAsync();
+    }
 
     private bool Home => _page is "Games" or "Continue" or "Results";
     private bool Finished => _match?.Status is PlayMatchStatus.Completed or PlayMatchStatus.Cancelled
@@ -142,7 +152,10 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
             "Quiz" or "Strategy" or "All" => _filter == path,
             "Items" => Items(), "Empty" => !Items().Any(), "Compose" => _page is "Compose" or "Test",
             "Valid" => _draft is not null, "Summary" => Summary(), "HasSummary" => !Home,
-            "Startable" => _setup?.MinimumContestants == 1,
+            "Startable" => Startable, "MayAdd" => MayAdd, "Opponents" => Opponents(),
+            "Timed" => _limit is not null, "Untimed" => _limit is null,
+            "CanThink" => CanThink && _turns?.Available == true && _stop is null,
+            "Thinking" => _stop is not null,
             "Question" => Question() is not null, "QuestionText" => Question()?.Prompt ?? "",
             "Choices" => Choices(), "CanSubmit" => !_busy && _choice.HasValue && Question() is not null,
             "DraftState" => _busy ? "Working…" : _choice is int index ? $"{(char)('A' + index)} selected · Not submitted" : "No answer selected",
@@ -180,12 +193,20 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         return true;
     }
 
-    public bool? IsActionAvailable(string command) => !_busy;
+    public bool? IsActionAvailable(string command) => !_busy || command == "Stop" && _stop is not null;
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command == "Stop") { _stop?.Cancel(); return; }
         if (_busy) return;
         _busy = true;
+        if (command == "Think" && CanThink && _turns is { Available: true } turns && _match is { } current)
+        {
+            _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _thinking = RunOpponentsAsync(current, turns, _stop);
+            Notify();
+            return;
+        }
         _status = command == "Submit" ? "Submitting…" : "";
         Notify();
         try
@@ -218,12 +239,36 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
                     Review(Require(await Matches.CreateGameAsync(_draft, token)));
                     _status = "Game saved to Play.";
                     break;
-                case "Start" when _setup is { MinimumContestants: 1 } game:
-                    await OpenMatchAsync(Require(await Matches.StartMatchAsync(game.GameDefinitionId,
-                        new(ReviewedRevision: game.Revision, StartRequestId: _startId), token)), token);
+                case "Pick" when MayAdd:
+                    if (await _turns!.PickAsync(token) is { } opponent)
+                    {
+                        if (!Supported(opponent) || opponent.AgentId is Guid id && _opponents.Any(p => p.AgentId == id))
+                            throw new PlayException("Choose a different eligible opponent.");
+                        _opponents.Add(opponent);
+                        _startId = Guid.NewGuid();
+                    }
                     break;
-                case "Again" when _match is not null && Finished:
-                    Review(Require(await Matches.GetGameAsync(_match.GameDefinitionId, null, token)));
+                case "Temporary" when MayAdd:
+                    var slot = 1;
+                    while (_opponents.Any(p => p.DisplayName == $"Opponent {slot}")) slot++;
+                    _opponents.Add(new(PlayContestantKind.SessionAgent, $"Opponent {slot}"));
+                    _startId = Guid.NewGuid();
+                    break;
+                case "Remove" when parameter is Row row && Opponents().Contains(row):
+                    _opponents.RemoveAt(row.Index);
+                    _startId = Guid.NewGuid();
+                    break;
+                case "Timed": case "Untimed":
+                    _limit = command == "Timed" ? TimeSpan.FromMinutes(1) : null;
+                    _startId = Guid.NewGuid();
+                    break;
+                case "Start" when Startable && _setup is { } game:
+                    await StartReviewedAsync(game, token);
+                    break;
+                case "Again" when _match is { } previous && Finished:
+                    Review(Require(await Matches.GetGameAsync(previous.GameDefinitionId, null, token)));
+                    _limit = previous.MatchState.SubmissionLimit;
+                    _opponents.AddRange(previous.Contestants.Where(c => c.Kind != PlayContestantKind.Human).Select(Input));
                     break;
                 case "Again" when _active is not null:
                     await OpenSessionAsync(await _sessions.RestartAsync(_active.Id, token), token);
@@ -250,10 +295,14 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
                     break;
                 case "Reveal" when _match is not null && CanReveal:
                     var index = _match.MatchState.RoundIndex;
-                    await OpenMatchAsync(Require(await Matches.ResolveRoundAsync(_match.MatchId, token)), token);
+                    await OpenMatchAsync(Require(await Matches.ResolveRoundAsync(_match.MatchId, index, token)), token);
                     _seek = index;
                     break;
-                case "Next" when !Finished: _seek = null; break;
+                case "Next" when !Finished && _match is not null:
+                    if (_match.MatchState.Phase == PlayRoundPhase.Revealed)
+                        await OpenMatchAsync(Require(await Matches.NextRoundAsync(_match.MatchId, _match.MatchState.RoundIndex, token)), token);
+                    else _seek = null;
+                    break;
                 case "Seek" when parameter is Row turn && Turns().Contains(turn):
                     _seek = turn.Index;
                     break;
@@ -283,6 +332,9 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
 
     private void Reset(string page)
     {
+        _clock.Stop();
+        _opponents.Clear();
+        _limit = null;
         _page = page;
         _draft = _setup = null;
         _active = null;
@@ -330,7 +382,9 @@ public sealed partial class PlayPage : Avalonia.Controls.UserControl, ICuiWritab
         var choice = preserve ? _choice : null;
         Reset("Match");
         _match = match;
-        if (Finished) _seek = match.MatchState.Reveals.LastOrDefault()?.QuestionIndex;
+        SyncClock();
+        if (Finished || match.MatchState.Phase == PlayRoundPhase.Revealed && match.Status == PlayMatchStatus.Active)
+            _seek = match.MatchState.Reveals.LastOrDefault()?.QuestionIndex;
         else if (match.Contestants.FirstOrDefault(item => item.Kind == PlayContestantKind.Human && item.IsEligible) is { } human)
         {
             _view = Require(await Matches.GetContestantViewAsync(match.MatchId, human.ContestantId, token));

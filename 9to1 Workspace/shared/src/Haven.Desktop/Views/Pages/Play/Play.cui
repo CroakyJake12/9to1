@@ -3,6 +3,7 @@
     <Action name="Open" command="Open" parameter="{Binding item}" />
     <Action name="Answer" command="Answer" parameter="{Binding choice}" />
     <Action name="Square" command="Square" parameter="{Binding square}" />
+    <Action name="Remove" command="Remove" parameter="{Binding opponent}" />
     <Action name="Seek" command="Seek" parameter="{Binding turn}" />
   </Actions>
   <Page>
@@ -48,7 +49,23 @@
       </If>
       <Text Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
       <If Condition="{Binding Setup}">
-        <Button Content="Start match" action="Start" HorizontalAlignment="Left" IsVisible="{Binding Startable}" />
+        <Container Type="Vertical Stack" CellGap="12" Background="{Resource CuiPanelBrush}" Padding="16" CornerRadius="16">
+          <Container Type="Wrap" CellGap="8">
+            <Button Content="Untimed" action="Untimed" Selected="{Binding Untimed}" />
+            <Button Content="60 seconds per round" action="Timed" Selected="{Binding Timed}" />
+          </Container>
+          <Repeat Source="{Binding Opponents}" As="opponent" Key="{Binding opponent.Id}">
+            <Container Type="Wrap" CellGap="10">
+              <Text Text="{Binding opponent.Name}" TextWrapping="Wrap" />
+              <Button Content="Remove" action="Remove" />
+            </Container>
+          </Repeat>
+          <Container Type="Wrap" CellGap="8">
+            <Button Content="Choose opponent" action="Pick" IsVisible="{Binding MayAdd}" />
+            <Button Content="Add temporary AI" action="Temporary" IsVisible="{Binding MayAdd}" />
+          </Container>
+          <Button Content="Start match" action="Start" HorizontalAlignment="Left" IsVisible="{Binding Startable}" />
+        </Container>
       </If>
       <If Condition="{Binding Question}">
         <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="18" CellGap="12" CornerRadius="18">
@@ -73,6 +90,8 @@
         </Container>
       </If>
       <Container Type="Wrap" CellGap="8">
+        <Button Content="Run AI turns" action="Think" IsVisible="{Binding CanThink}" />
+        <Button Content="Stop AI turns" action="Stop" IsVisible="{Binding Thinking}" />
         <Button Content="Reveal answers" action="Reveal" IsVisible="{Binding CanReveal}" />
         <Button Content="Next round" action="Next" IsVisible="{Binding Next}" />
         <Button Content="Pause" action="Pause" IsVisible="{Binding CanPause}" />

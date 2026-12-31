@@ -61,7 +61,8 @@ public sealed record PlayMatchState(
     string? CompletionReason = null,
     DateTimeOffset? PausedAt = null,
     TimeSpan? RemainingOnPause = null,
-    TimeSpan? SubmissionLimit = null);
+    TimeSpan? SubmissionLimit = null,
+    bool WaitForNextRound = false);
 
 public sealed record PlayMatchSnapshot(
     Guid MatchId,
@@ -87,7 +88,8 @@ public sealed record PlayMatchConfiguration(
     string? ModelPolicy = null,
     IReadOnlyList<PlayContestantInput>? ManualContestants = null,
     int? ReviewedRevision = null,
-    Guid? StartRequestId = null);
+    Guid? StartRequestId = null,
+    bool WaitForNextRound = false);
 public sealed record PlayContestantInput(PlayContestantKind Kind, string DisplayName, Guid? AgentId = null, int? AgentDefinitionRevision = null, Guid? TeamId = null);
 
 public sealed record PlayContestantView(
@@ -268,7 +270,7 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
                 return Failed<PlayMatchSnapshot>("MatchNotJoinable", "The selected contestant count does not fit this game.", "StartMatch");
             var now = DateTimeOffset.UtcNow;
             var match = new PlayMatchSnapshot(config.StartRequestId ?? Guid.NewGuid(), game.GameDefinitionId, game.Revision, game, contestants,
-                new PlayMatchState(0, PlayRoundPhase.Active, now, GetDeadline(config.SubmissionLimit, now), new Dictionary<Guid, PlaySubmission>(), new Dictionary<Guid, string>(), [], SubmissionLimit: config.SubmissionLimit),
+                new PlayMatchState(0, PlayRoundPhase.Active, now, GetDeadline(config.SubmissionLimit, now), new Dictionary<Guid, PlaySubmission>(), new Dictionary<Guid, string>(), [], SubmissionLimit: config.SubmissionLimit, WaitForNextRound: config.WaitForNextRound),
                 PlayMatchStatus.Active, Guid.NewGuid(), now, now, config.SpectatorOnly, 0);
             return Updated(library with { Matches = library.Matches.Append(match).ToArray() }, PlayApiResult<PlayMatchSnapshot>.Success(match), match, "MatchStarted");
         }, cancellationToken);
@@ -419,8 +421,32 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
             return UpdatedMatch(library, updated, PlayApiResult<PlayMatchSnapshot>.Success(updated), contestant, "SubmissionLocked");
         }, cancellationToken);
 
-    public async Task<PlayApiResult<PlayMatchSnapshot>> ResolveRoundAsync(Guid matchId, CancellationToken cancellationToken) =>
-        await MutateMatchAsync(matchId, "ResolveRound", (library, match) => Resolve(library, match, true), cancellationToken).ConfigureAwait(false);
+    public Task<PlayApiResult<PlayMatchSnapshot>> ResolveRoundAsync(Guid matchId, CancellationToken cancellationToken) =>
+        ResolveRoundAsync(matchId, null, cancellationToken);
+
+    public Task<PlayApiResult<PlayMatchSnapshot>> ResolveRoundAsync(Guid matchId, int? expectedRound, CancellationToken cancellationToken) =>
+        MutateMatchAsync(matchId, "ResolveRound", (library, match) =>
+            expectedRound.HasValue && expectedRound != match.MatchState.RoundIndex
+                ? Failed<PlayMatchSnapshot>("RoundChanged", "Refresh the match before revealing.", "ResolveRound", true)
+                : Resolve(library, match), cancellationToken);
+
+    public Task<PlayApiResult<PlayMatchSnapshot>> NextRoundAsync(Guid matchId, int revealedRound, CancellationToken cancellationToken) =>
+        MutateMatchAsync(matchId, "NextRound", (library, match) =>
+        {
+            var state = match.MatchState;
+            if (match.Status != PlayMatchStatus.Active || state.Phase != PlayRoundPhase.Revealed ||
+                state.RoundIndex != revealedRound || !state.Reveals.Any(item => item.QuestionIndex == revealedRound) ||
+                revealedRound + 1 >= match.PinnedGame.Questions.Count)
+                return Failed<PlayMatchSnapshot>("RoundChanged", "Refresh the match before continuing.", "NextRound", true);
+            var now = DateTimeOffset.UtcNow;
+            var next = state with
+            {
+                RoundIndex = revealedRound + 1, Phase = PlayRoundPhase.Active, PresentedAt = now,
+                Deadline = GetDeadline(state.SubmissionLimit, now)
+            };
+            var updated = match with { MatchState = next, UpdatedAt = now };
+            return UpdatedMatch(library, updated, PlayApiResult<PlayMatchSnapshot>.Success(updated), null, "RoundStarted");
+        }, cancellationToken);
 
     public async Task<PlayApiResult<IReadOnlyDictionary<Guid, int>>> GetLeaderboardAsync(Guid matchId, CancellationToken cancellationToken)
     {
@@ -590,12 +616,14 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
             return match is null ? Failed<T>("MatchNotFound", "The match was not found.", action, true) : mutate(library, match);
         }, token);
 
-    private static (PlayLibraryV1 Library, PlayApiResult<PlayMatchSnapshot> Result, PlayMatchSnapshot? Match, string? EventType) Resolve(PlayLibraryV1 library, PlayMatchSnapshot match, bool deadlineResolution)
+    private static (PlayLibraryV1 Library, PlayApiResult<PlayMatchSnapshot> Result, PlayMatchSnapshot? Match, string? EventType) Resolve(PlayLibraryV1 library, PlayMatchSnapshot match)
     {
-        if (match.Status != PlayMatchStatus.Active) return Failed<PlayMatchSnapshot>("RoundNotActive", "The match is not active.", "ResolveRound", true);
+        if (match.Status != PlayMatchStatus.Active || match.MatchState.Phase is not
+            (PlayRoundPhase.Active or PlayRoundPhase.AwaitingSubmissions or PlayRoundPhase.Resolving))
+            return Failed<PlayMatchSnapshot>("RoundNotActive", "The round is not accepting a reveal.", "ResolveRound", true);
         var complete = match.Contestants.Where(item => item.IsEligible).All(item => match.MatchState.Submissions.ContainsKey(item.ContestantId));
         var deadlinePassed = match.MatchState.Deadline is DateTimeOffset deadline && DateTimeOffset.UtcNow >= deadline;
-        if (!complete && !(deadlineResolution && deadlinePassed)) return Failed<PlayMatchSnapshot>("ResolutionFailed", "Submissions remain sealed until every eligible contestant submits or the deadline expires.", "ResolveRound", true, true);
+        if (!complete && !deadlinePassed) return Failed<PlayMatchSnapshot>("ResolutionFailed", "Submissions remain sealed until every eligible contestant submits or the deadline expires.", "ResolveRound", true, true);
         var question = match.PinnedGame.Questions[match.MatchState.RoundIndex];
         var correctness = new Dictionary<Guid, bool>();
         foreach (var contestant in match.Contestants.Where(item => item.IsEligible))
@@ -608,9 +636,11 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
         var reveal = new PlayQuestionReveal(match.MatchState.RoundIndex, correctness, now,
             match.MatchState.Submissions.ToDictionary(pair => pair.Key, pair => pair.Value.SelectedOption));
         var finished = match.MatchState.RoundIndex + 1 >= match.PinnedGame.Questions.Count;
-        var state = match.MatchState with { RoundIndex = finished ? match.MatchState.RoundIndex : match.MatchState.RoundIndex + 1,
-            Phase = finished ? PlayRoundPhase.Completed : PlayRoundPhase.Active, PresentedAt = finished ? match.MatchState.PresentedAt : now,
-            Deadline = finished ? null : GetDeadline(match.MatchState.SubmissionLimit, now), Submissions = new Dictionary<Guid, PlaySubmission>(), Reveals = match.MatchState.Reveals.Append(reveal).ToArray(),
+        var hold = match.MatchState.WaitForNextRound && !finished;
+        var state = match.MatchState with { RoundIndex = finished || hold ? match.MatchState.RoundIndex : match.MatchState.RoundIndex + 1,
+            Phase = finished ? PlayRoundPhase.Completed : hold ? PlayRoundPhase.Revealed : PlayRoundPhase.Active,
+            PresentedAt = finished || hold ? match.MatchState.PresentedAt : now,
+            Deadline = finished || hold ? null : GetDeadline(match.MatchState.SubmissionLimit, now), Submissions = new Dictionary<Guid, PlaySubmission>(), Reveals = match.MatchState.Reveals.Append(reveal).ToArray(),
             CompletionReason = finished ? "All rounds resolved." : null };
         var updated = match with { Contestants = contestants, MatchState = state, Status = finished ? PlayMatchStatus.Completed : PlayMatchStatus.Active, UpdatedAt = now };
         var next = library with { Matches = library.Matches.Select(item => item.MatchId == match.MatchId ? updated : item).ToArray() };

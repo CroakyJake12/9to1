@@ -9,7 +9,8 @@ public sealed partial class PlayPage
         if (_page == "Test") return "Test · First question · No match or score will be recorded.";
         if (_setup is { } game)
             return $"Setup · Revision {game.Revision} · {game.Questions.Count} rounds · Capacity {game.MinimumContestants}–{game.MaximumContestants}\n"
-                + (game.MinimumContestants == 1 ? "You · Solo · Untimed" : "This game requires more contestants than are available.");
+                + $"You · {_opponents.Count} AI opponents · {(_limit is TimeSpan length ? $"{length.TotalSeconds:g} seconds per round" : "Untimed")}"
+                + (Startable ? "" : "\nReview the contestant count and availability before starting.");
         if (_match is { } match)
         {
             var state = match.MatchState;
@@ -27,8 +28,10 @@ public sealed partial class PlayPage
             }
             if (_seek is int index) return $"Round {index + 1} resolved";
             if (match.Status == PlayMatchStatus.Paused) return "Paused · Resume to continue.";
-            var time = state.Deadline is DateTimeOffset deadline ? $"Closes {deadline.LocalDateTime:T}" : "Untimed";
-            var progress = Expired ? "Time expired" : _view?.HasSubmitted == true ? "Submitted · Answer sealed"
+            var time = state.Deadline is DateTimeOffset deadline
+                ? $"{Math.Max(0, Math.Ceiling((deadline - DateTimeOffset.UtcNow).TotalSeconds))} seconds left" : "Untimed";
+            var progress = Expired ? "Time expired" : CanThink && _turns?.Available != true
+                ? "Submitted · Opponents unavailable. Reconnect to continue." : _view?.HasSubmitted == true ? "Submitted · Answer sealed"
                 : Question() is null ? "Answer unavailable · Check your contestant and round" : "One point available";
             return $"Live · Round {state.RoundIndex + 1} of {count} · {time} · {progress}";
         }
