@@ -54,42 +54,6 @@ internal static class OfficeExchange
     private static string ExchangeFormat(string format) => format is "pptx" or "docx" ? format :
         throw new ArgumentException("Unsupported exchange format.");
 
-    internal sealed record Destination(string Path, long? Size, DateTime? LastWrite)
-    {
-        public static Destination Capture(string fileName)
-        {
-            var info = new FileInfo(fileName);
-            if (info.LinkTarget is not null || Directory.Exists(info.FullName))
-                throw new IOException("Choose a regular file for this export.");
-            return new(info.FullName, info.Exists ? info.Length : null, info.Exists ? info.LastWriteTimeUtc : null);
-        }
-
-        public async Task CommitAsync(byte[] data, CancellationToken ct)
-        {
-            if (data.Length is <= 0 or > MaxBytes) throw new InvalidDataException("The export could not be written.");
-            var directory = System.IO.Path.GetDirectoryName(Path)!;
-            var temporary = System.IO.Path.Combine(directory, $".9to1-{Guid.NewGuid():N}.tmp");
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write,
-                Share = FileShare.None, Options = FileOptions.Asynchronous | FileOptions.WriteThrough };
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            var owned = false;
-            try
-            {
-                await using (var stream = new FileStream(temporary, options))
-                {
-                    owned = true;
-                    await stream.WriteAsync(data, ct);
-                    await stream.FlushAsync(ct);
-                }
-                if (this != Capture(Path)) throw new IOException("The destination changed. Choose the file again.");
-                ct.ThrowIfCancellationRequested();
-                File.Move(temporary, Path, overwrite: Size.HasValue);
-                owned = false;
-            }
-            finally { if (owned) File.Delete(temporary); }
-        }
-    }
-
     internal static string WriteDetails(NotesDocument snapshot, string format)
     {
         var pages = snapshot.Sections.SelectMany(section => section.Pages).ToArray();

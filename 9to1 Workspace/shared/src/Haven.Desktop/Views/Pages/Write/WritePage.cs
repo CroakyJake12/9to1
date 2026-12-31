@@ -1694,7 +1694,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             }
             else if (OfficeExchange.Supported && OfficeExchange.FormatOf(destinationPath) is "docx" or "odt" or "pdf")
             {
-                var target = OfficeExchange.Destination.Capture(destinationPath);
+                var target = HavenOS.Home.NativeUI.WorkExportDestination.Capture(destinationPath);
                 var format = OfficeExchange.FormatOf(destinationPath);
                 var request = new OfficeReviewRequest("Write", Path.GetFileName(displayName ?? destinationPath), format, false,
                     $"Whole document · {format.ToUpperInvariant()}", OfficeExchange.WriteDetails(snapshot, format),

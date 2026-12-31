@@ -449,7 +449,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
             var format = OfficeExchange.FormatOf(destinationPath);
             if (OfficeExchange.Supported && format is "pptx" or "odp" or "pdf" or "png")
             {
-                var destination = OfficeExchange.Destination.Capture(destinationPath);
+                var destination = HavenOS.Home.NativeUI.WorkExportDestination.Capture(destinationPath);
                 if (_exporter is IPresentReportExportService checker)
                 {
                     report = AcquireOriginalPresentSource(() => checker.PreviewExport(snapshot, "export.pptx"))
