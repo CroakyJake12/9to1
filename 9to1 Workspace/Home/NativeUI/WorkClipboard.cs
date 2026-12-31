@@ -12,11 +12,13 @@ public static class WorkClipboard
     public static readonly DataFormat<byte[]> Html = DataFormat.CreateBytesPlatformFormat(
         OperatingSystem.IsWindows() ? "HTML Format" : OperatingSystem.IsMacOS() ? "public.html" : "text/html");
 
-    public static DataTransfer Create(string text, byte[]? selection = null, byte[]? html = null)
+    public static DataTransfer Create(string text, byte[]? selection = null, byte[]? html = null,
+        Action<DataTransferItem>? attachOriginal = null)
     {
         var item = DataTransferItem.CreateText(text);
         if (selection is { Length: > 0 }) item.Set(Format, selection);
         if (html is { Length: > 0 }) item.Set(Html, html);
+        attachOriginal?.Invoke(item);
         var result = new DataTransfer();
         result.Add(item);
         return result;

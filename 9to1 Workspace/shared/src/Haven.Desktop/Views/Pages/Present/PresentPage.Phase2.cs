@@ -11,7 +11,6 @@ public sealed partial class PresentPage
 {
     private IPresentImportService? _importer;
     private PresentEditor? _editor;
-    private string _objectClipboard = string.Empty;
     private PresentPlaybackSession? _playback;
 
     internal PresentEditor? Editor => _editor;
@@ -31,6 +30,7 @@ public sealed partial class PresentPage
         _route.MoveSlideLaterRequested += OnMoveSlideLaterRequested;
         _route.AddTextRequested += OnAddTextRequested;
         _route.AddShapeRequested += OnAddShapeRequested;
+        _route.SlideCanvas.ObjectClipboardRequested += OnObjectClipboard;
         _route.CopyRequested += OnCopyRequested;
         _route.PasteRequested += OnPasteRequested;
         _route.DeleteObjectRequested += OnDeleteObjectRequested;
@@ -109,7 +109,6 @@ public sealed partial class PresentPage
         }
         _editor.Changed += OnEditorChanged;
         _playback = null;
-        _objectClipboard = string.Empty;
         RestorePersonalViewState();
     }
 
@@ -349,19 +348,8 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Added"));
     });
 
-    private void OnCopyRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        if (_editor is null) return;
-        _objectClipboard = _editor.CopySelection();
-        PublishOriginalPresentSource(() => _route.SetStatus(string.IsNullOrEmpty(_objectClipboard) ? "Select an object to copy." : "Copied selected presentation object(s)."));
-    });
-
-    private void OnPasteRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        if (_editor is null || string.IsNullOrWhiteSpace(_objectClipboard)) return;
-        _editor.Paste(_objectClipboard);
-        PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Pasted"));
-    });
+    private void OnCopyRequested(object? sender, EventArgs e) => OnObjectClipboard(PresentClipboardCommand.Copy);
+    private void OnPasteRequested(object? sender, EventArgs e) => OnObjectClipboard(PresentClipboardCommand.Paste);
 
     private void OnDeleteObjectRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
@@ -592,12 +580,7 @@ public sealed partial class PresentPage
     private void OnSendBackwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.SendBackward());
 
     // s8.B.c.i.5 Edit commands directed at the current object selection.
-    private void OnCutRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
-    {
-        if (_editor is null) return;
-        _objectClipboard = _editor.CopySelection();
-        if (_objectClipboard.Length > 0) _editor.RemoveSelectedElements();
-    });
+    private void OnCutRequested(object? sender, EventArgs e) => OnObjectClipboard(PresentClipboardCommand.Cut);
 
     private void OnDuplicateObjectRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
@@ -899,6 +882,7 @@ public sealed partial class PresentPage
         _route.MoveSlideEarlierRequested -= OnMoveSlideEarlierRequested;
         _route.MoveSlideLaterRequested -= OnMoveSlideLaterRequested;
         _route.AddTextRequested -= OnAddTextRequested; _route.AddShapeRequested -= OnAddShapeRequested;
+        _route.SlideCanvas.ObjectClipboardRequested -= OnObjectClipboard;
         _route.CopyRequested -= OnCopyRequested; _route.PasteRequested -= OnPasteRequested; _route.DeleteObjectRequested -= OnDeleteObjectRequested;
         _route.GroupRequested -= OnGroupRequested; _route.UngroupRequested -= OnUngroupRequested;
         _route.BringFrontRequested -= OnBringFrontRequested; _route.SendBackRequested -= OnSendBackRequested;

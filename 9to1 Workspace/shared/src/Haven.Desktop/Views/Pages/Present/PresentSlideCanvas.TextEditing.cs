@@ -15,6 +15,7 @@ internal sealed partial class PresentSlideCanvas
     private int? _textSelectionAnchor;
     private bool _textPointerSelecting;
 
+    internal event Action<PresentClipboardCommand>? ObjectClipboardRequested;
     public event Action<string>? TitleTextPreviewRequested;
     public event Action<Guid, string>? ElementTextPreviewRequested;
     public event EventHandler? TextEditCommitRequested;
@@ -154,6 +155,14 @@ internal sealed partial class PresentSlideCanvas
         if (key == HavenKey.Escape && (HasDirectGesture || _insertionPreset is not null)) { CancelInteraction(); return true; }
         if (!IsTextEditing)
         {
+            if (!IsPresenterSurface && !HasDirectGesture && (modifiers.Control || modifiers.Meta) &&
+                !modifiers.Alt && key is HavenKey.C or HavenKey.X or HavenKey.V &&
+                ObjectClipboardRequested is { } dispatch)
+            {
+                dispatch(key == HavenKey.C ? PresentClipboardCommand.Copy :
+                    key == HavenKey.X ? PresentClipboardCommand.Cut : PresentClipboardCommand.Paste);
+                return true;
+            }
             // s8.B.c.ii.5: Escape first leaves the entered group (one level),
             // selecting its parent, before clearing the outer selection.
             if (key == HavenKey.Escape && _enteredGroupId is { } entered)
