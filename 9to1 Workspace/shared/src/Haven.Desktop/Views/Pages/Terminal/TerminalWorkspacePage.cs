@@ -8,7 +8,7 @@ namespace Haven.Desktop.Views.Pages.Terminal;
 
 /// <summary>Opening or restoring this page never starts a shell. A fresh,
 /// profile-scoped input lease is required even if the restored tab was live.</summary>
-public sealed class TerminalWorkspacePage : CuiContainerControl
+public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposable
 {
     private readonly CuiControlLoader _loader = new(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true });
     private readonly CuiViewModel _state = new();
@@ -17,6 +17,9 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
     private readonly TerminalCommandActivityHub _hub;
     private readonly TerminalViewport _primary, _secondary;
     private readonly List<TerminalScreen> _tabs = [];
+    private readonly List<Task> _pending = [];
+    private readonly CancellationTokenSource _lifetime = new();
+    private TerminalScreen? _review;
     private readonly TerminalSessionMetadata _idle;
     private readonly CancellationTokenRegistration _registration;
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -43,18 +46,20 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
         _state.Set("Activity", "");
         _state.Set("HasActivity", false);
         Report(restoredFromSessionId is null ? "" : "The previous shell was closed. Start a new session to continue.");
-        _state.On("shell.start", value => _ = StartAsync(value as string, false));
+        _state.On("shell.start", value => Track(StartAsync(value as string, false)));
         _state.On("shell.select", value => Select(value as string));
-        _state.On("shell.close", _ => CloseActive());
+        _state.On("shell.close", _ => CloseActive(false));
+        _state.On("shell.confirm", _ => CloseActive(true));
+        _state.On("shell.keep", _ => { _review = null; Refresh(); FocusCommandLine(); });
         _state.On("shell.cancel", _ => _starting?.Cancel());
         _state.On("shell.stop", _ => CancelRunningCommand());
-        _state.On("shell.split", _ => _ = StartAsync(_active.Screen?.Metadata.ShellProfileId, true));
+        _state.On("shell.split", _ => Track(StartAsync(_active.Screen?.Metadata.ShellProfileId, true)));
         _state.On("shell.single", _ => Single());
         _state.On("shell.find", _ => _active.Screen?.Find(_state.Get("Query") as string ?? ""));
         _state.On("shell.latest", _ => { _active.ClearSelection(); _active.Screen?.Scroll(-2048); FocusCommandLine(); });
         _state.On("shell.clear", _ => ClearTranscript());
-        _state.On("shell.copy", _ => _ = ClipboardAsync(false));
-        _state.On("shell.paste", _ => _ = ClipboardAsync(true));
+        _state.On("shell.copy", _ => Track(ClipboardAsync(false)));
+        _state.On("shell.paste", _ => Track(ClipboardAsync(true)));
         _primary.SelectionChanged += UpdateClipboard;
         _secondary.SelectionChanged += UpdateClipboard;
         KeyDown += (_, e) =>
@@ -63,8 +68,8 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
                 e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)) return;
             switch (e.Key)
             {
-                case Key.C: _ = ClipboardAsync(false); break;
-                case Key.V: _ = ClipboardAsync(true); break;
+                case Key.C: Track(ClipboardAsync(false)); break;
+                case Key.V: Track(ClipboardAsync(true)); break;
                 case Key.T: NewSession(); break;
                 default: return;
             }
@@ -117,11 +122,12 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
     {
         if (!Allowed || _access is not { Clipboard: { } clipboard } || _active.Screen is not { } screen) return;
         var pane = _active;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_access.Revocation, _lifetime.Token);
         try
         {
             if (paste && screen.Live)
             {
-                var text = await clipboard.GetClipboardTextAsync(_access.Revocation);
+                var text = await clipboard.GetClipboardTextAsync(stop.Token);
                 if (!Allowed || pane != _active || pane.Screen != screen || !screen.Live) return;
                 pane.ClearSelection();
                 screen.Paste(text);
@@ -129,12 +135,18 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
             }
             else if (!paste && pane.Selection is { } selection)
             {
-                await clipboard.SetClipboardTextAsync(selection, _access.Revocation);
+                await clipboard.SetClipboardTextAsync(selection, stop.Token);
             }
         }
         catch (Exception) { Report("Clipboard access was unavailable."); }
     }
-    public void NewSession() => _ = StartAsync(_access?.PreferredProfileId ?? _access?.Profiles.FirstOrDefault()?.Id, false);
+    public void NewSession() => Track(StartAsync(_access?.PreferredProfileId ?? _access?.Profiles.FirstOrDefault()?.Id, false));
+
+    private void Track(Task task)
+    {
+        _pending.RemoveAll(item => item.IsCompletedSuccessfully);
+        _pending.Add(task);
+    }
 
     private void CheckAccess(object? sender, EventArgs args)
     {
@@ -159,7 +171,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
         _starting?.Cancel();
         _primary.Screen = _secondary.Screen = null;
         _active = _primary;
-        foreach (var screen in _tabs) _ = screen.DisposeAsync();
+        foreach (var screen in _tabs) Track(screen.DisposeAsync().AsTask());
         _tabs.Clear();
         _state.Set("Query", "");
         _state.Set("Activity", "");
@@ -241,15 +253,23 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
         FocusCommandLine();
     }
 
-    private void CloseActive()
+    private void CloseActive(bool confirmed)
     {
-        if (_active.Screen is not { } screen) return;
+        if (!Allowed || _active.Screen is not { } screen || _starting is not null) return;
+        if (confirmed && _review != screen) return;
+        if (screen.Live && !confirmed)
+        {
+            _review = screen;
+            Refresh();
+            return;
+        }
+        _review = null;
         _tabs.Remove(screen);
         var next = _active == _primary ? _secondary.Screen : _primary.Screen;
         _secondary.Screen = null;
         _primary.Screen = next ?? _tabs.LastOrDefault();
         _active = _primary;
-        _ = screen.DisposeAsync();
+        Track(screen.DisposeAsync().AsTask());
         Report("");
         Refresh();
         FocusCommandLine();
@@ -276,6 +296,11 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
     {
         if (_closed) return;
         _available = Allowed;
+        if (_active.Screen != _review || _starting is not null) _review = null;
+        _state.Set("Review", _review is not null);
+        _state.Set("CloseMessage", _review is null ? "" :
+            $"End {_review.Metadata.DisplayName}? Running work in this shell may be lost.");
+        _state.Set("CanClose", _active.Screen is not null && _starting is null && _review is null);
         var selected = _active.Screen is not null;
         var split = _secondary.Screen is not null;
         var canStart = _available && _starting is null && _tabs.Count < 12;
@@ -305,14 +330,23 @@ public sealed class TerminalWorkspacePage : CuiContainerControl
         if (_closed) return;
         _closed = true;
         _registration.Dispose();
+        _lifetime.Cancel();
+        _review = null;
         _watch.Stop();
         _watch.Tick -= CheckAccess;
         _hub.ActivityPublished -= Activity;
         _starting?.Cancel();
         _primary.Screen = _secondary.Screen = null;
-        foreach (var screen in _tabs) _ = screen.DisposeAsync();
+        foreach (var screen in _tabs) Track(screen.DisposeAsync().AsTask());
         _tabs.Clear();
         _loader.Dispose();
         base.Dispose();
+        _lifetime.Dispose();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Dispose();
+        await Task.WhenAll(_pending);
     }
 }

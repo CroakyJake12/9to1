@@ -132,7 +132,7 @@ internal sealed class TerminalViewport : CuiContainerControl
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        if (_screen is not { } screen) return;
+        if (_screen is not { Readable: true } screen) return;
         screen.Snapshot();
         var ink = this.TryFindResource("CuiTextBrush", out var text) && text is IBrush fg ? fg : Brushes.White;
         var paper = this.TryFindResource("CuiPanelBrush", out var panel) && panel is IBrush bg ? bg : Brushes.Black;

@@ -14,7 +14,12 @@
         <Button Content="Split" Action="shell.split" IsVisible="{Binding CanSplit}" />
         <Button Content="Single pane" Action="shell.single" IsVisible="{Binding Split}" />
         <Button Content="Interrupt" Action="shell.stop" IsVisible="{Binding Live}" />
-        <Button Content="Close session" Action="shell.close" IsVisible="{Binding Selected}" />
+        <Button Content="Close session" Action="shell.close" IsVisible="{Binding CanClose}" />
+      </Container>
+      <Container Type="Wrap" CellGap="8" IsVisible="{Binding Review}">
+        <Text Text="{Binding CloseMessage}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Content="Keep open" Action="shell.keep" />
+        <Button Content="End session" Action="shell.confirm" />
       </Container>
       <Container Type="Wrap" CellGap="6" IsVisible="{Binding Selected}">
         <Repeat Source="{Binding Sessions}" As="tab" Key="{Binding tab.id}">

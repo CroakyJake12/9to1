@@ -28,6 +28,7 @@ internal sealed class TerminalScreen : IAsyncDisposable
     private bool _failed;
 
     public TerminalSessionMetadata Metadata => _session.Metadata;
+    public bool Readable => !_closed && _allowed();
     public bool Live => !_closed && !_failed && !_stop.IsCancellationRequested &&
         _session.Mode == TerminalSessionMode.Command && _allowed() &&
         Metadata.State == TerminalSessionLifecycleState.Ready;
