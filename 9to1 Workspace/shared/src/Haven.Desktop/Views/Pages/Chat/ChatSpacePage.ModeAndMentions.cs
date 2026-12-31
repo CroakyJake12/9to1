@@ -147,6 +147,10 @@ public sealed partial class ChatSpacePage
 
     private long _rosterLoadVersion;
     private Func<Guid?, ValueTask>? _hostedSingleModelReturn;
+    internal Func<Task, bool>? OpenModelSetup { private get; set; }
+    private bool NeedsModelSetup => OpenModelSetup is not null && !EditingRosterEntry && !_advancedEditorOpen &&
+        _mode != ChatConversationMode.SingleModel && !_savingCoordination && !_controller.State.IsLoading &&
+        !_controller.State.Composer.IsSending && AvailableRoutes().Length == 0;
     private HostedInitialCoordinationRunner? _hostedInitialCoordination;
 
     private bool IsModeAlignedWithSavedRoster =>
@@ -1158,6 +1162,7 @@ public sealed partial class ChatSpacePage
     private bool? IsModeExtensionAvailable(string command) => command switch
     {
         "chat.set-mode" => !_controller.State.Composer.IsSending && !_savingCoordination && !EditingRosterEntry,
+        "chat.manage-models" => NeedsModelSetup,
         "chat.add-model" or "chat.bulk-add" => CanEditModels && !EditingRosterEntry && RemainingModels > 0 && AvailableRoutes().Length > 0,
         "chat.increase-copies" or "chat.decrease-copies" => CanEditModels && _modelEditor?.Batch is not null,
         "chat.edit-model" or "chat.remove-model" => CanEditModels && !EditingRosterEntry,
@@ -1193,7 +1198,7 @@ public sealed partial class ChatSpacePage
             (_controller.State.Conversation is null ? _catalogue is null : _coordination is null) &&
             !string.IsNullOrWhiteSpace(_catalogueNotice);
         var emptyReason = showingCatalogueNoticeInSummary ? string.Empty :
-            _catalogueNotice ?? "Choose an available text model in Models or enable an assistant, then reopen this chat.";
+            _catalogueNotice ?? "Add a text model or connect a provider, then reopen this chat.";
         var statusBadge = _savingCoordination ? "Saving…" : _draftDirty ? "Unsaved" : "";
         var setupTitle = _modelEditor?.Batch is not null ? "Bulk add models"
             : _modelEditor is { } editor
@@ -1260,6 +1265,8 @@ public sealed partial class ChatSpacePage
             "EmptyState.HasHint" => !string.IsNullOrWhiteSpace(emptyHint),
             "EmptyState.Hint" => emptyHint,
             "EmptyState.ActionLabel" => emptyActionLabel,
+            "EmptyState.OfferRoster" => !NeedsModelSetup || hasEligibleChoices || _draftParticipantIds.Count > 0,
+            "Roster.NeedsModelSetup" => NeedsModelSetup,
             "Roster.ShowPanel" => showPanel,
             "Roster.ShowFooter" => HasActions() || BuildDraftSelectionSummary().Length > 0,
             "Roster.HasActions" => HasActions(),
@@ -1309,6 +1316,8 @@ public sealed partial class ChatSpacePage
     private (string Title, string Body, string Hint, string ActionLabel) BuildCollaborativeEmptyState(
         bool hasRoster, bool hasRetainedRoster, bool aligned)
     {
+        if (NeedsModelSetup && _draftParticipantIds.Count == 0)
+            return ("Choose a model", "Add a text model or connect a provider, then reopen this chat.", "", "Choose members");
         var modelHint = _controller.State.Models.Count == 0
             ? "Choose an available model or connect a provider before sending."
             : string.Empty;

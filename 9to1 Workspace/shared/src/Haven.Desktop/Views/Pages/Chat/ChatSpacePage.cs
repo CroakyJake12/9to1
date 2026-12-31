@@ -521,6 +521,16 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
             case "chat.set-mode" when parameter is string modeKey:
                 await original.AwaitAsync(InvokeOriginalSource(() => ApplyConversationModeAsync(modeKey, token))).ConfigureAwait(false);
                 break;
+            case "chat.manage-models":
+                await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
+                {
+                    if (!NeedsModelSetup || !IsCurrent(generation)) return;
+                    if (_hostedOriginalShow is { IsCompletedSuccessfully: true } show &&
+                        show.Result.State == CakeOS.Cui.Runtime.CuiSceneAvailabilityState.Ready &&
+                        OpenModelSetup?.Invoke(_host.CaptureOriginalActionSettlement(show)) == true) return;
+                    _bindings.ExplainSendRefusal("Models couldn’t open. Open Models from Home to continue.");
+                })).GetTask()).ConfigureAwait(false);
+                break;
             case "chat.toggle-roster":
                 await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() => InvokeOriginalSource(() =>
                 {

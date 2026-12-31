@@ -282,6 +282,14 @@ internal sealed partial class SpacesBrowseAppContentSession
                     shown.Conversation?.Id == target.Conversation.Id && shown.Conversation.CurrentBranchId == target.Branch.Id &&
                     ReferenceEquals(shown.ThreadSettings?.Original, target);
             }), OptionsLinks(actualPage));
+            if (_hostQueueNavigation is { } queue)
+                actualPage.OpenModelSetup = settlement =>
+                    IsPublicationCurrent && !TeamNavigationInFlight && _historyOriginalActor == finalAuthority.Actor &&
+                    _publishedTeamRoute is { } current && current.Authority == finalAuthority &&
+                    ReferenceEquals(current.Page, actualPage) && ReferenceEquals(current.Navigation, navigation) &&
+                    ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, actualPage) && navigation.IsCurrent &&
+                    current.PublishedConversationId == navigation.Observe().ConversationId &&
+                    queue(new(_request.TabId, AppContentAddress.Parse("browse://home/models"), OpenInNewTab: true), settlement);
             actualPage.BindHostedSingleModelReturn(convId => ReturnToSingleModelFromTeamAsync(actualPage, convId));
             actualPage.BindHostedInitialCoordination((saveWithAdmit, scope) =>
                 ExecuteHostedInitialCoordinationAsync(actualPage, saveWithAdmit, scope));
