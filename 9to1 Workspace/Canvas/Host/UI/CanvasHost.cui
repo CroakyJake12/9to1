@@ -71,6 +71,11 @@
               </Container>
             </Container>
           </Container>
+          <Container ID="canvas-preparing" Type="Vertical Stack" Active="{Binding PreparingImport}" CellGap="12" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+            <Text Text="{Binding ImportStep}" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" />
+            <Text Text="The original file will stay unchanged." Foreground="{Resource CuiTextSoftBrush}" />
+            <Button ID="canvas-stop" Content="Cancel import" Action="canvas.host.stopImport" AccessibleName="Cancel import" ToolTip="Cancel import (Esc)" HorizontalAlignment="Left" Interactive="{Binding CanStopImport}" MinHeight="38" Padding="12 6" />
+          </Container>
           <Container id="canvas-import-review" Type="Vertical Stack" CellGap="12" padding="18" background="{Resource CuiPanelBrush}" corner-radius="18" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" Active="{Binding HasImportReview}">
             <Text text="Review your copy" font-size="20" font-weight="SemiBold" />
             <Text text="{Binding ImportSource}" font-weight="SemiBold" text-wrapping="Wrap" />

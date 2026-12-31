@@ -114,6 +114,18 @@ public sealed partial class CanvasHostSurface : ContentControl
 
     private void OnCanvasKey(object? sender, KeyEventArgs args)
     {
+        if (!args.Handled && args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None &&
+            !_closed && !_preparing && _preparedClose is null && _launchSurface?.IsEffectivelyVisible == true)
+        {
+            if (_importPreparation is { Loading: true }) { StopPreparingImport(); args.Handled = true; return; }
+            if (!_busy && ImportReviewAvailable)
+            {
+                args.Handled = true;
+                var close = DispatchAsync("canvas.host.cancelImport", null, _lifetime.Token);
+                if (!close.IsCompletedSuccessfully) _ = ObserveStatusOriginalAsync(close.AsTask());
+                return;
+            }
+        }
         if (args.Handled || !EditorViewActive() || _busy || _closed || _preparing ||
             _preparedClose is not null || _requestUncertain || _pendingRequest is not null ||
             _pendingAudit is not null || _pendingBeginAudit is not null ||
@@ -473,6 +485,9 @@ public sealed partial class CanvasHostSurface : ContentControl
         _model.Set("HasPendingRequest", !noHomePending || _requestUncertain);
         _model.Set("CanImport", standalone && idle && WriteAvailable() && noPending);
         _model.Set("HasImportReview", ImportReviewAvailable);
+        var loading = standalone && _importPreparation is { Loading: true, Retiring: false, ReviewReady: false };
+        _model.Set("PreparingImport", loading);
+        _model.Set("CanStopImport", loading && _importPreparation?.StopRequested == false);
         _model.Set("CanCreateImportedCopy", standalone && idle && noHomePending && ImportReviewAvailable);
         _model.Set("CanCancelImport", standalone && idle && noHomePending && ImportReviewAvailable);
         _model.Set("CanBrowse", canBrowse && idle && noPending);
@@ -793,6 +808,13 @@ public sealed partial class CanvasHostSurface : ContentControl
     private ValueTask DispatchAsync(string action, object? parameter, CancellationToken ct)
     {
         if (_preparing || _preparedClose is not null) throw new InvalidOperationException("Canvas is preparing to close.");
+        if (action == "canvas.host.stopImport" && parameter is null && _launchSurface?.IsEffectivelyVisible == true)
+        {
+            // This command only retires the pending preview. It never submits
+            // a second request or replaces the original operation's receipt.
+            StopPreparingImport();
+            return ValueTask.CompletedTask;
+        }
         var proof = CaptureReadAdmission(action);
         var actual = _originalWork.RunOriginalAsync(token => DispatchOriginalAsync(action, parameter, token, proof), ct);
         _latestOriginalCommand = actual;

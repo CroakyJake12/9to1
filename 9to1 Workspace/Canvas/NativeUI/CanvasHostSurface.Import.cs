@@ -41,10 +41,28 @@ public sealed partial class CanvasHostSurface
         internal CanvasNativeViewport? Viewport;
         internal Task<bool>? PreviewRefresh;
         internal Task? Close;
-        internal bool ReviewReady, Retiring;
+        internal bool ReviewReady, Retiring, Loading;
+        internal volatile bool StopRequested;
     }
 
     private bool ImportReviewAvailable => _importPreparation is { ReviewReady: true, Retiring: false };
+
+    private void StopPreparingImport()
+    {
+        if (_closed || _preparing || _preparedClose is not null ||
+            _importPreparation is not { Loading: true, Retiring: false, ReviewReady: false } current) return;
+        current.StopRequested = true;
+        _model.Set("ImportStep", "Cancelling import…");
+        _model.Set("CanStopImport", false);
+    }
+
+    private async Task<bool> StoppedImportAsync(CanvasImportPreparation preparation)
+    {
+        if (!preparation.StopRequested) return false;
+        await RetireImportAsync(preparation);
+        SetStatus("Import cancelled. No copy was created.");
+        return true;
+    }
 
     private bool TryReadPdfOptions(out CanvasPdfPages pages)
     {
@@ -132,13 +150,19 @@ public sealed partial class CanvasHostSurface
             var name = Path.GetFileNameWithoutExtension(sourceName).Trim();
             if (name.Length == 0) name = "Imported canvas";
             if (name.Length > 256) name = name[..256];
+            preparation.Loading = true;
+            _model.Set("ImportStep", "Reading " + sourceName + "…");
+            SetStatus("");
+            RefreshBindings();
             var stream = preparation.Stream = await _originalWork.ObserveOriginalAsync(Original(() => preparation.OpenRead = file.OpenReadAsync()));
             token.ThrowIfCancellationRequested();
-            var read = await _originalWork.ObserveOriginalAsync(Original(() => preparation.Read = ReadImportBytesAsync(stream, token)));
+            if (await StoppedImportAsync(preparation)) return;
+            var read = await _originalWork.ObserveOriginalAsync(Original(() => preparation.Read = ReadImportBytesAsync(stream, preparation, token)));
             await DemandImportReviewAsync(preparation, token);
+            if (await StoppedImportAsync(preparation)) return;
             if (read.Refusal is { } refusal) { await RefuseImportAsync(preparation, refusal); return; }
             var bytes = read.Payload!;
-            SetStatus(pdf is null ? "Preparing your drawing…" : "Preparing PDF pages…");
+            _model.Set("ImportStep", pdf is null ? "Preparing your drawing…" : "Preparing PDF pages…");
             // Native import has no cancellation port. Retain and await this actual task;
             // retirement must acquire/dispose its late document, never detach its work.
             _nativeOwnerAcquired = true;
@@ -146,8 +170,10 @@ public sealed partial class CanvasHostSurface
                 () => DecodeImportedDrawing(bytes, format, name, pdf), CancellationToken.None)));
             preparation.Document = decoded.Document;
             await DemandImportReviewAsync(preparation, token);
+            if (await StoppedImportAsync(preparation)) return;
             if (decoded.Refusal is { } invalid) { await RefuseImportAsync(preparation, invalid.Message); return; }
             var document = decoded.Document ?? throw new InvalidOperationException("The drawing importer returned no native document.");
+            _model.Set("ImportStep", "Preparing preview…");
             var viewport = Original(() => preparation.Viewport = new CanvasNativeViewport(document, new ImportPreviewReadiness(this, preparation)));
             if (format == "9to1c")
             {
@@ -157,6 +183,8 @@ public sealed partial class CanvasHostSurface
             if (!await _originalWork.ObserveOriginalAsync(Original(() => preparation.PreviewRefresh = viewport.RefreshAsync(token))))
                 throw new InvalidOperationException("The imported drawing could not produce a current native preview.");
             await DemandImportReviewAsync(preparation, token);
+            if (await StoppedImportAsync(preparation)) return;
+            preparation.Loading = false;
             var report = document.CompatibilityReport;
             Original(() =>
             {
@@ -342,13 +370,14 @@ public sealed partial class CanvasHostSurface
         catch (CanvasExternalImportRefusedException refused) { return new(null, refused); }
     }
 
-    private static async Task<ImportBytes> ReadImportBytesAsync(Stream source, CancellationToken token)
+    private static async Task<ImportBytes> ReadImportBytesAsync(Stream source, CanvasImportPreparation preparation, CancellationToken token)
     {
         if (!source.CanRead) return new(null, "The selected drawing is not readable.");
         using var bytes = new MemoryStream();
         var buffer = new byte[81920];
         while (true)
         {
+            if (preparation.StopRequested) return new(null, null);
             // Read at most one byte beyond the admission limit; do not allocate an
             // unbounded caller-reported Length or materialize an oversized source.
             var remaining = MaximumImportBytes - checked((int)bytes.Length);
