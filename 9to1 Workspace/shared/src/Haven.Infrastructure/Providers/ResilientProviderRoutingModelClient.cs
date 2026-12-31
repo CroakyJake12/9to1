@@ -76,6 +76,9 @@ public sealed partial class ResilientProviderRoutingModelClient(
         : this(primary, providers, configurations, privacy, fallbackOrder, executionEvents, taskCoordinator, routeCapture,
             originalFrames, modelPermissions, taskContextAuthority, catalogueEligibility, originalModelRequests, coldRecoveryJournal: null) { }
 
+    public bool SupportsPrivateFiles(ModelProviderIdentity identity) =>
+        OriginalPrivateContextDispatch.SupportsPrivateFiles(providers, identity);
+
     /// <summary>
     /// Reports whether available async applies to the current state.
     /// </summary>

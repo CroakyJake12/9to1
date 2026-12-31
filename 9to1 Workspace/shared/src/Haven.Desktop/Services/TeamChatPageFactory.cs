@@ -75,6 +75,7 @@ internal static class TeamChatPageFactory
                 collaborativeRoster: null,
                 teamEditor: teamEditor, remediations: services.GetService<RemediationCoordinator>(),
                 catalogueReader: catalogueReader);
+            page.SupportsPrivateFiles = sessions.SupportsPrivateFiles;
             page.SetApprovalOwner(sessions.ConversationApprovalPolicies);
             page.UseAttachmentCatalogue(choices);
             return page;

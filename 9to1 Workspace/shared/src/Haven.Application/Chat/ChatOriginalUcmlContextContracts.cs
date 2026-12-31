@@ -26,7 +26,12 @@ public interface IOriginalPrivateContextDispatchGuard
 
 /// <summary>Maintained model clients that enforce OriginalPrivateContext before every provider
 /// invocation, including fallback. Other model clients receive no UCML context.</summary>
-public interface IOriginalPrivateContextModelClient : IOllamaClient { }
+public interface IOriginalPrivateContextModelClient : IOllamaClient
+{
+    /// <summary>Negative preflight only. The actual provider and live
+    /// attachment guard are still validated at each dispatch.</summary>
+    bool SupportsPrivateFiles(ModelProviderIdentity identity) => false;
+}
 
 /// <summary>A maintained provider whose actual transport proves local recipient custody.
 /// A configurable endpoint or IsLocal flag alone does not establish this capability.</summary>
@@ -34,6 +39,10 @@ public interface IOriginalPrivateContextModelProvider : IModelProvider { }
 
 public static class OriginalPrivateContextDispatch
 {
+    public static bool SupportsPrivateFiles(IModelProviderRegistry registry, ModelProviderIdentity identity) =>
+        identity.IsLocal && registry.Find(identity.ProviderId) is IOriginalPrivateContextModelProvider { IsLocal: true } provider &&
+        provider.Id == identity.ProviderId;
+
     public static bool RequiresGuard(GenerationOptions? options) =>
         options?.RequireOriginalPrivateContext == true || options?.OriginalPrivateContext is not null;
 

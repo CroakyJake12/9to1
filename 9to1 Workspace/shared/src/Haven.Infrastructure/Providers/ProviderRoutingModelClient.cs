@@ -22,6 +22,9 @@ public sealed class ProviderRoutingModelClient(
     IModelProviderRegistry providers,
     IPrivacyPreferenceStore privacy) : IProviderModelClient, IOriginalPrivateContextModelClient, IProviderScopedModelInventory
 {
+    public bool SupportsPrivateFiles(ModelProviderIdentity identity) =>
+        OriginalPrivateContextDispatch.SupportsPrivateFiles(providers, identity);
+
     /// <summary>
     /// Reports whether available async applies to the current state.
     /// </summary>

@@ -9,6 +9,9 @@ public sealed partial class ChatSessionService
 {
     private IChatTeamCatalogue? _teamCatalogue;
 
+    public bool SupportsPrivateFiles(ModelProviderIdentity identity) =>
+        ollama is IOriginalPrivateContextModelClient client && client.SupportsPrivateFiles(identity);
+
     public void BindChatTeamCatalogue(IChatTeamCatalogue catalogue)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
@@ -403,7 +406,12 @@ public sealed partial class ChatSessionService
                 foreach (var member in turn.Coordination.Roster!.ModelInstances)
                     _ = Route(member.ParticipantId);
                 foreach (var participantId in recipients)
-                    await ResolveMemberAsync(participantId).ConfigureAwait(false);
+                {
+                    var member = await ResolveMemberAsync(participantId).ConfigureAwait(false);
+                    if (Files is not null && (member.Model.ProviderIdentity is not { } identity ||
+                        !owner.SupportsPrivateFiles(identity)))
+                        throw new UnauthorizedAccessException("Choose a model that can receive private files for each recipient.");
+                }
                 if (options.InlineInput is { } inline)
                     message = message with { MetadataJson = inline.MetadataFor(message.Content, message.MetadataJson) };
                 var admission = await branch.CommitInputAsync(message, token).ConfigureAwait(false);

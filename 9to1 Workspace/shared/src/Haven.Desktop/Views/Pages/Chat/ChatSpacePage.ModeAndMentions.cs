@@ -1065,6 +1065,8 @@ public sealed partial class ChatSpacePage
         public static DeliveryTargets Blocked(string reason) => new(null, false, "Check recipient", reason, reason);
     }
 
+    internal Func<ModelProviderIdentity, bool>? SupportsPrivateFiles { get; set; }
+
     private DeliveryTargets ResolveCollaborativeTargets(ChatSpaceViewState state, object? explicitParameter)
     {
         const string saveRoster = "Open Members and save your selection before sending.";
@@ -1101,6 +1103,17 @@ public sealed partial class ChatSpacePage
                 (ids.Count > 0 && !selected.ToHashSet(StringComparer.Ordinal).SetEquals(ids)))
                 return DeliveryTargets.Blocked(checkMembers);
             ids = selected;
+        }
+        if (state.Composer.Attachments.Count > 0)
+        {
+            foreach (var member in shown.Roster.ModelInstances)
+            {
+                var addressed = ids.Count > 0 ? ids.Contains(member.ParticipantId, StringComparer.Ordinal) :
+                    _mode == ChatConversationMode.Team || member.ParticipantId == lead;
+                if (addressed && SupportsPrivateFiles?.Invoke(member.Model) != true)
+                    return DeliveryTargets.Blocked($"{member.Name} can’t receive private files with this model. " +
+                        "Change the model in Members, address a different member or remove the file.");
+            }
         }
         if (ids.Count == 0)
             return _mode == ChatConversationMode.Team

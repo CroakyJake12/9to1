@@ -684,13 +684,16 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
                 new FilePickerOpenOptions { Title = "Add files to this chat", AllowMultiple = true })));
             token.ThrowIfCancellationRequested();
             original.DemandPublication();
-            if (files.Count == 0) return [];
             if (!ReferenceEquals(window, TopLevel.GetTopLevel(this)) || visit != _controller.ObserveNavigation() ||
                 !ReferenceEquals(draft, _controller.State.Composer) || _controller.State.IsSafetyLocked)
             {
                 _bindings.ExplainSendRefusal("This chat or draft changed. Choose the files again.");
                 return [];
             }
+            // The native picker returns keyboard focus to the launching
+            // button. A space typed after the chip must edit the draft.
+            _composerView.Input.Focus();
+            if (files.Count == 0) return [];
             return files.Select(file => file.TryGetLocalPath()).OfType<string>()
                 .Where(path => !string.IsNullOrWhiteSpace(path)).ToArray();
         }).GetTask().Unwrap()).ConfigureAwait(false);
