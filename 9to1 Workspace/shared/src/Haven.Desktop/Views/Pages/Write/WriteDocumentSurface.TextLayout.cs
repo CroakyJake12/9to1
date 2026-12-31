@@ -2,6 +2,7 @@ using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.UI;
+using Haven.Desktop.Views.Pages.Work;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
@@ -30,55 +31,19 @@ internal sealed partial class WriteDocumentSurface
         return HavenSceneControl.ShapeParagraph(runs, width, Math.Clamp(block.Paragraph.LineSpacing, .7, 4), alignment);
     }
 
-    private static HavenParagraphLayout ShapeTableCell(TableCellLayout cell) => cell.Paragraph;
-
     private MeasuredTable MeasureTable(NotesBlock block, double width)
     {
         if (block.Table is not { Rows.Count: > 0 } table) return new(50 * _zoom, []);
-        var columns = Math.Max(1, table.Rows.Max(row => row.Cells.Sum(cell => Math.Max(1, cell.ColumnSpan))));
-        var unit = width / columns;
-        var rowCount = Math.Max(table.Rows.Count, table.Rows.SelectMany((row, index) =>
-            row.Cells.Select(cell => index + Math.Max(1, cell.RowSpan))).DefaultIfEmpty(table.Rows.Count).Max());
-        var heights = Enumerable.Repeat(42 * _zoom, rowCount).ToArray();
-        // Keep the existing dark text on paper and standalone light header fills. In Continuous
-        // there is no paper behind transparent body cells; use the same theme/workspace foreground
-        // as ordinary authored text, resolved once per table rather than once per cell.
-        var paperText = new HavenSolidBrush(255, 35, 42, 52);
-        var headerText = _workspaceForeground ?? paperText;
-        var bodyText = _workspaceForeground ?? (_editor?.View == WriteDocumentView.Continuous
-            ? DefaultTextBrush() : paperText);
-        var prepared = new List<(NotesTableCell Cell, int Row, int Column, int Span, int RowSpan,
-            HavenParagraphLayout Paragraph, HavenBrush Foreground)>();
-        for (var row = 0; row < table.Rows.Count; row++)
+        var paragraphs = new List<HavenParagraphLayout>();
+        var layout = DocumentTable.Layout(table, Math.Max(1, width), scale: _zoom, measure: cell =>
         {
-            var column = 0;
-            foreach (var cell in table.Rows[row].Cells)
-            {
-                var span = Math.Clamp(cell.ColumnSpan, 1, columns - Math.Min(column, columns - 1));
-                var rowSpan = Math.Max(1, cell.RowSpan);
-                var isHeader = row == 0 && table.HeaderRow;
-                var weight = isHeader ? 600 : 400;
-                // Cells have a background but no authored foreground. Derive an accessible brush
-                // using the existing document highlight contrast rule, without changing the fill.
-                // Shape, paint and caret all use this same resolved foreground.
-                var foreground = DocumentTextColour(null, cell.Background, isHeader ? headerText : bodyText);
-                var paragraph = HavenSceneControl.ShapeParagraph([new HavenParagraphRun(cell.Text, "Montserrat", 11 * _zoom,
-                    weight, false, foreground)], Math.Max(1, unit * span - 12));
-                prepared.Add((cell, row, column, span, rowSpan, paragraph, foreground));
-                // Grow the same row/span allocation used by paint, hit testing and pagination.
-                // Later growth is monotonic, so it cannot invalidate an earlier span's height.
-                var allocated = heights.Skip(row).Take(rowSpan).Sum();
-                var required = paragraph.Size.Height + 8;
-                if (required > allocated) heights[row + rowSpan - 1] += required - allocated;
-                column += span;
-            }
-        }
-        var tops = new double[rowCount + 1];
-        for (var row = 0; row < rowCount; row++) tops[row + 1] = tops[row] + heights[row];
-        var cells = prepared.Select(cell => new TableCellLayout(block, cell.Cell, cell.Row, cell.Column,
-            new HavenRect(cell.Column * unit, tops[cell.Row], cell.Span * unit,
-                tops[cell.Row + cell.RowSpan] - tops[cell.Row]), cell.Paragraph, cell.Foreground)).ToArray();
-        return new(Math.Max(50 * _zoom, tops[^1]), cells);
+            var paragraph = WorkTableRenderer.Shape(cell, _zoom);
+            paragraphs.Add(paragraph);
+            return paragraph.Size.Height + 8 * _zoom;
+        });
+        var cells = layout.Cells.Select((cell, i) => new TableCellLayout(block, cell.Cell, cell.Row, cell.Column,
+            new HavenRect(cell.X, cell.Y, cell.Width, cell.Height), paragraphs[i], cell)).ToArray();
+        return new(Math.Max(50 * _zoom, layout.Height), cells);
     }
 
     /// <summary>Per-section page geometry for the current zoom/viewport (s8.B.b.ii.7).</summary>

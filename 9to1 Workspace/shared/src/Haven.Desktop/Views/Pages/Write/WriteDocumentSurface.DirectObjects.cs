@@ -1,6 +1,7 @@
 using Haven.Application;
 using Haven.Core;
 using Haven.UI;
+using Haven.Desktop.Views.Pages.Work;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
@@ -448,9 +449,8 @@ internal sealed partial class WriteDocumentSurface
 
     private int CaretForCellPoint(TableCellLayout hit, HavenPoint point)
     {
-        var paragraph = ShapeTableCell(hit);
-        var top = hit.Rect.Y + 4 + Math.Max(0, (hit.Rect.Height - 8 - paragraph.Size.Height) / 2);
-        return paragraph.HitTest(new HavenPoint(point.X - hit.Rect.X - 6, point.Y - top));
+        var origin = WorkTableRenderer.Origin(hit.Visual, hit.Rect, hit.Paragraph, _zoom);
+        return hit.Paragraph.HitTest(new HavenPoint(point.X - origin.X, point.Y - origin.Y));
     }
 
     private HavenRect DisplayRectLocal(BlockLayout layout)
@@ -507,5 +507,5 @@ internal sealed partial class WriteDocumentSurface
     }
 
     private sealed record TableCellLayout(NotesBlock Block, NotesTableCell Cell, int Row, int Column, HavenRect Rect,
-        HavenParagraphLayout Paragraph, HavenBrush Foreground);
+        HavenParagraphLayout Paragraph, DocumentCellLayout Visual);
 }

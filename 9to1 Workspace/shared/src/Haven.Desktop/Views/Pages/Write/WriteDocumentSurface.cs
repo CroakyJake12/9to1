@@ -2,6 +2,7 @@ using System.Globalization;
 using Haven.Application;
 using Haven.Core;
 using Haven.UI;
+using Haven.Desktop.Views.Pages.Work;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
@@ -756,32 +757,15 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     private void DrawTable(HavenDrawingContext context, BlockLayout layout, double opacity)
     {
-        if (layout.Block.Table is not { Rows.Count: > 0 } table) return;
+        if (layout.Block.Table is not { Rows.Count: > 0 }) return;
         foreach (var cellLayout in BuildTableCellLayouts(layout))
         {
             var cell = cellLayout.Cell;
             var cellRect = Absolute(cellLayout.Rect);
-            if (cellLayout.Row == 0 && table.HeaderRow && _workspaceForeground is null)
-                context.Add(new HavenFillRoundedRectCommand(cellRect, new HavenSolidBrush(255, 244, 246, 250), 0, opacity));
-            if (Colour(cell.Background, transparentFallback: true) is HavenSolidBrush { A: > 0 } background)
-                context.Add(new HavenFillRoundedRectCommand(cellRect, background, 0, opacity));
             var selected = _editor?.SelectedBlockId == layout.Block.Id && _activeTableCellId == cell.Id;
-            if (selected)
-                context.Add(new HavenFillRoundedRectCommand(cellRect, new HavenSolidBrush(28, 57, 110, 220), 0, opacity));
-            context.Add(new HavenStrokeRoundedRectCommand(cellRect, new HavenPen(selected ? new HavenSolidBrush(210, 57, 110, 220) : new HavenSolidBrush(80, 92, 103, 117), selected ? 2 : 1), 0, opacity));
-            var textRect = new HavenRect(cellRect.X + 6, cellRect.Y + 4, Math.Max(1, cellRect.Width - 12), Math.Max(1, cellRect.Height - 8));
-            var paragraph = ShapeTableCell(cellLayout);
-            var textOrigin = new HavenPoint(textRect.X, textRect.Y + Math.Max(0, (textRect.Height - paragraph.Size.Height) / 2));
-            var textLayout = ParagraphDescriptor(paragraph, textOrigin, textRect.Width);
-            if (selected && _tableCellSelection is { } tableSelection && tableSelection.CellId == cell.Id && tableSelection.Length > 0)
-                context.Add(new HavenTextSelectionCommand(textRect, textLayout, tableSelection.Start, tableSelection.Length, new HavenTokenBrush("Accent"), opacity * .45));
-            context.Add(new HavenTextCommand(textRect, textLayout, cellLayout.Foreground, opacity));
-            if (State.HasFlag(HavenElementState.Focused) && selected)
-            {
-                var caret = Math.Clamp(_tableCellCaret, 0, cell.Text.Length);
-                context.Add(new HavenCaretCommand(textRect, textLayout, cellLayout.Foreground, opacity)
-                { FullLayout = textLayout, CaretIndex = caret });
-            }
+            WorkTableRenderer.Draw(context, cellLayout.Visual, cellRect, cellLayout.Paragraph, _zoom, opacity, selected,
+                State.HasFlag(HavenElementState.Focused) && selected ? _tableCellCaret : null,
+                selected && _tableCellSelection is { } range && range.CellId == cell.Id ? (range.Start, range.Length) : null);
         }
     }
 
