@@ -31,6 +31,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
     private bool _disposed;
     public FormResponse? Response { get; private set; }
     public string? StatusCode { get; private set; }
+    public bool IsBusy => _busy;
     public int UnsavedAnswerCount => _drafts.Count;
 
     private FormNativeResponseSurface(FormResponseSessionService sessions, FormResponseDefinitionResult loaded, IFormDataReferenceLookupSource? referenceLookup)
@@ -170,7 +171,7 @@ public sealed class FormNativeResponseSurface : ICuiBindingContext, ICuiActionDi
     }
     public bool? IsActionAvailable(string action) => !_disposed && !_busy && Response is { } response
         && (action == "Reload" || !_conflicted && response.State == FormResponseState.InProgress
-            && (action is "Save" or "Submit" || action == "Advance" && _project.Mode == FormModeKind.Quiz));
+            && (action is "Save" or "Submit" || action == "Advance" && _project.Mode == FormModeKind.Quiz && response.CurrentFieldID is not null));
 
     public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {

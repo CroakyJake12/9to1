@@ -75,7 +75,7 @@ public sealed partial class FormResponseSessionService(FormPublicationService pu
         if (!loaded.Success) return new(false, loaded.Code, null, null);
         var project = loaded.Project!;
         var presentation = new FormResponsePresentation(project.FormID, project.Revision, project.Title, project.ModeDefinition.Kind,
-            project.Pages, project.Fields.Select(field => field with { Assessment = null, DataBindingID = null }).ToArray(),
+            project.Pages, project.Fields.Select(field => field with { Assessment = null, DataBindingID = null, Branch = null }).ToArray(),
             project.Components.Count, project.Theme);
         return new(true, null, presentation, loaded.Response, new(loaded.StoreID, loaded.Actor!));
     }

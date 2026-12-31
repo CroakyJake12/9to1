@@ -29,6 +29,7 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
     private bool _disposed;
     public event EventHandler? Changed;
     public event PropertyChangedEventHandler? PropertyChanged;
+    public bool SampleAnswers { get; init; }
     public string? ValidationCode { get; private set; }
     public FormPreviewViewportKind Viewport { get; private set; } = FormPreviewViewportKind.Desktop;
     public double PreviewWidth => Viewport switch
@@ -210,7 +211,7 @@ public sealed class FormNativePreview : ICuiBindingContext, ICuiActionDispatcher
         var response = Response;
         value = path switch
         {
-            "PreviewWidth" => PreviewWidth, "ViewportLabel" => Viewport + " layout preview",
+            "PreviewWidth" => PreviewWidth, "ViewportLabel" => (SampleAnswers ? "Sample answers · No Data writes · " : "Preview · ") + Viewport,
             "CanAdvance" => IsActionAvailable("9to1.Forms.Preview.Advance"), "CanSubmit" => IsActionAvailable("9to1.Forms.Preview.Submit"),
             "Status" => ValidationCode is not null ? "Check your answers before continuing." : response.State == FormResponseState.Submitted ? "Preview submitted" : "Preview in progress",
             "Score" => response.AwardedPoints is { } score ? $"{score} / {response.MaximumPoints}" : "Results are not released yet",

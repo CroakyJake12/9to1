@@ -14,6 +14,19 @@ public sealed class FormAuthoringService(FormPublicationService publications, Ti
         var project = FormProjectEditor.Create(title, mode, _clock.GetUtcNow());
         return publications.CreateAsync(project.FormID, FormProjectEditor.Project(project), token);
     }
+    public Task<FormPublicationResult> UpdateSettingsAsync(Guid formID, long publicationRevision, string title,
+        TimeSpan? limit, CancellationToken token = default) =>
+        EditAsync(formID, publicationRevision, project =>
+        {
+            var now = _clock.GetUtcNow();
+            if (now < project.ModifiedAt) throw new InvalidOperationException("RevisionConflict");
+            return FormProjectCodec.Capture(project with
+            {
+                Title = title.Trim(), RuntimeSettings = project.RuntimeSettings with { TimeLimit = limit },
+                Revision = checked(project.Revision + 1), ModifiedAt = now
+            });
+        }, token);
+
     public Task<FormPublicationResult> AddPageAsync(Guid formID, long publicationRevision, FormPage page, CancellationToken token = default)
     {
         var captured = JsonSerializer.Deserialize<FormPage>(JsonSerializer.Serialize(page))!;
