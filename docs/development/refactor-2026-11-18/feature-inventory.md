@@ -6,6 +6,17 @@ The original 18 November handoff identified this register as HANDOFF-007. Record
 **Conforming** · **Adaptation** (keep behaviour, change presentation/placement) · **Conflict** (cite the specific requirement being violated) · **Additional compatible feature** (preserve) · **Incomplete** (specified, not implemented).
 Evidence levels: `code` (source inspected) · `test` (focused check passes) · `native` (running dev copy observed) · `not observed`.
 
+## Chat model participants and preview boundaries · 31 December 2026
+
+**Adaptation.** See the [route register](../v10.1/9UI-ROUTES-20261231.md) for the full static replacement list, including compatibility hosts. The 30 December review and live owner decisions apply. The withdrawn visual reference is excluded. These entries record development observations. Use the guarded publish and installed launch evidence for release acceptance.
+
+| Area | Shared source and consumers | Observations and limits |
+|---|---|---|
+| V10-REQ-00550, 00579–00580, 00585–00586 and the review’s Coordinate Hub section | Spaces `ChatSpace.cui`, `ChatSpacePage.Instances`, coordination store and `ChatParticipantHistory`. Team and Swarm share the roster editor, active model catalogue and branch writer. | **Native** on Linux x64. Bulk add supports a quantity per model route, review, removal, naming, settings and a separate Save. A legacy one-member team remains readable and repairable. Selected recipients kept their histories across restart. The 32-member limit was checked with a directed send. There is no claim of 32 simultaneous runs. |
+| Collaboration and partial results | `ChatSessionService.TeamTurn`, shared Dulche catalogue and clocks, `ChatTranscriptMetadata`, branch invocation and hosted modes | **Native** with private CPU profiles. Two models and repeated copies responded. A provider rejection retained a completed sibling reply. A stored name survives a later rename. Confirmed individual addressing, coordinator default, switching back to Single Model and branch draft recovery. Live GPU and hosted cloud operation remain outside this check. |
+| Shared composer, per-turn priorities and approvals | `NewChatPage`, `ChatComposerBindings`, `ChatTranscriptCuiView`, `ChatAttachmentMenu`, `ConversationLayoutService` | **Native** with local-only data. Verified the passive sent clock chip, the action receipt, Allow Once and subsequent Deny. Confirming a temporary save wrote the conversation, messages and pending draft together. New consent is needed after an edit. No automatic retry of earlier team messages as another model. |
+| Home, navigation and recovery | `PreviewApps`, profile-bound `HavenLayoutPreferences`, `NativeAppContentRegistry`, Home Apps, native Browse tabs and the chat catalogue | **Native**. Fresh profiles start with previews off. Enabling, pinning, disabling and restoring a Files tab retained the saved placement and address. Existing open tabs keep their close and save owners. Unfinished app routes and legacy migrations remain assigned by gate. |
+
 ## Inline Chat attachments and tool priority · 30 December 2026
 
 **Adaptation, pending packaged verification.** The owner’s second 30 December request builds on `24b9d639a949ce8e8596cc7087665dedcb59d9fd`. The [current source register](../../specification/SOURCE-REGISTER.md) and [25 December decisions](../../specification/owner-references/2026-12-25-product/README.md) remain applicable. The owner withdrew Atlas. The earlier observations below describe their respective builds.

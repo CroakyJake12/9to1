@@ -1,0 +1,233 @@
+gate	category	repository path	entry, consumer or packaging clue
+1	CUI source	9to1 Workspace/Boards/app/AppFlowyBoardStageOne.cui	Boards/app/BoardsCuiDocuments.cs:25
+1	CUI source	9to1 Workspace/Boards/app/BlockActionsMenuCui.cui	Boards/app/BoardsCuiDocuments.cs:17
+1	CUI source	9to1 Workspace/Boards/app/BlockGripCui.cui	Boards/app/BoardsCuiDocuments.cs:16
+1	CUI source	9to1 Workspace/Boards/app/BlockInsertionPreviewCui.cui	Boards/app/BoardsCuiDocuments.cs:18
+1	CUI source	9to1 Workspace/Boards/app/BoardProperties.cui	Boards/app/BoardsCuiDocuments.cs:22
+1	CUI source	9to1 Workspace/Boards/app/Boards.cui	Boards/app/BoardsCuiDocuments.cs:14
+1	CUI source	9to1 Workspace/Boards/app/BoardsAdaptiveToolbar.cui	Boards/app/AdaptiveToolbar.cs:24
+1	CUI source	9to1 Workspace/Boards/app/BoardsStartupFailure.cui	Boards/app/BoardsCuiDocuments.cs:23
+1	CUI source	9to1 Workspace/Boards/app/GraphSliderCui.cui	Boards/app/BoardsCuiDocuments.cs:15
+1	CUI source	9to1 Workspace/Boards/app/InsertDestinationCui.cui	Boards/app/BoardsCuiDocuments.cs:19
+1	CUI source	9to1 Workspace/Boards/app/InsertMenuSurfaceCui.cui	Boards/app/BoardsCuiDocuments.cs:20
+1	CUI source	9to1 Workspace/Boards/app/InsertTypeCatalogueCui.cui	Boards/app/BoardsCuiDocuments.cs:21
+1	CUI source	9to1 Workspace/Boards/app/NavPageRowCui.cui	Boards/app/NavCuiRows.cs:15
+1	CUI source	9to1 Workspace/Boards/app/NavRenameCui.cui	Boards/app/NavCuiRows.cs:16
+1	CUI source	9to1 Workspace/Boards/app/NavSectionRowCui.cui	Boards/app/NavCuiRows.cs:14
+1	CUI source	9to1 Workspace/Canvas/Host/UI/CanvasHost.cui	Canvas/CanvasCuiWorkspace.cs:56, Canvas/Host/HavenOS.Canvas.Host.csproj:24
+1	CUI source	9to1 Workspace/Canvas/UI/CanvasWorkspace.cui	Canvas/CanvasCuiWorkspace.cs:55
+1	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Present/UI/PresentFreehandInput.cui	Views/Pages/Present/PresentPage.Freehand.cs:53, Haven.Desktop.csproj:169
+1	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Present/UI/PresentFreehandTools.cui	Views/Pages/Present/PresentPage.Freehand.cs:52, Haven.Desktop.csproj:168
+1	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Work/WorkChat.cui	App.UnifiedWorkspaceHost.WorkChat.cs:82, Haven.Desktop.csproj:145
+1	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Work/WorkDocumentContext.cui	Views/Pages/Work/WorkDocumentContextCuiView.cs:98, Haven.Desktop.csproj:146
+1	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Write/UI/WriteSharedInk.cui	Views/Pages/Write/WritePage.SharedInk.cs:383, Haven.Desktop.csproj:179
+1	CUI source	framework/CUI/AI/UI/FloatingAiBar.cui	Views/Pages/Development/DeveloperProjectWorkbenchPage.SharedAiBar.cs:63, Views/Pages/Games/GamesWorkspacePage.LevelAssistant.cs:52, Views/Pages/Home/HomeSettingsDestinationPage.Assistant.cs:52
+1	HUI implementation	9to1 Workspace/Boards/hui/CakeOS.Apps.Boards.Hui.csproj	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardCollaborationCoordinator.cs	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardGenerativeReviewFlow.cs	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardGenerativeReviewHuiScene.cs	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardGenerativeUiCoordinator.cs	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardsFreeformHuiScene.cs	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardsHuiScene.cs	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardsHuiSession.cs	legacy project or code-behind
+1	HUI implementation	9to1 Workspace/Boards/hui/HavenBoardsMarkup.cs	legacy project or code-behind
+1	HUI	9to1 Workspace/Boards/hui/Views/Boards.Freeform.cui	Boards/hui/HavenBoardsFreeformHuiScene.cs:307
+1	HUI	9to1 Workspace/Boards/hui/Views/Boards.cui	Boards/hui/HavenBoardsHuiScene.cs:335
+1	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Canvas/CanvasPage.axaml	HavenSceneControl at line 6, audit legacy host separately
+1	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Notes/NotesPage.axaml	no named construction found
+1	native document wrapper	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Present/PresentPage.axaml	Present/PresentAppHost.cs:107, Interface/Shell/MainView.DocumentWorkspaces.cs:47, Services/PresentBrowseAppContentSession.cs:205
+1	native document wrapper	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Write/WritePage.axaml	Write/WriteAppHost.cs:176, Interface/Shell/MainView.DocumentWorkspaces.cs:34, Services/BoardEmbeddedWritePageOwner.cs:252, Services/WriteBrowseAppContentSession.cs:204
+1	web adapter	apps/Web/Productivity/Boards/Boards.cui	Haven.Desktop.csproj:192, apps/Web/NineToOne.Web.csproj:59
+1	web adapter	apps/Web/Productivity/Present/Present.cui	apps/Web/Productivity/Present/PresentBrowserFeature.cs:44, apps/Web/NineToOne.Web.csproj:58
+1	web adapter	apps/Web/Write/Write.cui	apps/Web/Write/WriteBrowserFeature.cs:43, apps/Web/NineToOne.Web.csproj:57, apps/Web/Write/Scene/Haven.WriteBrowser.Scene.csproj:37
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/AssistantConfiguration.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/AssistantConversation.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/AssistantLegacyMigration.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/AssistantMemory.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/AssistantMiniComputer.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/AssistantWork.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/Assistants.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Assistants/NativeUI/UI/AssistantsHome.cui	Assistants/NativeUI/HavenOS.Assistants.NativeUI.csproj:14
+2	CUI source	9to1 Workspace/Spaces/UI/Atlas/SpacesCanvasWorking.cui	production path only
+2	CUI source	9to1 Workspace/Spaces/UI/Atlas/SpacesExportRecovery.cui	production path only
+2	CUI source	9to1 Workspace/Spaces/UI/Atlas/SpacesGeneratedFiles.cui	production path only
+2	CUI source	9to1 Workspace/Spaces/UI/Atlas/SpacesPresentWorking.cui	production path only
+2	CUI source	9to1 Workspace/Spaces/UI/Atlas/SpacesSubagentDetail.cui	production path only
+2	CUI source	9to1 Workspace/Spaces/UI/Atlas/SpacesSubagents.cui	production path only
+2	CUI source	9to1 Workspace/Spaces/UI/Atlas/SpacesWorkLog.cui	production path only
+2	CUI source	9to1 Workspace/Spaces/UI/Builder/SpaceBuilder.cui	Spaces/UI/Builder/SpaceBuilderCuiDocument.cs:14, Spaces/HavenOS.Spaces.csproj:32
+2	CUI source	9to1 Workspace/Spaces/UI/Builder/SpaceDetails.cui	Spaces/UI/Builder/SpaceDetailsCuiDocument.cs:14, Spaces/HavenOS.Spaces.csproj:31
+2	CUI source	9to1 Workspace/Spaces/UI/Chat/ChatAttachMenu.cui	Views/Pages/Chat/ChatAttachmentMenu.cs:67
+2	CUI source	9to1 Workspace/Spaces/UI/Chat/ChatComposer.cui	Spaces/UI/Chat/ChatComposerCuiDocument.cs:18
+2	CUI source	9to1 Workspace/Spaces/UI/Chat/ChatComposerLinkDialog.cui	Views/Pages/Chat/ChatComposerCuiView.LinkFormatting.cs:369
+2	CUI source	9to1 Workspace/Spaces/UI/Chat/ChatConversationTools.cui	Views/Pages/Chat/ChatConversationToolsCuiView.cs:92
+2	CUI source	9to1 Workspace/Spaces/UI/Chat/ChatSpace.cui	Spaces/UI/Chat/ChatSpaceCuiDocument.cs:17, Spaces/HavenOS.Spaces.csproj:18, Spaces/HavenOS.Spaces.csproj:29
+2	CUI source	9to1 Workspace/Spaces/UI/Chat/ChatTranscript.cui	Spaces/Source/Chat/Presentation/ChatTranscriptCuiView.cs:98
+2	CUI source	9to1 Workspace/Spaces/UI/Home/SpacesHome.cui	Spaces/UI/Home/SpacesHomeCuiDocument.cs:25, Spaces/HavenOS.Spaces.csproj:30, Spaces/HavenOS.Spaces.csproj:41
+2	CUI source	9to1 Workspace/Spaces/UI/Tasks/SpaceTaskWidget.cui	Spaces/UI/Tasks/SpaceTaskWidgetCuiDocument.cs:8, Spaces/HavenOS.Spaces.csproj:27
+2	CUI source	9to1 Workspace/Spaces/UI/Tasks/SpaceTasksDashboard.cui	Views/Pages/Tasks/SpaceTasksDashboardPage.Cui.cs:54, Spaces/HavenOS.Spaces.csproj:28
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/ActionsReview/ActionsReview.cui	Views/Pages/ActionsReview/ActionsReviewCuiView.cs:59, Haven.Desktop.csproj:151
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Blitz/BlitzWorkspace.cui	Views/Pages/Blitz/BlitzWorkspaceCuiView.cs:59, Haven.Desktop.csproj:143
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/AssistantTeams.cui	Views/Pages/Chat/AssistantTeamsPanel.cs:111, Haven.Desktop.csproj:176
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatConversationHeader.cui	Views/Pages/Chat/ChatConversationHeaderCuiView.cs:277, Haven.Desktop.csproj:175
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatPermissionCard.cui	Views/Pages/Chat/ChatPermissionCardCuiDocument.cs:16, Haven.Desktop.csproj:177
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatRecovery.cui	Views/Pages/Chat/ChatRecoveryCuiView.cs:188, Haven.Desktop.csproj:174
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/DevelopmentAgent/DevelopmentAgent.cui	Views/Pages/DevelopmentAgent/DevelopmentAgentCuiView.cs:55, Haven.Desktop.csproj:150
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Research/ResearchWorkspace.cui	Views/Pages/Research/ResearchWorkspacePage.cs:176, Haven.Desktop.csproj:171
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Shopping/ShoppingWorkspace.cui	Views/Pages/Shopping/ShoppingWorkspacePage.cs:118, Haven.Desktop.csproj:172
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Spaces/SpaceDetailsDecision.cui	Views/Pages/Spaces/SpaceEditorCloseDecision.cs:16, Haven.Desktop.csproj:173
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Spaces/SpacesOrganisation.cui	Views/Pages/Spaces/SpacesOrganisationPage.cs:89, Haven.Desktop.csproj:159
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Study/StudyWorkspace.cui	Views/Pages/Study/StudyWorkspaceView.cs:206, Haven.Desktop.csproj:170
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/TaskEffects/TaskEffectActivity.cui	Views/Pages/TaskEffects/TaskEffectActivityCuiView.cs:78, Haven.Desktop.csproj:142
+2	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/TaskInventory/TaskInventory.cui	Views/Pages/TaskInventory/TaskInventoryCuiView.cs:59, Haven.Desktop.csproj:149
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/AgentCatalogCard.hui	Haven.Desktop.csproj:114-115
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ChatSidebarConversationRow.hui	Haven.Desktop.csproj:114-115
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ChatSidebarFileRow.hui	Haven.Desktop.csproj:114-115
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ChatSidebarGroupRow.hui	Haven.Desktop.csproj:114-115
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/OverlayActionChip.hui	Haven.Desktop.csproj:114-115
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/OverlaySessionTab.hui	Haven.Desktop.csproj:114-115
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/Prefabs/ChatAddMenu.hui	Haven.Desktop.csproj:114-115
+2	HUI implementation	9to1 Workspace/shared/src/Haven.Desktop/Prefabs/ChatAddMenu.hui.cs	legacy project or code-behind
+2	HUI	9to1 Workspace/shared/src/Haven.Desktop/Prefabs/Chatbox.hui	Haven.Desktop.csproj:114-115
+2	HUI implementation	9to1 Workspace/shared/src/Haven.Desktop/Prefabs/Chatbox.hui.cs	legacy project or code-behind
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/ChatGroupView.axaml	Interface/Shell/MainView.axaml:15
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/ContainerSettingsView.axaml	Views/Pages/ContainerSettings/ContainerSettingsPage.axaml:6
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/LessonSettingsView.axaml	Interface/Shell/MainView.axaml:19
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/ActionGraph/ActionGraphPage.axaml	Interface/Shell/MainView.axaml.cs:1520
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Chat/ChatPage.axaml	compatibility nodes hidden, inspect code-behind
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/ContainerSettings/ContainerSettingsPage.axaml	Interface/Shell/MainView.axaml.cs:1406, Interface/Shell/MainView.axaml.cs:2537
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Go/GoPage.axaml	Interface/Shell/MainView.axaml.cs:2030, Overlay/OverlayGoSessionFactory.cs:41
+2	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Translate/TranslatePage.axaml	Interface/Shell/MainView.Translate.cs:17
+3	CUI source	9to1 Workspace/Browse/NativeUI/UI/BrowseWorkspace.cui	Browse/NativeUI/BrowseNativeWorkspace.cs:247
+3	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Interface/BrowserSafetyView.axaml	Controls/BrowserUtilitiesControl.cs:97
+3	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Browser/BrowserPage.axaml	Interface/Shell/MainView.axaml.cs:1461
+4	CUI source	9to1 Workspace/Home/NativeUI/Resources/Cui/HomeApprovals.cui	Home/NativeUI/HavenOS.Home.NativeUI.csproj:17
+4	CUI source	9to1 Workspace/Home/NativeUI/Resources/Cui/HomeInlineApproval.cui	Home/NativeUI/HavenOS.Home.NativeUI.csproj:18
+4	CUI source	9to1 Workspace/Home/NativeUI/Resources/Cui/Models.cui	Home/NativeUI/HavenOS.Home.NativeUI.csproj:16
+4	CUI source	9to1 Workspace/Home/UI/Home.cui	Home/HavenOS.Home.csproj:27
+4	CUI source	9to1 Workspace/Home/UI/ModelPicker.cui	Home/Source/Home/ModelPicker/HomeModelPickerCuiScene.cs:759, Home/HavenOS.Home.csproj:30
+4	CUI source	9to1 Workspace/Home/UI/Onboarding.cui	Home/Source/Home/Onboarding/HomeOnboardingCuiScene.cs:61, FirstRunOnboardingFlow.cs:93, Home/HavenOS.Home.csproj:33
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Dashboard.cui	Views/Pages/Home/NewDashboardPage/DashboardCuiDocument.cs:37, Haven.Desktop.csproj:118
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Discover.cui	Views/Pages/Home/HomeDiscoverPage.cs:116, Views/Pages/Home/HomeDiscoverPage.cs:156, Haven.Desktop.csproj:134
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Dulche/Dulche.cui	Views/Pages/Home/Dulche/HomeDulchePanel.cs:62, Haven.Desktop.csproj:132
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Dulche/DulcheSwarm.cui	Views/Pages/Home/Dulche/HomeDulcheSwarm.cs:40, Haven.Desktop.csproj:123
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Dulche/GpuConnections.cui	Views/Pages/Home/Dulche/DulcheGpuConnections.cs:58, Haven.Desktop.csproj:133
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HavenAppHeader.cui	Haven.Desktop.csproj:163
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeExplore.cui	Views/Pages/Home/HomeExploreDestinationPage.cs:89, Haven.Desktop.csproj:157
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSettings.cui	Views/Pages/Home/HomeSettingsDestinationPage.cs:817, Haven.Desktop.csproj:140
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSettingsKeyboard.cui	Views/Pages/Home/HomeSettingsDestinationPage.Keyboard.cs:51, Haven.Desktop.csproj:153
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSpecialists.cui	Views/Pages/Home/HomeSpecialistsDestinationPage.cs:70, Haven.Desktop.csproj:158
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HuggingFace/HomeHuggingFace.cui	Views/Pages/Home/HuggingFace/HomeHuggingFaceBrowser.cs:65, Haven.Desktop.csproj:135
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/NewTabCustomisation.cui	Views/Pages/Home/UnifiedHomePage.Customise.cs:337, Haven.Desktop.csproj:137
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/NewTabShortcutPicker.cui	Views/Pages/Home/UnifiedHomePage.ShortcutPicker.cs:44, Haven.Desktop.csproj:138
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/NewTabWidgets.cui	Views/Pages/Home/UnifiedHomePage.Widgets.cs:74, Haven.Desktop.csproj:139
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/PreferenceRecovery.cui	App.UnifiedWorkspaceHost.cs:319, Haven.Desktop.csproj:154
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Settings/DulcheProvider.cui	Views/Pages/Home/Settings/HomeDulcheExternalSettings.cs:33, Haven.Desktop.csproj:120
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Settings/HomeModelConnections.cui	Views/Pages/Home/Settings/HomeModelConnections.cs:50, Haven.Desktop.csproj:121
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Settings/SettingsShell.cui	Haven.Desktop.csproj:119
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/UnifiedHome.cui	Views/Pages/Home/UnifiedHomePage.cs:143, Haven.Desktop.csproj:136
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/UnifiedHomeApps.cui	Views/Pages/Home/HomeAppsCuiDocument.cs:59, Haven.Desktop.csproj:155
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/UnifiedHomeHubs.cui	Views/Pages/Home/HomeAppsCuiDocument.cs:59, Haven.Desktop.csproj:156
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Integrations/Integrations.cui	Views/Pages/Integrations/IntegrationsCuiView.cs:67, Haven.Desktop.csproj:152
+4	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Mesh/DeviceOptions.cui	Views/Pages/Mesh/MeshPage.Options.cs:66, Haven.Desktop.csproj:117
+4	CUI source	9to1 Workspace/shared/src/Haven.SharedHeader/Documents/HavenInspector.cui	shared/src/Haven.SharedHeader/HavenSharedHeaderDocuments.cs:35, shared/src/Haven.SharedHeader/Haven.SharedHeader.csproj:38
+4	CUI source	9to1 Workspace/shared/src/Haven.SharedHeader/Documents/HavenNotifications.cui	shared/src/Haven.SharedHeader/HavenSharedHeaderDocuments.cs:27, shared/src/Haven.SharedHeader/Haven.SharedHeader.csproj:37
+4	CUI source	9to1 Workspace/shared/src/Haven.SharedHeader/Documents/HavenSharedPanelShell.cui	shared/src/Haven.SharedHeader/HavenSharedHeaderDocuments.cs:31, shared/src/Haven.SharedHeader/Haven.SharedHeader.csproj:39
+4	CUI source	framework/CUI/Components/App.cui	framework/CUI/Runtime/CuiAppComponents.cs:11
+4	CUI source	framework/CUI/Components/Editor.cui	framework/CUI/Runtime/CuiEditorComponents.cs:11
+4	CUI source	framework/CUI/Components/ThemeCreator.cui	Services/NativeHomeThemeCreator.cs:69
+4	HUI	9to1 Workspace/shared/src/Haven.UI/Resources/SystemAnimations.hui	shared/src/Haven.UI/Haven.UI.csproj:10
+4	HUI	9to1 Workspace/shared/src/Haven.UI/Resources/SystemClasses.hui	shared/src/Haven.UI/Haven.UI.csproj:10
+4	HUI	9to1 Workspace/shared/src/Haven.UI/Resources/UserAnimations.hui	shared/src/Haven.UI/Haven.UI.csproj:10
+4	HUI	9to1 Workspace/shared/src/Haven.UI/Resources/UserClasses.hui	shared/src/Haven.UI/Haven.UI.csproj:10
+4	excluded window markup	9to1 Workspace/shared/src/Haven.Desktop/App.axaml	Haven.Desktop.csproj:248-254
+4	excluded window markup	9to1 Workspace/shared/src/Haven.Desktop/MainWindow.axaml	Haven.Desktop.csproj:248-254
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Controls/ActionButton.axaml	no named construction found
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Interface/Shell/MainView.axaml	App.axaml.cs:132,247, Services/WorkspaceWindowService.cs:30,100,136
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Styles/DefaultTheme.axaml	theme or markup
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/ActivityLogView.axaml	Interface/Shell/MainView.axaml:24
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/ArchiveView.axaml	Interface/Shell/MainView.axaml:23
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/ModeLibraryView.axaml	Interface/Shell/MainView.axaml:25
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/ActivityLog/ActivityLogPage.axaml	no named construction found
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomePage.axaml	no named construction found
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Settings/SettingsHavenPage.axaml	Interface/Shell/MainView.axaml.cs:2569
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Shell/Sidebar/Sidebar.axaml	Interface/Shell/MainView.axaml:42
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Shell/TopRail/AppLauncherControl.axaml	Views/Shell/TopRail/TopRail.axaml.cs:210
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Shell/TopRail/TopRail.axaml	Interface/Shell/MainView.axaml:31
+4	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Shell/TopRail/UniversalSearchControl.axaml	Views/Shell/TopRail/TopRail.axaml.cs:148
+4	web adapter	apps/Web/Home/Home.cui	apps/Web/NineToOne.Web.csproj:53
+5	CUI source	9to1 Workspace/Dev/UI/DeveloperLanding.cui	Dev/DeveloperLandingCuiDocument.cs:28, Dev/HavenOS.Dev.csproj:53
+5	CUI source	9to1 Workspace/Dev/UI/DeveloperWorkbench.cui	Dev/DeveloperWorkbenchCuiDocument.cs:25, Dev/HavenOS.Dev.csproj:8, Dev/HavenOS.Dev.csproj:35
+5	CUI source	9to1 Workspace/Sites/NativeUI/UI/SitesAuthoring.cui	Sites/NativeUI/HavenOS.Sites.NativeUI.csproj:10
+5	CUI source	9to1 Workspace/Stacks/NativeUI/UI/StacksWorkspace.cui	Stacks/NativeUI/StackCuiWorkspace.cs:131
+5	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Development/StacksSourceReadOnly.cui	Services/StacksBuildContentBinding.VirtualDocument.cs:377, Haven.Desktop.csproj:131
+5	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Games/GamesWorkspace.cui	Views/Pages/Games/GamesWorkspacePage.cs:137, Views/Pages/Games/GamesWorkspacePage.cs:187, Haven.Desktop.csproj:130
+5	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/WorkspaceEditor/WorkspaceEditorPage.axaml	Interface/Shell/MainView.axaml.cs:2512
+5	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/ProjectCreatorView.axaml	Interface/Shell/MainView.axaml:20
+5	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/WorkspaceEditorView.axaml	Interface/Shell/MainView.axaml:22, Views/Pages/WorkspaceEditor/WorkspaceEditorPage.axaml:6
+5	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/WorkspaceHomeView.axaml	no named construction found
+5	web adapter	apps/Web/Sites/Sites.cui	fixture reference in apps/Web/Sites/Tests/SitesBrowser.Tests.csproj:14, production use unconfirmed
+7	CUI source	9to1 Workspace/Cards/CUI/UI/CardsWorkspace.cui	Cards/CUI/HavenOS.Cards.CUI.csproj:10
+7	CUI source	9to1 Workspace/Cards/CUI/UI/DecksWorkspace.cui	Cards/CUI/HavenOS.Cards.CUI.csproj:11
+7	CUI source	9to1 Workspace/Data/Cui/DataWorkspace.cui	Data/Cui/DataCuiSurfaceDefinition.cs:49, Data/Cui/HavenOS.Data.Cui.csproj:13
+7	CUI source	9to1 Workspace/Data/RecordsUI/DataRecordViews.cui	Data/RecordsUI/DataRecordViewControl.cs:59, Data/RecordsUI/HavenOS.Data.RecordsUI.csproj:11
+7	CUI source	9to1 Workspace/Files/NativeUI/UI/FilesBrowser.cui	Files/NativeUI/HavenOS.Files.NativeUI.csproj:15
+7	CUI source	9to1 Workspace/Files/NativeUI/UI/FilesDetailsRow.cui	Files/NativeUI/HavenOS.Files.NativeUI.csproj:14
+7	CUI source	9to1 Workspace/Flow/NativeUI/UI/FlowWorkspace.cui	Flow/NativeUI/HavenOS.Flow.NativeUI.csproj:13
+7	CUI source	9to1 Workspace/Forms/CUI/UI/FormsWorkspace.cui	Forms/CUI/HavenOS.Forms.csproj:10
+7	CUI source	9to1 Workspace/Mail/UI/MailWorkspace.cui	Mail/HavenOS.Mail.csproj:21
+7	CUI source	9to1 Workspace/MiniComputer/MiniComputer.cui	MiniComputer/HavenOS.MiniComputer.csproj:10
+7	CUI source	9to1 Workspace/Motion/UI/MotionWorkspace.cui	Motion/MotionCuiWorkspace.cs:46
+7	CUI source	9to1 Workspace/Picture/UI/PictureMetadata.cui	Picture/HavenOS.Images.csproj:14
+7	CUI source	9to1 Workspace/Picture/UI/PictureSaveConfirmation.cui	Picture/HavenOS.Images.csproj:14
+7	CUI source	9to1 Workspace/Picture/UI/PictureWorkspace.cui	Picture/HavenOS.Images.csproj:14
+7	CUI source	9to1 Workspace/Studio/HavenOS.Studio/CUI/Studio.cui	Studio/HavenOS.Studio/MainWindow.axaml.cs:67, Studio/HavenOS.Studio/HavenOS.Studio.csproj:11
+7	CUI source	9to1 Workspace/Terminal/Terminal.cui	Terminal/HavenOS.Terminal.csproj:17
+7	CUI source	9to1 Workspace/Wave/UI/WaveWorkspace.cui	Wave/WaveCuiWorkspace.cs:73
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Automations/UI/OriginalAutomationLibrary.cui	Views/Pages/Automations/OriginalAutomationLibraryDesktopPage.cs:99, Haven.Desktop.csproj:116
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Create/CreateWorkspace.cui	Views/Pages/Create/CreateWorkspaceCuiView.cs:73, Haven.Desktop.csproj:144
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Data/UI/DataQueryResults.cui	Views/Pages/Data/DataQueryResultsCuiWindow.cs:72, Haven.Desktop.csproj:166
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Data/UI/DataSharedInk.cui	Views/Pages/Data/DataPage.SharedInk.cs:58, Haven.Desktop.csproj:167
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Experiments/Experiments.cui	Views/Pages/Experiments/ExperimentsCuiView.cs:65, Haven.Desktop.csproj:148
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Files/FilesWorkspaceRecovery.cui	Views/Pages/Files/FilesWorkspaceRecoveryPage.cs:39, Haven.Desktop.csproj:165
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Files/FilesWorkspaceSetup.cui	Views/Pages/Files/FilesWorkspaceSetupPage.cs:37, Haven.Desktop.csproj:164
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Imagine/Frame.cui	Views/Pages/Imagine/FrameWorkspace.cs:74, Haven.Desktop.csproj:127
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Motion/MotionGenerator.cui	Views/Pages/Motion/MotionGenerator.cs:113, Haven.Desktop.csproj:125
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Organise/OrganiseConversation.cui	Views/Pages/Organise/OrganiseConversationCuiView.cs:73, Haven.Desktop.csproj:141
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Outputs/EditableOutputs.cui	Views/Pages/Outputs/EditableOutputsCuiView.cs:58, Haven.Desktop.csproj:147
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Plan/Planner.cui	Views/Pages/Plan/PlannerWorkspace.cs:105, Haven.Desktop.csproj:128
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Training/Train.cui	Views/Pages/Training/TrainPage.cs:62, Haven.Desktop.csproj:129
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Voice/VoiceWorkspace.cui	Views/Pages/Voice/VoiceWorkspace.cs:75, Haven.Desktop.csproj:124
+7	CUI source	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Wave/WaveGenerator.cui	Views/Pages/Wave/WaveGenerator.cs:89, Haven.Desktop.csproj:126
+7	HUI implementation	9to1 Workspace/Data/Hui/DataHuiScene.cs	legacy project or code-behind
+7	HUI implementation	9to1 Workspace/Data/Hui/HavenOS.Data.Hui.csproj	legacy project or code-behind
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ImagineAssetRow.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ImagineComponentRow.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ImagineLayerRow.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/ImagineProjectRow.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/PlanCountdown.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/PlanDayItem.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/PlanFreeWindow.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/StudioConversationRow.hui	Haven.Desktop.csproj:114-115
+7	HUI	9to1 Workspace/shared/src/Haven.Desktop/DynamicUI/StudioFileRow.hui	Haven.Desktop.csproj:114-115
+7	excluded standalone markup	9to1 Workspace/Picture/App.axaml	Picture/HavenOS.Images.csproj:15-16
+7	excluded standalone markup	9to1 Workspace/Picture/MainWindow.axaml	Picture/HavenOS.Images.csproj:15-16
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Interface/Shell/Pop-Ups/GlobalCallWidget.axaml	Interface/Shell/MainView.BetaOverlays.cs:172
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/CatalogView.axaml	Interface/Shell/MainView.axaml:17
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Call/CallPage.axaml	no named construction found
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Catalog/CapabilityCatalogPage.axaml	Interface/Shell/MainView.axaml.cs:2124
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Catalog/GenUiCreationHomePage.axaml	Interface/Shell/MainView.axaml.cs:2134
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Catalog/GenUiTemplatePreviewPage.axaml	Interface/Shell/MainView.axaml.cs:2157
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Data/DataPage.axaml	Interface/Shell/MainView.DocumentWorkspaces.cs:51, Services/DataBrowseAppContentSession.cs:188
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Mail/MailPage.axaml	Interface/Shell/MainView.axaml.cs:912
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Maps/MapsPage.axaml	Interface/Shell/MainView.Maps.cs:35
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Play/PlayPage.axaml	Interface/Shell/MainView.axaml.cs:1172
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/StudioProject/StudioProjectPage.axaml	Interface/Shell/MainView.axaml.cs:1428
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Terminal/TerminalPage.axaml	Interface/Shell/MainView.TabSessions.cs:645, Interface/Shell/MainView.axaml.cs:932, Interface/Shell/MainView.axaml.cs:937
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/PlanView.axaml	Interface/Shell/MainView.axaml:16
+7	legacy AXAML	9to1 Workspace/shared/src/Haven.Desktop/Views/TrainingView.axaml	Interface/Shell/MainView.axaml:18
+7	legacy mockup	9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Terminal/TerminalPage.Mockup4.cs	Views/Pages/Terminal/TerminalPage.axaml.cs:49, BuildHuiWorkspace
+7	web adapter	apps/Web/Accounts/Accounts.cui	Accounts/NativeCakeAccountWindow.cs:34, apps/Web/Accounts/AccountSettingsFeature.cs:52, Haven.Desktop.csproj:203
+7	web adapter	apps/Web/Files/Files.cui	apps/Web/Files/FilesBrowserFeature.cs:27, apps/Web/NineToOne.Web.csproj:60
+7	web adapter	apps/Web/Picture/Picture.cui	apps/Web/Picture/PictureBrowserFeature.cs:37, apps/Web/NineToOne.Web.csproj:55
+7	web adapter	apps/Web/Wave/Wave.cui	apps/Web/Wave/WaveBrowserFeature.cs:26, apps/Web/NineToOne.Web.csproj:54
