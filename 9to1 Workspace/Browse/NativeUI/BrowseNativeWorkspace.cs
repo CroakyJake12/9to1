@@ -346,6 +346,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "DiagnosticsOpen" => MonitorDebug && _diagnosticsOpen,
             "SiteRules" => SiteRules(),
             "FindPageOpen" => _findPageOpen,
+            "FindTabs" => _findPageOpen && SearchDraft() is { IsReadOnly: false },
+            "FindMode" => !_replaceMode,
+            "ReplaceMode" => _replaceMode && SearchDraft() is { IsReadOnly: false },
+            "ReplaceText" => _replacement,
+            "FindFeedback" => _findFeedback,
+            "ShowFindFeedback" => _findFeedback.Length > 0,
             "TabLayoutOpen" => _tabLayoutOpen,
             "SplitOptionsOpen" => _splitOptionsOpen,
             "TabActionsOpen" => _tabActionsOpen,
@@ -610,6 +616,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             case "FindQuery":
                 if (value is not string findText || findText.Length > 8192) return false;
                 _find = findText;
+                _findFeedback = "";
+                break;
+            case "ReplaceText":
+                if (!_replaceMode || value is not string replacement || replacement.Length > 8192) return false;
+                _replacement = replacement;
+                _findFeedback = "";
                 break;
             case "TabSearchQuery":
                 if (value is not string searchText || searchText.Length > 2048) return false;
@@ -755,7 +767,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.Navigate" when IsAsking => CanAsk && !_askChoosingFile && !_submittingQuestion,
             "9to1.Browse.Navigate" or "9to1.Browse.OpenBookmark" or "9to1.Browse.OpenHistory" => tab.EngineState != BrowseEngineState.Crashed,
             "9to1.Browse.Reload" => !tab.Address.IsWeb || interactive,
-            "9to1.Browse.OpenFind" or "9to1.Browse.FindNext" or "9to1.Browse.FindPrevious" or
+            "9to1.Browse.OpenFind" => interactive || SearchDraft() != null,
+            "9to1.Browse.OpenReplace" => SearchDraft() is { IsReadOnly: false },
+            "9to1.Browse.ReplaceMatch" => _findPageOpen && _replaceMode && _find.Length > 0 &&
+                SearchDraft() is { IsReadOnly: false },
+            "9to1.Browse.FindNext" or "9to1.Browse.FindPrevious" =>
+                interactive || _findPageOpen && _find.Length > 0 && SearchDraft() != null,
                 "9to1.Browse.ZoomIn" or "9to1.Browse.ZoomOut" or "9to1.Browse.ZoomReset" => interactive,
             "9to1.Browse.DevTools" => _mayInspect?.Invoke(tab) ?? interactive,
             "9to1.Browse.Stop" => interactive && tab.IsLoading,
@@ -863,6 +880,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             (parameter is not SavedBoardLocationAction savedLocation || !CanOpenSavedBoardLocationAction(savedLocation)))
             return ValueTask.CompletedTask;
         if (_windowMenuOpen) DismissTransientMenus();
+        if (HandleDraftFind(command)) return ValueTask.CompletedTask;
         if (command == "9to1.Browse.Bookmark")
         {
             EditBookmark(_snapshot.SelectedTab);
@@ -1643,6 +1661,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _snapshot.SelectedTab.Address != snapshot.SelectedTab.Address ||
             _snapshot.SelectedTab.NativePage != snapshot.SelectedTab.NativePage)
         {
+            ResetDraftFind();
             if (_findPageOpen || _profileMenuOpen || _manageUsersOpen || _toolbarOpen || _bookmarkEdit != null || _navigationMenu != null) DismissTransientMenus();
         }
         if (snapshot.SelectedTabId != _reviewHistoryTab || snapshot.SelectedTab.NativePage != BrowserNativePage.History ||
@@ -1692,6 +1711,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!HasOpenTransientMenu) return;
+        _replaceMode = false;
+        _replacement = _findFeedback = "";
         _bookmarkEdit = null;
         _navigationMenu = null;
         _navigationSteps = [];

@@ -337,6 +337,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             UpdateTabStops(CurrentSceneFocus());
         }
         _findKeyScope?.AddHandler(KeyDownEvent, OnFindKeyDown, RoutingStrategies.Tunnel);
+        _findKeyScope?.AddHandler(KeyDownEvent, OnHostedFindKey, RoutingStrategies.Bubble);
         _findKeyScope?.AddHandler(InputElement.PointerPressedEvent, OnTransientMenuPointerPressed,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         _menuWindow = TopLevel.GetTopLevel(this) as Window;
@@ -386,6 +387,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         }
         _findKeyScope?.RemoveHandler(InputElement.PointerPressedEvent, OnTransientMenuPointerPressed);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnFindKeyDown);
+        _findKeyScope?.RemoveHandler(KeyDownEvent, OnHostedFindKey);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnTabStripKeyDown);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnAddressHintKey);
         _findKeyScope?.RemoveHandler(KeyDownEvent, OnAddressShortcut);
@@ -625,6 +627,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 _workspace.TryGetValue("HasAddressDraft", out var draft) && draft is false)
                 box.SelectAll();
         }
+        if (args.Source is Control input) _workspace.ObserveHostedInput(input);
         UpdateTabStops(args.Source as Control);
     }
 
@@ -923,6 +926,19 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         target?.SetDropZone(BrowseNativeWorkspace.TabDropZone.None);
         _workspace.SetTabDropIndicator(null, BrowseNativeWorkspace.TabDropZone.None);
     }
+    // Let the app process its own document shortcuts before offering a
+    // field-scoped fallback for unhandled 9UI text input gestures.
+    private async void OnHostedFindKey(object? sender, KeyEventArgs args)
+    {
+        if (args.Handled || args.KeyModifiers != KeyModifiers.Control || args.Key is not (Key.F or Key.H) ||
+            args.Source is not TextBox box || !ReferenceEquals(_workspace.SearchDraft(), box)) return;
+        var command = args.Key == Key.F ? "9to1.Browse.OpenFind" : "9to1.Browse.OpenReplace";
+        if (_workspace.IsActionAvailable(command) != true) return;
+        args.Handled = true;
+        try { await _workspace.DispatchAsync(command, null); }
+        catch (Exception error) { System.Diagnostics.Trace.TraceError("Find failed: {0}", error.GetType().Name); }
+    }
+
     private async void OnFindKeyDown(object? sender, KeyEventArgs args)
     {
         if (_tabDragActive && args.Key == Key.Escape)
@@ -933,23 +949,30 @@ internal sealed partial class BrowseEngineViewport : ContentControl
             // Search Escape is handled after the focused child; an editor or menu's own
             // cancellation keeps its normal priority over the host search surface.
             if (_workspace.TabSearchOpen) return;
+            var closingFind = _findVisible;
+            var previous = closingFind ? _workspace.SearchDraft() : null;
             _workspace.DismissTransientMenus(returnFromSubmenu: true);
+            if (previous != null) previous.Focus();
+            else if (closingFind && _workspace.State.SelectedTab.Address.IsWeb && _workspace.OriginalChrome.ObserveOriginalEngine(_workspace.State.SelectedTabId) is IBrowseNativeEngineTab renderer)
+                renderer.OriginalNativeView.Focus();
             args.Handled = true;
             return;
         }
         var findBox = scope.GetLogicalDescendants().OfType<TextBox>()
             .SingleOrDefault(control => control.Name == "BrowseFindBox");
         var inFindBox = findBox?.IsFocused == true;
+        var inReplaceBox = _findVisible && args.Source is TextBox { Name: "BrowseReplaceBox", IsFocused: true };
         var closeFind = args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None && inFindBox;
         // Native apps keep their own Ctrl+F/F3/editor shortcuts. Only a real selected
         // web renderer with the existing find capability admits browser page search.
-        if (!closeFind && (!_workspace.State.SelectedTab.Address.IsWeb ||
+        if (!closeFind && !inFindBox && !inReplaceBox && (!_workspace.State.SelectedTab.Address.IsWeb ||
             _workspace.IsActionAvailable("9to1.Browse.FindNext") != true)) return;
         var command = args.Key switch
         {
             Key.F when args.KeyModifiers == KeyModifiers.Control => "9to1.Browse.OpenFind",
             Key.F3 when args.KeyModifiers == KeyModifiers.None => "9to1.Browse.FindNext",
             Key.F3 when args.KeyModifiers == KeyModifiers.Shift => "9to1.Browse.FindPrevious",
+            Key.Enter when inReplaceBox && args.KeyModifiers == KeyModifiers.None => "9to1.Browse.ReplaceMatch",
             Key.Enter when inFindBox && args.KeyModifiers == KeyModifiers.None => "9to1.Browse.FindNext",
             Key.Enter when inFindBox && args.KeyModifiers == KeyModifiers.Shift => "9to1.Browse.FindPrevious",
             Key.Escape when closeFind => "9to1.Browse.CloseProfileMenu",

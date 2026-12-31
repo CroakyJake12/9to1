@@ -495,8 +495,15 @@
     </Container>
 
     <Container id="BrowseFindPageSection" Type="Vertical Stack" CellGap="8" Padding="12" IsVisible="{Binding FindPageOpen}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12 89 12 0" Width="{Binding PageMenuWidth}" CornerRadius="16" Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+      <Container Type="Horizontal Stack" CellGap="6" IsVisible="{Binding FindTabs}" Background="{Resource CuiChromeInsetBrush}" CornerRadius="18" Padding="3">
+        <Button Action="9to1.Browse.OpenFind" Content="Find" Selected="{Binding FindMode}" SelectionRole="Navigation" CornerRadius="16" />
+        <Button Action="9to1.Browse.OpenReplace" Content="Replace" Selected="{Binding ReplaceMode}" SelectionRole="Navigation" CornerRadius="16" />
+      </Container>
       <Input Type="Text" id="BrowseFindBox" Interactive="{Binding CanEdit}" AccessibleName="Find on current page" Value="{Binding FindQuery, mode=TwoWay}" PlaceholderText="Find on page" />
+      <Input Type="Text" id="BrowseReplaceBox" IsVisible="{Binding ReplaceMode}" AccessibleName="Replacement text" Value="{Binding ReplaceText, mode=TwoWay}" PlaceholderText="Replace with" />
+      <Text Text="{Binding FindFeedback}" IsVisible="{Binding ShowFindFeedback}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" Role="status" />
       <Container Type="Wrap" CellGap="6">
+        <Button Action="9to1.Browse.ReplaceMatch" Content="Replace" IsVisible="{Binding ReplaceMode}" Interactive="{Binding Can.ReplaceMatch}" />
         <Button id="BrowseFindPreviousButton" action="9to1.Browse.FindPrevious" Interactive="{Binding Can.FindPrevious}">Previous</Button>
         <Button id="BrowseFindNextButton" action="9to1.Browse.FindNext" Interactive="{Binding Can.FindNext}">Next</Button>
         <Button action="9to1.Browse.CloseProfileMenu" AccessibleName="Close Find">Close</Button>
