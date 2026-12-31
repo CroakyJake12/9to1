@@ -40,6 +40,45 @@ public sealed class DataLocalWorkbookAuthority : IDataWorkbookCommitAuthority
         return new(repository, actors, owner);
     }
 
+    // Discovery must neither enrol a legacy folder nor claim a new one.
+    // Validate both files before reading a title and again before publication.
+    internal static async Task<IReadOnlyList<DataWorkbookSummary>> ListOwnedAsync(
+        DataWorkbookRepository repository, IAuthenticatedResourceActorSource actors,
+        string profileID, CancellationToken token)
+    {
+        var actor = await actors.GetCurrentAsync(token).ConfigureAwait(false);
+        if (actor is null || actor.ProfileId != profileID || string.IsNullOrWhiteSpace(profileID))
+            throw new UnauthorizedAccessException("The current Data profile is unavailable.");
+        var root = repository.CanonicalRoot;
+        DataWorkbookRepository.DemandOrdinaryDirectory(root);
+        if (!Directory.Exists(root)) return [];
+        var marker = Path.Combine(root, ".owner-profile.json");
+        var identity = Path.Combine(root, ".store.json");
+        if (!File.Exists(marker) && !Directory.EnumerateDirectories(root).Any(dir => Guid.TryParse(Path.GetFileName(dir), out _)))
+            return [];
+
+        async Task<Owner> Check()
+        {
+            DataWorkbookRepository.DemandOrdinaryDirectory(root);
+            DataWorkbookRepository.DemandOrdinaryFile(marker);
+            DataWorkbookRepository.DemandOrdinaryFile(identity);
+            if (!File.Exists(marker) || !File.Exists(identity))
+                throw new UnauthorizedAccessException("Open Data to confirm the owner of this library.");
+            var owner = JsonSerializer.Deserialize<Owner>(await File.ReadAllTextAsync(marker, token).ConfigureAwait(false));
+            var store = JsonSerializer.Deserialize<ResourceStoreIdentity>(await File.ReadAllTextAsync(identity, token).ConfigureAwait(false));
+            if (owner is null || owner.ProfileID != profileID || owner.Root != root || owner.StoreID == Guid.Empty ||
+                store is not { SchemaVersion: 1 } || owner.StoreID != store.StoreId || await actors.GetCurrentAsync(token).ConfigureAwait(false) != actor)
+                throw new UnauthorizedAccessException("The local Data library changed.");
+            return owner;
+        }
+
+        var current = await Check().ConfigureAwait(false);
+        var originals = await repository.ListAsync(token).ConfigureAwait(false);
+        if (current != await Check().ConfigureAwait(false))
+            throw new UnauthorizedAccessException("The local Data library changed.");
+        return originals;
+    }
+
     public async ValueTask<IDataWorkbookCommitAdmission?> CaptureAsync(Guid storeID, Guid workbookID, int expectedVersion,
         Guid expectedRevisionID, string actionID, AuthenticatedResourceActor expectedActor, CancellationToken token)
     {

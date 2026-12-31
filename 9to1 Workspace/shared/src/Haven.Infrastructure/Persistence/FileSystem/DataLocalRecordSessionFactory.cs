@@ -6,6 +6,9 @@ namespace Haven.Infrastructure;
 /// source; this factory neither signs in nor turns another profile's files into local ownership.</summary>
 public sealed class DataLocalRecordSessionFactory(DataWorkbookRepository repository, IAuthenticatedResourceActorSource actors)
 {
+    public Task<IReadOnlyList<DataWorkbookSummary>> ListAsync(string profileID, CancellationToken token) =>
+        DataLocalWorkbookAuthority.ListOwnedAsync(repository, actors, profileID, token);
+
     public async Task<DataRecordSession> CreateAsync(string profileID, string title, CancellationToken token = default,
         CancellationToken ownerLifetime = default)
     {
