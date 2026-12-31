@@ -422,6 +422,44 @@ public sealed class LlamaCppRuntime(LlamaCppRuntimeOptions options) : ILlamaCppR
         catch (UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>After a power loss a private preview socket can outlive
+    /// its worker. Leave that inode alone. Only a refused connection to an
+    /// unchanged, same-user socket in a private directory permits moving on
+    /// to a free sibling. A live listener, link or ambiguous failure gets
+    /// neither a replacement nor a second competing worker.</summary>
+    internal static string? AvailablePreviewSocket(string path)
+    {
+        LlamaCppLaunchPlanner.EnsureUnixSocketParent(path);
+        var parent = Path.GetDirectoryName(path)!;
+        var candidate = path;
+        for (var attempt = 0; attempt < 16; attempt++)
+        {
+            if (!TryReadStatAt(AtFdcwd, candidate, AtNoFollow, out var entry, out var absent))
+            {
+                // Only absence is an invitation to bind. A stat failure
+                // must not allow an inaccessible endpoint to be replaced.
+                return absent ? candidate : null;
+            }
+            if (!entry.IsSocket || entry.Uid != geteuid() ||
+                !TryReadNoFollowStat(parent, out var directory) || !directory.IsDirectory ||
+                directory.Uid != geteuid() || (directory.Mode & 0x3f) != 0) return null;
+            using var probe = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) { Blocking = false };
+            try
+            {
+                probe.Connect(new UnixDomainSocketEndPoint(candidate));
+                return null;
+            }
+            catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionRefused)
+            {
+                if (!TryReadNoFollowStat(candidate, out var after) || !after.SameFilesystemIdentity(entry) ||
+                    !TryReadNoFollowStat(parent, out var current) || !current.SameFilesystemIdentity(directory)) return null;
+            }
+            catch (SocketException) { return null; }
+            candidate = Path.Combine(parent, $"llama-retry-{attempt + 1}.sock");
+        }
+        return null;
+    }
+
     /// <summary>
     /// Returns true when a live listener is currently bound at <paramref name="path"/> (a connect
     /// succeeds). Used to refuse deleting an endpoint that is still genuinely in use.
@@ -452,13 +490,21 @@ public sealed class LlamaCppRuntime(LlamaCppRuntimeOptions options) : ILlamaCppR
     /// <paramref name="flags"/> selects no-follow and/or empty-path semantics. The fixed statx
     /// UAPI layout (architecture-independent) supplies inode/device/uid/mode at known offsets.
     /// </summary>
-    private static bool TryReadStatAt(int dirFd, string path, int flags, out SocketFileIdentity identity)
+    private static bool TryReadStatAt(int dirFd, string path, int flags, out SocketFileIdentity identity) =>
+        TryReadStatAt(dirFd, path, flags, out identity, out _);
+
+    private static bool TryReadStatAt(int dirFd, string path, int flags, out SocketFileIdentity identity, out bool absent)
     {
+        absent = false;
         identity = default;
         var bytes = new byte[256];
         try
         {
-            if (Statx(dirFd, path, flags, StatxBasicStats, bytes) != 0) return false;
+            if (Statx(dirFd, path, flags, StatxBasicStats, bytes) != 0)
+            {
+                absent = Marshal.GetLastPInvokeError() == 2; // ENOENT
+                return false;
+            }
         }
         catch (DllNotFoundException) { return false; }
         catch (EntryPointNotFoundException) { return false; }

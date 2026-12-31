@@ -188,6 +188,23 @@ public sealed class LlamaCppPreviewLifecycle : IAsyncDisposable
 
             var endpoint = _bootstrap.BuildEndpointOptions(discovery);
             var runtimeOptions = _bootstrap.BuildRuntimeOptions(discovery);
+            if (endpoint is { Enabled: true, SocketPath: { } path })
+            {
+                var available = LlamaCppRuntime.AvailablePreviewSocket(path);
+                if (available is null)
+                {
+                    _state.Apply(discovery with
+                    {
+                        Available = false,
+                        Deficiencies = [.. discovery.Deficiencies, "The local model endpoint is in use or unavailable. Close the other session or check the runtime folder."]
+                    }, new(), new());
+                    return;
+                }
+                // The provider and the owned child must bind the exact same
+                // endpoint. Both retain the original peer and artifact checks.
+                endpoint = endpoint with { SocketPath = available };
+                runtimeOptions = runtimeOptions with { SocketPath = available };
+            }
             _state.Apply(discovery, endpoint, runtimeOptions);
             if (!discovery.Available) { _ready = false; return; } // honest degraded; no fake ready
 
