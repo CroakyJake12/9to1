@@ -605,13 +605,13 @@ public sealed partial class App
                                 _services.GetRequiredService<PlannerCalendarConnections>(), actualTheme.Context, taskId)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "imagine", "Frame", HavenAppRouteKind.Imagine, (actor, run) =>
-                            new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run)))
+                            new Views.Pages.Imagine.FrameWorkspace(_services, _home, actor, run, actualTheme.Context)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "wave", "Wave", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
-                            new Views.Pages.Wave.WaveGenerator(_services, _home, actor, run)))
+                            new Views.Pages.Wave.WaveGenerator(_services, _home, actor, run, actualTheme.Context)))
                     .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                         "motion", "Motion", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
-                            new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run)))
+                            new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run, actualTheme.Context)))
                     .Concat(TerminalRegistration(actualTheme.Context))
                     .Concat(ExperimentRegistrations(actualTheme.Context))
                     .Append(ModelWorkspaceAppContentFactory.Native(_services, _home, _appLifetime, _windowLifetime,
@@ -907,7 +907,7 @@ public sealed partial class App
                     liveBlitz, blitzPreferences),
                 createView: new Haven.Desktop.Views.Pages.Create.CreateWorkspaceCuiView(
                     _services.GetService<V10CreateCandidateService>(),
-                    CaptureActiveCreateTarget),
+                    CaptureActiveCreateTarget, actualTheme.Context),
                 workView: new Haven.Desktop.Views.Pages.Work.WorkDocumentContextCuiView(
                     _services.GetService<V10WorkDocumentContextService>(),
                     CaptureActiveWorkDocument, CreateChartReferences(), task => Track(task)),

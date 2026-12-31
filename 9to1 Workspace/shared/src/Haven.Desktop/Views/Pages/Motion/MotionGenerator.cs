@@ -92,7 +92,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
         Set("hasStatus", message.Length > 0);
     }
 
-    internal MotionGenerator(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor, WorkspaceAction run)
+    internal MotionGenerator(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor, WorkspaceAction run, CuiThemePreferenceContext theme)
     {
         _home = home; _actor = actor; _run = run;
         _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
@@ -105,7 +105,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
         registry.RegisterObjectRenderer("motion.timeline", _ => new MotionTimelineControl(this));
         _loader = new CuiControlLoader(registry);
         _loader.SetSurface("Motion");
-        _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
+        _loader.SetThemePreferenceContext(theme);
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
         Set("search", ""); Set("format", 0); Set("formats", _formats);
         Set("importRates", ImportRates.Select(rate => $"{rate} fps").ToArray());

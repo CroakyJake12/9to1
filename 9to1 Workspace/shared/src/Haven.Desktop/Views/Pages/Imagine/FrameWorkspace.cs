@@ -55,7 +55,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
     }
 
     internal FrameWorkspace(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor,
-        WorkspaceAction run)
+        WorkspaceAction run, CuiThemePreferenceContext theme)
     {
         _home = home; _actor = actor; _run = run;
         _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
@@ -64,7 +64,7 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         _packages = services.GetRequiredService<DulcheMediaPackages>();
         _generate = new(_projects, services.GetRequiredService<DulcheSdxs>());
         _loader.SetSurface("Frame");
-        _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
+        _loader.SetThemePreferenceContext(theme);
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
         Set("blends", Enum.GetNames<FrameBlend>());
         Set("masks", new[] { "No mask", "Oval", "Inverted oval" });

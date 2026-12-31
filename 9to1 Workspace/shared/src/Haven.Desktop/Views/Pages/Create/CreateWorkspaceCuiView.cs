@@ -48,7 +48,8 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
 
     public CreateWorkspaceCuiView(
         V10CreateCandidateService? service,
-        Func<CreateWorkspaceTarget?>? captureActiveTarget = null)
+        Func<CreateWorkspaceTarget?>? captureActiveTarget = null,
+        CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null)
     {
         _service = service;
         _captureActiveTarget = captureActiveTarget;
@@ -56,7 +57,7 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         _host = new CuiSceneHost(registry);
         Content = _host;
         Capture();
-        InitializeAsync();
+        InitializeAsync(theme);
     }
 
     public event EventHandler? CloseRequested;
@@ -84,7 +85,7 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
         Notify();
     }
 
-    private async void InitializeAsync()
+    private async void InitializeAsync(CakeOS.Cui.Themes.CuiThemePreferenceContext? theme)
     {
         try
         {
@@ -95,7 +96,7 @@ internal sealed class CreateWorkspaceCuiView : ContentControl, IBrowseCompanionD
             var document = new CuiRichParser().Parse(reader.ReadToEnd(), "CreateWorkspace.cui");
             await Dispatcher.UIThread.InvokeAsync(() =>
                 _host.ShowAsync(new CuiNativeScene("create.candidates", "Creative candidates", "Create",
-                    document, this, this, ChatComposerReadiness.Instance)));
+                    document, this, this, ChatComposerReadiness.Instance) { ThemePreference = theme }));
         }
         catch (Exception error) when (error is not OutOfMemoryException) { _status = "Reopen the drawer to retry."; Notify(); }
     }

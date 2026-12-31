@@ -67,7 +67,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         double.IsFinite(result) && result >= min && result <= max ? result :
             throw new ArgumentException($"{name} must be between {min} and {max}.");
 
-    internal WaveGenerator(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor, WorkspaceAction run)
+    internal WaveGenerator(IServiceProvider services, HomeNativeWindowsComposition home, AuthenticatedResourceActor actor, WorkspaceAction run, CuiThemePreferenceContext theme)
     {
         _home = home; _actor = actor; _run = run;
         _approvals = services.GetRequiredService<HomeNativeApprovalWindowOwner>();
@@ -80,7 +80,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         registry.RegisterObjectRenderer("wave.timeline", _ => new WaveTimelineControl(this));
         _loader = new CuiControlLoader(registry);
         _loader.SetSurface("Wave");
-        _loader.SetAppearance(CuiThemeScopeApplier.DetectAppearance());
+        _loader.SetThemePreferenceContext(theme);
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
         Set("script", ""); Set("voices", DulcheKokoro.Voices.Select(v => v.Name).ToArray()); Set("voice", 0);
         Set("sounds", WaveSoundDesign.Effects.ToArray()); Set("effect", 0);
