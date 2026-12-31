@@ -25,7 +25,8 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool ToolbarDirty => _toolbarOriginal is { } saved && !saved.Value.SameAs(_toolbarDraft);
     private bool CanArrange => !_editingSidebar && IsAlive && _active && _category == "layout" && !_toolbarSaving &&
         !_toolbarConflict && _toolbarOriginal is not null;
-    private static IEnumerable<BrowseToolbarEntry> ToolbarCatalogue => BrowseToolbarLayout.Catalogue;
+    private IEnumerable<BrowseToolbarEntry> ToolbarCatalogue => BrowseToolbarLayout.Catalogue.Concat(
+        _toolbarDraft.Groups.Select(group => new BrowseToolbarEntry(group.Key, group.Name, group.Icon, "")));
 
     private double _toolbarStripWidth;
     private bool _toolbarMeasurePending;
@@ -37,6 +38,7 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             RenderTransform = _layoutDragTransform
         });
+        RegisterGroupInputs();
         _bindings.Set("LayoutDragging", false);
         _bindings.Set("LayoutDragIcon", "icon:home");
         _bindings.Set("LayoutDragName", "");
@@ -68,12 +70,12 @@ internal sealed partial class HomeSettingsDestinationPage
     }
 
     private ToolbarArea ToolbarAreaFor(string key) => _toolbarDraft.Bar.Contains(key)
-        ? ToolbarArea.Bar : _toolbarDraft.Overflow.Contains(key) ? ToolbarArea.Overflow : ToolbarArea.Available;
+        ? ToolbarArea.Bar : _toolbarDraft.Groups.Any(group => group.Sections.Any(section => section.Actions.Contains(key))) ? ToolbarArea.Overflow : ToolbarArea.Available;
 
     private ImmutableArray<string> ToolbarKeys(ToolbarArea area) => area switch
     {
         ToolbarArea.Bar => _toolbarDraft.Bar,
-        ToolbarArea.Overflow => _toolbarDraft.Overflow,
+        ToolbarArea.Overflow => SelectedSection?.Actions ?? [],
         _ => ToolbarCatalogue.Where(item => ToolbarAreaFor(item.Key) == ToolbarArea.Available)
             .Select(item => item.Key).ToImmutableArray()
     };
@@ -86,7 +88,9 @@ internal sealed partial class HomeSettingsDestinationPage
         if (!CanArrange) return false;
         if (command == "Toolbar.Select") return true;
         if (command == "Toolbar.Reset") return !_toolbarDraft.SameAs(BrowseToolbarLayout.Default);
-        if (command == "Toolbar.Save") return ToolbarDirty;
+        if (command == "Toolbar.Save") return ToolbarDirty && _toolbarDraft.Groups.All(group =>
+            group.Sections.All(section => !section.Actions.IsEmpty));
+        if (command.StartsWith("Toolbar.Group", StringComparison.Ordinal)) return GroupCommandAvailable(command);
         if (command == "Toolbar.Undo") return _toolbarHistory.CanUndo;
         if (command == "Toolbar.Redo") return _toolbarHistory.CanRedo;
         if (_toolbarSelected is not { } key) return false;
@@ -97,7 +101,8 @@ internal sealed partial class HomeSettingsDestinationPage
             "Toolbar.Left" => area != ToolbarArea.Available && items.IndexOf(key) > 0,
             "Toolbar.Right" => area != ToolbarArea.Available && items.IndexOf(key) < items.Length - 1,
             "Toolbar.Pin" => area != ToolbarArea.Bar,
-            "Toolbar.Overflow" => area != ToolbarArea.Overflow && key != BrowseToolbarLayout.Address,
+            "Toolbar.Overflow" => SelectedSection is { } section && !section.Actions.Contains(key) &&
+                key != BrowseToolbarLayout.Address && !_toolbarDraft.Groups.Any(group => group.Key == key),
             "Toolbar.Remove" => area != ToolbarArea.Available && key != BrowseToolbarLayout.Address,
             _ => false
         };
@@ -109,8 +114,14 @@ internal sealed partial class HomeSettingsDestinationPage
         if (command is "Toolbar.Save" or "Toolbar.Reload")
             return new(RunAuthorizedAsync(inner => PersistToolbarAsync(command == "Toolbar.Save", inner), token));
         _toolbarMessage = "";
+        if (command.StartsWith("Toolbar.Group", StringComparison.Ordinal))
+        {
+            ChangeGroup(command, parameter);
+            RefreshToolbarEditor();
+            return ValueTask.CompletedTask;
+        }
         if (command == "Toolbar.Select" && parameter is string key && ToolbarCatalogue.Any(item => item.Key == key))
-            _toolbarSelected = key;
+            SelectToolbarControl(key);
         else if (command == "Toolbar.Reset")
         {
             _toolbarHistory.Record(_toolbarDraft);
@@ -128,7 +139,7 @@ internal sealed partial class HomeSettingsDestinationPage
             _toolbarConflict = false;
             _toolbarHistory.Reset();
             _toolbarOriginal = ToolbarPreferences?.Current;
-            _toolbarDraft = _toolbarOriginal?.Value ?? BrowseToolbarLayout.Default;
+            _toolbarDraft = _toolbarOriginal?.Value.UpgradeMenus() ?? BrowseToolbarLayout.Default;
             _toolbarSelected = null;
         }
         else if (_toolbarSelected is { } selected)
@@ -185,7 +196,7 @@ internal sealed partial class HomeSettingsDestinationPage
             }
             _toolbarHistory.Reset();
             _toolbarConflict = false;
-            _toolbarDraft = _toolbarOriginal?.Value ?? BrowseToolbarLayout.Default;
+            _toolbarDraft = _toolbarOriginal?.Value.UpgradeMenus() ?? BrowseToolbarLayout.Default;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         { _toolbarMessage = "The toolbar could not be saved. Your changes are still here."; }
@@ -198,7 +209,7 @@ internal sealed partial class HomeSettingsDestinationPage
             _toolbarOriginal != latest)
         {
             _toolbarOriginal = latest;
-            _toolbarDraft = latest.Value;
+            _toolbarDraft = latest.Value.UpgradeMenus();
             _toolbarHistory.Reset();
         }
         // Size the field after the insets and fixed targets. Dense custom
@@ -219,10 +230,11 @@ internal sealed partial class HomeSettingsDestinationPage
         }
         _bindings.Set("SideSwitchable", !_sideSaving && !_toolbarSaving);
         _bindings.Set("ToolbarPresent", !_editingSidebar && ToolbarPreferences is not null);
+        RefreshDropdownGroups();
         _bindings.Set("ToolbarBar", _toolbarDraft.Bar.Select(key => Row(key, ToolbarArea.Bar)).ToArray());
-        _bindings.Set("ToolbarExtra", _toolbarDraft.Overflow.Select(key => Row(key, ToolbarArea.Overflow)).ToArray());
+        _bindings.Set("ToolbarExtra", ToolbarKeys(ToolbarArea.Overflow).Select(key => Row(key, ToolbarArea.Overflow)).ToArray());
         _bindings.Set("ToolbarUnused", ToolbarKeys(ToolbarArea.Available).Select(key => Row(key, ToolbarArea.Available)).ToArray());
-        _bindings.Set("ToolbarEmpty", _toolbarDraft.Overflow.IsEmpty);
+        _bindings.Set("ToolbarEmpty", ToolbarKeys(ToolbarArea.Overflow).IsEmpty);
         _bindings.Set("ToolbarChoose", _toolbarSelected is not null);
         _bindings.Set("ToolbarHint", _toolbarSelected is null);
         _bindings.Set("ToolbarCanMove", ToolbarAvailable("Toolbar.Left") || ToolbarAvailable("Toolbar.Right"));
@@ -241,10 +253,26 @@ internal sealed partial class HomeSettingsDestinationPage
         if (!CanArrange || key == BrowseToolbarLayout.Address && area != ToolbarArea.Bar ||
             !ToolbarCatalogue.Any(item => item.Key == key)) return;
         var bar = _toolbarDraft.Bar.Remove(key);
-        var extra = _toolbarDraft.Overflow.Remove(key);
+        var groups = _toolbarDraft.Groups;
+        var movingGroup = groups.FirstOrDefault(item => item.Key == key);
+        if (movingGroup != null)
+        {
+            if (area == ToolbarArea.Overflow) return;
+            if (area == ToolbarArea.Available) groups = groups.Remove(movingGroup);
+        }
         if (area == ToolbarArea.Bar) bar = bar.Insert(Math.Clamp(slot ?? bar.Length, 0, bar.Length), key);
-        if (area == ToolbarArea.Overflow) extra = extra.Insert(Math.Clamp(slot ?? extra.Length, 0, extra.Length), key);
-        var next = _toolbarDraft with { Bar = bar, Overflow = extra };
+        if (area == ToolbarArea.Overflow && SelectedSection == null) return;
+        groups = groups.Select(group => group with
+        {
+            Sections = group.Sections.Select((section, index) =>
+            {
+                var actions = section.Actions.Remove(key);
+                if (area == ToolbarArea.Overflow && group.Key == _selectedGroup && index == _selectedSection)
+                    actions = actions.Insert(Math.Clamp(slot ?? actions.Length, 0, actions.Length), key);
+                return section with { Actions = actions };
+            }).ToImmutableArray()
+        }).ToImmutableArray();
+        var next = _toolbarDraft with { Bar = bar, Groups = groups };
         if (!next.IsValid()) { _toolbarMessage = "There’s no more room for pinned controls."; return; }
         if (!_toolbarDraft.SameAs(next)) _toolbarHistory.Record(_toolbarDraft);
         _toolbarDraft = next;

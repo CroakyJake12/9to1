@@ -16,6 +16,9 @@
     <Action name="SideEditItem" command="Sidebar.Select" parameter="{Binding item.Key}" />
     <Action name="SideAddChoice" command="Sidebar.Choose" parameter="{Binding item.Key}" />
     <Action name="SideChangeIcon" command="Sidebar.Icon" parameter="{Binding symbol.Key}" />
+    <Action name="ChooseDropdown" command="Toolbar.GroupChoose" parameter="{Binding menu.Key}" />
+    <Action name="ChooseDropdownIcon" command="Toolbar.GroupIcon" parameter="{Binding symbol.Key}" />
+    <Action name="ChooseDropdownSection" command="Toolbar.GroupSection" parameter="{Binding part.Index}" />
     <Action name="ChooseToolbarItem" command="Toolbar.Select" parameter="{Binding tool.Key}" />
     <Action name="SelectSettingsDirectoryItem" command="SettingsDirectory" parameter="{Binding entry.Key}" />
     <Action name="OpenSettingsDirectoryLink" command="SettingsDirectoryLink" parameter="{Binding link.Target}" />
@@ -1800,7 +1803,7 @@
             </Container>
             <Container ID="settings-toolbar-editor" Type="Vertical Stack" CellGap="16" IsVisible="{Binding ToolbarPresent}" AccessibleName="Customise toolbar">
               <Container ID="settings-toolbar-top" Type="Grid" ColumnSizes="1fr Auto Auto Auto Auto" CellGap="6">
-                <Text ID="settings-toolbar-title" Text="Navigation toolbar" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Text ID="settings-toolbar-title" Text="Customise Toolbar" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Button ID="settings-toolbar-undo" Column="1" Action="Toolbar.Undo" AccessibleName="Undo toolbar change" ToolTip="Undo · Ctrl+Z" Interactive="{Binding ToolbarCanUndo}" Width="34" Height="34" Padding="6" Chromeless="True" Background="Transparent" BorderWidth="0">
                   <Image ID="settings-toolbar-undo-icon" Source="icon:undo" Width="17" Height="17" />
                 </Button>
@@ -1834,20 +1837,54 @@
                     <Image Source="icon:arrow-right" Width="17" Height="17" />
                   </Button>
                   <Button ID="settings-tool-pin" Action="Toolbar.Pin" Content="Add to toolbar" Interactive="{Binding ToolbarCanPin}" IsVisible="{Binding ToolbarCanPin}" MinHeight="34" Padding="12 5" />
-                  <Button ID="settings-tool-add-overflow" Action="Toolbar.Overflow" Content="Move to overflow" Interactive="{Binding ToolbarCanOverflow}" IsVisible="{Binding ToolbarCanOverflow}" MinHeight="34" Padding="12 5" />
+                  <Button ID="settings-tool-add-overflow" Action="Toolbar.Overflow" Content="Move to selected section" Interactive="{Binding ToolbarCanOverflow}" IsVisible="{Binding ToolbarCanOverflow}" MinHeight="34" Padding="12 5" />
                   <Button ID="settings-tool-remove" Action="Toolbar.Remove" Content="Remove" Interactive="{Binding ToolbarCanRemove}" IsVisible="{Binding ToolbarCanRemove}" MinHeight="34" Padding="12 5" />
                 </Container>
                 <Button ID="settings-toolbar-cancel" Column="1" Action="Toolbar.Cancel" Content="Cancel" Interactive="{Binding ToolbarCanCancel}" IsVisible="{Binding ToolbarCanCancel}" MinHeight="32" Padding="12 4" />
                 <Button ID="settings-toolbar-reload" Column="2" Action="Toolbar.Reload" Content="Reload saved layout" Interactive="{Binding ToolbarCanReload}" IsVisible="{Binding ToolbarNeedsReload}" MinHeight="32" Padding="12 4" />
               </Container>
               <Container ID="settings-overflow-header" Type="Grid" ColumnSizes="Auto 1fr" MinHeight="22" CellGap="14" Margin="0 6 0 0">
-                <Text ID="settings-overflow-heading" Text="Overflow menu" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                <Text ID="settings-overflow-heading" Text="Dropdown groups" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
                 <Text ID="settings-toolbar-status" Column="1" Text="{Binding ToolbarSaveStatus}" HorizontalAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Container ID="settings-overflow-strip" Type="Wrap" HorizontalAlignment="Stretch" MinHeight="62" CornerRadius="14" Padding="12 8" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Overflow menu">
+              <Container Type="Wrap" CellGap="8">
+                <Repeat Source="{Binding DropdownGroups}" As="menu" Key="{Binding menu.Key}" Panel="Wrap">
+                  <Button Action="ChooseDropdown" AccessibleName="{Binding menu.Name}" Selected="{Binding menu.Selected}" SelectionRole="Navigation" Padding="12 6" CornerRadius="18">
+                    <Container Type="Horizontal Stack" CellGap="8" IsHitTestVisible="False">
+                      <Image Source="{Binding menu.Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+                      <Text Text="{Binding menu.Name}" TextTrimming="CharacterEllipsis" MaxWidth="165" VerticalAlignment="Center" />
+                    </Container>
+                  </Button>
+                </Repeat>
+                <Button Action="Toolbar.GroupAdd" Content="+ Add dropdown" IsVisible="{Binding GroupCanAdd, fallback=false}" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding DropdownPresent, fallback=false}" IsEnabled="{Binding ToolbarCanSelect, fallback=false}" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                <Text Text="Menu name and icon" FontWeight="SemiBold" />
+                <Input Type="Text" Value="{Binding DropdownName, Mode=TwoWay}" AccessibleName="Dropdown name" />
+                <Repeat Source="{Binding DropdownIcons}" As="symbol" Key="{Binding symbol.Key}" Panel="Wrap">
+                  <Button Action="ChooseDropdownIcon" AccessibleName="{Binding symbol.Key}" Tooltip="{Binding symbol.Key}" Selected="{Binding symbol.Selected}" SelectionRole="Navigation" Width="38" Height="38" Padding="8" CornerRadius="18">
+                    <Image Source="{Binding symbol.Source}" Width="18" Height="18" />
+                  </Button>
+                </Repeat>
+                <Container Type="Wrap" CellGap="8">
+                  <Repeat Source="{Binding DropdownSections}" As="part" Key="{Binding part.Key}" Panel="Wrap">
+                    <Button Action="ChooseDropdownSection" Content="{Binding part.Name}" Selected="{Binding part.Selected}" SelectionRole="Navigation" Padding="12 6" CornerRadius="18" />
+                  </Repeat>
+                  <Button Action="Toolbar.GroupNewSection" Content="+ Add section" IsVisible="{Binding GroupCanNewSection, fallback=false}" />
+                </Container>
+                <Input Type="Text" Value="{Binding DropdownSectionName, Mode=TwoWay}" AccessibleName="Section name" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button Action="Toolbar.GroupEarlier" Content="Move section up" IsVisible="{Binding GroupCanEarlier, fallback=false}" />
+                  <Button Action="Toolbar.GroupLater" Content="Move section down" IsVisible="{Binding GroupCanLater, fallback=false}" />
+                  <Button Action="Toolbar.GroupDeleteSection" Content="Remove section" IsVisible="{Binding GroupCanDeleteSection, fallback=false}" />
+                  <Button Action="Toolbar.GroupDelete" Content="Remove dropdown" />
+                </Container>
+                <Text Text="Add at least one action to each section before saving." IsVisible="{Binding DropdownEmptySection, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Container ID="settings-overflow-strip" IsVisible="{Binding DropdownPresent, fallback=false}" Type="Wrap" HorizontalAlignment="Stretch" MinHeight="62" CornerRadius="14" Padding="12 8" Background="{Resource CuiPanelBrush}" CellGap="4" AccessibleName="Selected dropdown section">
                 <Container Type="Horizontal Stack" CellGap="9" IsVisible="{Binding ToolbarEmpty}" VerticalAlignment="Center" Margin="6 12">
                   <Image Source="icon:toolbar-overflow" Width="19" Height="19" VerticalAlignment="Center" />
-                  <Text Text="Drop controls here to keep them one click away." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  <Text Text="Drag controls here or select one and choose Move to selected section." FontSize="13" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
                 </Container>
                 <Repeat ID="settings-overflow-items" Source="{Binding ToolbarExtra}" As="tool" Key="{Binding tool.Key}">
                   <Button ID="settings-overflow-button" Action="ChooseToolbarItem" AccessibleName="{Binding tool.OpenName}" ToolTip="{Binding tool.Label}" SelectionRole="Navigation" Selected="{Binding tool.Selected}" Interactive="{Binding ToolbarCanSelect}" Width="{Binding tool.Width}" Height="69" MinHeight="69" Padding="5" CornerRadius="12" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}">
@@ -1869,6 +1906,30 @@
                   </Button>
                 </Repeat>
               </Container>
+              <Text Text="Toolbar, tabs and profile menu" FontRole="SectionTitle" FontSize="16" />
+              <Container Type="Vertical Stack" CellGap="14" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsEnabled="{Binding ToolbarCanSelect, fallback=false}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Show navigation history on right-click" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Show navigation history on right-click" IsChecked="{Binding ShowNavigationHistory, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Show bookmark button" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Show bookmark button" IsChecked="{Binding ShowBookmarkButton, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Snap the split divider to equal panes" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Snap the split divider to equal panes" IsChecked="{Binding SnapSplitDivider, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Remember the last split ratio for new splits" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Remember the last split ratio for new splits" IsChecked="{Binding RememberSplitRatio, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Show resource monitor in the profile menu" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Show resource monitor in the profile menu" IsChecked="{Binding ShowResourceMonitor, Mode=TwoWay, type=bool}" />
+                </Container>
+              </Container>
+              <Button Action="Toolbar.Save" Content="Save layout" IsVisible="{Binding ToolbarCanSave, fallback=false}" AccentRole="Primary" HorizontalAlignment="Right" />
             </Container>
             <Container id="home-settings-layout-workspace" Type="Vertical Stack" IsVisible="{Binding SideOther, fallback=true}" CellGap="0" Padding="0 4">
               <Text id="home-settings-layout-workspace-title" Text="Workspace" FontSize="17" FontRole="SectionTitle" Margin="0 0 0 8" />

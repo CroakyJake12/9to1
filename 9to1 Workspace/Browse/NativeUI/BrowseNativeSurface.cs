@@ -364,6 +364,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
     {
         _workspace.ToolbarAnchor = ToolbarAnchor;
+        _workspace.GroupAnchor = GroupAnchor;
         _workspace.TabClipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         _workspace.PropertyChanged += OnChanged; RefreshOriginalViews();
         // The same CUI scene owns standalone Browse and embedded Haven. Scope the
@@ -421,6 +422,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         if (_findKeyScope != null)
             foreach (var button in HistoryButtons(_findKeyScope)) button.ContextRequested -= OnHistoryRequested;
         _workspace.ToolbarAnchor = null;
+        _workspace.GroupAnchor = null;
         _workspace.TabClipboard = null;
         _workspace.SetHostChromeWidth(0);
         foreach (var source in _originalAppViews.Keys.OfType<IBrowseNativePageCommandSource>()) source.PageCommandSlot.SetHosted(false);
@@ -741,7 +743,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         // the visual tree. Check both; never treat an inside submenu press as outside.
         var controls = source is null ? Enumerable.Empty<Control>() :
             source.GetVisualAncestors().OfType<Control>().Concat(source.GetLogicalAncestors().OfType<Control>()).Prepend(source);
-        if (controls.Any(control => control.Name is "BrowseFindPageSection" or "BrowseBookmarkEditor" or "BrowseNavigationMenu" or "BrowseToolbarOverflow" or "BrowseToolbarOverflowButton" or "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
+        if (controls.Any(control => control.Name is "BrowseFindPageSection" or "BrowseBookmarkEditor" or "BrowseNavigationMenu" or "BrowseToolbarOverflow" or "BrowseToolbarOverflowButton" or "BrowseToolbarItem" or "BrowseSiteDetails" or "BrowseSiteControl" or "BrowseProfileOverlay" or "BrowseManageUsersOverlay" or "HavenProfileButton" or "BrowseOverflowButton"
             or "BrowseTabSearchOverlay" or "BrowseTabSearchButton" or "BrowseWindowMenu" or "BrowseCaptionDragRegion" or "BrowseTabNameOverlay" or "BrowseTabGroupMoveOverlay")) return;
         _workspace.DismissTransientMenus();
         // Preserve the original pointer target/default action and its focus/caret.
@@ -751,6 +753,16 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     {
         if (args.Property == Window.WindowStateProperty && _menuWindow?.WindowState == WindowState.Minimized)
             _workspace.DismissTransientMenus();
+    }
+
+    private Point? GroupAnchor(string key)
+    {
+        if (_findKeyScope is not { } scope) return null;
+        var button = scope.GetVisualDescendants().OfType<Control>().FirstOrDefault(control =>
+            control.Name == "BrowseToolbarItem" && control.IsEffectivelyVisible &&
+            control.DataContext is CakeOS.Cui.ICuiBindingContext item &&
+            item.TryGetValue("action.Key", out var actual) && Equals(actual, key));
+        return button?.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height), scope);
     }
 
     private Point? ToolbarAnchor(string name)

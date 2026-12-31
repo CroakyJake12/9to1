@@ -514,7 +514,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "ProfileMenuOpen" => _profileMenuOpen,
             "ProfileMenuWidth" => Math.Clamp(_searchViewportWidth - 24, 0, 328),
             "ProfileMenuMaxHeight" => Math.Clamp(_searchViewportHeight - 112, 0, 720),
-            "MonitorAvailable" => _hostContext is IHavenResourceMonitorContext,
+            "MonitorAvailable" => _toolbarLayout.ShowResourceMonitor && _hostContext is IHavenResourceMonitorContext,
             "MonitorOpen" => _monitorOpen,
             "MonitorChevron" => _monitorOpen ? "icon:chevron-down" : "icon:chevron-right",
             "MonitorModel" => MonitorModel(),
@@ -872,8 +872,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ToggleToolbarOverflow")
         {
             ArrangeToolbar();
-            var open = !_toolbarOpen && _toolbarOverflow.Length > 0;
+            var open = (!_toolbarOpen || _activeMenu != null) && _toolbarOverflow.Length > 0;
             DismissTransientMenus();
+            _activeMenu = null;
             _toolbarOpen = open;
             Changed();
             return ValueTask.CompletedTask;
@@ -1690,6 +1691,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         _navigationMenu = null;
         _navigationSteps = [];
         _toolbarOpen = false;
+        _activeMenu = null;
+        _groupActions = [];
         _siteInformation = false;
         var backToProfile = returnFromSubmenu && _manageUsersOpen;
         _manageUsersOpen = false; _profileMenuOpen = backToProfile; _windowMenuOpen = false; _tabNameEdit = null; _tabGroupMoveTabId = null;

@@ -202,7 +202,7 @@
             <Image Source="avares://Haven/Assets/haven-profile.svg" Width="18" Height="18" />
           </Button>
           <Repeat id="ToolbarCommands" Source="{Binding Toolbar.Extras}" As="action" Key="{Binding action.Key}" ItemColumn="{Binding action.Column}">
-            <Button id="BrowseToolbarItem" Action="InvokeToolbar" AccessibleName="{Binding action.Label}" ToolTip="{Binding action.Label}" Interactive="{Binding action.Enabled}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
+            <Button id="BrowseToolbarItem" Selected="{Binding action.Open}" Action="InvokeToolbar" AccessibleName="{Binding action.Label}" ToolTip="{Binding action.Label}" Interactive="{Binding action.Enabled}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="7" Chromeless="True" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
               <Image Source="{Binding action.Icon}" Width="19" Height="19" />
             </Button>
           </Repeat>
@@ -648,14 +648,18 @@
         </Container>
       </Button>
     </Container>
-    <Container id="BrowseToolbarOverflow" Type="Vertical Stack" IsVisible="{Binding Toolbar.MenuOpen}" AccessibleName="Toolbar overflow" Width="230" MaxHeight="{Binding Toolbar.MenuHeight}" VerticalScrolling="True" HorizontalScrolling="False" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 96 10 0" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="9" CornerRadius="16" CellGap="2">
+    <Container id="BrowseToolbarOverflow" Type="Vertical Stack" IsVisible="{Binding Toolbar.MenuOpen}" AccessibleName="{Binding Toolbar.MenuTitle}" Width="250" MaxHeight="{Binding Toolbar.MenuHeight}" VerticalScrolling="True" HorizontalScrolling="False" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="{Binding Toolbar.MenuMargin}" Background="{Resource CuiFloatingSurfaceMaterial}" Padding="9" CornerRadius="16" CellGap="2">
+      <Text Text="{Binding Toolbar.MenuTitle}" FontWeight="SemiBold" FontSize="15" Margin="9 6" TextWrapping="Wrap" />
       <Repeat id="BrowseOverflowItems" Source="{Binding Toolbar.Overflow}" As="overflow" Key="{Binding overflow.Key}" Panel="Vertical Stack">
+        <Container Type="Vertical Stack">
+          <Text Text="{Binding overflow.Heading}" IsVisible="{Binding overflow.ShowHeading}" FontSize="12" FontWeight="SemiBold" Foreground="{Resource CuiTextSoftBrush}" Margin="9 8 9 2" TextWrapping="Wrap" />
         <Button id="BrowseOverflowAction" Action="InvokeOverflow" AccessibleName="{Binding overflow.Label}" Interactive="{Binding overflow.Enabled}" HorizontalContentAlignment="Stretch" Height="38" MinHeight="38" Padding="10 0" Chromeless="True" Background="{Resource CuiTransparentBrush}" CornerRadius="9">
           <Container Type="Grid" ColumnSizes="20 1fr" CellGap="11" IsHitTestVisible="False">
             <Image Source="{Binding overflow.Icon}" Width="18" Height="18" VerticalAlignment="Center" />
             <Text Column="1" Text="{Binding overflow.Label}" FontSize="13" FontWeight="600" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </Container>
         </Button>
+        </Container>
       </Repeat>
       <Container Type="Grid" Height="1" Background="{Resource CuiLineBrush}" Margin="9 5" />
       <Button id="ToolbarEditShortcut" Action="9to1.Browse.OpenLayout" Content="Customise toolbar" AccessibleName="Customise toolbar" HorizontalContentAlignment="Left" Interactive="{Binding Can.OpenLayout}" IsVisible="{Binding Haven.Embedded}" Height="38" MinHeight="38" Padding="10 0" Background="{Resource CuiTransparentBrush}" Chromeless="True" />
