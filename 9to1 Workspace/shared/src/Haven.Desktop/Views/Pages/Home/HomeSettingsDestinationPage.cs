@@ -602,7 +602,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _ when IsV10ActiveWorkCommand(command) => V10ActiveWorkActionAvailable(command),
         _ when IsV10ScheduledWorkCommand(command) => V10ScheduledWorkActionAvailable(command),
         _ when IsV10AgentCommand(command) => V10AgentActionAvailable(command),
-        "ApplyHomeAppearance" or "RefreshHomeAppearance" or "HomeCreateTheme" => !IsBusy && !_unavailable,
+        "RefreshHomeAppearance" => !IsBusy && !_unavailable,
+        "ApplyHomeAppearance" or "HomeCreateTheme" => !IsBusy && !_unavailable && _source.CanEdit,
         _ when PolicyFor(command) is not null => _dulche is not null && IsDulcheLifecyclePage && !IsBusy && !_unavailable,
         _ => false
     });
@@ -1565,12 +1566,13 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
             _bindings.Set("HomeAccentResetTarget", null);
             _bindings.Set("HomeAccentCanReset", false);
         }
-        var available = _active && IsAlive && !IsBusy && !_unavailable;
+        var canRefresh = _active && IsAlive && !IsBusy && !_unavailable;
+        var available = canRefresh && _source.CanEdit;
         _bindings.Set("HomeAppearanceAvailable", available);
         PublishShortcutEditor();
         RefreshFontSettings();
         _bindings.Set("HomeDisplayLevelsAvailable", available && _bindings.Get("HomeHighContrastActive") is not true);
-        _bindings.Set("HomeAppearanceCanRefresh", available);
+        _bindings.Set("HomeAppearanceCanRefresh", canRefresh);
         // The original standalone fragment remains available to its own owner. The
         // hosted Settings route displays the lifecycle controls only on the device pages.
         _bindings.Set("HomeDulchePresent", false);

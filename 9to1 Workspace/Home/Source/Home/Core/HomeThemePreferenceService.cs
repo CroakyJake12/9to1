@@ -91,7 +91,12 @@ public sealed record HomeThemePreference(int SchemaVersion, HomeThemeScope Scope
 public enum HomeThemeReadState { Available, Offline, Unsupported, PermissionDenied, InvalidData }
 public sealed record HomeThemeReadResult(HomeThemeReadState State, HomeThemePreference? Preference = null, string? Diagnostic = null);
 public sealed record HomeThemeWriteResult(bool Succeeded, string Code, HomeThemePreference? Preference = null, string? Diagnostic = null);
-public sealed record HomeThemeResolution(HomeThemePreference Preference, string EffectiveThemeName, bool FromCache, bool UsedFallback, string? Diagnostic = null);
+public sealed record HomeThemeResolution(HomeThemePreference Preference, string EffectiveThemeName, bool FromCache, bool UsedFallback, string? Diagnostic = null)
+{
+    // A genuine preference can be edited even if its design is no longer installed.
+    // A synthetic or cached display has no confirmed revision to edit.
+    public bool CanEdit { get; init; } = true;
+}
 public sealed record HomeThemeOperationResult(bool Succeeded, string Code, HomeThemeResolution? Value = null, string? Diagnostic = null);
 
 /// <summary>Provided by the actual current Home actor/profile authority; absence is not authorisation.</summary>
@@ -158,35 +163,39 @@ public sealed class HomeThemePreferenceService : IDisposable,IAsyncDisposable
         var read=await _backend.ReadAsync(scope,token).ConfigureAwait(false);
         if (read.State==HomeThemeReadState.PermissionDenied) return Denied();
         var fromCache=false;
-        if (read.State==HomeThemeReadState.Offline)
+        var offline = read.State == HomeThemeReadState.Offline;
+        if (offline)
         {
-            read=await _backend.ReadCacheAsync(scope,token).ConfigureAwait(false); fromCache=true;
+            if (!await _authority.CanAccessAsync(scope,false,token).ConfigureAwait(false)) return Denied();
+            read=await _backend.ReadCacheAsync(scope,token).ConfigureAwait(false);
             if (read.State==HomeThemeReadState.PermissionDenied) return Denied();
+            fromCache = read.State == HomeThemeReadState.Available && read.Preference is not null;
         }
-        if (read.State==HomeThemeReadState.Unsupported && !fromCache) return new(false,"ThemeScopeUnsupported",Diagnostic:read.Diagnostic);
+        if (read.State==HomeThemeReadState.Unsupported && !offline) return new(false,"ThemeScopeUnsupported",Diagnostic:read.Diagnostic);
         if (!await _authority.CanAccessAsync(scope,false,token).ConfigureAwait(false)) return Denied();
         if (read.Preference is { } stored && stored.Scope!=scope) return new(false,"ThemeScopeMismatch",Diagnostic:"The preference provider returned a different scope.");
-        var value=read.Preference;
-        var invalid=read.State!=HomeThemeReadState.Available;
+        var invalid = read.State != HomeThemeReadState.Available || (offline && !fromCache);
+        var value = invalid ? null : read.Preference;
         if(value is not null)
         {
             try { value.Validate(); }
-            catch(ArgumentException) { invalid=true; value=null; }
+            catch(ArgumentException) { invalid=true; value=null; fromCache=false; }
         }
         value??=HomeThemePreference.Default(scope);
         var supported=TryResolve(value.ThemeName,value.CustomThemesJson,out var name);
         var fallback=invalid||!supported;
-        var diagnostic=fallback ? "The saved theme is unavailable or incompatible. Professional is being used; the saved preference is preserved." :
+        var diagnostic=offline && invalid ? "No saved appearance is available offline. Professional is temporary. Reconnect to reload your preferences." :
+            fallback ? "The saved theme is unavailable or incompatible. Professional is being used; the saved preference is preserved." :
             fromCache ? "Using the last valid cached Home theme preference while offline." : null;
         if(!supported||invalid) name="Professional";
         // Invalid reads never replace or delete the owner's existing preference/cache.
-        if(!fromCache && !invalid && read.Preference is not null)
+        if(!fromCache && !fallback && read.Preference is not null)
         {
             try { await _backend.WriteCacheAsync(value,token).ConfigureAwait(false); }
             catch(IOException) { diagnostic="Theme loaded, but its offline cache could not be refreshed."; }
         }
         if (!await _authority.CanAccessAsync(scope,false,token).ConfigureAwait(false)) return Denied();
-        return new(true,fallback?"ThemeFallback":fromCache?"ThemeCached":"Succeeded",new(value,name,fromCache,fallback,diagnostic),diagnostic);
+        return new(true,fallback?"ThemeFallback":fromCache?"ThemeCached":"Succeeded",new(value,name,fromCache,fallback,diagnostic) { CanEdit = !invalid && !offline },diagnostic);
     }
 
     public Task<HomeThemeOperationResult> SetAsync(HomeThemeScope scope,string themeName,HomeThemeAccessibility accessibility,long expectedRevision,CancellationToken token=default,string? appearance=null,HomeThemeAccentPreference? accent=null,string? customThemesJson=null)=>
@@ -215,6 +224,15 @@ public sealed class HomeThemePreferenceService : IDisposable,IAsyncDisposable
             try { stored.Validate(); }
             catch (ArgumentException) { return new(false,"ThemeSchemaUnsupported",Diagnostic:"The existing appearance is incompatible and has been preserved."); }
             if (stored.Revision != expectedRevision) return new(false,"RevisionConflict");
+            if (display is not null)
+            {
+                // A display-only draft carries an observed scope and revision. Never
+                // publish unrelated theme, font or colour fields supplied by the caller.
+                themeName = stored.ThemeName;
+                accessibility = stored.Accessibility;
+                accent = stored.Accent;
+                customThemesJson = stored.CustomThemesJson;
+            }
             if (display is null && stored.Display is { } previous)
                 display = appearance is not null && appearance != stored.Appearance
                     ? previous with { Mode = HomeDisplaySettings.FromLegacy(appearance) } : previous;
@@ -227,6 +245,25 @@ public sealed class HomeThemePreferenceService : IDisposable,IAsyncDisposable
                 migration = new(stored.ThemeName, "comic");
         }
         else if (expectedRevision != 0) return new(false,"RevisionConflict");
+        else if (display is not null)
+        {
+            // The provider confirmed there is no record yet. A first display
+            // adjustment starts from the same defaults as GetAsync.
+            var initial = HomeThemePreference.Default(scope);
+            themeName = initial.ThemeName;
+            accessibility = initial.Accessibility;
+            accent = initial.Accent;
+            customThemesJson = initial.CustomThemesJson;
+        }
+        if (appearance is not null && HomeDisplaySettings.FromLegacy(appearance) == HomeDisplayMode.FollowSystem)
+            throw new ArgumentException("The display appearance is invalid.", nameof(appearance));
+        if (display is { Mode: not HomeDisplayMode.FollowSystem } &&
+            HomeDisplaySettings.FromLegacy(appearance) != display.Mode)
+        {
+            // Keep the native startup reader and live CUI on the same appearance,
+            // including records originally saved without the compatibility field.
+            appearance = display.Mode == HomeDisplayMode.Light ? "Bright" : "Dark";
+        }
         if (!await _authority.CanAccessAsync(scope,true,token).ConfigureAwait(false)) return Denied();
         if(!TryResolve(themeName,customThemesJson,out var name)) return new(false,"ThemeUnavailable",Diagnostic:"The theme or custom library is unavailable or incompatible.");
         if (migration is null && name == "Comic" && themeName.Trim().Equals("Cinematic", StringComparison.OrdinalIgnoreCase))

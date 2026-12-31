@@ -59,6 +59,33 @@ public sealed class HomeThemePreferenceServiceTests
         var backend=new Backend { Value=saved };using var service=new HomeThemePreferenceService(backend,new Authority(),new Catalog());
         var result=await service.GetAsync(Device);Assert.True(result.Value!.UsedFallback);Assert.Equal("Professional",result.Value.EffectiveThemeName);
         Assert.Equal(saved,backend.Value);Assert.Equal("Uninstalled",result.Value.Preference.ThemeName);
+        Assert.True(result.Value.CanEdit);
+        Assert.True((await service.SetAsync(Device, "Glow", new(), result.Value.Preference.Revision)).Succeeded);
+        Assert.Equal(5, backend.Value!.Revision);
+    }
+    [Fact]
+    public async Task Only_a_confirmed_online_revision_or_a_verified_new_profile_can_be_edited()
+    {
+        var backend = new Backend();
+        using var service = new HomeThemePreferenceService(backend, new Authority(), new Catalog());
+        Assert.True((await service.GetAsync(Device)).Value!.CanEdit);
+        var saved = HomeThemePreference.Default(Device) with { ThemeName = "Glow", Revision = 3 };
+        backend.OverrideRead = new(HomeThemeReadState.Available, saved with { Revision = -1 });
+        Assert.False((await service.GetAsync(Device)).Value!.CanEdit);
+        backend.OverrideRead = new(HomeThemeReadState.InvalidData, saved);
+        var invalid = (await service.GetAsync(Device)).Value!;
+        Assert.False(invalid.CanEdit);
+        Assert.True(invalid.UsedFallback);
+        Assert.NotEqual(saved, invalid.Preference);
+        backend.OverrideRead = new(HomeThemeReadState.Offline);
+        backend.Cache = saved;
+        var cached = (await service.GetAsync(Device)).Value!;
+        Assert.True(cached.FromCache);
+        Assert.False(cached.CanEdit);
+        backend.Cache = null;
+        Assert.False((await service.GetAsync(Device)).Value!.CanEdit);
+        backend.OverrideRead = new(HomeThemeReadState.Available, saved);
+        Assert.True((await service.GetAsync(Device)).Value!.CanEdit);
     }
     [Fact]
     public async Task Observer_failure_and_postcommit_cache_cancellation_keep_success_receipt()
@@ -201,6 +228,77 @@ public sealed class HomeThemePreferenceServiceTests
         var further = await service.SetAsync(Device, "Glow", new(), changed.Value.Preference.Revision);
         Assert.True(further.Succeeded);
         Assert.Equal(migration, further.Value!.Preference.ThemeMigration);
+    }
+
+    [Fact]
+    public async Task First_display_write_uses_verified_defaults_and_rejects_invalid_appearance()
+    {
+        var backend = new Backend();
+        using var service = new HomeThemePreferenceService(backend, new Authority(), new Catalog());
+        var draft = HomeThemePreference.Default(Device) with
+        {
+            ThemeName = "Glow", Accessibility = new(InterfaceFontFamily: "Draft"),
+            Accent = new(HomeThemeAccentOverrideMode.AllApps, "#123456")
+        };
+        var display = new HomeDisplaySettings(HomeDisplayMode.Light);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetDisplayAsync(draft, display, "Unknown"));
+        Assert.Null(backend.Value);
+        var receipt = await service.SetDisplayAsync(draft, display, null);
+        Assert.True(receipt.Succeeded);
+        var expected = HomeThemePreference.Default(Device) with { Revision = 1, Display = display, Appearance = "Bright" };
+        Assert.Equal(expected, receipt.Value!.Preference);
+        Assert.Equal(expected, backend.Value);
+    }
+
+    [Theory]
+    [InlineData(HomeDisplayMode.Light, "Bright")]
+    [InlineData(HomeDisplayMode.Dark, "Dark")]
+    public async Task Display_edits_preserve_the_authoritative_theme_fonts_and_accent(HomeDisplayMode mode, string expected)
+    {
+        var saved = HomeThemePreference.Default(Device) with
+        {
+            ThemeName = "Glow", Revision = 7,
+            Accessibility = new(HighContrast: true, InterfaceFontFamily: "Montserrat") { HeadingFontFamily = "Example" },
+            Accent = new(HomeThemeAccentOverrideMode.AllApps, "#123456")
+        };
+        var backend = new Backend { Value = saved };
+        using var service = new HomeThemePreferenceService(backend, new Authority(), new Catalog());
+        var draft = HomeThemePreference.Default(Device) with { Revision = saved.Revision };
+        var levels = new HomeDisplaySettings(mode, 51, 48) { BackgroundTint = 22 };
+        var result = await service.SetDisplayAsync(draft, levels, null);
+        Assert.True(result.Succeeded);
+        Assert.Equal(saved with { Revision = 8, Appearance = expected, Display = levels }, backend.Value);
+        Assert.Equal("RevisionConflict", (await service.SetDisplayAsync(draft, levels, null)).Code);
+        Assert.Equal(8, backend.Value!.Revision);
+    }
+
+    [Fact]
+    public async Task Missing_offline_data_is_a_temporary_fallback_and_an_unavailable_theme_cannot_replace_the_valid_cache()
+    {
+        var backend = new Backend { ReadState = HomeThemeReadState.Offline };
+        using var service = new HomeThemePreferenceService(backend, new Authority(), new Catalog());
+        var missing = await service.GetAsync(Device);
+        Assert.Equal("ThemeFallback", missing.Code);
+        Assert.True(missing.Value!.UsedFallback);
+        Assert.False(missing.Value.FromCache);
+        Assert.Null(backend.Cache);
+        backend.ReadState = HomeThemeReadState.Available;
+        var cached = backend.Cache = HomeThemePreference.Default(Device) with { ThemeName = "Glow", Revision = 3 };
+        backend.Value = cached with { ThemeName = "Missing", Revision = 4 };
+        Assert.True((await service.GetAsync(Device)).Value!.UsedFallback);
+        Assert.Equal(cached, backend.Cache);
+        backend.ReadState = HomeThemeReadState.Offline;
+        Assert.Equal(cached, (await service.GetAsync(Device)).Value!.Preference);
+    }
+
+    [Fact]
+    public async Task Losing_scope_during_an_offline_lookup_does_not_read_the_profile_cache()
+    {
+        var authority = new Authority();
+        var backend = new Backend { ReadState = HomeThemeReadState.Offline, ReadAction = () => authority.Allowed = false };
+        using var service = new HomeThemePreferenceService(backend, authority, new Catalog());
+        Assert.Equal("PermissionDenied", (await service.GetAsync(Device)).Code);
+        Assert.Equal(0, backend.CacheReads);
     }
 
     private sealed class ComicCatalog : IHomeThemeCatalog
