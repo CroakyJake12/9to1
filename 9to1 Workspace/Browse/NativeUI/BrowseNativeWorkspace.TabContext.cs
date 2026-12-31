@@ -64,6 +64,7 @@ public sealed partial class BrowseNativeWorkspace
 
     private Guid? SplitCompanion(Guid tabId)
     {
+        if (!_toolbarLayout.AllowSplitTabs) return null;
         var actual = _chrome.State;
         if (actual.SelectedTabId != tabId && _chrome.CanOpenSplitViewForTabs(tabId, actual.SelectedTabId))
             return actual.SelectedTabId;

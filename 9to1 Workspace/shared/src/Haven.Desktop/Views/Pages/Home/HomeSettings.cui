@@ -20,6 +20,7 @@
     <Action name="SideAddChoice" command="Sidebar.Choose" parameter="{Binding item.Key}" />
     <Action name="SideChangeIcon" command="Sidebar.Icon" parameter="{Binding symbol.Key}" />
     <Action name="ChooseShortcutRow" command="Shortcut.Choose" parameter="{Binding mapping.Key}" />
+    <Action name="ChooseToolbarPreset" command="Toolbar.GroupPreset" parameter="{Binding preset.Key}" />
     <Action name="MoveShortcutUp" command="Toolbar.GroupShortcutUp" parameter="{Binding pin.Key}" />
     <Action name="MoveShortcutDown" command="Toolbar.GroupShortcutDown" parameter="{Binding pin.Key}" />
     <Action name="ToggleShortcutPin" command="Toolbar.GroupShortcutPin" parameter="{Binding pin.Key}" />
@@ -2056,6 +2057,22 @@
               </Container>
               <Text Text="Toolbar, tabs and profile menu" FontRole="SectionTitle" FontSize="16" />
               <Container Type="Vertical Stack" CellGap="14" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsEnabled="{Binding ToolbarCanSelect, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Default address bar mode for new tabs" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding AddressBarModes}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
+                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                  </Repeat>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6">
+                  <Text Text="Tab bar height" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding TabBarHeights}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
+                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                  </Repeat>
+                </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Double-click an unpinned tab to close it" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Double-click an unpinned tab to close it" IsChecked="{Binding DoubleClickClosesTab, Mode=TwoWay, type=bool}" />
+                </Container>
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
                   <Text Text="Show navigation history on right-click" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Input Type="Switch" Column="1" AccessibleName="Show navigation history on right-click" IsChecked="{Binding ShowNavigationHistory, Mode=TwoWay, type=bool}" />
@@ -2065,16 +2082,26 @@
                   <Input Type="Switch" Column="1" AccessibleName="Show bookmark button" IsChecked="{Binding ShowBookmarkButton, Mode=TwoWay, type=bool}" />
                 </Container>
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                  <Text Text="Allow new split tabs" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Input Type="Switch" Column="1" AccessibleName="Allow new split tabs" IsChecked="{Binding AllowSplitTabs, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Grid" IsVisible="{Binding AllowSplitTabs, fallback=true}" ColumnSizes="1fr Auto" CellGap="12">
                   <Text Text="Snap the split divider to equal panes" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Input Type="Switch" Column="1" AccessibleName="Snap the split divider to equal panes" IsChecked="{Binding SnapSplitDivider, Mode=TwoWay, type=bool}" />
                 </Container>
-                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Container Type="Grid" IsVisible="{Binding AllowSplitTabs, fallback=true}" ColumnSizes="1fr Auto" CellGap="12">
                   <Text Text="Remember the last split ratio for new splits" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Input Type="Switch" Column="1" AccessibleName="Remember the last split ratio for new splits" IsChecked="{Binding RememberSplitRatio, Mode=TwoWay, type=bool}" />
                 </Container>
                 <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
                   <Text Text="Show resource monitor in the profile menu" TextWrapping="Wrap" VerticalAlignment="Center" />
                   <Input Type="Switch" Column="1" AccessibleName="Show resource monitor in the profile menu" IsChecked="{Binding ShowResourceMonitor, Mode=TwoWay, type=bool}" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowResourceMonitor, fallback=true}">
+                  <Text Text="Resource monitor refresh interval" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Repeat Source="{Binding MonitorIntervals}" As="preset" Key="{Binding preset.Key}" Panel="Wrap">
+                    <Button Action="ChooseToolbarPreset" Content="{Binding preset.Label}" SelectionRole="Navigation" Selected="{Binding preset.Selected}" CornerRadius="18" Padding="12 6" Margin="0 0 5 0" />
+                  </Repeat>
                 </Container>
               </Container>
               <Text Text="Pinned Settings shortcuts" FontRole="SectionTitle" FontSize="16" />

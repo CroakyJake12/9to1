@@ -17,7 +17,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("DropdownSectionName", "");
         _bindings.OnInput("DropdownName", value => Rename(value, false));
         _bindings.OnInput("DropdownSectionName", value => Rename(value, true));
-        foreach (var setting in new[] { "ShowNavigationHistory", "ShowBookmarkButton", "SnapSplitDivider",
+        foreach (var setting in new[] { "AllowSplitTabs", "DoubleClickClosesTab", "ShowNavigationHistory", "ShowBookmarkButton", "SnapSplitDivider",
             "RememberSplitRatio", "ShowResourceMonitor" })
             HomeSettingsInputs.BindSwitch(_bindings, setting, () =>
             {
@@ -25,6 +25,8 @@ internal sealed partial class HomeSettingsDestinationPage
                 var layout = _toolbarDraft;
                 SetGroupDraft(setting switch
                 {
+                    "AllowSplitTabs" => layout with { AllowSplitTabs = !layout.AllowSplitTabs },
+                    "DoubleClickClosesTab" => layout with { DoubleClickClosesTab = !layout.DoubleClickClosesTab },
                     "ShowNavigationHistory" => layout with { ShowNavigationHistory = !layout.ShowNavigationHistory },
                     "ShowBookmarkButton" => layout with { ShowBookmarkButton = !layout.ShowBookmarkButton },
                     "SnapSplitDivider" => layout with { SnapSplitDivider = !layout.SnapSplitDivider },
@@ -81,7 +83,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private bool GroupCommandAvailable(string command)
     {
         if (command == "Toolbar.GroupAdd") return _toolbarDraft.Groups.Length < 12;
-        if (command is "Toolbar.GroupShortcutPin" or "Toolbar.GroupShortcutUp" or "Toolbar.GroupShortcutDown") return true;
+        if (command is "Toolbar.GroupPreset" or "Toolbar.GroupShortcutPin" or "Toolbar.GroupShortcutUp" or "Toolbar.GroupShortcutDown") return true;
         if (SelectedGroup is not { } group) return false;
         return command switch
         {
@@ -96,6 +98,18 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void ChangeGroup(string command, object? parameter)
     {
+        if (command == "Toolbar.GroupPreset" && parameter is string option)
+        {
+            var draft = _toolbarDraft;
+            SetGroupDraft(option switch
+            {
+                "Compact" or "Normal" or "Tall" => draft with { TabHeight = option },
+                "Explore" or "Web" or "Files" or "Ask" => draft with { AddressMode = option },
+                "2" or "5" or "10" => draft with { MonitorIntervalSeconds = int.Parse(option, System.Globalization.CultureInfo.InvariantCulture) },
+                _ => draft
+            });
+            return;
+        }
         if (command is "Toolbar.GroupShortcutPin" or "Toolbar.GroupShortcutUp" or "Toolbar.GroupShortcutDown")
         {
             if (parameter is not string shortcut || !BrowseToolbarLayout.SettingsLinks.Any(item => item.Key == shortcut)) return;
@@ -197,6 +211,16 @@ internal sealed partial class HomeSettingsDestinationPage
                 ["Later"] = position >= 0 && position < pinned.Length - 1
             };
         }).ToArray());
+        _bindings.Set("AllowSplitTabs", _toolbarDraft.AllowSplitTabs);
+        _bindings.Set("DoubleClickClosesTab", _toolbarDraft.DoubleClickClosesTab);
+        Presets("AddressBarModes", _toolbarDraft.AddressMode, "Explore", "Web", "Files", "Ask");
+        Presets("TabBarHeights", _toolbarDraft.TabHeight, "Compact", "Normal", "Tall");
+        Presets("MonitorIntervals", _toolbarDraft.MonitorIntervalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "2", "5", "10");
+        void Presets(string name, string current, params string[] values) =>
+            _bindings.Set(name, values.Select(option => new Dictionary<string, object?>
+            {
+                ["Key"] = option, ["Label"] = name == "MonitorIntervals" ? option + " s" : option, ["Selected"] = option == current
+            }).ToArray());
         _bindings.Set("ShowBookmarkButton", _toolbarDraft.ShowBookmarkButton);
         _bindings.Set("ShowNavigationHistory", _toolbarDraft.ShowNavigationHistory);
         _bindings.Set("SnapSplitDivider", _toolbarDraft.SnapSplitDivider);

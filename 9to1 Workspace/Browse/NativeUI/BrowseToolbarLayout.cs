@@ -21,6 +21,11 @@ public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableAr
         new("settings", "All Settings", "settings", "9to1.Browse.OpenAllSettings")
     ];
     public ImmutableArray<string> PinnedSettings { get; init; } = SettingsLinks.Select(item => item.Key).ToImmutableArray();
+    public bool AllowSplitTabs { get; init; } = true;
+    public bool DoubleClickClosesTab { get; init; }
+    public string AddressMode { get; init; } = "Explore";
+    public string TabHeight { get; init; } = "Normal";
+    public int MonitorIntervalSeconds { get; init; } = 2;
     public bool ShowResourceMonitor { get; init; } = true;
     public bool ShowNavigationHistory { get; init; } = true;
     public bool ShowBookmarkButton { get; init; } = true;
@@ -72,6 +77,8 @@ public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableAr
     {
         if (Bar.IsDefaultOrEmpty || Overflow.IsDefault || Groups.IsDefault || Groups.Length > 12 ||
             !Bar.Contains(Address) || Bar.Length + Overflow.Length > 76 || !Groups.IsEmpty && !Overflow.IsEmpty) return false;
+        if (AddressMode is not ("Explore" or "Web" or "Files" or "Ask") ||
+            TabHeight is not ("Compact" or "Normal" or "Tall") || MonitorIntervalSeconds is not (2 or 5 or 10)) return false;
         if (PinnedSettings.IsDefault || PinnedSettings.Length > SettingsLinks.Length ||
             PinnedSettings.Distinct().Count() != PinnedSettings.Length ||
             PinnedSettings.Any(key => !SettingsLinks.Any(item => item.Key == key))) return false;
@@ -98,7 +105,10 @@ public sealed record BrowseToolbarLayout(ImmutableArray<string> Bar, ImmutableAr
     {
         var a = UpgradeMenus();
         var b = other.UpgradeMenus();
-        return a.PinnedSettings.SequenceEqual(b.PinnedSettings) && a.ShowResourceMonitor == b.ShowResourceMonitor && a.ShowNavigationHistory == b.ShowNavigationHistory &&
+        return a.AddressMode == b.AddressMode && a.TabHeight == b.TabHeight &&
+            a.AllowSplitTabs == b.AllowSplitTabs && a.DoubleClickClosesTab == b.DoubleClickClosesTab &&
+            a.MonitorIntervalSeconds == b.MonitorIntervalSeconds &&
+            a.PinnedSettings.SequenceEqual(b.PinnedSettings) && a.ShowResourceMonitor == b.ShowResourceMonitor && a.ShowNavigationHistory == b.ShowNavigationHistory &&
             a.ShowBookmarkButton == b.ShowBookmarkButton && a.SnapSplitDivider == b.SnapSplitDivider &&
             a.RememberSplitRatio == b.RememberSplitRatio && a.Bar.SequenceEqual(b.Bar) &&
             a.Groups.Length == b.Groups.Length && a.Groups.Zip(b.Groups).All(pair =>

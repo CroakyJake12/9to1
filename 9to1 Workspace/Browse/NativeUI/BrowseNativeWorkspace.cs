@@ -21,6 +21,9 @@ namespace HavenOS.Apps.Browse;
 public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, ICuiActionDispatcher,
     ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged, IAsyncDisposable
 {
+    internal bool CanDoubleClickClose(TabRow row) => _toolbarLayout.DoubleClickClosesTab &&
+        row.CanClose && IsCurrentTabTarget(row.Target) && row.Target is TabSelection { IsPinned: false };
+    private double TabControlHeight => _toolbarLayout.TabHeight switch { "Compact" => 30, "Tall" => 40, _ => 34 };
     internal bool SnapSplitDivider => _toolbarLayout.SnapSplitDivider;
 
     public enum TabDropZone { None, SwapBefore, SplitBefore, Group, SplitAfter, SwapAfter, Invalid }
@@ -293,8 +296,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "9to1.Browse.TabContextRenameGroup" => "Rename tab group",
                 _ => "Rename tab"
             },
-            "Browse.TabStripMinimumHeight" => 42d,
-            "Browse.TabControlHeight" => 34d,
+            "Browse.TabStripMinimumHeight" => TabControlHeight + 8,
+            "Browse.TabControlHeight" => TabControlHeight,
+            "Browse.CaptionHeight" => _toolbarLayout.TabHeight == "Compact" ? 30d : 36d,
+            "Browse.PopupMargin" => new Thickness(12, TabControlHeight + 55, 12, 0),
             "Browse.NavigationMinimumHeight" => 47d,
             "Browse.TabStripPadding" => CompactStrip ? "6 4" : _wideHostChrome ? "12 4" : "8 4",
             "Browse.NavigationPadding" => _wideHostChrome ? "12 5 12 6" : "8 5 8 6",
@@ -822,7 +827,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.JoinSelectedTabToGroup" => _chrome.CanManageTabGroups,
             "9to1.Browse.RenameTabGroup" or "9to1.Browse.ToggleTabGroupCollapsed" or "9to1.Browse.DissolveTabGroup" =>
                 _chrome.CanManageTabGroups && _tabGroupRows.Length > 0,
-            "9to1.Browse.ToggleSplitView" => _chrome.HasSplitView || _chrome.CanSplitSelectedTab,
+            "9to1.Browse.ToggleSplitView" => _chrome.HasSplitView || _toolbarLayout.AllowSplitTabs && _chrome.CanSplitSelectedTab,
             "9to1.Browse.ResizeSplit" or "9to1.Browse.ToggleSplitOrientation" => _chrome.HasSplitView,
             "9to1.Browse.WidenPrimaryPane" => _chrome.CanWidenPrimaryPane,
             "9to1.Browse.NarrowPrimaryPane" => _chrome.CanNarrowPrimaryPane,
@@ -1196,8 +1201,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                     if (AtNewTab)
                     {
                         _addressDraft = false;
-                        _omniboxMode = privateTab ? OmniboxMode.Web : OmniboxMode.Home;
+                        _omniboxMode = DefaultAddressMode;
                         EndReferencePicker();
+                        if (IsAsking) BeginAsk();
                         AddressEditRequested?.Invoke();
                         break;
                     }
@@ -1956,8 +1962,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         return zone switch
         {
             TabDropZone.SwapBefore or TabDropZone.SwapAfter => _chrome.CanSwapTabs(sourceTarget.TabId, targetTarget.TabId),
-            TabDropZone.SplitBefore => _chrome.CanOpenSplitViewForTabs(sourceTarget.TabId, targetTarget.TabId),
-            TabDropZone.SplitAfter => _chrome.CanOpenSplitViewForTabs(targetTarget.TabId, sourceTarget.TabId),
+            TabDropZone.SplitBefore => _toolbarLayout.AllowSplitTabs && _chrome.CanOpenSplitViewForTabs(sourceTarget.TabId, targetTarget.TabId),
+            TabDropZone.SplitAfter => _toolbarLayout.AllowSplitTabs && _chrome.CanOpenSplitViewForTabs(targetTarget.TabId, sourceTarget.TabId),
             TabDropZone.Group => _chrome.CanGroupTabs(sourceTarget.TabId, targetTarget.TabId),
             _ => false
         };

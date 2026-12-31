@@ -730,11 +730,23 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         catch (Exception error) { System.Diagnostics.Trace.TraceError("History unavailable: {0}", error.GetType().Name); }
     }
 
-    private void OnTabPointerPressed(object? sender, PointerPressedEventArgs args)
+    private string? _lastPressedTab;
+    private async void OnTabPointerPressed(object? sender, PointerPressedEventArgs args)
     {
-        if (!_workspace.IsReady || !args.GetCurrentPoint(this).Properties.IsLeftButtonPressed ||
+        var previous = _lastPressedTab;
+        _lastPressedTab = null;
+        if (!_workspace.IsReady || args.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
             !TryFindTabRow(args.Source, out _, out var row)) return;
         ClearTabDrag();
+        if (args.ClickCount == 1) _lastPressedTab = row.Key;
+        if (args.ClickCount == 2 && previous == row.Key && _workspace.CanDoubleClickClose(row) &&
+            _workspace.IsActionAvailable("9to1.Browse.CloseTabRow") == true)
+        {
+            args.Handled = true;
+            try { await _workspace.DispatchAsync("9to1.Browse.CloseTabRow", row.Target); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceError("Close tab failed: {0}", error.GetType().Name); }
+            return;
+        }
         _tabDragSource = row; _tabDragPointer = args.Pointer; _tabDragCapture = args.Pointer.Captured; _tabDragStart = args.GetPosition(this); _tabDragActive = false;
         // Capture loss is direct and does not reach the scene when capture moves
         // between sibling controls. Observe the exact captured input owner.

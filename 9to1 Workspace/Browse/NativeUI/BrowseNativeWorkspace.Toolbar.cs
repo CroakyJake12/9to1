@@ -22,7 +22,13 @@ public sealed partial class BrowseNativeWorkspace
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed || _retiring || !layout.IsValid()) return;
+        var changedMode = _toolbarLayout.AddressMode != layout.AddressMode;
         _toolbarLayout = layout.UpgradeMenus();
+        if (changedMode && AtNewTab && !_addressEditing && !_addressDraft)
+        {
+            _omniboxMode = DefaultAddressMode;
+            if (IsAsking) BeginAsk();
+        }
         _activeMenu = null;
         _groupActions = [];
         if (!layout.ShowResourceMonitor) CloseResourceMonitor();
