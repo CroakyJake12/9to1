@@ -18,6 +18,7 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         ++_browserVisit;
         EndWebsiteEdit();
+        _runtimeReview = null;
         _extensionReview = null;
         _siteFilter = _siteDomain = _browserNotice = "";
     }
@@ -47,6 +48,8 @@ internal sealed partial class HomeSettingsDestinationPage
         if (!_active || !IsAlive || _unavailable || _browserSaving || BrowserOwner?.Invoke() is not { } browser) return false;
         return command switch
         {
+            "Browser.AttachChromium" or "Browser.AttachFirefox" or "Browser.DetachRuntime" or
+                "Browser.ConfirmRuntime" or "Browser.CancelRuntime" => _category == "browser-engines" && browser.CanAttachBrowserRuntime,
             "Browser.DefaultFirefox" or "Browser.DefaultChromium" or "Browser.SiteFirefox" or
                 "Browser.SiteChromium" or "Browser.RemoveSite" => _category == "browser-engines",
             "Browser.NewRule" or "Browser.EditRule" or "Browser.DeleteRule" or
@@ -78,6 +81,7 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("BrowserChromium", browser.QueryEngineCapability(BrowseEngineKind.Chromium));
         if (engines)
         {
+            PublishBrowserRuntimes(browser);
             _bindings.Set("BrowserDomain", _siteDomain);
             _bindings.Set("BrowserCanAdd", _siteDomain.Trim().Length > 0);
             _bindings.Set("BrowserDefaultFirefox", browser.ChosenDefault == BrowseEngineKind.Gecko);
@@ -158,6 +162,13 @@ internal sealed partial class HomeSettingsDestinationPage
                 var engine = command.EndsWith("Firefox", StringComparison.Ordinal) ? BrowseEngineKind.Gecko : BrowseEngineKind.Chromium;
                 switch (command)
                 {
+                    case "Browser.AttachChromium":
+                    case "Browser.AttachFirefox":
+                    case "Browser.DetachRuntime":
+                    case "Browser.ConfirmRuntime":
+                    case "Browser.CancelRuntime":
+                        await ChangeRuntimeAsync(command, parameter, browser, Current, token);
+                        break;
                     case "Browser.DefaultChromium":
                     case "Browser.DefaultFirefox":
                         if (browser.QueryEngineCapability(engine)) await browser.SetDefaultEngineAsync(engine, token);
@@ -249,6 +260,7 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             if (Current()) _browserNotice = command switch
             {
+                "Browser.ConfirmRuntime" => "Could not change this package. Close its web tabs and check that the package is supported and verified.",
                 "Browser.SaveRule" => "Check the parent domain. Use an HTTPS destination without a path or loop, or a daily limit of 1 to 1440 minutes.",
                 "Browser.ImportChromium" or "Browser.ImportFirefox" => "Could not import this package. Select a supported, site-specific content extension.",
                 "Browser.Disable" or "Browser.Confirm" => "Close this engine’s web tabs and try again.",

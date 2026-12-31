@@ -1,5 +1,6 @@
 <Cui id="home.settings" version="1">
   <Actions>
+    <Action name="DetachEnginePackage" command="Browser.DetachRuntime" parameter="{Binding runtime.Target}" />
     <Action name="EditWebsiteRule" command="Browser.EditRule" parameter="{Binding website.Target}" />
     <Action name="DeleteWebsiteRule" command="Browser.DeleteRule" parameter="{Binding website.Target}" />
     <Action name="BrowserSiteFirefox" command="Browser.SiteFirefox" parameter="{Binding engineRule.Target}" />
@@ -140,6 +141,32 @@
                 <Container Type="Wrap" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
                   <Button Action="Browser.DefaultChromium" Content="Chromium" IsVisible="{Binding BrowserChromium, fallback=false}" Selected="{Binding BrowserDefaultChromium, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
                   <Button Action="Browser.DefaultFirefox" Content="Firefox" IsVisible="{Binding BrowserFirefox, fallback=false}" Selected="{Binding BrowserDefaultFirefox, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
+                </Container>
+                <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding CanAttachRuntime, fallback=false}">
+                  <Text Text="Custom engine packages" FontRole="SectionTitle" FontSize="16" />
+                  <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding RuntimeListOpen, fallback=false}">
+                      <Text Text="Choose a verified runtime-manifest.json or ZIP. Close the engine’s web tabs before changing packages." TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="Browser.AttachChromium" Content="Attach Chromium…" />
+                        <Button Action="Browser.AttachFirefox" Content="Attach Firefox…" />
+                      </Container>
+                      <Repeat Source="{Binding AttachedRuntimes}" As="runtime" Key="{Binding runtime.Key}">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Padding="0 6">
+                          <Text Text="{Binding runtime.Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          <Button Action="DetachEnginePackage" Content="Detach…" Column="1" />
+                        </Container>
+                      </Repeat>
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding RuntimeReviewOpen, fallback=false}">
+                      <Text Text="{Binding RuntimeName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Text Text="{Binding RuntimePrompt}" TextWrapping="Wrap" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button Action="Browser.CancelRuntime" Content="Cancel" />
+                        <Button Action="Browser.ConfirmRuntime" Content="{Binding RuntimeAction}" AccentRole="Primary" />
+                      </Container>
+                    </Container>
+                  </Container>
                 </Container>
                 <Text Text="Per-site engine rules" FontRole="SectionTitle" FontSize="16" />
                 <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
