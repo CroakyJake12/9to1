@@ -28,7 +28,6 @@ public static class NavBuilder
         private RichBoardDocument? _document;
         private bool _released;
         private readonly List<CuiControlLoader> _rowLoaders = [];
-        private readonly List<(Button Anchor, ContextMenu Menu)> _editMenus = [];
         internal string? RenderKey;
         internal Control? ActiveRenameView;
         internal HashSet<string> CollapsedSections { get; } = new(StringComparer.Ordinal);
@@ -73,26 +72,10 @@ public static class NavBuilder
             IsCurrent(vm, epoch) && vm.CanEdit && vm.IsEditMode && TargetExists(vm, target);
 
         internal void Track(CuiControlLoader loader) => _rowLoaders.Add(loader);
-        internal void AttachEditMenu(Button anchor, ContextMenu menu, Func<bool> canMutate)
-        {
-            if (!canMutate()) return;
-            // Recheck on the real native context request, including keyboard context menus, rather
-            // than exposing a still-mounted row's edit commands while a mode change is queued.
-            menu.Opening += (_, args) => { if (!canMutate()) args.Cancel = true; };
-            _editMenus.Add((anchor, menu));
-            anchor.ContextMenu = menu;
-        }
         private void RetireRows()
         {
             RenderKey = null;
-            // The native menus are attached to compiled row controls by this host, not by the
-            // authored document loader. Retire their publication with the same row epoch.
-            foreach (var (anchor, menu) in _editMenus)
-            {
-                if (menu.IsOpen) menu.Close();
-                if (ReferenceEquals(anchor.ContextMenu, menu)) anchor.ContextMenu = null;
-            }
-            _editMenus.Clear();
+            // The 9UI loader owns the row and its menu as one lifetime.
             foreach (var loader in _rowLoaders) loader.Dispose();
             _rowLoaders.Clear();
         }
@@ -305,9 +288,22 @@ public static class NavBuilder
             ToolTip.SetTip(image, "Section icon");
             sectionIcon = image;
         }
-        sectionIcon = ActivatableIcon(sectionIcon, "Choose section icon",
-            () => { if (CanMutate()) vm.OpenSectionIconPicker(section.Id); }, CanMutate());
-        var mount = NavCuiRows.LoadSection(section, collapsed, sectionIcon);
+        var sections = vm.Session.Document.Sections;
+        var index = sections.FindIndex(item => item.Id == section.Id);
+        async Task Run(string command)
+        {
+            switch (command)
+            {
+                case "Rename": Rename(); break;
+                case "Icon": vm.OpenSectionIconPicker(section.Id); break;
+                case "Duplicate": await vm.DuplicateSectionAsync(section.Id); break;
+                case "Up": await vm.MoveSectionAsync(section.Id, -1); break;
+                case "Down": await vm.MoveSectionAsync(section.Id, 1); break;
+                case "Remove": await vm.DeleteSectionAsync(section.Id); break;
+            }
+        }
+        var mount = NavCuiRows.LoadSection(section, collapsed, sectionIcon,
+            new(CanMutate, index > 0, index >= 0 && index + 1 < sections.Count, sections.Count > 1, false, Run));
         owner.Track(mount.Loader);
         var title = mount.Title;
         mount.Disclosure.Click += (_, _) =>
@@ -328,17 +324,6 @@ public static class NavBuilder
                 e.Handled = true;
             }
         };
-        if (CanMutate())
-        {
-            var menu = new ContextMenu();
-            AddMenuItem(menu, "Rename", Rename, CanMutate);
-            AddMenuItem(menu, "Icon and color…", () => vm.OpenSectionIconPicker(section.Id), CanMutate);
-            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicateSectionAsync(section.Id), CanMutate);
-            AddMenuItem(menu, "Move up", async () => await vm.MoveSectionAsync(section.Id, -1), CanMutate);
-            AddMenuItem(menu, "Move down", async () => await vm.MoveSectionAsync(section.Id, 1), CanMutate);
-            AddMenuItem(menu, "Delete", async () => await vm.DeleteSectionAsync(section.Id), CanMutate);
-            owner.AttachEditMenu(title, menu, CanMutate);
-        }
         return mount.Root;
     }
 
@@ -371,9 +356,29 @@ public static class NavBuilder
             Avalonia.Automation.AutomationProperties.SetName(pageIconImage, "Page icon");
         }
         ToolTip.SetTip(pageIcon, page.Title);
-        pageIcon = ActivatableIcon(pageIcon, "Choose page icon",
-            () => { if (CanMutate()) vm.OpenPageIconPicker(section.Id, page.Id); }, CanMutate());
-        var mount = NavCuiRows.LoadPage(page, depth, hasChildren, collapsed, selected, pageIcon);
+        var siblings = section.Pages.Where(item => item.TabberOwnerBlockId is null &&
+            item.ParentPageId == page.ParentPageId).ToList();
+        var index = siblings.FindIndex(item => item.Id == page.Id);
+        async Task Run(string command)
+        {
+            switch (command)
+            {
+                case "Rename": Rename(); break;
+                case "Icon": vm.OpenPageIconPicker(section.Id, page.Id); break;
+                case "Duplicate": await vm.DuplicatePageAsync(section.Id, page.Id); break;
+                case "Up": await vm.MovePageAsync(section.Id, page.Id, -1); break;
+                case "Down": await vm.MovePageAsync(section.Id, page.Id, 1); break;
+                case "Remove": await vm.PromptMovePageToTrashAsync(section.Id, page.Id); break;
+                case "Subpage": await vm.AddSubpageAsync(section.Id, page.Id); break;
+                case "MakeRoot": await vm.SetPageParentAsync(section.Id, page.Id, null); break;
+                case "Nest" when index > 0:
+                    await vm.SetPageParentAsync(section.Id, page.Id, siblings[index - 1].Id); break;
+            }
+        }
+        var mount = NavCuiRows.LoadPage(page, depth, hasChildren, collapsed, selected, pageIcon,
+            new(CanMutate, index > 0, index >= 0 && index + 1 < siblings.Count,
+                section.Pages.Any(item => item.Id != page.Id && item.ParentPageId is null),
+                page.ParentPageId is not null, Run));
         owner.Track(mount.Loader);
         var button = mount.Title;
         if (hasChildren)
@@ -400,26 +405,6 @@ public static class NavBuilder
                 e.Handled = true;
             }
         };
-        if (CanMutate())
-        {
-            var menu = new ContextMenu();
-            AddMenuItem(menu, "Rename", Rename, CanMutate);
-            AddMenuItem(menu, "Icon and color…", () => vm.OpenPageIconPicker(section.Id, page.Id), CanMutate);
-            AddMenuItem(menu, "Duplicate", async () => await vm.DuplicatePageAsync(section.Id, page.Id), CanMutate);
-            AddMenuItem(menu, "Move up", async () => await vm.MovePageAsync(section.Id, page.Id, -1), CanMutate);
-            AddMenuItem(menu, "Move down", async () => await vm.MovePageAsync(section.Id, page.Id, 1), CanMutate);
-            // Hard delete is replaced by the recoverable route. Two destructive-sounding rows in the same
-            // menu invite the wrong click, and UX27-BOARD-015 describes the recoverable one; the impact
-            // confirmation is raised by the view model before anything leaves navigation.
-            AddMenuItem(menu, "Move to Trash…", () => vm.PromptMovePageToTrashAsync(section.Id, page.Id), CanMutate);
-            AddMenuItem(menu, "Add subpage", async () => await vm.AddSubpageAsync(section.Id, page.Id), CanMutate);
-            if (page.ParentPageId is not null)
-                AddMenuItem(menu, "Move to section root", async () => await vm.SetPageParentAsync(section.Id, page.Id, null), CanMutate);
-            var pageIndex = section.Pages.IndexOf(page);
-            if (pageIndex > 0)
-                AddMenuItem(menu, "Nest under previous page", async () => await vm.SetPageParentAsync(section.Id, page.Id, section.Pages[pageIndex - 1].Id), CanMutate);
-            owner.AttachEditMenu(button, menu, CanMutate);
-        }
         return mount.Root;
     }
 
@@ -484,47 +469,4 @@ public static class NavBuilder
         if (Owners.TryGetValue(host, out var owner)) owner.Release();
         Owners.Remove(host);
     }
-
-    /// <summary>
-    /// Makes an icon in a tree row activatable in Edit mode without changing what the row looks like: the
-    /// icon keeps its own size and slot, and only in Edit mode does it become the picker entry point. In
-    /// View mode the same element stays a display-only mark, as the specification requires.
-    /// </summary>
-    private static Control ActivatableIcon(Control icon, string accessibleName, Action tapped, bool editable)
-    {
-        if (!editable) return icon;
-        var button = new Button
-        {
-            Content = icon,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(0),
-            Width = 20,
-            Height = 20,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        CuiPropertyPresentation.Set(button, "Background", Brushes.Transparent,
-            CuiPropertyLevel.Instance, "Boards row icon entry point");
-        Avalonia.Automation.AutomationProperties.SetName(button, accessibleName);
-        button.Click += (_, _) => tapped();
-        return button;
-    }
-
-    private static void AddMenuItem(ContextMenu menu, string header, Action tapped, Func<bool> current)
-    {
-        var item = new MenuItem { Header = header };
-        Avalonia.Automation.AutomationProperties.SetName(item, header);
-        item.Click += (_, _) => { if (current()) tapped(); };
-        menu.Items.Add(item);
-    }
-
-    private static void AddMenuItem(ContextMenu menu, string header, Func<Task> tapped, Func<bool> current)
-    {
-        var item = new MenuItem { Header = header };
-        Avalonia.Automation.AutomationProperties.SetName(item, header);
-        item.Click += async (_, _) => { if (current()) await tapped(); };
-        menu.Items.Add(item);
-    }
 }
-

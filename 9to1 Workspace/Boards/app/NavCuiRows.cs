@@ -19,7 +19,24 @@ internal static class NavCuiRows
         Border? Marker, CuiControlLoader Loader);
     internal sealed record RenameMount(Control Root, TextBox Field, CuiControlLoader Loader);
 
-    internal static RowMount LoadSection(RichBoardSection section, bool collapsed, Control icon) => Load(
+    internal sealed record RowCommands(Func<bool> Editable, bool Up, bool Down, bool Remove,
+        bool Root, Func<string, Task> Invoke) : ICuiActionDispatcher
+    {
+        public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Editable()) return ValueTask.CompletedTask;
+            var allowed = command switch
+            {
+                "Up" or "Nest" => Up, "Down" => Down, "Remove" => Remove,
+                "MakeRoot" => Root, "Rename" or "Icon" or "Duplicate" or "Subpage" => true,
+                _ => false
+            };
+            return allowed ? new ValueTask(Invoke(command)) : ValueTask.CompletedTask;
+        }
+    }
+
+    internal static RowMount LoadSection(RichBoardSection section, bool collapsed, Control icon, RowCommands commands) => Load(
         SectionSource, "NavSection", icon, new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["Title"] = section.Title,
@@ -28,10 +45,10 @@ internal static class NavCuiRows
             ["DisclosureName"] = (collapsed ? "Expand " : "Collapse ") + section.Title,
             ["DisclosureHint"] = collapsed ? "Expand section" : "Collapse section",
             ["DisclosureIcon"] = "icon:" + (collapsed ? BoardsIcons.ChevronRight : BoardsIcons.ChevronDown),
-        }, page: false);
+        }, false, commands);
 
     internal static RowMount LoadPage(RichBoardPage page, int depth, bool hasChildren, bool collapsed,
-        bool selected, Control icon) => Load(PageSource, "NavPage", icon,
+        bool selected, Control icon, RowCommands commands) => Load(PageSource, "NavPage", icon,
         new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["Title"] = page.Title,
@@ -43,10 +60,10 @@ internal static class NavCuiRows
             ["DisclosureIcon"] = "icon:" + (collapsed ? BoardsIcons.ChevronRight : BoardsIcons.ChevronDown),
             ["RowRadius"] = selected ? "8" : "4",
             ["RowMargin"] = ((depth + 1) * 16).ToString(CultureInfo.InvariantCulture) + " 1 0 1",
-        }, page: true);
+        }, true, commands);
 
     private static RowMount Load(string source, string id, Control icon,
-        IReadOnlyDictionary<string, object?> values, bool page)
+        Dictionary<string, object?> values, bool page, RowCommands commands)
     {
         var loader = BoardsCuiDocuments.CreateLoader();
         try
@@ -57,6 +74,12 @@ internal static class NavCuiRows
             loader.BindAuthoredControl(id + "Grid", _ => new Grid());
             loader.BindAuthoredControl(id + "IconSlot", _ => icon);
             if (page) loader.BindAuthoredControl(id + "Marker", _ => new Border());
+            values["Editable"] = commands.Editable();
+            values["CanMoveUp"] = commands.Up;
+            values["CanMoveDown"] = commands.Down;
+            values["CanRemove"] = commands.Remove;
+            values["CanMakeRoot"] = commands.Root;
+            loader.SetActionDispatcher(commands);
             loader.SetBindingContext(new RowBindings(values));
             var (root, diagnostics) = loader.TryLoad(BoardsCuiDocuments.Load(source));
             var disclosure = root is null ? null : BoardsCuiControlFinder.FindByAutomationId<Button>(root, id + "Disclosure");
@@ -65,6 +88,10 @@ internal static class NavCuiRows
             if (root is not Border border || border.Child is not Grid grid || disclosure is null || title is null || page && marker is null)
                 throw new InvalidOperationException("Boards navigation row CUI: " + string.Join("; ", diagnostics.Select(d => d.Message)));
             loader.WireBindings(root);
+            var menu = title.ContextMenu ?? throw new InvalidDataException("The navigation menu is unavailable.");
+            // Check again when opened by keyboard or pointer, including the
+            // interval while the old row is retiring on a mode change.
+            menu.Opening += (_, args) => { if (!commands.Editable()) args.Cancel = true; };
             return new RowMount(border, grid, disclosure, title, marker, loader);
         }
         catch { loader.Dispose(); throw; }
@@ -77,13 +104,12 @@ internal static class NavCuiRows
         {
             // The single existing canonical board history owns the text mutation; this native input is
             // only the temporary host-owned draft. No CUI write-back touches the persisted title.
-            var field = BoardsTextUndoOwner.SingleUndoOwner(new TextBox { Text = title });
-            loader.BindAuthoredControl("NavRenameField", _ => field);
             var (root, diagnostics) = loader.TryLoad(BoardsCuiDocuments.Load(RenameSource));
-            if (root is null || !ReferenceEquals(BoardsCuiControlFinder.FindByAutomationId<TextBox>(root, "NavRenameField"), field))
+            if (root is null || BoardsCuiControlFinder.FindByAutomationId<TextBox>(root, "NavRenameField") is not { } field)
                 throw new InvalidOperationException("Boards rename field CUI: " + string.Join("; ", diagnostics.Select(d => d.Message)));
             loader.WireBindings(root);
             // The field's draft is supplied by the accepted document, not a CUI binding/default.
+            BoardsTextUndoOwner.SingleUndoOwner(field);
             field.Text = title;
             return new RenameMount(root, field, loader);
         }

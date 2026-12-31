@@ -13,12 +13,27 @@
           <Image Source="{Binding DisclosureIcon}" Width="10" Height="10" VerticalAlignment="Center" />
         </If>
       </Button>
-      <Container Type="Overlay" ID="NavPageIconSlot" Column="2" />
+      <Button ID="NavPageIcon" Column="2" Action="Icon" Width="20" Height="20" MinWidth="20" MinHeight="20"
+              Background="Transparent" BorderWidth="0" Padding="0" VerticalAlignment="Center"
+              Focusable="{Binding Editable}" IsHitTestVisible="{Binding Editable}" AccessibleName="Choose page icon">
+        <Container Type="Overlay" ID="NavPageIconSlot" />
+      </Button>
       <Button ID="NavPageTitle" Column="3" Background="Transparent" BorderWidth="0" CornerRadius="{Binding RowRadius}" Padding="4 0"
               HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Center"
               AccessibleName="{Binding TitleName}" Tooltip="{Binding TitleHint}">
         <Text Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="{Resource CuiTextBrush}"
               TextTrimming="CharacterEllipsis" />
+        <Container Type="Context Menu" AccessibleName="Page actions">
+          <Button Type="Menu Item" Content="Rename" Action="Rename" />
+          <Button Type="Menu Item" Content="Icon and colour…" Action="Icon" />
+          <Button Type="Menu Item" Content="Duplicate" Action="Duplicate" />
+          <Button Type="Menu Item" Content="Move up" Action="Up" IsVisible="{Binding CanMoveUp}" />
+          <Button Type="Menu Item" Content="Move down" Action="Down" IsVisible="{Binding CanMoveDown}" />
+          <Button Type="Menu Item" Content="Add subpage" Action="Subpage" />
+          <Button Type="Menu Item" Content="Move to section root" Action="MakeRoot" IsVisible="{Binding CanMakeRoot}" />
+          <Button Type="Menu Item" Content="Nest under previous page" Action="Nest" IsVisible="{Binding CanMoveUp}" />
+          <Button Type="Menu Item" Content="Move to Trash…" Action="Remove" IsVisible="{Binding CanRemove}" />
+        </Container>
       </Button>
     </Container>
   </Page>
