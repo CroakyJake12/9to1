@@ -69,6 +69,25 @@ public static partial class DocumentTable
         return new(width, total, visuals);
     }
 
+    /// <summary>Resolve foreground against the actual document fill. Exports and
+    /// native cells share the same choice for both pale and dark backgrounds.</summary>
+    public static string TextColour(DocumentCellLayout cell)
+    {
+        if (HasFill(cell.Foreground)) return cell.Foreground;
+        var hex = cell.Background.AsSpan();
+        if (hex.Length > 0 && hex[0] == '#') hex = hex[1..];
+        if (hex.Length is not (6 or 8) || !uint.TryParse(hex, System.Globalization.NumberStyles.HexNumber,
+            System.Globalization.CultureInfo.InvariantCulture, out var pixels)) return Ink;
+        var alpha = hex.Length == 8 ? (pixels >> 24) / 255d : 1;
+        double Linear(uint value)
+        {
+            var c = (value & 255) / 255d * alpha + 1 - alpha;
+            return c <= .04045 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4);
+        }
+        var luminance = .2126 * Linear(pixels >> 16) + .7152 * Linear(pixels >> 8) + .0722 * Linear(pixels);
+        return luminance > .179 ? Ink : Paper;
+    }
+
     private static bool HasFill(string? colour) => !string.IsNullOrWhiteSpace(colour) &&
         !colour.Equals("transparent", StringComparison.OrdinalIgnoreCase) &&
         !(colour.StartsWith("#00", StringComparison.Ordinal) && colour.Length == 9);

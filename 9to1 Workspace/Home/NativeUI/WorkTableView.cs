@@ -18,18 +18,8 @@ public static class WorkTableColours
     public static Color Resolve(string? value, string fallback) =>
         Color.TryParse(value ?? "", out var colour) && colour.A != 0 ? colour : Color.Parse(fallback);
 
-    public static Color Ink(DocumentCellLayout cell)
-    {
-        if (!string.IsNullOrWhiteSpace(cell.Foreground)) return Resolve(cell.Foreground, DocumentTable.Ink);
-        var fill = Resolve(cell.Background, DocumentTable.Paper);
-        static double Linear(byte channel)
-        {
-            var c = channel / 255d;
-            return c <= .04045 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4);
-        }
-        var luminance = .2126 * Linear(fill.R) + .7152 * Linear(fill.G) + .0722 * Linear(fill.B);
-        return Color.Parse(luminance > .179 ? DocumentTable.Ink : DocumentTable.Paper);
-    }
+    public static Color Ink(DocumentCellLayout cell) =>
+        Resolve(DocumentTable.TextColour(cell), DocumentTable.Ink);
 }
 
 /// <summary>Editable 9UI grid for flow and spatial work surfaces. The document supplies
