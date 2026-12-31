@@ -12,7 +12,7 @@ public static class LibreOfficeWriteEngineAvailability
 
         var issues = new List<string>(options.Validate());
         if (!OperatingSystem.IsLinux())
-            issues.Add("The LibreOffice Write engine is currently supported only by the Linux 9to1OS host.");
+            issues.Add("Office document review requires the Linux desktop host.");
 
         if (issues.Count == 0 && !File.Exists(options.HelperExecutablePath))
             issues.Add($"The 9to1 Write helper was not found at '{options.HelperExecutablePath}'.");

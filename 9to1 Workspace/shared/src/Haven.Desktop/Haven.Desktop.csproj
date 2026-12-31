@@ -316,6 +316,10 @@
     </GetFileHash>
     <Error Condition="'$(_CanvasBuiltHash)' == '' Or '$(_CanvasBuiltHash)' != '$(_CanvasPublishedHash)'" Text="The published Canvas bridge differs from the admitted source build." />
   </Target>
+  <ItemGroup Condition="'$(OfficeLinuxSourceTool)' != ''">
+    <Content Include="Assets/Fonts/MontserratStatic/*.ttf;Assets/Fonts/OFL-Montserrat.txt;Assets/Fonts/Carlito/*.ttf;Assets/Fonts/Carlito/LICENSE"
+             Link="Tools/OfficeFonts/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <Target Name="AdmitOfficeLinuxX64" BeforeTargets="PrepareForPublish" Condition="'$(OfficeLinuxSourceTool)' != ''">
     <Exec Command="python3 -B &quot;$(OfficeLinuxSourceTool)&quot; --verify" />
   </Target>
