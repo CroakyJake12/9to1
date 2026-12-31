@@ -13,6 +13,8 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// views preserves the candidate folder and issued template review; it creates no project or task.</summary>
 public sealed partial class DeveloperSavedProjectsPage
 {
+    internal Func<Task, Task>? OpenGames { get; set; }
+
     private string _startSurface = "projects";
     private string? _expandedProject;
     private bool _showStartDiagnostics, _showTemplateFilters, _startFolderPicking;
@@ -159,7 +161,8 @@ public sealed partial class DeveloperSavedProjectsPage
             "ProjectBrief" => _projectBrief,
             "GeneralStarters" => StarterTiles("blank", "start-ai"),
             "AppStarters" => StarterTiles("csharp-console", "csharp-cui", "python"),
-            "OtherStarters" => StarterTiles("website-html", "godot-game"),
+            "OtherStarters" => StarterTiles("website-html"),
+            "ShowGames" => OpenGames is not null && _operationLiveTestRoot is null,
             "AdvancedTemplates" => FilteredTemplateItems(),
             "StartTemplateFiltersLabel" => ShowAdvancedTemplates ? "Hide advanced templates" : "Advanced templates",
             "StartInputsEnabled" => !_manualBusy && !_templateBusy && !_startFolderPicking,
@@ -235,12 +238,13 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private static bool IsStartCommand(string command) => command is "dev.start.projects" or "dev.start.new" or
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
-        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.open-stacks" or "dev.references.open-stacks";
+        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.games" or "dev.start.open-stacks" or "dev.references.open-stacks";
 
     private bool IsStartActionAvailable(string command) => WorktreeTeam?.Busy != true && !_manualBusy && !_templateBusy && !_startFolderPicking &&
         (_operationLiveTestRoot is null || command is "dev.start.projects" or "dev.start.new" or "dev.start.open" or "dev.start.extension") &&
         (command switch
     {
+        "dev.start.games" => OpenGames is not null,
         "dev.start.details" => MergeProjectItems().Length > 0,
         "dev.references.open-stacks" => _stacksNavigator is not null && MergeProjectItems().OfType<ManualProjectItem>().Any(),
         "dev.start.browse-folder" => TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true,
@@ -249,6 +253,18 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private ValueTask DispatchStartActionAsync(string command, object? parameter, CancellationToken token)
     {
+        if (command == "dev.start.games")
+        {
+            if (!IsStartActionAvailable(command) || OpenGames is not { } launch) return ValueTask.CompletedTask;
+            var current = _generation;
+            return new(_work.RunAsync(async original =>
+            {
+                token.ThrowIfCancellationRequested();
+                original.BindPublicationGuard(() => IsCurrent(current));
+                original.DemandPublication();
+                await original.AwaitAsync(InvokeOriginalSource(() => launch(original.Task))).ConfigureAwait(false);
+            }));
+        }
         if (command == "dev.start.browse-folder") return BrowseStartFolderAsync(token);
         if (command == "dev.start.open-stacks") return OpenFilesForStacksAsync(token);
         if (command == "dev.references.open-stacks") return OpenProjectStacksAsync(parameter, token);

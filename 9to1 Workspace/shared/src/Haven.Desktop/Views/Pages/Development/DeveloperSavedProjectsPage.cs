@@ -997,7 +997,6 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 "csharp-cui" => "Create a C# app with an editable 9UI page.",
                 "python" => "Start with a Python script in main.py.",
                 "website-html" => "Create a web page with HTML and CSS.",
-                "godot-game" => "Open a 2D scene in Games and add C# gameplay.",
                 _ => template.DisplayName
             };
             return option.CanCreate ? description : description + " Required tools unavailable.";

@@ -523,7 +523,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                             + (generated ? " (generated)" : "");
                         var indent = $"{Math.Min(depth, 10) * 10 + (entry.IsDirectory ? 0 : 10)} 0 0 0";
                         return new ProjectEntryItem(entry.SelectionKey, label, entry.RelativePath +
-                            (generated ? ", generated Godot files" : "") +
+                            (generated ? ", generated game files" : "") +
                             (entry.IsDirectory ? (collapsed ? ", expand folder" : ", collapse folder") : ", open source"), !_pending, indent);
                     }).ToArray(),
                 "ProjectFolder" => "Project files",
@@ -1489,14 +1489,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     private IEnumerable<DeveloperProjectTreeEntry> ProjectFolderEntries() => _projectDirectoryEntries;
     // A presentation rule over actual authorized observations: collapse the whole
-    // exact root Godot cache, not arbitrary author directories named bin/obj/temp.
+    // exact root game cache, not arbitrary author directories named bin/obj/temp.
     // Keep the original manifest intact for Find, explicit open and normal folder expansion.
     private static string? IdentifyGeneratedProjectCache(IReadOnlyList<DeveloperProjectTreeEntry> entries)
     {
-        const string godotCache = ".godot";
-        return entries.Any(entry => !entry.IsDirectory && entry.RelativePath == "project.godot") &&
-            entries.Any(entry => entry.IsDirectory && entry.RelativePath == godotCache)
-            ? godotCache : null;
+        const string gameCache = "Intermediate";
+        return entries.Any(entry => !entry.IsDirectory && entry.RelativePath == "project.9to1game") &&
+            entries.Any(entry => entry.IsDirectory && entry.RelativePath == gameCache)
+            ? gameCache : null;
     }
 
     private bool IsProjectGeneratedCache(string path) => StringComparer.Ordinal.Equals(path, _projectGeneratedCacheRoot);

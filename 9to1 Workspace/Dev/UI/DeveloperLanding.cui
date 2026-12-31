@@ -278,6 +278,12 @@
             </Container>
             <Text Text="Other" FontSize="15" FontWeight="700" Margin="0 8 0 0" />
             <Container Type="Wrap" CellGap="12">
+              <Button id="dev-open-games" Action="dev.start.games" IsVisible="{Binding ShowGames}" Interactive="{Binding StartCanNavigate}" Width="{Binding StartStarterTileWidth}" MinHeight="82" HorizontalContentAlignment="Stretch" Padding="17 18" Background="{Resource CuiPanelBrush}" AccessibleName="Create a game in Games" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
+                <Container Type="Vertical Stack" CellGap="5">
+                  <Text Text="New game" FontSize="14" FontWeight="750" />
+                  <Text Text="Create a project in Games" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Button>
               <Repeat id="dev-other-starter-tiles" Source="{Binding OtherStarters}" As="item" Key="{Binding item.SelectionKey}">
                 <Button id="dev-select-other-starter" Action="dev.templates.select" Selected="{Binding item.Selected}" IsEnabled="{Binding item.TileEnabled}" Width="{Binding StartStarterTileWidth}" MinHeight="82" HorizontalContentAlignment="Stretch" Padding="17 18" Background="{Resource CuiPanelBrush}" AccessibleName="Select project template" CornerRadius="12" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" VerticalContentAlignment="Top">
                   <Container id="dev-other-starter-copy" Type="Vertical Stack" CellGap="5">
