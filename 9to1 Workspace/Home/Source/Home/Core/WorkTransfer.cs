@@ -151,11 +151,16 @@ public static class WorkTransfer
         _ => "normal"
     };
 
+    public static string ListPrefix(NotesListKind kind, int level, int number, bool isChecked) =>
+        kind == NotesListKind.Checklist
+            ? new string(' ', 2 * Math.Clamp(level, 0, 8)) + (isChecked ? "☑ " : "☐ ")
+            : new NotesListMarker(kind, level, number).Prefix();
+
     public static string PlainText(NotesBlock block) => block switch
     {
         { Table: { } table } => DocumentTable.Delimited(table, '\t'),
         { List: { } list } => string.Join("\n", list.Items.Select((item, index) =>
-            new NotesListMarker(list.Kind, item.Level, list.StartNumber + index).Prefix() + item.Text)),
+            ListPrefix(list.Kind, item.Level, list.StartNumber + index, item.Checked) + item.Text)),
         _ => (block.ListMarker?.Prefix() ?? "") +
             (block.Runs.Count > 0 ? string.Concat(block.Runs.Select(run => run.Text)) : block.PlainText)
     };

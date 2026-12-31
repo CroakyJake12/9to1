@@ -29,6 +29,7 @@ internal static class PresentTransfer
                     block.Runs = element.TextRuns.Count == 0
                         ? [Run(element.Text, element.TextStyle)]
                         : element.TextRuns.Select(run => Run(run.Text, run.Style)).ToList();
+                    RestoreStructure(element, block);
                     selection.Add(WorkTransfer.Project(block));
                     fallback.Add(element.Text);
                     break;
@@ -54,6 +55,64 @@ internal static class PresentTransfer
         }
         var text = string.Join(Environment.NewLine, fallback);
         return (text, complete && selection.Count > 0 ? WorkTransfer.Encode(engine, context, selection, text) : null);
+    }
+
+    private static void RestoreStructure(PresentElement element, NotesBlock block)
+    {
+        if (element.TextStructure is not { } structure) return;
+        if (structure.Kind == NotesBlockKind.List)
+        {
+            if (ReadList(element.Text, structure) is not { } list) return;
+            block.Kind = NotesBlockKind.List;
+            block.List = list;
+            block.Runs.Clear();
+            block.PlainText = "";
+            return;
+        }
+        if (structure.Kind is not (NotesBlockKind.Heading or NotesBlockKind.Quote or
+            NotesBlockKind.Code or NotesBlockKind.Paragraph)) return;
+        block.Kind = structure.Kind;
+        block.StyleId = structure.StyleId;
+        if (structure.Marker is not { Level: >= 0 and <= 100 } marker || !Enum.IsDefined(marker.Kind)) return;
+        var prefix = marker.Prefix();
+        if (!element.Text.StartsWith(prefix, StringComparison.Ordinal)) return;
+        // Range formatting may have split the original prefix over several runs.
+        var remaining = prefix.Length;
+        foreach (var run in block.Runs)
+        {
+            var skip = Math.Min(run.Text.Length, remaining);
+            run.Text = run.Text[skip..];
+            remaining -= skip;
+            if (remaining == 0) break;
+        }
+        block.Runs.RemoveAll(run => run.Text.Length == 0);
+        block.ListMarker = marker;
+        block.PlainText = element.Text[prefix.Length..];
+    }
+
+    private static NotesListData? ReadList(string text, PresentTextStructure structure)
+    {
+        // Keep edits to the body and check marks. If the user replaced the list layout,
+        // copy exactly what is on the slide as text rather than guessing row boundaries.
+        if (structure.ListKind is not { } kind || !Enum.IsDefined(kind) ||
+            structure.Rows is not { Length: > 0 and <= 10000 } rows || text.Length > 1_000_000) return null;
+        var list = new NotesListData { Kind = kind, StartNumber = structure.StartNumber };
+        var lines = text.Split('\n');
+        var next = 0;
+        foreach (var row in rows)
+        {
+            if (row is not { Level: >= 0 and <= 100, LineCount: > 0 } || row.LineCount > lines.Length - next)
+                return null;
+            var value = string.Join("\n", lines, next, row.LineCount);
+            next += row.LineCount;
+            var number = list.StartNumber + list.Items.Count;
+            var check = kind == NotesListKind.Checklist &&
+                value.StartsWith(WorkTransfer.ListPrefix(kind, row.Level, number, true), StringComparison.Ordinal);
+            var prefix = WorkTransfer.ListPrefix(kind, row.Level, number, check);
+            if (!value.StartsWith(prefix, StringComparison.Ordinal)) return null;
+            list.Items.Add(new NotesListItem { Level = row.Level, Checked = check, Text = value[prefix.Length..] });
+        }
+        return next == lines.Length ? list : null;
     }
 
     private static NotesTextRun Run(string text, PresentTextStyle style) => new()
@@ -104,21 +163,25 @@ internal static class PresentTransfer
                 {
                     element.Kind = PresentElementKind.Text;
                     element.Text = WorkTransfer.PlainText(block);
+                    element.TextStructure = new(block.Kind, block.StyleId, block.ListMarker,
+                        block.List?.Kind, block.List?.StartNumber ?? 1, block.List?.Items.Select(row =>
+                            new PresentListRow(row.Level, 1 + row.Text.Count(c => c == '\n'))).ToArray());
                     element.Height = Math.Min(element.Height, Math.Max(.12, (1 + element.Text.Count(c => c == '\n')) * .08));
                     element.AutoFit = true;
-                    if (block.ListMarker is { } marker)
-                        element.TextRuns.Add(new PresentTextRunData { Text = marker.Prefix() });
                     foreach (var run in block.Runs)
                     {
                         var style = new PresentTextStyle
                         {
-                            FontFamily = run.FontFamily, FontSizePoints = run.FontSize, Color = run.Foreground,
+                            FontFamily = run.FontFamily, FontSizePoints = run.FontSize,
+                            Color = run.Foreground == "#FFEEEEEE" ? "" : run.Foreground,
                             Bold = run.Bold, Italic = run.Italic, Underline = run.Underline,
                             HorizontalAlignment = (PresentTextHorizontalAlignment)block.Paragraph.Alignment
                         };
                         element.TextRuns.Add(new PresentTextRunData { Text = run.Text, Style = style });
                     }
                     if (element.TextRuns.Count > 0) element.TextStyle = element.TextRuns[0].Style;
+                    if (block.ListMarker is { } marker)
+                        element.TextRuns.Insert(0, new PresentTextRunData { Text = marker.Prefix(), Style = element.TextStyle });
                 }
             }
             result.Add(element);
