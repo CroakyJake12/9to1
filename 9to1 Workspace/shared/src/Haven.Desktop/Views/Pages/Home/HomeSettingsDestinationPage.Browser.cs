@@ -27,8 +27,11 @@ internal sealed partial class HomeSettingsDestinationPage
     private void RegisterBrowserPreferences()
     {
         RegisterWebsiteInputs();
-        HomeSettingsInputs.BindSwitch(_bindings, "PreserveNetworkLog", () => RequestInspectorChange("Browser.Preserve"));
-        HomeSettingsInputs.BindSwitch(_bindings, "DisableInspectorCache", () => RequestInspectorChange("Browser.Cache"));
+        HomeSettingsInputs.BindSwitch(_bindings, "BrowserSystemDpi", () => RequestBrowserChange("Browser.SystemDpi"));
+        HomeSettingsInputs.BindSwitch(_bindings, "BrowserDoNotTrack", () => RequestBrowserChange("Browser.DoNotTrack"));
+        HomeSettingsInputs.BindSwitch(_bindings, "BrowserThirdParty", () => RequestBrowserChange("Browser.ThirdParty"));
+        HomeSettingsInputs.BindSwitch(_bindings, "PreserveNetworkLog", () => RequestBrowserChange("Browser.Preserve"));
+        HomeSettingsInputs.BindSwitch(_bindings, "DisableInspectorCache", () => RequestBrowserChange("Browser.Cache"));
         _bindings.Set("BrowserSiteFilter", "");
         _bindings.Set("BrowserDomain", "");
         _bindings.OnInput("BrowserSiteFilter", value =>
@@ -54,7 +57,11 @@ internal sealed partial class HomeSettingsDestinationPage
             "Browser.Elements" or "Browser.Console" or "Browser.Network" or "Browser.Right" or
                 "Browser.Bottom" or "Browser.Detached" or "Browser.Preserve" =>
                 _category == "developer-tools" && browser.EngineAvailable,
-            "Browser.Cache" => _category == "developer-tools" && CanDisableCache(browser),
+            "Browser.SystemDpi" => _category == "browser-engines" && SupportsLinuxBrowser(browser),
+            "Browser.DoNotTrack" => _category == "site-permissions" && SupportsLinuxBrowser(browser),
+            "Browser.ThirdParty" => _category == "site-permissions" && OperatingSystem.IsLinux() &&
+                browser.QueryEngineCapability(BrowseEngineKind.Chromium),
+            "Browser.Cache" => _category == "developer-tools" && SupportsLinuxBrowser(browser),
             "Browser.AttachChromium" or "Browser.AttachFirefox" or "Browser.DetachRuntime" or
                 "Browser.ConfirmRuntime" or "Browser.CancelRuntime" => _category == "browser-engines" && browser.CanAttachBrowserRuntime,
             "Browser.DefaultFirefox" or "Browser.DefaultChromium" or "Browser.SiteFirefox" or
@@ -88,6 +95,14 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("BrowserHasNotice", _browserSaving || _browserNotice.Length > 0);
         _bindings.Set("BrowserFirefox", browser.QueryEngineCapability(BrowseEngineKind.Gecko));
         _bindings.Set("BrowserChromium", browser.QueryEngineCapability(BrowseEngineKind.Chromium));
+        if (engines || permissions)
+        {
+            var rendering = browser.BrowserRendering;
+            _bindings.Set("BrowserRenderingVisible", SupportsLinuxBrowser(browser));
+            _bindings.Set("BrowserSystemDpi", rendering.ForceSystemDpi);
+            _bindings.Set("BrowserDoNotTrack", rendering.DoNotTrack);
+            _bindings.Set("BrowserThirdParty", rendering.BlockThirdPartyCookiesInChromium);
+        }
         if (inspector)
         {
             var preferences = browser.DeveloperToolsPreferences;
@@ -97,7 +112,7 @@ internal sealed partial class HomeSettingsDestinationPage
                 _bindings.Set("Inspector" + dock, preferences.DockPosition == dock);
             _bindings.Set("PreserveNetworkLog", preferences.PreserveNetworkLog);
             _bindings.Set("DisableInspectorCache", preferences.DisableCache);
-            _bindings.Set("InspectorCacheVisible", CanDisableCache(browser));
+            _bindings.Set("InspectorCacheVisible", SupportsLinuxBrowser(browser));
         }
         if (engines)
         {
@@ -153,10 +168,10 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("BrowserReviewAction", _reviewRemoval ? "Remove extension" : "Enable extension");
     }
 
-    private static bool CanDisableCache(BrowseChrome browser) => OperatingSystem.IsLinux() &&
+    private static bool SupportsLinuxBrowser(BrowseChrome browser) => OperatingSystem.IsLinux() &&
         (browser.QueryEngineCapability(BrowseEngineKind.Chromium) || browser.QueryEngineCapability(BrowseEngineKind.Gecko));
 
-    private void RequestInspectorChange(string command)
+    private void RequestBrowserChange(string command)
     {
         if (!CanEditBrowser(command)) return;
         var action = DispatchAsync(command, null).AsTask();
@@ -196,6 +211,18 @@ internal sealed partial class HomeSettingsDestinationPage
                 var engine = command.EndsWith("Firefox", StringComparison.Ordinal) ? BrowseEngineKind.Gecko : BrowseEngineKind.Chromium;
                 switch (command)
                 {
+                    case "Browser.SystemDpi":
+                    case "Browser.DoNotTrack":
+                    case "Browser.ThirdParty":
+                        var rendering = browser.BrowserRendering;
+                        var changed = command switch
+                        {
+                            "Browser.SystemDpi" => rendering with { ForceSystemDpi = !rendering.ForceSystemDpi },
+                            "Browser.DoNotTrack" => rendering with { DoNotTrack = !rendering.DoNotTrack },
+                            _ => rendering with { BlockThirdPartyCookiesInChromium = !rendering.BlockThirdPartyCookiesInChromium }
+                        };
+                        await browser.SaveBrowserRenderingAsync(changed, token);
+                        break;
                     case "Browser.Elements":
                     case "Browser.Console":
                     case "Browser.Network":

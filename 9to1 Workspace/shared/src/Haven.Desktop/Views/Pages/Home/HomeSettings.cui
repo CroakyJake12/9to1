@@ -170,6 +170,13 @@
                   <Button Action="Browser.DefaultChromium" Content="Chromium" IsVisible="{Binding BrowserChromium, fallback=false}" Selected="{Binding BrowserDefaultChromium, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
                   <Button Action="Browser.DefaultFirefox" Content="Firefox" IsVisible="{Binding BrowserFirefox, fallback=false}" Selected="{Binding BrowserDefaultFirefox, fallback=false}" SelectionRole="Navigation" CornerRadius="18" />
                 </Container>
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsVisible="{Binding BrowserRenderingVisible, fallback=false}">
+                  <Container Type="Vertical Stack" CellGap="4">
+                    <Text Text="Force system DPI scaling" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Text Text="Use the system display scale for new web tabs." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                  <Input Type="Switch" Column="1" IsChecked="{Binding BrowserSystemDpi, Mode=TwoWay, type=bool}" AccessibleName="Force system DPI scaling" VerticalAlignment="Center" />
+                </Container>
                 <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding CanAttachRuntime, fallback=false}">
                   <Text Text="Custom engine packages" FontRole="SectionTitle" FontSize="16" />
                   <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
@@ -216,6 +223,22 @@
                 </Container>
               </Container>
               <Container Type="Vertical Stack" CellGap="12" IsEnabled="{Binding BrowserReady, fallback=false}" IsVisible="{Binding BrowserPermissionsVisible, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="12" IsVisible="{Binding BrowserRenderingVisible, fallback=false}">
+                  <Text Text="Tracking and cookies" FontRole="SectionTitle" FontSize="16" />
+                  <Container Type="Vertical Stack" CellGap="14" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                      <Container Type="Vertical Stack" CellGap="4">
+                        <Text Text="Send Do Not Track" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <Text Text="New web tabs ask sites not to track you. Sites may ignore the request." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                      </Container>
+                      <Input Type="Switch" Column="1" IsChecked="{Binding BrowserDoNotTrack, Mode=TwoWay, type=bool}" AccessibleName="Send Do Not Track" VerticalAlignment="Center" />
+                    </Container>
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" IsVisible="{Binding BrowserChromium, fallback=false}">
+                      <Text Text="Block third-party cookies in new Chromium tabs" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <Input Type="Switch" Column="1" IsChecked="{Binding BrowserThirdParty, Mode=TwoWay, type=bool}" AccessibleName="Block third-party cookies in new Chromium tabs" VerticalAlignment="Center" />
+                    </Container>
+                  </Container>
+                </Container>
                 <Text Text="Website safety" FontRole="SectionTitle" FontSize="16" />
                 <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
                   <Text Text="Each rule covers a parent domain and its subdomains." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />

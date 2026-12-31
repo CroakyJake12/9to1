@@ -44,7 +44,7 @@ public static class BrowseNativeSurface
     public static bool IsBrowserShortcut(Key key, KeyModifiers modifiers) => modifiers switch
     {
         KeyModifiers.Control => key is Key.L or Key.T or Key.W or Key.R or Key.F or Key.Tab,
-        KeyModifiers.Control | KeyModifiers.Shift => key is Key.T or Key.P or Key.Tab,
+        KeyModifiers.Control | KeyModifiers.Shift => key is Key.T or Key.P or Key.Tab or Key.R,
         KeyModifiers.Alt => key is Key.Left or Key.Right or Key.D1 or Key.D2 or Key.D3 or Key.D4,
         KeyModifiers.None or KeyModifiers.Shift => key == Key.F3,
         _ => false
