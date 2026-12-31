@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Avalonia.Controls;
-using Avalonia.LogicalTree;
 using Haven.Desktop.Views.Pages.Create;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
@@ -106,6 +105,10 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
         _loader = new CuiControlLoader(registry);
         _loader.SetSurface("Motion");
         _loader.SetThemePreferenceContext(theme);
+        // The viewer starts hidden until content is available. Capture the
+        // authored image at creation, before the visual tree is mounted.
+        Image? viewer = null;
+        _loader.ObserveAuthoredControl<Image>("motion-viewer", image => viewer = image);
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
         Set("search", ""); Set("format", 0); Set("formats", _formats);
         Set("importRates", ImportRates.Select(rate => $"{rate} fps").ToArray());
@@ -122,13 +125,13 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
         var document = parser.Parse(stream.ReadToEnd(), "MotionGenerator.cui");
         var view = _loader.TryLoad(document);
         var errors = parser.Diagnostics.Diagnostics.Concat(view.Diagnostics).Where(x => x.Severity == CuiDiagnosticSeverity.Error).ToArray();
-        if (view.Root is null || errors.Length != 0)
+        if (view.Root is null || viewer is null || errors.Length != 0)
         {
             foreach (var error in errors.Take(5)) Console.Error.WriteLine("[Motion CUI] " + error);
             _loader.Dispose();
             throw new InvalidDataException("Could not render Motion.");
         }
-        _viewer = view.Root.GetLogicalDescendants().OfType<Image>().Single(image => image.Name == "motion-viewer");
+        _viewer = viewer;
         _loader.WireBindings(view.Root);
         Content = view.Root;
         _clock.Tick += Tick;

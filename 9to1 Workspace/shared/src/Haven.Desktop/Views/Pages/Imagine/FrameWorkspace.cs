@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia.Controls;
-using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using CakeOS.Cui;
@@ -65,6 +64,10 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         _generate = new(_projects, services.GetRequiredService<DulcheSdxs>());
         _loader.SetSurface("Frame");
         _loader.SetThemePreferenceContext(theme);
+        // The viewer starts hidden until content is available. Capture the
+        // authored image at creation, before the visual tree is mounted.
+        Image? viewer = null;
+        _loader.ObserveAuthoredControl<Image>("frame-artwork", image => viewer = image);
         _loader.SetBindingContext(_vm); _loader.SetActionDispatcher(this);
         Set("blends", Enum.GetNames<FrameBlend>());
         Set("masks", new[] { "No mask", "Oval", "Inverted oval" });
@@ -77,13 +80,13 @@ internal sealed partial class FrameWorkspace : UserControl, ILocalWorkspaceConte
         var view = _loader.TryLoad(parser.Parse(reader.ReadToEnd(), "Frame.cui"));
         var errors = parser.Diagnostics.Diagnostics.Concat(view.Diagnostics)
             .Where(x => x.Severity == CuiDiagnosticSeverity.Error).ToArray();
-        if (view.Root is null || errors.Length != 0)
+        if (view.Root is null || viewer is null || errors.Length != 0)
         {
             foreach (var error in errors.Take(5)) Console.Error.WriteLine("[Frame CUI] " + error);
             _loader.Dispose();
             throw new InvalidDataException("Could not open Frame.");
         }
-        _art = view.Root.GetLogicalDescendants().OfType<Image>().Single(image => image.Name == "frame-artwork");
+        _art = viewer;
         _art.ClipToBounds = true;
         _loader.WireBindings(view.Root);
         _vm.PropertyChanged += (_, change) =>

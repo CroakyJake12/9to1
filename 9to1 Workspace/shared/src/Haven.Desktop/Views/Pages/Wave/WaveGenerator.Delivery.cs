@@ -149,7 +149,8 @@ internal sealed partial class WaveGenerator
         await DemandAsync(token);
         output.Publish(token);
         _work = null;
-        Status($"Exported {rate} Hz · Mono · {length / (double)Rate:0.000} s · {path}");
+        Status($"Exported {extension.ToUpperInvariant()} · {rate / 1000d:0.#} kHz · Mono · " +
+            $"{length / (double)Rate:0.000} s of audio · {path}");
     }
 }
 #endif

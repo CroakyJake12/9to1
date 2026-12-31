@@ -108,7 +108,8 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         _loader.WireBindings(view.Root);
         _vm.PropertyChanged += (_, args) =>
         {
-            if (!_busy && args.PropertyName is "voice" or "script" or "effect" or "speed" or "length" or "placement")
+            if (!_busy && args.PropertyName is "voice" or "script" or "effect" or "speed" or "length" or "placement"
+                or "format" or "deliveryRate")
                 Status("");
             if (args.PropertyName == "format") Set("convert", _vm.Get("format") is int index && index > 0);
             if (!_busy && args.PropertyName is "gain" or "clipGain" or "offset" or "fadein" or "fadeout")
