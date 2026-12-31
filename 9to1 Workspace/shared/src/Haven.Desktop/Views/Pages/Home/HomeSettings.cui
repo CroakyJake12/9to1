@@ -343,6 +343,8 @@
                 </Container>
               </Container>
               <Container id="memory-entries" Type="Vertical Stack" CellGap="9" IsVisible="{Binding MemoryListVisible, fallback=false}">
+                <Input Type="Text" Value="{Binding MemorySearch, Mode=TwoWay}" IsVisible="{Binding MemoryHasEntries, fallback=false}" AccessibleName="Search saved memories" PlaceholderText="Search memories by topic, detail or source" />
+                <Text Text="No memories match your search." IsVisible="{Binding MemoryNoResults, fallback=false}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 <Repeat id="memory-rows" Source="{Binding MemoryRows}" As="remembered" Key="{Binding remembered.Key}">
                   <Button id="memory-entry" Action="OpenMemory" HorizontalContentAlignment="Stretch" Padding="18 13" Background="{Resource CuiPanelBrush}" CornerRadius="18" BorderWidth="0">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
@@ -1501,7 +1503,7 @@
             <Container Type="Vertical Stack" CellGap="9">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                 <Text Text="Fonts" FontSize="24" FontRole="PageTitle" VerticalAlignment="Center" />
-                <Button id="font-import" Column="1" Action="Fonts.Import" Interactive="{Binding FontCanImport, fallback=false}" AccessibleName="Add a font to 9to1"
+                <Button id="font-import" IsVisible="{Binding FontShowImport, fallback=false}" Column="1" Action="Fonts.Import" Interactive="{Binding FontCanImport, fallback=false}" AccessibleName="Add a font to 9to1"
                         AccentRole="Primary" CornerRadius="20" MinHeight="38" Padding="16 8" HorizontalAlignment="Right">
                   <Container Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center" IsHitTestVisible="False">
                     <Image Source="icon:plus" Width="16" Height="16" VerticalAlignment="Center" />
@@ -1509,9 +1511,13 @@
                   </Container>
                 </Button>
               </Container>
+              <Container Type="Wrap" Background="{Resource CuiChromeInsetBrush}" CornerRadius="20" Padding="4" CellGap="6" HorizontalAlignment="Left">
+                <Button Action="Fonts.Settings" Content="Font Settings" SelectionRole="Navigation" Selected="{Binding FontSettingsTab, fallback=true}" CornerRadius="18" Padding="14 7" Background="Transparent" BorderWidth="0" />
+                <Button Action="Fonts.Manage" Content="Manage Fonts" SelectionRole="Navigation" Selected="{Binding ManageFontsTab, fallback=false}" CornerRadius="18" Padding="14 7" Background="Transparent" BorderWidth="0" />
+              </Container>
               <Text Text="{Binding FontsNotice}" FontSize="13" TextWrapping="Wrap" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="5" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+            <Container Type="Vertical Stack" IsVisible="{Binding FontSettingsTab, fallback=true}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="5" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="16">
               <Container Type="Grid" ColumnSizes="{Binding SettingsOptionsColumns}" RowSizes="{Binding SettingsOptionsRows}" CellGap="8" Margin="6 0 0 8">
                 <Text Text="Interface" FontRole="SectionTitle" FontSize="17" VerticalAlignment="Center" />
                 <Container Type="Wrap" Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}" CellGap="8" HorizontalAlignment="Right">
@@ -1533,7 +1539,7 @@
                 </Button>
               </Repeat>
             </Container>
-            <Container Type="Vertical Stack" CellGap="14">
+            <Container Type="Vertical Stack" IsVisible="{Binding ManageFontsTab, fallback=false}" CellGap="14" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
                 <Text Text="{Binding FontSelectLabel}" FontSize="17" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Button id="font-reload" Column="1" Action="Fonts.Refresh" ToolTip="Refresh font list" AccessibleName="Refresh font list"

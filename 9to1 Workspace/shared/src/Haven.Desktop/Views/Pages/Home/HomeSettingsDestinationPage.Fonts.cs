@@ -25,7 +25,7 @@ internal sealed partial class HomeSettingsDestinationPage
     private string _fontScope = "All";
     private readonly TextBox _fontQuery;
     private string _fontNotice = "";
-    private bool _fontSaving, _fontImporting;
+    private bool _fontSaving, _fontImporting, _managingFonts;
     private int _fontPage;
     private const int FontPageSize = 10;
     private CuiFontFamilyInfo[] _fontOptions = [];
@@ -69,7 +69,7 @@ internal sealed partial class HomeSettingsDestinationPage
         "Fonts.Revert" => FontDraftChanged || FontConflict,
         "Fonts.Next" => HasMoreFonts,
         "Fonts.Previous" => _fontPage > 0,
-        "Fonts.Role" or "Fonts.Family" or "Fonts.All" or "Fonts.Installed" or "Fonts.Added" or "Fonts.Refresh" => true,
+        "Fonts.Settings" or "Fonts.Manage" or "Fonts.Role" or "Fonts.Family" or "Fonts.All" or "Fonts.Installed" or "Fonts.Added" or "Fonts.Refresh" => true,
         _ => false
     });
 
@@ -80,6 +80,13 @@ internal sealed partial class HomeSettingsDestinationPage
         {
             case "Fonts.Role" when parameter is string role && role is "Heading" or "Body" or "Code":
                 _fontSlot = role;
+                _managingFonts = true;
+                break;
+            case "Fonts.Manage":
+                _managingFonts = true;
+                break;
+            case "Fonts.Settings":
+                _managingFonts = false;
                 break;
             case "Fonts.Family" when parameter is string key:
                 if (_fontOptions.Skip(_fontPage * FontPageSize).Take(FontPageSize).FirstOrDefault(item => item.Name == key) is { } family)
@@ -115,7 +122,8 @@ internal sealed partial class HomeSettingsDestinationPage
             "Body" => _fontDraft with { Body = name },
             _ => _fontDraft with { Code = name }
         };
-        _fontNotice = "";
+        _managingFonts = false;
+        _fontNotice = "Review your preview and choose Apply fonts.";
         RefreshFontSettings();
     }
 
@@ -154,11 +162,13 @@ internal sealed partial class HomeSettingsDestinationPage
         }
         var notice = !visible ? "" : _fontImporting ? "Adding font…" : _fontSaving ? "Saving fonts…" :
             FontConflict ? "Appearance changed. Reload saved fonts to start again." :
-            FontLibrary?.IsLoaded != true ? "Added fonts are unavailable. You can still use installed fonts." :
-            FontLibrary.CanImport == false ? "Some added fonts couldn’t load. They’ve been kept. Adding more is paused." :
+            _managingFonts && FontLibrary?.Problems.Count > 0 ? "Some added fonts could not load. Your files have been kept." :
             _fontNotice;
         _bindings.Set("FontsNotice", notice.Length != 0 ? notice :
-            "Use installed fonts or add a TTF or OTF file for all your 9to1 apps on this device.");
+            "These fonts apply to the interface. Your documents keep their own formatting.");
+        _bindings.Set("FontSettingsTab", !_managingFonts);
+        _bindings.Set("ManageFontsTab", _managingFonts);
+        _bindings.Set("FontShowImport", _managingFonts && FontLibrary?.CanImport == true);
         _bindings.Set("FontCanImport", FontActionAvailable("Fonts.Import"));
         _bindings.Set("FontCanSave", FontActionAvailable("Fonts.Save"));
         _bindings.Set("FontCanRevert", FontActionAvailable("Fonts.Revert"));
@@ -166,7 +176,9 @@ internal sealed partial class HomeSettingsDestinationPage
         _bindings.Set("FontCanReset", FontActionAvailable("Fonts.Default"));
         _bindings.Set("FontSelectLabel", "Choose a font for " + _fontSlot.ToLowerInvariant() + " text");
         _bindings.Set("FontCanFilter", CanEditFonts);
-        HomeSettingsInputs.SetChoices(_bindings, "FontSources", new[] { "All", "Installed", "Added" }.Select(source =>
+        var sources = FontLibrary?.IsLoaded == true ? new[] { "All", "Installed", "Added" } : new[] { "All", "Installed" };
+        if (!sources.Contains(_fontScope)) _fontScope = "All";
+        HomeSettingsInputs.SetChoices(_bindings, "FontSources", sources.Select(source =>
             new Dictionary<string, object?>
             {
                 ["Name"] = source == "Added" ? "Added to 9to1" : source,
@@ -185,7 +197,7 @@ internal sealed partial class HomeSettingsDestinationPage
             Preview("Body", "Every idea starts with a question.", 14d, 500),
             Preview("Code", "sum = 12 + 30", 14d, 500)
         });
-        PublishFamilies();
+        if (_managingFonts) PublishFamilies();
     }
 
     private static string DefaultFor(string role) =>
@@ -208,6 +220,7 @@ internal sealed partial class HomeSettingsDestinationPage
     {
         var query = _fontQuery.Text?.Trim() ?? "";
         _fontOptions = CuiFontLibrary.GetFamilies()
+            .Where(face => face.Name.Length <= 128 || DebugPreferences?.Current?.Value.Enabled == true)
             .Where(face => _fontScope == "All" || (_fontScope == "Added" ? face.Origin == CuiFontOrigin.Local :
                 face.Origin == CuiFontOrigin.Installed))
             .Where(face => face.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||

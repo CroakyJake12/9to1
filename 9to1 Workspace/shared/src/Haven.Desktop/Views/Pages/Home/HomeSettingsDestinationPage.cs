@@ -124,6 +124,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         _loader.SetBindingContext(_bindings); _loader.SetActionDispatcher(this);
         RegisterModelRules();
         RegisterBrowserPreferences();
+        RegisterMemorySearch();
         RegisterShortcuts();
         RegisterToolbarEditor();
         RegisterSidebarEditor();
