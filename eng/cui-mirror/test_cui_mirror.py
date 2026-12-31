@@ -155,7 +155,7 @@ class ContractTests(unittest.TestCase):
 
 class GtkDialectTests(unittest.TestCase):
     def translate(self, xml):
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "widget.ui"
             path.write_text(xml)
             return dialect_gtk.translate(path, xml)
@@ -220,7 +220,7 @@ class GtkDialectTests(unittest.TestCase):
 
 class XamlDialectTests(unittest.TestCase):
     def translate(self, xml):
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "page.xaml"
             path.write_text(xml)
             return dialect_xaml.translate(path, xml)
@@ -249,7 +249,7 @@ class XamlDialectTests(unittest.TestCase):
 
 class XulDialectTests(unittest.TestCase):
     def translate(self, text):
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chrome.xhtml"
             path.write_text(text)
             return dialect_xul.translate(path, text)
@@ -312,7 +312,7 @@ class XulDialectTests(unittest.TestCase):
 
 class RunnerTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="mirror-run-", dir="/tmp/opencode")
+        self.temp = tempfile.TemporaryDirectory(prefix="mirror-run-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.src = self.root / "donor"
@@ -420,7 +420,7 @@ class NewCuiConstructMappingTests(unittest.TestCase):
 
     def _emit(self, module, suffix, body, dialect=None):
         import tempfile
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / f"probe.{suffix}"
             path.write_text(body)
             result = module.translate(path, body)
@@ -468,7 +468,7 @@ class DartDialectTests(unittest.TestCase):
     """AppFlowy's UI is Dart code, so the mirror reads constructor calls, not tags."""
 
     def translate(self, dart):
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "widget.dart"
             path.write_text(dart)
             return dialect_dart.translate(path, dart)
@@ -548,7 +548,7 @@ class GapAccountingTests(unittest.TestCase):
 
     def _xul(self, markup):
         import tempfile
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.xhtml"
             path.write_text(markup)
             return dialect_xul.translate(path, markup)
@@ -573,7 +573,7 @@ class GapAccountingTests(unittest.TestCase):
         result = self._xul('<form xmlns:h="http://www.w3.org/1999/xhtml" method="post" '
                            'data-l10n-id="f"><h:button>x</h:button></form>')
         summary = cui_mirror.summarise([result])
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             report = Path(tmp) / "gaps.md"
             cui_mirror.write_gap_report(report, summary, "probe")
             text = report.read_text()
@@ -607,7 +607,7 @@ class MenuButtonEmissionTests(unittest.TestCase):
         src = ('<xul:menubutton xmlns:xul="urn:xul" id="events" label="Events">'
                '<xul:menupopup id="pop"><xul:menuitem id="mi1" label="One"/>'
                '<xul:menuitem id="mi2" label="Two"/></xul:menupopup></xul:menubutton>')
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.xhtml"; path.write_text(src)
             result = dialect_xul.translate(path, src)
         text = cui_mirror.emit(result)
@@ -622,7 +622,7 @@ class MenuButtonEmissionTests(unittest.TestCase):
                '<child><object class="GtkPopoverMenu" id="pop">'
                '<child><object class="GtkModelButton" id="m1"><property name="text">One</property>'
                '</object></child></object></child></object></interface>')
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "w.ui"; path.write_text(src)
             result = dialect_gtk.translate(path, src)
         text = cui_mirror.emit(result)
@@ -638,7 +638,7 @@ class GapLabelAccuracyTests(unittest.TestCase):
         src = ('<interface><object class="VclOptionalBox" id="optional1">'
                '<child><object class="GtkButton" id="b"><property name="label">x</property></object></child>'
                '</object></interface>')
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "w.ui"; path.write_text(src)
             result = dialect_gtk.translate(path, src)
         constructs = [g["construct"] for g in result.gaps]

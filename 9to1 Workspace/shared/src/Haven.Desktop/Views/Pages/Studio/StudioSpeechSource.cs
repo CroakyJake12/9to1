@@ -1,3 +1,4 @@
+#if !ANDROID
 using Haven.Application;
 using HavenOS.AIStudio;
 
@@ -22,3 +23,4 @@ internal static class StudioSpeechSource
             });
     }
 }
+#endif

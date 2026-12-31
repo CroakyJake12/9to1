@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - '.github/scripts/native16-arm64/rnote-native/rnote_source_patches.py'
       - '9to1 Workspace/Canvas/rnote-poc/**'
       - '9to1 Workspace/Canvas/RnoteCanvasEngine.cs'
       - '9to1 Workspace/Canvas/tools/*validate_rnote_native_artifact.py'
@@ -12,6 +13,7 @@ on:
       - '.github/workflows/canvas-rnote-poc.yml'
   pull_request:
     paths:
+      - '.github/scripts/native16-arm64/rnote-native/rnote_source_patches.py'
       - '9to1 Workspace/Canvas/rnote-poc/**'
       - '9to1 Workspace/Canvas/RnoteCanvasEngine.cs'
       - '9to1 Workspace/Canvas/tools/*validate_rnote_native_artifact.py'
@@ -130,7 +132,7 @@ jobs:
             ~/.cargo/git/db
             ~/.cargo/git/checkouts
             ${{ env.CARGO_TARGET_DIR }}
-          key: canvas-rnote-${{ matrix.target }}-rust1.92.0-${{ steps.dependencies.outputs.package_hash }}-${{ hashFiles('9to1 Workspace/Canvas/rnote-poc/Cargo.lock', '9to1 Workspace/Canvas/rnote-poc/Cargo.toml', '9to1 Workspace/Canvas/rnote-poc/src/**', '.github/workflows/canvas-rnote-poc.yml') }}
+          key: canvas-rnote-${{ matrix.target }}-rust1.92.0-${{ steps.dependencies.outputs.package_hash }}-${{ hashFiles('9to1 Workspace/Canvas/rnote-poc/Cargo.lock', '9to1 Workspace/Canvas/rnote-poc/Cargo.toml', '9to1 Workspace/Canvas/rnote-poc/src/**', '9to1 Workspace/Canvas/rnote-poc/fork/**', '9to1 Workspace/Canvas/rnote-poc/patches/**', '.github/scripts/native16-arm64/rnote-native/rnote_source_patches.py', '.github/workflows/canvas-rnote-poc.yml') }}
 
       - name: Fetch locked graph and retain actual source/licence inventory
         run: |
@@ -175,6 +177,7 @@ jobs:
           PY
           tar -czf "$DIAGNOSTICS/bridge-source.tgz" --exclude=target \
             '9to1 Workspace/Canvas/rnote-poc' '9to1 Workspace/Canvas/RnoteCanvasEngine.cs' \
+            '.github/scripts/native16-arm64/rnote-native/rnote_source_patches.py' \
             '9to1 Workspace/Canvas/Source/DONOR-PROVENANCE.md' 'eng/donor-sources.json'
           cmp "$DIAGNOSTICS/Cargo.lock.before" '9to1 Workspace/Canvas/rnote-poc/Cargo.lock'
 
@@ -194,12 +197,27 @@ jobs:
             --cargo-metadata "$DIAGNOSTICS/cargo-metadata.json" \
             --output "$DIAGNOSTICS/build-preflight.json"
 
+      - name: Prepare the reviewed Canvas renderer in a private vendor tree
+        run: |
+          set -euo pipefail
+          vendor="$RUNNER_TEMP/canvas-vendor"
+          test ! -e "$vendor"
+          cargo +"$RUST_TOOLCHAIN" vendor --offline --locked --versioned-dirs \
+            --manifest-path '9to1 Workspace/Canvas/rnote-poc/Cargo.toml' "$vendor" > "$RUNNER_TEMP/canvas-vendor.toml"
+          python3 -B - <<'PY'
+          import json, os, pathlib, sys
+          sys.path.insert(0, '.github/scripts/native16-arm64/rnote-native')
+          from rnote_source_patches import apply_vendor_patches
+          receipt = apply_vendor_patches(pathlib.Path.cwd(), pathlib.Path(os.environ['RUNNER_TEMP'], 'canvas-vendor'))
+          pathlib.Path(os.environ['DIAGNOSTICS'], 'renderer-source.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          PY
+
       - name: Build only the native C ABI engine
         id: build
         run: |
           set -euo pipefail
           exec > >(tee "$DIAGNOSTICS/build.log") 2>&1
-          cargo +"$RUST_TOOLCHAIN" build --locked --release --target "$TARGET" --lib --verbose --manifest-path '9to1 Workspace/Canvas/rnote-poc/Cargo.toml'
+          cargo +"$RUST_TOOLCHAIN" build --frozen --config "$RUNNER_TEMP/canvas-vendor.toml" --release --target "$TARGET" --lib --verbose --manifest-path '9to1 Workspace/Canvas/rnote-poc/Cargo.toml'
           cmp "$DIAGNOSTICS/Cargo.lock.before" '9to1 Workspace/Canvas/rnote-poc/Cargo.lock'
           test -f "$CARGO_TARGET_DIR/$TARGET/release/libcakeos_canvas_rnote_poc.so"
 
@@ -208,7 +226,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$DIAGNOSTICS/native-tests.log") 2>&1
-          cargo +"$RUST_TOOLCHAIN" test --locked --release --target "$TARGET" --all-targets --verbose --manifest-path '9to1 Workspace/Canvas/rnote-poc/Cargo.toml' -- --nocapture
+          cargo +"$RUST_TOOLCHAIN" test --frozen --config "$RUNNER_TEMP/canvas-vendor.toml" --release --target "$TARGET" --all-targets --verbose --manifest-path '9to1 Workspace/Canvas/rnote-poc/Cargo.toml' -- --nocapture
           cmp "$DIAGNOSTICS/Cargo.lock.before" '9to1 Workspace/Canvas/rnote-poc/Cargo.lock'
 
       - name: Load this exact native bridge and exercise ABI/create/free

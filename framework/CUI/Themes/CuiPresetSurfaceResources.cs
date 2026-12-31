@@ -240,8 +240,19 @@ internal static class CuiPresetSurfaceResources
         var panel = Composite(palette.Panel, palette.TideBase);
         foreach (var state in new[] { "", "Hover", "Pressed" })
         {
-            if (resources[$"CuiButton{state}Brush"] is not IGradientBrush brush) continue;
-            var samples = brush.GradientStops.Select(stop => Composite(stop.Color, panel)).ToArray();
+            var brush = resources[$"CuiButton{state}Brush"];
+            // Frosted Glass uses translucent solid buttons. Check their visible
+            // colour after compositing, including hover and pressed states.
+            Color[] samples = brush switch
+            {
+                ISolidColorBrush solid => [Composite(solid.Color, panel)],
+                IGradientBrush gradient => gradient.GradientStops.Select(stop => Composite(stop.Color, panel)).ToArray(),
+                _ => []
+            };
+            if (samples.Length == 0) continue;
+            if (brush is ISolidColorBrush &&
+                resources[$"CuiButton{state}ForegroundBrush"] is ISolidColorBrush current &&
+                CuiContrast.Ratio(current.Color, samples[0]) >= 4.5) continue;
             var candidates = new[] { palette.Text, palette.AccentInk, Colors.Black, Colors.White };
             var ink = samples.Min(sample => CuiContrast.Ratio(palette.Text, sample)) >= 4.5 ? palette.Text :
                 candidates.OrderByDescending(colour => samples.Min(sample => CuiContrast.Ratio(colour, sample))).First();

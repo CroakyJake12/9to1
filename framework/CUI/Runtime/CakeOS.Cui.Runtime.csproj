@@ -23,6 +23,10 @@
     <AvaloniaResource Include="Assets/Fonts/**/LICENSE.txt" />
     <AvaloniaResource Include="Assets/Fonts/fallback-provenance.json" />
     <AvaloniaResource Include="Assets/Fonts/Google/sources.json" />
+    <!-- Files' bounded browser candidate uses the primary UI, code and fallback
+         families. Omit the entire optional catalogue, including its face index,
+         so CuiFontLibrary never advertises a face that cannot be opened. -->
+    <AvaloniaResource Remove="Assets/Fonts/Google/**/*" Condition="'$(CuiIncludeSupplementalFonts)' == 'false'" />
     <!-- Use the maintained bundled family without depending on the Desktop UI process. -->
     <AvaloniaResource Include="../../../9to1 Workspace/shared/src/Haven.Desktop/Assets/Fonts/MontserratStatic/*.ttf"
                       Link="Assets/Fonts/MontserratStatic/%(Filename)%(Extension)" />

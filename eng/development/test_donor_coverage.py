@@ -12,7 +12,7 @@ import donor_coverage as coverage
 
 class CoverageFixtureTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="donor-coverage-", dir="/tmp/opencode")
+        self.temp = tempfile.TemporaryDirectory(prefix="donor-coverage-")
         self.addCleanup(self.temp.cleanup)
         self.repo = Path(self.temp.name)
         (self.repo / "eng").mkdir()

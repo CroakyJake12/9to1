@@ -33,21 +33,22 @@ public sealed class CuiAtlasAppearanceFeedbackTests
     }
 
     [Fact]
-    public void Atlas_gallery_has_nine_choices_without_retiring_saved_materials()
+    public void Gallery_retains_nine_materials_and_lists_the_review_12_choices()
     {
-        // Specification V8 s2.C.a.ii.1 lists all nine built-ins in this order.
-        Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Metallic", "Retro", "Western", "Comic" },
+        // Review 12 H20 retires Metallic and Western from selection only.
+        Assert.Equal(9, CuiThemeCatalog.All.Count);
+        Assert.Equal(new[] { "Professional", "Glow", "Expressive", "Frosted Glass", "Bubble", "Retro", "Comic" },
             CuiThemeCatalog.Visible.Select(theme => theme.DisplayName));
         Assert.Equal(CuiTheme.Metallic, CuiThemeCatalog.Parse("Metallic"));
         Assert.Equal(CuiTheme.Western, CuiThemeCatalog.Parse("Western"));
         var dark = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional);
-        Assert.Equal(Color.Parse("#151619"), dark.TideBase);
-        Assert.Equal(Color.Parse("#202125"), dark.Panel);
-        Assert.Equal(Color.Parse("#2A2C32"), dark.Panel2);
+        Assert.Equal(Color.Parse("#1B1C1C"), dark.TideBase);
+        Assert.Equal(Color.Parse("#232426"), dark.Panel);
+        Assert.Equal(Color.Parse("#2C2D2F"), dark.Panel2);
         var light = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Bright, CuiTheme.Professional);
-        Assert.Equal(Color.Parse("#F2F3F5"), light.TideBase);
-        Assert.Equal(Colors.White, light.Panel);
-        Assert.Equal(Color.Parse("#E7E9EF"), light.Panel2);
+        Assert.Equal(Color.Parse("#F2F3F6"), light.TideBase);
+        Assert.Equal(Color.Parse("#FEFEFF"), light.Panel);
+        Assert.Equal(Color.Parse("#E4E7EF"), light.Panel2);
     }
 
     [Theory]
@@ -61,11 +62,16 @@ public sealed class CuiAtlasAppearanceFeedbackTests
             var orange = CuiSurfacePaletteCatalog.For("Home", mode, theme, "#FF6847");
             Assert.NotEqual(blue.TideBase, orange.TideBase);
             Assert.NotEqual(blue.TideColour, orange.TideColour);
-            // V6 Frosted Light's panel has 99.5% lightness and 48% alpha: distinct
-            // accent hues can both round to #7AFEFEFE. Its painted hue comes from
-            // the backing material, not a stronger tint invented for the pane.
+            // The frosted pane gets its hue from the backing material.
             Assert.NotEqual(PaintedPanel(blue), PaintedPanel(orange));
-            Assert.InRange(Math.Abs(blue.TideBase.ToHsl().L - orange.TideBase.ToHsl().L), 0, .01);
+            if (theme == CuiTheme.FrostedGlass)
+            {
+                // The light and smoked glass fields blend 4% and 6% of the
+                // selected RGB respectively. Pin both results after rounding.
+                Assert.Equal(Color.Parse(mode == CuiAppearance.Bright ? "#EBE6FA" : "#1F1C23"), blue.TideBase);
+                Assert.Equal(Color.Parse(mode == CuiAppearance.Bright ? "#F3E7F3" : "#2C1D18"), orange.TideBase);
+            }
+            else Assert.InRange(Math.Abs(blue.TideBase.ToHsl().L - orange.TideBase.ToHsl().L), 0, .01);
         }
 
         static Color PaintedPanel(CuiPalette palette)
@@ -82,10 +88,10 @@ public sealed class CuiAtlasAppearanceFeedbackTests
     {
         var blue = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Bubble, "#2455FF");
         var orange = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Bubble, "#FF6847");
-        Assert.Equal(Color.Parse("#2B1D35"), blue.TideBase);
-        Assert.Equal(Color.Parse("#E84B344F"), blue.Panel);
-        Assert.Equal(Color.Parse("#E8694C6C"), blue.Panel2);
-        Assert.Equal(Color.Parse("#22172A"), blue.Panel3);
+        Assert.Equal(Color.Parse("#121B2B"), blue.TideBase);
+        Assert.Equal(Color.Parse("#CC1F2D45"), blue.Panel);
+        Assert.Equal(Color.Parse("#DC283A57"), blue.Panel2);
+        Assert.Equal(Color.Parse("#162134"), blue.Panel3);
         Assert.Equal(blue.TideBase, orange.TideBase);
         Assert.Equal(blue.Panel, orange.Panel);
         Assert.NotEqual(blue.Accent, orange.Accent);

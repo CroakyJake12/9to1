@@ -346,7 +346,8 @@ pub extern "C" fn cake_canvas_export_selected_strokes(
                 unsafe { *out_buffer = owned_buffer(bytes); }
                 CakeCanvasStatus::Ok
             }
-            _ => CakeCanvasStatus::EngineError,
+            Ok(_) => CakeCanvasStatus::EngineError,
+            Err(status) => status,
         }
     })
 }
@@ -1115,10 +1116,26 @@ mod tests {
         assert_eq!(cake_canvas_engine_from_xopp(bytes.as_ptr(), bytes.len(), 144.0, &mut scaled), CakeCanvasStatus::Ok);
         assert_eq!(decoded_keys(original, false).len(), 1);
         assert_eq!(decoded_keys(scaled, false).len(), 1);
-        let original_bounds = with_engine(original, HeadlessCanvasEngine::document_bounds).unwrap();
-        let scaled_bounds = with_engine(scaled, HeadlessCanvasEngine::document_bounds).unwrap();
-        assert!((scaled_bounds.width - 2.0 * original_bounds.width).abs() < 0.001);
-        assert!((scaled_bounds.height - 2.0 * original_bounds.height).abs() < 0.001);
+        // Infinite layout grows the storage extent around the viewport. Check
+        // the imported sheet and ink in document coordinates at each DPI.
+        for (handle, scale) in [(original, 1.0), (scaled, 2.0)] {
+            with_engine(handle, |canvas| {
+                use rnote_compose::shapes::Shapeable;
+                let snapshot = canvas.engine.take_snapshot();
+                let format = &snapshot.document.config.format;
+                let rnote_engine::strokes::Stroke::BrushStroke(ink) =
+                    snapshot.stroke_components.values().next().unwrap().as_ref()
+                else { panic!("Expected the imported pen stroke"); };
+                let bounds = ink.path.bounds();
+                for (actual, source) in [
+                    (format.dpi(), 72.0), (format.width(), 595.0), (format.height(), 842.0),
+                    (bounds.mins.x, 10.0), (bounds.mins.y, 10.0),
+                    (bounds.maxs.x, 60.0), (bounds.maxs.y, 30.0), (ink.style.stroke_width(), 2.0),
+                ] {
+                    assert!((actual - source * scale).abs() < 0.001, "{actual} != {source} × {scale}");
+                }
+            }).unwrap();
+        }
         let mut frame = CakeCanvasRenderFrame::default();
         assert_eq!(cake_canvas_render_frame(original, &mut frame), CakeCanvasStatus::Ok);
         assert!(frame.len > 200);
@@ -1212,7 +1229,11 @@ mod tests {
         assert_eq!(cake_canvas_engine_from_rnote(saved.data, saved.len, &mut reopened), CakeCanvasStatus::Ok);
         assert_eq!(decoded_keys(reopened, false), keys);
         assert_eq!(decoded_keys(reopened, true), decoded_keys(handle, true));
-        assert_eq!(with_engine(reopened, |engine| engine.engine.take_snapshot().document.config.background.color).unwrap(), background);
+        // Rnote stores three decimal places per channel. The Xopp RGBA bytes
+        // must survive this conversion exactly, including alpha.
+        let restored = with_engine(reopened, |engine| engine.engine.take_snapshot().document.config.background.color).unwrap();
+        assert_eq!(u32::from(background), 0xffeeaaff);
+        assert_eq!(u32::from(restored), u32::from(background));
         assert_eq!(with_engine(handle, |engine| serde_json::to_value(engine.engine.take_snapshot().stroke_components).unwrap()).unwrap(),
                    with_engine(reopened, |engine| serde_json::to_value(engine.engine.take_snapshot().stroke_components).unwrap()).unwrap());
         cake_canvas_buffer_release(&mut saved);

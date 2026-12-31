@@ -30,8 +30,10 @@ public sealed class CuiContinuousAccentTests
         var palette = CuiSurfacePaletteCatalog.For("Chat", CuiAppearance.SuperDark, CuiTheme.Professional, accent);
 
         Assert.NotEqual(default, palette.Accent);
-        // The chosen colour stays an anchor; the theme still owns surfaces and interaction.
-        Assert.NotEqual(Color.Parse(accent), palette.Accent);
+        // V10.1 Professional preserves the chosen hue for solid actions.
+        Assert.Equal(Color.Parse(accent), palette.Accent);
+        Assert.NotEqual(palette.Accent, palette.Panel);
+        Assert.True(CuiContrast.Ratio(palette.AccentInk, palette.Accent) >= 4.5);
     }
 
     [Fact]

@@ -19,6 +19,10 @@ native binary and bridge sources.
 ## Local Linux desktop build · 26 December 2026
 
 The source pin for the build is [Rnote v0.14.2](https://github.com/flxzt/rnote/tree/8cac558fa73ee63d958cec05124ea2fdbd7d608d).
+The [controlled fork](https://github.com/CroakyJake12/rnote) retains the
+[upstream LICENSE](https://github.com/flxzt/rnote/blob/8cac558fa73ee63d958cec05124ea2fdbd7d608d/LICENSE)
+under GPL-3.0-or-later. The headless CI build now applies the same renderer
+changes as the Linux builder to a private copy of the locked sources.
 The controlled local branch `9to1/canvas-engine-20261030` now also includes
 `4ba6d3aab5bdced2e97031221e0cbd4ec245d53e`. Its third change keeps a line
 that returns to the start of a path. A repeated sample at the current point

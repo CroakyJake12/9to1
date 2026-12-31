@@ -222,7 +222,8 @@ public sealed class CuiAppAccentTests
                 CuiSurfacePaletteCatalog.AccentOverride = CuiAccentColour.Red;
                 var global = CuiSurfacePaletteCatalog.For("Spaces", appearance, CuiTheme.Professional);
                 var red = CuiAccentCatalog.Resolve(CuiAccentColour.Red, appearance);
-                Assert.Equal(appearance is CuiAppearance.Dark or CuiAppearance.SuperDark ? red.Secondary : red.Primary, global.Accent);
+                Assert.Equal(red.Primary, global.Accent);
+                Assert.NotEqual(fallback.Accent, global.Accent);
                 var ignoredByScoped = CuiSurfacePaletteCatalog.For("Spaces", appearance, CuiTheme.Professional, null);
                 Assert.Equal(CuiSurfacePaletteCatalog.For("Write", appearance, CuiTheme.Professional, null).Accent, ignoredByScoped.Accent);
             }
