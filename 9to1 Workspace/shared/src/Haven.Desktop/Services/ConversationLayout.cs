@@ -1,5 +1,6 @@
 using CakeOS.Cui.Runtime;
 using Haven.Application;
+using Haven.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -38,13 +39,22 @@ internal sealed class ConversationLayoutService
     private HavenLayoutPreferences<ConversationLayout>? _store;
     private HavenLayoutPreferences<ChatDiagnostics>? _diagnostics;
 
+    private Func<ModeDefinition, bool>? _suggestApp;
+
     public void Attach(AuthenticatedResourceActor actor, HavenLayoutPreferences<ConversationLayout> store,
-        HavenLayoutPreferences<ChatDiagnostics> diagnostics)
+        HavenLayoutPreferences<ChatDiagnostics> diagnostics) => Attach(actor, store, diagnostics, null);
+
+    internal void Attach(AuthenticatedResourceActor actor, HavenLayoutPreferences<ConversationLayout> store,
+        HavenLayoutPreferences<ChatDiagnostics> diagnostics, Func<ModeDefinition, bool>? suggestApp)
     {
         _actor = actor;
+        _suggestApp = suggestApp;
         _store = store;
         _diagnostics = diagnostics;
     }
+
+    internal bool CanSuggest(AuthenticatedResourceActor actor, ModeDefinition app) =>
+        _actor == actor && (_suggestApp?.Invoke(app) ?? true);
 
     public HavenLayoutPreferences<ChatDiagnostics>? DiagnosticsFor(AuthenticatedResourceActor actor) =>
         _actor == actor ? _diagnostics : null;

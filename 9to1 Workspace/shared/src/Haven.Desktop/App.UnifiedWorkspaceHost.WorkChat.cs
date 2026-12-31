@@ -398,7 +398,11 @@ public sealed partial class App
                                 page.CanReviewStorage = () => Current() && _chat == page;
                                 page.ProfileContexts = new DesktopCloudModels(services, actor.ProfileId);
                                 page.BindContentWidth(services.GetService<ConversationLayoutService>()?.For(actor));
-                                page.BindDiagnostics(services.GetService<ConversationLayoutService>()?.DiagnosticsFor(actor));
+                                if (services.GetService<ConversationLayoutService>() is { } presentation)
+                                {
+                                    page.BindDiagnostics(presentation.DiagnosticsFor(actor));
+                                    page.BindAppSuggestions(app => presentation.CanSuggest(actor, app));
+                                }
                                 if (services.GetService<HomeModelOutcomes>() is { } outcomes)
                                     page.BindOutcomes(outcomes, actor, tab.Id);
                                 page.UseHostModelPicker();

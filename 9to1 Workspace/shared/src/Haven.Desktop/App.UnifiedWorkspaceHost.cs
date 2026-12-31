@@ -645,7 +645,7 @@ public sealed partial class App
             _contentLayout = conversationLayout;
             Resources[CuiContentWidth.ResourceKey] = (conversationLayout.Current?.Value ?? ConversationLayout.Default).ContentWidth;
             conversationLayout.Committed += ApplyContentWidth;
-            _services.GetRequiredService<ConversationLayoutService>().Attach(_actor, conversationLayout, chatDiagnostics);
+            _services.GetRequiredService<ConversationLayoutService>().Attach(_actor, conversationLayout, chatDiagnostics, apps.CanSuggestInChat);
             var outcomes = _services.GetRequiredService<HomeModelOutcomes>();
             await outcomes.RestoreAsync(_actor, OutcomePreferences(_actor), currentToken);
             DemandCurrent();

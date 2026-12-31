@@ -59,6 +59,17 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         && _bindings.TryGetValue(app.Key.ToLowerInvariant(), out var binding)
         && IsCurrentApp(app, binding);
 
+    // Chat can also refer to the running host and its built-in Spaces.
+    // App suggestions confer no tool permissions or navigation authority.
+    internal bool CanSuggestInChat(ModeDefinition app)
+    {
+        if (!_hostIsCurrent() || !app.IsEnabled) return false;
+        if (app.Source != ModeSource.BuiltIn || HasImplementation(app)) return true;
+        return app.InstallState == ModeInstallState.BuiltIn &&
+            app.Key is "browse" or "chat" or "study" or "tasks" or "translate" or "assistants" &&
+            BuiltInModeSeed.Modes.Any(seed => seed.Id == app.Id && seed.Key == app.Key);
+    }
+
     /// <summary>A receipt issued only by a current registered native owner. It keeps the
     /// outer Browse session identity without exposing or unwrapping the owned app.</summary>
     internal interface IOriginalChatModelTarget

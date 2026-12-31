@@ -41,6 +41,7 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
     private double _titleWidth = 184;
 
     internal ContentControl Host { get; } = new();
+    internal Func<ModeDefinition, bool>? CanSuggestApp { get; set; }
     internal bool IsOpen { get; private set; }
     internal bool IsAssistantCatalogueOpen => IsOpen;
     internal long AssistantCatalogueRequestGeneration { get; private set; }
@@ -199,10 +200,15 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
         foreach (var skill in _skills)
             if (PromptCatalog.IsSkill(skill))
                 yield return new("Skills", PromptCatalog.DisplayName(skill), skill.Description, "skills", Kind.Instruction, skill);
+        // Keep saved references and the permitted tool register intact.
+        // Only fresh app selections depend on the profile's current opt-in.
         foreach (var app in _apps)
+        {
+            if (CanSuggestApp?.Invoke(app) == false) continue;
             yield return new("Apps", AppLabel(app),
                 app is { Source: ModeSource.BuiltIn, Key: "games" } ? "Build and edit game scenes" : app.Description,
                 AppIcon(app), Kind.App, app);
+        }
     }
 
     private void Rebuild(bool reset)
@@ -347,6 +353,12 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
     {
         if (!IsOpen || _disposed || composer.Source.IsSafetyLocked || !composer.Source.HasAdd ||
             !_rows.Contains(row) || ExecuteComposerSelection == null) return ValueTask.CompletedTask;
+        if (row.Item is ModeDefinition app && CanSuggestApp?.Invoke(app) == false)
+        {
+            Rebuild(true);
+            showStatus("That app is no longer available. Your draft is unchanged.");
+            return ValueTask.CompletedTask;
+        }
         var permissions = false;
         ExecuteComposerSelection(row.Kind, row.Item, canPublish =>
         {

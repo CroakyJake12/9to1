@@ -98,6 +98,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     internal void BindDiagnostics(HavenLayoutPreferences<ChatDiagnostics>? preferences) =>
         _scene.BindDiagnostics(preferences);
 
+    internal void BindAppSuggestions(Func<ModeDefinition, bool> current) => _scene.BindAppSuggestions(current);
+
     internal void BindOutcomes(HomeModelOutcomes outcomes, AuthenticatedResourceActor actor, Guid tabId)
     {
         outcomes.Bind(actor, tabId, ConversationId);

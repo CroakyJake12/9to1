@@ -485,6 +485,8 @@ internal sealed partial class ChatHavenScene : IDisposable
         ComposerView.RefreshSurface();
     }
 
+    internal void BindAppSuggestions(Func<ModeDefinition, bool> current) => _addMenu.CanSuggestApp = current;
+
     public void SetCatalogue(
         IReadOnlyList<AgentDefinition> agents,
         IReadOnlyList<CapabilityDefinition> capabilities,
