@@ -43,6 +43,9 @@
 [submodule "9to1 Workspace/Mail/Source/HtmlSanitizer"]
 	path = 9to1 Workspace/Mail/Source/HtmlSanitizer
 	url = https://github.com/mganss/HtmlSanitizer.git
+[submodule "9to1 Workspace/Create/Media/FFmpeg"]
+	path = 9to1 Workspace/Create/Media/FFmpeg
+	url = https://github.com/FFmpeg/FFmpeg.git
 [submodule "9to1 Workspace/Terminal/Source/libvterm"]
 	path = 9to1 Workspace/Terminal/Source/libvterm
 	url = https://github.com/CroakyJake12/libvterm.git
