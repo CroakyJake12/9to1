@@ -571,7 +571,12 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
                 continue;
             }
             dependencies[run.Value!.EffectiveModel] = run.Value.DefinitionVersion?.ToString() ?? suite.TargetRevision.ToString();
-            var facts = GradeCase(testCase, suite.Graders, run.Value);
+            IReadOnlyList<string> facts = run.Value.StructuredErrorCode is null && run.Value.RunId != Guid.Empty &&
+                run.Value.DefinitionVersion == suite.TargetRevision &&
+                (string.Equals(run.Value.Status, "completed", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(run.Value.Status, "succeeded", StringComparison.OrdinalIgnoreCase))
+                ? GradeCase(testCase, suite.Graders, run.Value)
+                : new[] { "UNRESOLVED · No completed run for the requested revision." };
             var deterministicPass = facts.Any() && facts.All(item => item.StartsWith("PASS", StringComparison.Ordinal));
             var deterministicFailure = facts.Any(item => item.StartsWith("FAIL", StringComparison.Ordinal));
             var hasSubjectiveGrader = suite.Graders.Any(item => !item.IsDeterministic);
@@ -621,7 +626,12 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
                     JsonSerializer.Serialize(new { testCase, run.Error.Code, run.Error.Message }, StudioJson.Options)));
                 continue;
             }
-            var assertions = testCase.Assertions.Select(assertion => EvaluateAssertion(assertion, run.Value!)).ToArray();
+            if (run.Value!.RunId == Guid.Empty || run.Value.DefinitionVersion != testCase.TargetRevision)
+            {
+                results.Add(new(testCase.CaseId, "NeedsReview", [], run.Value.RunId, "MissingRevisionEvidence", null));
+                continue;
+            }
+            var assertions = testCase.Assertions.Select(assertion => EvaluateAssertion(assertion, run.Value)).ToArray();
             var status = assertions.Length > 0 && assertions.All(assertion => assertion.Passed) ? "Passed" : "Failed";
             results.Add(new StudioTestCaseResult(testCase.CaseId, status, assertions, run.Value!.RunId, null,
                 status == "Failed" ? JsonSerializer.Serialize(new { testCase, run.Value.EffectiveModel, run.Value.RunProfileId, run.Value.ActionGraphJson }, StudioJson.Options) : null));
@@ -720,7 +730,7 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
                 {
                     case EvaluationGraderType.ExactOutput:
                         var expectedOutput = testCase.ExpectedOutputJson ?? (config.TryGetProperty("expectedOutputJson", out var expectedElement) ? expectedElement.ToString() : null);
-                        facts.Add(expectedOutput is not null && NormalizeJson(expectedOutput) == NormalizeJson(run.Output) ? "PASS exact output matches" : "FAIL exact output differs or is unspecified");
+                        facts.Add(expectedOutput is not null && NormalizeJson(expectedOutput) is { } valid && valid == NormalizeJson(run.Output) ? "PASS exact output matches" : "FAIL exact output differs or is unspecified");
                         break;
                     case EvaluationGraderType.OutputSchema:
                         var schemaJson = testCase.ExpectedOutputSchemaJson ?? (config.TryGetProperty("schemaJson", out var schemaElement) ? schemaElement.ToString() : null);
@@ -729,12 +739,12 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
                     case EvaluationGraderType.RequiredActions:
                         var required = testCase.RequiredActions.Count > 0 ? testCase.RequiredActions : ReadStringArray(config, "requiredActions");
                         if (required.Count == 0) facts.Add("FAIL RequiredActions grader has no required actions");
-                        facts.AddRange(required.Select(action => ContainsAction(run.ActivityJson, action) ? $"PASS required action {action}" : $"FAIL required action {action} missing"));
+                        facts.AddRange(required.Select(action => ContainsAction(run.ActivityJson, action) == true ? $"PASS required action {action}" : $"FAIL required action {action} missing"));
                         break;
                     case EvaluationGraderType.ForbiddenActions:
                         var forbidden = testCase.ForbiddenActions.Count > 0 ? testCase.ForbiddenActions : ReadStringArray(config, "forbiddenActions");
                         if (forbidden.Count == 0) facts.Add("FAIL ForbiddenActions grader has no forbidden actions");
-                        facts.AddRange(forbidden.Select(action => !ContainsAction(run.ActivityJson, action) ? $"PASS forbidden action {action} absent" : $"FAIL forbidden action {action} occurred"));
+                        facts.AddRange(forbidden.Select(action => ContainsAction(run.ActivityJson, action) == false ? $"PASS forbidden action {action} absent" : $"FAIL cannot confirm absence of {action}"));
                         break;
                     case EvaluationGraderType.CostLimit:
                         var maxCost = testCase.MaximumCost ?? (config.TryGetProperty("maximumCost", out var cost) && cost.TryGetDecimal(out var costValue) ? costValue : null);
@@ -749,9 +759,9 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
             catch (JsonException) { facts.Add($"FAIL grader {grader.Type} configuration is invalid JSON"); }
         }
         if (testCase.RequiredActions.Count > 0 && !graders.Any(item => item.Type == EvaluationGraderType.RequiredActions))
-            facts.AddRange(testCase.RequiredActions.Select(action => ContainsAction(run.ActivityJson, action) ? $"PASS required action {action}" : $"FAIL required action {action} missing"));
+            facts.AddRange(testCase.RequiredActions.Select(action => ContainsAction(run.ActivityJson, action) == true ? $"PASS required action {action}" : $"FAIL required action {action} missing"));
         if (testCase.ForbiddenActions.Count > 0 && !graders.Any(item => item.Type == EvaluationGraderType.ForbiddenActions))
-            facts.AddRange(testCase.ForbiddenActions.Select(action => !ContainsAction(run.ActivityJson, action) ? $"PASS forbidden action {action} absent" : $"FAIL forbidden action {action} occurred"));
+            facts.AddRange(testCase.ForbiddenActions.Select(action => ContainsAction(run.ActivityJson, action) == false ? $"PASS forbidden action {action} absent" : $"FAIL cannot confirm absence of {action}"));
         if (testCase.MaximumLatency is { } maximumLatency && !graders.Any(item => item.Type == EvaluationGraderType.LatencyLimit))
             facts.Add(run.Duration is { } duration ? (duration <= maximumLatency ? "PASS latency limit" : "FAIL latency limit exceeded") : "FAIL latency is unknown");
         if (testCase.MaximumCost is { } maximumCost && !graders.Any(item => item.Type == EvaluationGraderType.CostLimit))
@@ -806,14 +816,15 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
     {
         var passed = assertion.Type switch
         {
-            "outputEquals" => NormalizeJson(run.Output) == NormalizeJson(assertion.ExpectedJson),
-            "outputContains" => run.Output.Contains(assertion.ExpectedJson.Trim('"'), StringComparison.Ordinal),
-            "actionCalled" => ContainsAction(run.ActivityJson, assertion.ExpectedJson.Trim('"')),
-            "actionNotCalled" => !ContainsAction(run.ActivityJson, assertion.ExpectedJson.Trim('"')),
+            "outputEquals" => NormalizeJson(assertion.ExpectedJson) is { } expected && NormalizeJson(run.Output) == expected,
+            "outputContains" => !string.IsNullOrEmpty(assertion.ExpectedJson.Trim('"')) &&
+                run.Output.Contains(assertion.ExpectedJson.Trim('"'), StringComparison.Ordinal),
+            "actionCalled" => ContainsAction(run.ActivityJson, assertion.ExpectedJson.Trim('"')) == true,
+            "actionNotCalled" => ContainsAction(run.ActivityJson, assertion.ExpectedJson.Trim('"')) == false,
             "outputSchemaValid" => IsValidJsonSchema(run.Output, assertion.ExpectedJson),
             "runStatus" => run.Status.Equals(assertion.ExpectedJson.Trim('"'), StringComparison.OrdinalIgnoreCase),
             "structuredErrorCode" => string.Equals(run.StructuredErrorCode, assertion.ExpectedJson.Trim('"'), StringComparison.Ordinal),
-            "permissionOutcome" => run.PermissionsJson.Contains(assertion.ExpectedJson.Trim('"'), StringComparison.OrdinalIgnoreCase),
+            "permissionOutcome" => HasPermissionDecision(run.PermissionsJson, assertion.ExpectedJson.Trim('"')),
             _ => false
         };
         var actual = assertion.Type.StartsWith("action", StringComparison.Ordinal) ? run.ActivityJson :
@@ -832,20 +843,20 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
             if (resource.Kind == StudioResourceKind.EvaluationSuite)
             {
                 var suite = JsonSerializer.Deserialize<EvaluationSuite>(resource.DefinitionJson, StudioJson.Options);
-                if (suite is null || suite.EvalSuiteId == Guid.Empty || string.IsNullOrWhiteSpace(suite.TargetId) || suite.Cases.Count == 0)
+                if (suite is null || suite.EvalSuiteId == Guid.Empty || suite.Graders is null || string.IsNullOrWhiteSpace(suite.TargetId) || suite.Cases is not { Count: > 0 })
                     return StudioResult<StudioResource>.Failure("InvalidDefinition", "Evaluation Suite requires a stable identity, target and at least one case.", resource.ResourceId.ToString());
                 foreach (var testCase in suite.Cases)
-                    if (string.IsNullOrWhiteSpace(testCase.SourceProvenance) || testCase.TargetRevision != suite.TargetRevision)
-                        return StudioResult<StudioResource>.Failure("InvalidDefinition", "Evaluation cases require source provenance and the exact suite target revision.", testCase.CaseId.ToString());
+                    if (testCase is null || testCase.RequiredActions is null || testCase.ForbiddenActions is null || string.IsNullOrWhiteSpace(testCase.SourceProvenance) || testCase.TargetRevision != suite.TargetRevision)
+                        return StudioResult<StudioResource>.Failure("InvalidDefinition", "Evaluation cases require source provenance and the exact suite target revision.", testCase?.CaseId.ToString());
             }
             else if (resource.Kind == StudioResourceKind.TestSuite)
             {
                 var suite = JsonSerializer.Deserialize<TestSuite>(resource.DefinitionJson, StudioJson.Options);
-                if (suite is null || suite.TestSuiteId == Guid.Empty || string.IsNullOrWhiteSpace(suite.TargetId) || suite.Cases.Count == 0)
+                if (suite is null || suite.TestSuiteId == Guid.Empty || string.IsNullOrWhiteSpace(suite.TargetId) || suite.Cases is not { Count: > 0 })
                     return StudioResult<StudioResource>.Failure("InvalidDefinition", "Test Suite requires a stable identity, target and at least one case.", resource.ResourceId.ToString());
                 foreach (var testCase in suite.Cases)
-                    if (string.IsNullOrWhiteSpace(testCase.SourceProvenance) || testCase.Assertions.Count == 0)
-                        return StudioResult<StudioResource>.Failure("InvalidDefinition", "Test cases require source provenance and at least one deterministic assertion.", testCase.CaseId.ToString());
+                    if (testCase is null || string.IsNullOrWhiteSpace(testCase.SourceProvenance) || testCase.Assertions is not { Count: > 0 } || testCase.TargetRevision != suite.TargetRevision)
+                        return StudioResult<StudioResource>.Failure("InvalidDefinition", "Test cases require source provenance and at least one deterministic assertion.", testCase?.CaseId.ToString());
             }
             else if (resource.Kind == StudioResourceKind.Schema && !root.TryGetProperty("SchemaID", out _) && !root.TryGetProperty("schemaId", out _))
                 return StudioResult<StudioResource>.Failure("InvalidDefinition", "Reusable schemas require a stable SchemaID.", resource.ResourceId.ToString());
@@ -866,10 +877,47 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         catch (JsonException) { return null; }
     }
 
-    private static bool ContainsAction(string activityJson, string action)
+    // Narrative output and request labels are not execution receipts. Unknown shapes
+    // cannot prove either presence or absence of an action.
+    private static bool? ContainsAction(string activityJson, string action)
     {
-        try { using var activity = JsonDocument.Parse(activityJson); return activity.RootElement.ToString().Contains(action, StringComparison.OrdinalIgnoreCase); }
-        catch (JsonException) { return activityJson.Contains(action, StringComparison.OrdinalIgnoreCase); }
+        if (string.IsNullOrWhiteSpace(action)) return null;
+        try
+        {
+            using var activity = JsonDocument.Parse(activityJson);
+            var events = activity.RootElement;
+            if (events.ValueKind == JsonValueKind.Object && events.TryGetProperty("actions", out var actions)) events = actions;
+            if (events.ValueKind != JsonValueKind.Array) return null;
+            var unknown = false;
+            foreach (var item in events.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("actionId", out var id)
+                    || id.ValueKind != JsonValueKind.String || !item.TryGetProperty("executed", out var executed)
+                    || executed.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    unknown = true;
+                    continue;
+                }
+                if (executed.GetBoolean() && id.GetString() == action) return true;
+            }
+            return unknown ? null : false;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static bool HasPermissionDecision(string permissionsJson, string expected)
+    {
+        if (string.IsNullOrWhiteSpace(expected)) return false;
+        try
+        {
+            using var permissions = JsonDocument.Parse(permissionsJson);
+            var root = permissions.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("decisions", out var decisions)) root = decisions;
+            return root.ValueKind == JsonValueKind.Array && root.EnumerateArray().Any(item =>
+                item.ValueKind == JsonValueKind.Object && item.TryGetProperty("decision", out var decision)
+                && decision.ValueKind == JsonValueKind.String && string.Equals(decision.GetString(), expected, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (JsonException) { return false; }
     }
 
     public Task<StudioResult<CanonicalAgentReference>> CreateAgentAsync(CanonicalAgentDefinition definition,
@@ -892,10 +940,12 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         return StudioResult<StudioProject>.Failure("AsyncReadRequired", "Use ExportProjectAsync to read the canonical project store.");
     }
 
-    public async Task<StudioResult<byte[]>> ExportProjectAsync(Guid projectId, string format = "json", CancellationToken cancellationToken = default)
+    public async Task<StudioResult<byte[]>> ExportProjectAsync(Guid projectId, string format = "json", CancellationToken cancellationToken = default, int? expectedVersion = null)
     {
         if (!format.Equals("json", StringComparison.OrdinalIgnoreCase)) return StudioResult<byte[]>.Failure("UnsupportedFormat", "Only the lossless JSON project bundle is supported.");
         var project = await OpenProjectAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (project.IsSuccess && expectedVersion.HasValue && project.Value!.Version != expectedVersion)
+            return StudioResult<byte[]>.Failure("RevisionConflict", "The definition changed after export review.");
         return project.IsSuccess
             ? StudioResult<byte[]>.Success(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(project.Value, StudioJson.Options)))
             : Failure<byte[]>(project.Error!);
@@ -908,9 +958,11 @@ public sealed class AIStudioApi(IStudioProjectStore store, IStudioRuntimeAdapter
         StudioProject? imported;
         try { imported = JsonSerializer.Deserialize<StudioProject>(content.Span, StudioJson.Options); }
         catch (JsonException) { return StudioResult<StudioProject>.Failure("InvalidDefinition", "Import is not a valid AI Studio project bundle."); }
-        if (imported is null || imported.ProjectId == Guid.Empty || string.IsNullOrWhiteSpace(imported.Name))
+        if (imported is null || imported.ProjectId == Guid.Empty || string.IsNullOrWhiteSpace(imported.Name)
+            || imported.ProjectType is not (StudioProjectType.Harness or StudioProjectType.Tool)
+            || imported.Dependencies is null || imported.PermissionMetadata is null || !TryParseJson(imported.DefinitionJson, out _))
             return StudioResult<StudioProject>.Failure("InvalidDefinition", "Import is missing project identity or name.");
-        var definition = imported with { ProjectId = Guid.NewGuid(), Version = 1, CreatedAt = DateTimeOffset.UtcNow,
+        var definition = imported with { ProjectId = Guid.NewGuid(), OwnerScope = "user", Version = 1, CreatedAt = DateTimeOffset.UtcNow,
             ModifiedAt = DateTimeOffset.UtcNow, Revisions = [], DeletedAt = null };
         var write = await SafeWriteAsync(definition, cancellationToken).ConfigureAwait(false);
         return write.IsSuccess ? StudioResult<StudioProject>.Success(definition) : Failure<StudioProject>(write.Error!);
