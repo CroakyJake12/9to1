@@ -1,17 +1,43 @@
-<Cui product="terminal" version="1">
-  <Page id="terminal.root" title="Terminal">
-    <Toolbar>
-      <Button id="terminal.new" action="terminal.session.start">New session</Button>
-      <Button id="terminal.interrupt" action="terminal.session.interrupt">Interrupt</Button>
-      <Status id="terminal.adapter" source="terminal.adapter.status">PTY adapter status</Status>
-    </Toolbar>
-    <TerminalViewport id="terminal.viewport"
-                      byteSource="terminal.output.bytes"
-                      inputAction="terminal.input.write"
-                      resizeAction="terminal.viewport.resize"
-                      processStateSource="terminal.process.state" />
-    <Notice id="terminal.windows-pty" capability="windows.conpty" state="adapter-required">
-      Windows interactive sessions require a separate ConPTY adapter.
-    </Notice>
-  </Page>
+<Cui id="terminal" version="1">
+  <Actions>
+    <Action name="Start" command="shell.start" parameter="{Binding profile.id}" />
+    <Action name="Select" command="shell.select" parameter="{Binding tab.id}" />
+  </Actions>
+  <Container Type="Grid" RowSizes="Auto 1fr Auto" ColumnSizes="1fr" CellGap="10" Padding="14" Background="{Resource CuiBackgroundBrush}">
+    <Container Type="Vertical Stack" CellGap="8">
+      <Container Type="Wrap" CellGap="8">
+        <Text Text="Terminal" FontRole="SectionTitle" VerticalAlignment="Center" />
+        <Repeat Source="{Binding Profiles}" As="profile" Key="{Binding profile.id}">
+          <Button Content="{Binding profile.label}" Action="Start" AccessibleName="{Binding profile.label}" MinHeight="34" />
+        </Repeat>
+        <Button Content="Cancel" Action="shell.cancel" IsVisible="{Binding Starting}" />
+        <Button Content="Split" Action="shell.split" IsVisible="{Binding CanSplit}" />
+        <Button Content="Single pane" Action="shell.single" IsVisible="{Binding Split}" />
+        <Button Content="Interrupt" Action="shell.stop" IsVisible="{Binding Live}" />
+        <Button Content="Close session" Action="shell.close" IsVisible="{Binding Selected}" />
+      </Container>
+      <Container Type="Wrap" CellGap="6" IsVisible="{Binding Selected}">
+        <Repeat Source="{Binding Sessions}" As="tab" Key="{Binding tab.id}">
+          <Button Content="{Binding tab.title}" Selected="{Binding tab.active}" SelectionRole="Navigation" Action="Select" AccessibleName="{Binding tab.title}" />
+        </Repeat>
+      </Container>
+    </Container>
+    <Container Row="1" Type="Grid" ColumnSizes="{Binding Columns}" RowSizes="1fr" CellGap="8">
+      <Container Type="Vertical Stack" IsVisible="{Binding Empty}" VerticalAlignment="Center" HorizontalAlignment="Center" CellGap="10" MaxWidth="440">
+        <Text Text="{Binding Guidance}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+      </Container>
+      <Container id="terminal-primary" Type="Overlay" IsVisible="{Binding Selected}" AccessibleName="Local terminal" Background="{Resource CuiPanelBrush}" />
+      <Container id="terminal-secondary" Type="Overlay" Column="1" IsVisible="{Binding Split}" AccessibleName="Second local terminal" Background="{Resource CuiPanelBrush}" />
+    </Container>
+    <Container Row="2" Type="Vertical Stack" CellGap="6">
+      <Container Type="Wrap" CellGap="8" IsVisible="{Binding Selected}">
+        <Input Type="Text" Value="{Binding Query, mode=TwoWay}" Width="196" AccessibleName="Search scrollback" PlaceholderText="Search scrollback" />
+        <Button Content="Find previous" Action="shell.find" />
+        <Button Content="Latest" Action="shell.latest" />
+        <Button Content="Clear scrollback" Action="shell.clear" />
+      </Container>
+      <Text Text="{Binding Status}" Role="status" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+      <Text Text="{Binding Activity}" IsVisible="{Binding HasActivity}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+    </Container>
+  </Container>
 </Cui>
