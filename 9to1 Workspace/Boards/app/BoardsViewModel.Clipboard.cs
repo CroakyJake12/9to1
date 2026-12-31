@@ -202,6 +202,7 @@ public sealed partial class BoardsViewModel
         var window = TopLevel.GetTopLevel(owner.Root);
         if (window?.Clipboard is not { } clipboard)
         { ShowEditIssue("The clipboard is unavailable in this window."); return; }
+        var cutOrigin = cut ? window.FocusManager?.GetFocusedElement() : null;
         bool Active() => !ct.IsCancellationRequested && CanEdit && IsEditMode &&
             SelectedPageId == pageId && selection == SelectedBlockId &&
             Interlocked.Read(ref _insertionOperationEpoch) == epoch &&
@@ -266,6 +267,12 @@ public sealed partial class BoardsViewModel
                 var result = await adapter.ApplyBlockActionAsync(removal!, BoardBlockAction.Delete,
                     () => Active() && !HasUnsettledDatabaseWork, ct);
                 if (!result.Applied) { ShowEditIssue("Copied. The block could not be removed."); return; }
+                // A cut removes the focused control. Transfer focus to the
+                // stable document first, so Undo still has its original route.
+                if (cutOrigin is not null && ReferenceEquals(window.FocusManager?.GetFocusedElement(), cutOrigin) &&
+                    owner.Current() && owner.Root.IsKeyboardFocusWithin &&
+                    ReferenceEquals(TopLevel.GetTopLevel(owner.Root), window))
+                    owner.Root.Focus();
                 _selectedBlockId = result.SelectedBlockId ?? "";
                 InvalidateTextRange();
                 RefreshAfterEdit();

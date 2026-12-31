@@ -735,7 +735,7 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
             LandingRequested?.Invoke();
             return;
         }
-        if (command == "DismissBoardEditIssue") { ShowEditIssue(""); return; }
+        if (command == "DismissBoardEditIssue") { DismissEditIssue(); return; }
         if (command == "ShowStageOneSurface")
         {
             // Reading the donor-shaped view of this same board is not an edit, so it stays available in view
@@ -1648,6 +1648,10 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
     {
         if (_attachedRoot is not null) _attachedRoot.SizeChanged -= OnWindowSizeChanged;
         _attachedRoot = root;
+        // A stable keyboard destination for commands that remove their own
+        // source. It must never add a stop to the authored tab order.
+        CuiPropertyPresentation.Set(root, "Focusable", true, CuiPropertyLevel.Instance, "Boards document commands");
+        KeyboardNavigation.SetIsTabStop(root, false);
         _headerPresentationDetached = false;
         RefreshBoardMutationAvailability();
         root.SizeChanged += OnWindowSizeChanged;

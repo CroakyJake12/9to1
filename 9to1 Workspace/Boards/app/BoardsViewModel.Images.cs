@@ -1,5 +1,7 @@
 using CakeOS.Apps.Boards.Contract;
 using CakeOS.Cui.Runtime;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 
 namespace CakeOS.Apps.Boards.App;
 
@@ -10,9 +12,30 @@ public sealed partial class BoardsViewModel
     internal Func<Task<RichImageView?>>? PickEmbeddedPictureAsync { get; set; }
     internal bool CanChoosePicture => PickEmbeddedPictureAsync is not null || PickFileAsync is not null;
 
+    private WeakReference<Control>? _noticeOrigin;
+
+    private void DismissEditIssue()
+    {
+        if (_attachedRoot is { IsEffectivelyVisible: true } root &&
+            TopLevel.GetTopLevel(root) is Window { IsActive: true } window &&
+            window.FocusManager?.GetFocusedElement() is Control current &&
+            current.GetSelfAndVisualAncestors().OfType<Control>().Any(item => item.Name == "BoardIssueBanner") &&
+            root.IsVisualAncestorOf(current))
+        {
+            if (_noticeOrigin is null || !_noticeOrigin.TryGetTarget(out var previous) ||
+                !root.IsVisualAncestorOf(previous) || !previous.IsEffectivelyVisible ||
+                !previous.IsEffectivelyEnabled || !previous.Focus())
+                root.Focus();
+        }
+        ShowEditIssue("");
+    }
+
     internal void ShowEditIssue(string message)
     {
         if (_disposed || EditorLifetimeEnded) return;
+        _noticeOrigin = message.Length > 0 && _attachedRoot is { } root &&
+            TopLevel.GetTopLevel(root)?.FocusManager?.GetFocusedElement() is Control active &&
+            root.IsVisualAncestorOf(active) ? new WeakReference<Control>(active) : null;
         Set("BoardEditIssue", message);
         Set("HasBoardEditIssue", message.Length > 0);
     }
