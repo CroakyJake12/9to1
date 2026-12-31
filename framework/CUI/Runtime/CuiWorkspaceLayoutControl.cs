@@ -20,7 +20,7 @@ namespace CakeOS.Cui.Runtime;
 /// <see cref="Model"/>; the host persists snapshots from
 /// <see cref="LayoutChanged"/>.
 /// </summary>
-public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
+public sealed partial class CuiWorkspaceLayoutControl : Panel, IDisposable
 {
     private sealed class ResourceObserver : IObserver<object?>
     {
@@ -139,6 +139,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
     /// the tool recreates the cache entry around the restored control.</summary>
     public void ReleaseBody(string tool)
     {
+        CloseDetached(tool);
         if (!_bodies.TryGetValue(tool, out var body)) return;
         foreach (var tile in _tiles.Values)
             if (ReferenceEquals(tile.Body.Content, body)) tile.Body.Content = null;
@@ -186,6 +187,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
             foreach (var handle in tile.Handles) Children.Remove(handle);
         }
         _tiles.Clear();
+        SynchronizeDetached();
 
         var anchors = Model.Order;
         for (var i = 0; i < anchors.Count; i++)
@@ -316,7 +318,12 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
                 menuButton.Click += (_, _) => ShowTileMenu(active, menuButton);
                 panel.Children.Add(menuButton);
             }
-            head.Child = panel;
+            head.Child = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = panel
+            };
             head.Cursor = Editing ? new Cursor(StandardCursorType.SizeAll) : new Cursor(StandardCursorType.Arrow);
         }
         else
@@ -329,7 +336,21 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
                 VerticalAlignment = VerticalAlignment.Center,
                 TextWrapping = TextWrapping.NoWrap
             };
-            head.Child = label;
+            // The title remains a drag handle. Give ungrouped tools the same
+            // discoverable menu and keyboard access as a tabbed tile.
+            var dock = new DockPanel();
+            var menu = new Button
+            {
+                Content = "⋯", Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                Padding = new Thickness(10, 2), MinHeight = 28, VerticalAlignment = VerticalAlignment.Center
+            };
+            AutomationProperties.SetName(menu, TitleOf(tool) + " menu");
+            menu.Click += (_, _) => ShowTileMenu(tool, menu);
+            DockPanel.SetDock(menu, Dock.Right);
+            dock.Children.Add(menu);
+            dock.Children.Add(label);
+            head.Child = dock;
+            head.Focusable = Editing;
             head.Cursor = Editing ? new Cursor(StandardCursorType.SizeAll) : new Cursor(StandardCursorType.Arrow);
             head.PointerPressed += HeadPressed;
             head.KeyDown += HeadKeyDown;
@@ -340,8 +361,14 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
 
     private void HeadPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Border { Tag: string tool } && Editing)
-            StartDrag(e, tool, Model.AnchorOf(tool), fromTab: false, fromCatalogue: false);
+        if (sender is not Border { Tag: string tool } head || !Editing || e.Handled) return;
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            ShowTileMenu(tool, head);
+            e.Handled = true;
+            return;
+        }
+        StartDrag(e, tool, Model.AnchorOf(tool), fromTab: false, fromCatalogue: false);
     }
 
     private void HeadKeyDown(object? sender, KeyEventArgs e)
@@ -376,12 +403,30 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
 
     private void ShowTileMenu(string tool, Control anchorControl)
     {
+        if (_disposed || !Editing || Model.AnchorOf(tool) is null) return;
         var menu = new ContextMenu();
-        var pop = new MenuItem { Header = "Pop out" };
-        pop.Click += (_, _) => { Model.PopOut(tool); RebuildTiles(); RaiseLayoutChanged(); };
+        bool Current() => !_disposed && Editing && IsEffectivelyVisible &&
+            TopLevel.GetTopLevel(anchorControl) == TopLevel.GetTopLevel(this) && Model.AnchorOf(tool) is not null;
+        if (TopLevel.GetTopLevel(this) is Window)
+        {
+            var pop = new MenuItem { Header = "Pop out" };
+            pop.Click += (_, _) =>
+            {
+                if (!Current()) return;
+                Model.PopOut(tool);
+                RebuildTiles();
+                RaiseLayoutChanged();
+            };
+            menu.Items.Add(pop);
+        }
         var delete = new MenuItem { Header = "Delete" };
-        delete.Click += (_, _) => { Model.DeleteTool(tool); RebuildTiles(); RaiseLayoutChanged(); };
-        menu.Items.Add(pop);
+        delete.Click += (_, _) =>
+        {
+            if (!Current()) return;
+            Model.DeleteTool(tool);
+            RebuildTiles();
+            RaiseLayoutChanged();
+        };
         menu.Items.Add(delete);
         menu.Open(anchorControl);
     }
@@ -713,6 +758,8 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        StopObservingOwner();
+        foreach (var tool in _bodies.Keys.ToArray()) ReleaseBody(tool);
         foreach (var subscription in _subscriptions) subscription.Dispose();
         _subscriptions.Clear();
     }

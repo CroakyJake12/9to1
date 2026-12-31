@@ -24,7 +24,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool ShowsCodeAndVisual => _workbenchPanel == "split-visual";
     private bool ShowsEditorSplit => _workbenchPanel == "split" || ShowsCodeAndVisual;
     private bool ShowsCuiVisualEditor => _workspaceActive
-        ? _workspaceControl?.Model.AnchorOf("visual") != null : _workbenchPanel == "preview" || ShowsCodeAndVisual;
+        ? _workspaceControl?.Model.IsPlaced("visual") == true : _workbenchPanel == "preview" || ShowsCodeAndVisual;
     private bool ShowsWorkbenchOutput => _workbenchOutputVisible || _manualRunStop is not null;
     private double WorkbenchOutputHeight => _workbenchHeight <= 650 ? 150d : 210d;
     private bool NeedsFullVisualForComponents => ShowsCodeAndVisual && _workbenchWidth < SplitSideBySideWidth &&

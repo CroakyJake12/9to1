@@ -123,7 +123,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
     {
         if (!_workspaceActive || _workspaceControl is null) return;
         var model = _workspaceControl.Model;
-        if (model.Popped.Contains(tool)) return;
+        if (model.Popped.Contains(tool))
+        {
+            _workspaceControl.ActivateDetached(tool);
+            return;
+        }
         if (model.AnchorOf(tool) is { } anchor)
         {
             if (model.ActiveToolOf(anchor) != tool) ShowWorkspaceTool(tool);
@@ -211,6 +215,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
             };
             AutomationProperties.SetAutomationId(_workspaceControl, "dev-workspace-layout");
             AutomationProperties.SetName(_workspaceControl, "Build workspace tiles");
+            _workspaceControl.DetachedKeyDown += OnWorkbenchKeyDown;
+            _workspaceControl.DetachedKeyUp += OnWorkbenchKeyUp;
             _workspaceControl.LayoutChanged += (_, _) =>
             {
                 if (_work.IsRetiring || !_active) return;
