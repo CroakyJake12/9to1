@@ -1,4 +1,5 @@
 using Haven.Application;
+using Haven.Desktop.Views.Pages.Work;
 using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
@@ -791,7 +792,7 @@ internal sealed partial class PresentHavenScene
     [
         new PopupMenuItem("New presentation", () => NewDeckRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Open presentation…", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Open / import PowerPoint", () => ImportRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Import presentation…", () => ImportRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save", () => SaveRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save a copy", () => SaveCopyRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Export…", () => SetExportPanelVisible(true)),
@@ -1215,14 +1216,19 @@ internal sealed partial class PresentHavenScene
         _exportBody.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         _exportBody.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         ExportPanel.Add(_exportBody);
+        _exportBody.Add(Caption("Slides"));
         ExportScopeSelect = new Select { Name = "Present.Export.Scope", Items = new[] { "All slides", "Selected slide", "Range" } };
         ExportScopeSelect.Accessibility.AccessibleName = "Export slide scope";
         ExportScopeSelect.SelectedIndex = 0;
         _exportBody.Add(ExportScopeSelect);
-        ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "From slide (1-based)" };
+        var fromLabel = Caption("First slide");
+        _exportBody.Add(fromLabel);
+        ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "First slide" };
         ExportFromInput.Accessibility.AccessibleName = "Export range from slide number";
         _exportBody.Add(ExportFromInput);
-        ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "To slide (1-based)" };
+        var toLabel = Caption("Last slide");
+        _exportBody.Add(toLabel);
+        ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "Last slide" };
         ExportToInput.Accessibility.AccessibleName = "Export range to slide number";
         _exportBody.Add(ExportToInput);
         ExportNotesToggleButton = ActionButton("Present.Export.IncludeNotes", "Include speaker notes: Off", ButtonVariant.Ghost, () =>
@@ -1234,36 +1240,76 @@ internal sealed partial class PresentHavenScene
         _exportBody.Add(ExportNotesToggleButton);
         // viii.1 preflight: the compatibility report for the chosen format is
         // shown here before any derived output is created.
-        ExportFormatSelect = new Select { Name = "Present.Export.Format", Items = new[] { "PowerPoint (.pptx)", "9to1 presentation (.9to1p)" } };
-        ExportFormatSelect.Accessibility.AccessibleName = "Format to check compatibility for";
+        _exportBody.Add(Caption("Format"));
+        ExportFormatSelect = new Select
+        {
+            Name = "Present.Export.Format",
+            Items = OfficeExchange.Available
+                ? ["PowerPoint (.pptx)", "9to1 presentation (.9to1p)", "OpenDocument (.odp)", "PDF (.pdf)", "Slide image (.png)"]
+                : ["PowerPoint (.pptx)", "9to1 presentation (.9to1p)"]
+        };
+        ExportFormatSelect.Accessibility.AccessibleName = "Export format";
         ExportFormatSelect.SelectedIndex = 0;
         _exportBody.Add(ExportFormatSelect);
-        ExportCompatibilityText = new HavenText("Compatibility report appears here after checking.") { Name = "Present.Export.Compatibility", Level = TextLevel.Caption };
+        ExportCompatibilityText = new HavenText("") { Name = "Present.Export.Compatibility", Level = TextLevel.Caption };
         _exportBody.Add(ExportCompatibilityText);
+        void UpdateOptions()
+        {
+            if (ExportExtension == ".png" && ExportScopeSelect.SelectedIndex != 1)
+                ExportScopeSelect.SelectedIndex = 1;
+            var range = ExportScopeSelect.SelectedIndex == 2;
+            ExportScopeSelect.SetValue(HavenProperties.Enabled, ExportExtension != ".png");
+            SetContextVisibility(ExportNotesToggleButton, CanIncludeNotes);
+            SetContextVisibility(fromLabel, range);
+            SetContextVisibility(ExportFromInput, range);
+            SetContextVisibility(toLabel, range);
+            SetContextVisibility(ExportToInput, range);
+            ExportCompatibilityText.Content = ExportExtension switch
+            {
+                ".pdf" => "Export the slides as fixed pages. Speaker notes stay in Present.",
+                ".png" => "Save the current slide as a single image.",
+                ".9to1p" => "Keep the presentation editable, including native objects.",
+                _ => "Check which elements can change during conversion."
+            };
+        }
+        ExportScopeSelect.SelectionChanged += (_, _) => UpdateOptions();
+        ExportFormatSelect.SelectionChanged += (_, _) => UpdateOptions();
+        UpdateOptions();
         var footer = new Container { Name = "Present.Export.Footer", Layout = HavenLayout.Vertical };
         footer.SetValue(HavenProperties.Row, 2);
         footer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         footer.Add(ActionButton("Present.Export.CheckCompatibility", "Check compatibility", ButtonVariant.Ghost, () =>
         {
             var (scope, from, to) = ReadExportScope();
-            var extension = ExportFormatSelect.SelectedIndex == 1 ? ".9to1p" : ".pptx";
-            ExportCompatibilityCheckRequested?.Invoke(scope, from, to, _exportIncludeNotes, extension);
+            ExportCompatibilityCheckRequested?.Invoke(scope, from, to, CanIncludeNotes && _exportIncludeNotes, ExportExtension);
         }));
         footer.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
         {
             var (scope, from, to) = ReadExportScope();
+            if (scope == "Range" && (from < 1 || to < from || to > (StatisticsDocument?.Slides.Count ?? 0)))
+            {
+                ExportCompatibilityText.Content = "Enter the first and last slide numbers in order, within this presentation.";
+                return;
+            }
             SetExportPanelVisible(false);
-            ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
+            ExportWithScopeRequested?.Invoke(scope, from, to, CanIncludeNotes && _exportIncludeNotes);
         }));
         ExportPanel.Add(footer);
         StageHost.Add(ExportPanel);
     }
 
+    internal string ExportExtension => ExportFormatSelect.SelectedIndex switch
+    {
+        1 => ".9to1p", 2 => ".odp", 3 => ".pdf", 4 => ".png", _ => ".pptx"
+    };
+
+    private bool CanIncludeNotes => ExportExtension is not (".pdf" or ".png");
+
     private (string Scope, int From, int To) ReadExportScope()
     {
         var scope = ExportScopeSelect.SelectedIndex switch { 1 => "Selected", 2 => "Range", _ => "All" };
-        var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 1;
-        var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : int.MaxValue;
+        var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 0;
+        var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : 0;
         return (scope, from, to);
     }
 

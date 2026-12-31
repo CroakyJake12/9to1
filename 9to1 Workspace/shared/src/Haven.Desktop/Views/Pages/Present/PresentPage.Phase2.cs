@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using HavenOS.Home.Core;
 using Avalonia.Platform.Storage;
 using Haven.Application;
+using Haven.Desktop.Views.Pages.Work;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Present;
@@ -205,7 +206,7 @@ public sealed partial class PresentPage
 
     private void OnImportRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
     {
-        await RunBusyAsync(PickImportAsync, "import this PowerPoint presentation");
+        await RunBusyAsync(PickImportAsync, "import this presentation");
     });
 
     private void OnPresentRequested(object? sender, EventArgs e)
@@ -852,23 +853,51 @@ public sealed partial class PresentPage
         });
     }
 
-    internal Task<bool> ImportFromPathAsync(string sourcePath, CancellationToken cancellationToken = default) => RunOriginalPresentAsync(async () =>
+    internal Task<bool> ImportFromPathAsync(string sourcePath, CancellationToken cancellationToken = default,
+        string? displayName = null) => RunOriginalPresentAsync(async () =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         if (_importer is null) { PublishOriginalPresentSource(() => _route.SetStatus("Presentation import service is unavailable.")); return false; }
         if (Document is not null && _dirty && !await SaveAsync("Autosave before presentation import", cancellationToken)) return false;
         try
         {
-            var imported = await AwaitOriginalPresentSource(() => _importer.ImportAsync(sourcePath, cancellationToken));
+            var original = Document;
+            var generation = _editGeneration;
+            bool Current() => !_disposed && !_originalPresentWork.IsRetiring && CanAdmitOriginalPresentation &&
+                ReferenceEquals(Document, original) && generation == _editGeneration && !_dirty;
+            var format = OfficeExchange.FormatOf(sourcePath);
+            PresentDocument imported;
+            if (OfficeExchange.Supported && format is "pptx" or "odp")
+            {
+                var request = new OfficeReviewRequest("Present", Path.GetFileName(displayName ?? sourcePath), format,
+                    true, "New deck in the Present library",
+                    "Text, tables, rectangles and speaker notes are editable. Fonts, layouts and themes can change. " +
+                    "Charts, custom shapes, media and animations may be omitted. Keep the original for these details.",
+                    ct => OfficeExchange.ReadAsync(sourcePath, ct));
+                var choice = await AwaitOriginalPresentSource(() => OfficeReview.ShowAsync(this, request, cancellationToken));
+                if (choice is null) { PublishOriginalPresentSource(() => _route.SetStatus("Import cancelled.")); return false; }
+                if (!Current()) return false;
+                imported = await AwaitOriginalPresentSource(() => OfficeExchange.ImportAsync(choice,
+                    request.ExchangeFormat, _importer.ImportAsync, cancellationToken));
+                imported.Title = choice.Name;
+            }
+            else imported = await AwaitOriginalPresentSource(() => _importer.ImportAsync(sourcePath, cancellationToken));
+            if (!Current()) return false;
             var saved = await AwaitOriginalPresentSource(() => _repository.SaveAsync(imported, "Imported presentation", cancellationToken));
             imported.Version = saved.Version;
             await RefreshDocumentsAsync(cancellationToken);
+            if (!Current())
+            {
+                if (CanAdmitOriginalPresentation) PublishOriginalPresentSource(() =>
+                    _route.SetStatus("The new copy is in the library. Your current presentation is still open."));
+                return false;
+            }
             Document = imported; _deckIndex = IndexOfDocument(imported.Id); _slideIndex = 0; _dirty = false;
             AttachEditor(imported); RenderCurrent();
             var nativePackage = Path.GetExtension(sourcePath).Equals(".9to1p", StringComparison.OrdinalIgnoreCase);
             PublishOriginalPresentSource(() => _route.SetStatus(nativePackage
                 ? "Imported " + Path.GetFileName(sourcePath) + " · native presentation content and embedded assets preserved"
-                : "Imported " + Path.GetFileName(sourcePath) + " · " + _importer.Support.Description));
+                : "Imported " + Path.GetFileName(displayName ?? sourcePath) + " · " + _importer.Support.Description));
             PublishOriginalPresentSource(() => _bus.Fire("Present.Document.Imported"));
             return true;
         }
@@ -885,7 +914,8 @@ public sealed partial class PresentPage
             Title = "Open or import presentation", AllowMultiple = false,
             FileTypeFilter =
             [
-                new FilePickerFileType("9to1 or PowerPoint presentation") { Patterns = ["*.9to1p", "*.pptx"] }
+                new FilePickerFileType("Presentations") { Patterns = OfficeExchange.Available
+                    ? ["*.9to1p", "*.pptx", "*.odp"] : ["*.9to1p", "*.pptx"] }
             ]
         }));
         if (files.Count == 0) return;
@@ -893,6 +923,7 @@ public sealed partial class PresentPage
         if (!string.IsNullOrWhiteSpace(localPath)) { await ImportFromPathAsync(localPath); return; }
         var temporaryExtension = Path.GetExtension(file.Name);
         if (!temporaryExtension.Equals(".pptx", StringComparison.OrdinalIgnoreCase) &&
+            !temporaryExtension.Equals(".odp", StringComparison.OrdinalIgnoreCase) &&
             !temporaryExtension.Equals(".9to1p", StringComparison.OrdinalIgnoreCase))
             temporaryExtension = ".9to1p";
         var temporary = Path.Combine(Path.GetTempPath(), $"haven-present-import-{Guid.NewGuid():N}{temporaryExtension}");
@@ -901,7 +932,7 @@ public sealed partial class PresentPage
             await UseOriginalPresentStreamAsync(() => file.OpenReadAsync(), source =>
                 UseOriginalPresentStreamAsync(() => File.Create(temporary), destination =>
                     AwaitOriginalPresentSource(() => source.CopyToAsync(destination))));
-            await ImportFromPathAsync(temporary);
+            await ImportFromPathAsync(temporary, displayName: file.Name);
         }
         finally { AcquireOriginalPresentSource(() => { TryDeleteTemporary(temporary); return true; }); }
     }

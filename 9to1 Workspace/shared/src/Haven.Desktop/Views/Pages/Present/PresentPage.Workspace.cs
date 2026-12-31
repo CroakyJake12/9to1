@@ -29,7 +29,10 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         var text = string.Join("\n", slide.Elements.Where(item => item.Kind == PresentElementKind.Text &&
                 PresentSlideCanvas.IsEffectivelyVisible(slide, item, forReference: true))
             .OrderBy(item => item.Order).Select(item => item.Text).Where(value => !string.IsNullOrWhiteSpace(value)));
-        var label = $"Slide {_slideIndex + 1} · {slide.Title}";
+        var number = $"Slide {_slideIndex + 1}";
+        var name = slide.Title.Trim();
+        var label = name.Length == 0 || name.Equals(number, StringComparison.OrdinalIgnoreCase)
+            ? number : $"{number} · {name}";
         var excerpt = string.IsNullOrWhiteSpace(text) ? label : text;
         return new("present", "Present", deck.Id.ToString("N"), deck.Title,
             $"v{deck.Version}.{_editGeneration}", "presentation", excerpt, "slide", slide.Id.ToString("N"),
@@ -385,6 +388,7 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
         }
         _exportSlideIds = slideIds;
         _exportIncludeNotes = includeNotes;
+        _exportExtension = _route.ExportExtension;
         ObserveOriginalPresentEvent(async () => await RunBusyAsync(PickExportAsync, "export this presentation"));
     });
 
@@ -412,16 +416,23 @@ public sealed partial class PresentPage : HavenOS.Apps.Browse.IBrowseDocumentAss
                 "Export scope contains no slides; nothing would be exported."));
             return;
         }
-        var report = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(snapshot, "export" + extension));
+        var report = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(snapshot,
+            extension == ".9to1p" ? "export.9to1p" : "export.pptx")) with { Format = extension };
         LastCompatibilityReport = report;
-        var lines = report.Issues.Select(issue => $"\u2022 {issue.Description}").ToArray();
-        var text = report.HasBlockingIssues
-            ? $"Compatibility errors for {extension} (export blocked):\n" + string.Join("\n", lines)
-            : lines.Length == 0
-                ? $"No compatibility issues for {extension}. Export can proceed."
-                : $"Compatibility warnings for {extension} (export continues):\n" + string.Join("\n", lines);
+        var text = PresentExportDetails(report, extension);
         PublishOriginalPresentSource(() => _route.SetExportCompatibilityText(text));
     });
+
+    private static string PresentExportDetails(PresentCompatibilityReport? report, string extension)
+    {
+        var lines = report?.Issues.Select(issue => issue.Description).Distinct().ToList() ?? [];
+        if (extension is ".pdf" or ".png")
+            lines.Insert(0, "Text and objects are flattened. Notes, actions and animations stay in Present.");
+        if (extension == ".odp")
+            lines.Insert(0, "Fonts and layout can change in OpenDocument.");
+        if (report?.HasBlockingIssues == true) lines.Insert(0, "Resolve these issues before exporting.");
+        return lines.Count == 0 ? "No known conversion issues for this selection." : string.Join("\n\n", lines);
+    }
 
     private IReadOnlyList<Guid>? ResolveExportRange(int fromSlide, int toSlide)
     {

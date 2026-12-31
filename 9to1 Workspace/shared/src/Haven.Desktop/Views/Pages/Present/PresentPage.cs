@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Haven.Application;
+using Haven.Desktop.Views.Pages.Work;
 using Haven.Core;
 using Haven.Desktop.Events;
 using Haven.Desktop.Services;
@@ -33,6 +34,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
     // s8.B.c.viii.1 export scope state (set by the Export panel; notes off default).
     private IReadOnlyList<Guid>? _exportSlideIds;
     private bool _exportIncludeNotes;
+    private string _exportExtension = ".9to1p";
 
     /// <summary>
     /// Single dirty transition point. Every assignment routes the header save-state pill
@@ -416,7 +418,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
     }
 
     internal Task<bool> ExportToPathAsync(string destinationPath, CancellationToken cancellationToken = default,
-        IReadOnlyCollection<Guid>? slideIds = null, bool includeNotes = true) => RunOriginalPresentAsync(async () =>
+        IReadOnlyCollection<Guid>? slideIds = null, bool includeNotes = true, string? displayName = null) => RunOriginalPresentAsync(async () =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
         if (Document is not { } document) return false;
@@ -444,7 +446,40 @@ public sealed partial class PresentPage : UserControl, IDisposable
             }
             string path;
             PresentCompatibilityReport? report = null;
-            if (_exporter is IPresentReportExportService reportExporter)
+            var format = OfficeExchange.FormatOf(destinationPath);
+            if (OfficeExchange.Supported && format is "pptx" or "odp" or "pdf" or "png")
+            {
+                var destination = OfficeExchange.Destination.Capture(destinationPath);
+                if (_exporter is IPresentReportExportService checker)
+                {
+                    report = AcquireOriginalPresentSource(() => checker.PreviewExport(snapshot, "export.pptx"))
+                        with { Format = "." + format };
+                    LastCompatibilityReport = report;
+                    if (report.HasBlockingIssues)
+                    {
+                        PublishOriginalPresentSource(() => _route.SetStatus("Resolve the compatibility issues before exporting."));
+                        return false;
+                    }
+                }
+                var total = snapshot.Slides.Count;
+                var scope = $"{total} {(total == 1 ? "slide" : "slides")} · {format.ToUpperInvariant()}" +
+                    (includeNotes ? " · With speaker notes" : "");
+                var request = new OfficeReviewRequest("Present", Path.GetFileName(displayName ?? destinationPath),
+                    format, false, scope, PresentExportDetails(report, "." + format),
+                    ct => OfficeExchange.PrepareAsync("pptx", (file, token) => _exporter.ExportAsync(snapshot, file, token), ct));
+                var decision = await AwaitOriginalPresentSource(() => OfficeReview.ShowAsync(this, request, cancellationToken));
+                if (decision is null) { PublishOriginalPresentSource(() => _route.SetStatus("Export cancelled.")); return false; }
+                if (!CanAdmitOriginalPresentation || !IsOriginalEditor() || _originalPresentWork.IsRetiring ||
+                    generation != _editGeneration || snapshot.Version != document.Version)
+                {
+                    if (CanAdmitOriginalPresentation) PublishOriginalPresentSource(() =>
+                        _route.SetStatus("The presentation changed. Review the new version before exporting."));
+                    return false;
+                }
+                await AwaitOriginalPresentSource(() => destination.CommitAsync(decision.Content, cancellationToken));
+                path = displayName ?? destinationPath;
+            }
+            else if (_exporter is IPresentReportExportService reportExporter)
             {
                 report = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(snapshot, destinationPath));
                 if (IsOriginalEditor()) LastCompatibilityReport = report;
@@ -498,12 +533,11 @@ public sealed partial class PresentPage : UserControl, IDisposable
             { PublishOriginalPresentSource(() => _route.SetStatus("Export isn’t available from this platform surface.")); return; }
             var file = await AwaitOriginalPresentSource(() => top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Export presentation", SuggestedFileName = SanitizeFileName(document.Title) + ".9to1p", DefaultExtension = "9to1p",
-                FileTypeChoices =
-                [
-                    new FilePickerFileType("9to1 presentation") { Patterns = ["*.9to1p"] },
-                    new FilePickerFileType("PowerPoint presentation") { Patterns = ["*.pptx"] }
-                ],
+                Title = "Export presentation",
+                SuggestedFileName = SanitizeFileName(document.Title) + _exportExtension,
+                DefaultExtension = _exportExtension[1..],
+                FileTypeChoices = [new FilePickerFileType(_route.ExportFormatSelect.SelectedItem ?? "Presentation")
+                    { Patterns = ["*" + _exportExtension] }],
                 ShowOverwritePrompt = true
             }));
             if (file is null) return;
@@ -543,14 +577,16 @@ public sealed partial class PresentPage : UserControl, IDisposable
         var generation = _editGeneration;
         try
         {
+            if (!Path.GetExtension(file.Name).Equals(_exportExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                PublishOriginalPresentSource(() => _route.SetStatus($"Use a filename ending in {_exportExtension} or choose a different format."));
+                return false;
+            }
             var localPath = AcquireOriginalPresentSource(file.TryGetLocalPath);
             if (!string.IsNullOrWhiteSpace(localPath)) return await ExportToPathAsync(localPath, default, _exportSlideIds, _exportIncludeNotes);
-            var temporaryExtension = Path.GetExtension(file.Name);
-            if (!temporaryExtension.Equals(".pptx", StringComparison.OrdinalIgnoreCase) &&
-                !temporaryExtension.Equals(".9to1p", StringComparison.OrdinalIgnoreCase))
-                temporaryExtension = ".9to1p";
+            var temporaryExtension = _exportExtension;
             temporary = Path.Combine(Path.GetTempPath(), $"haven-present-export-{Guid.NewGuid():N}{temporaryExtension}");
-            if (!await ExportToPathAsync(temporary, default, _exportSlideIds, _exportIncludeNotes)) return false;
+            if (!await ExportToPathAsync(temporary, default, _exportSlideIds, _exportIncludeNotes, file.Name)) return false;
             await UseOriginalPresentStreamAsync(() => File.OpenRead(temporary), source =>
                 UseOriginalPresentStreamAsync(() => file.OpenWriteAsync(), async destination =>
                 {
