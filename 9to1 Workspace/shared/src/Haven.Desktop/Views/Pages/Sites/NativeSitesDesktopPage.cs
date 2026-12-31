@@ -11,6 +11,8 @@ using Haven.Desktop.Services;
 using HavenOS.Apps.Sites.Application;
 using HavenOS.Apps.Sites.NativeUI;
 using HavenOS.Home.Core;
+using HavenOS.Home.NativeUI;
+using HavenOS.Files.NativeHost;
 using HavenOS.Home.PermissionsTrustNotifications;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -114,13 +116,69 @@ internal sealed class NativeSitesDesktopPage : UserControl,
         if (_expectedActor is not null && _expectedActor != _actor)
             throw new UnauthorizedAccessException("The profile changed while opening Sites.");
         await RequireReadyAsync(original, token);
+        var ready = await PrepareSitesFolderAsync(original, _actor, token);
+        await RequireReadyAsync(original, token);
         // Capture the actual product before any CUI/native callback or await.
-        var surface = _surface = new SitesNativeAuthoringSurface(_session, _actor, _readiness, _window.Token) { ThemePreference = _theme };
+        var surface = _surface = new SitesNativeAuthoringSurface(_session, _actor, _readiness, _window.Token)
+        {
+            ThemePreference = _theme,
+            RequiresFilesSetup = !ready,
+            ReviewInHome = _expectedActor is null ? null : ReviewInHomeAsync
+        };
         await original.AwaitAsync(surface.InitializeAsync(token));
         await original.AwaitAsync(surface.RevalidateOriginalOwnerAsync(token));
         await RequireReadyAsync(original, token);
         DemandPublication(surface);
         original.DemandPublication(); Content = surface; DemandPublication(surface);
+    }
+
+    private async Task<bool> PrepareSitesFolderAsync(DesktopOriginalWorkLifetime.Original original,
+        AuthenticatedResourceActor actor, CancellationToken token)
+    {
+        // Borrow the same setup owner as Files. Never replace a registered root or
+        // infer folder authority from a pathname, even on a deep link or restore.
+        var files = NativeFilesDesktopRoute.BindOriginalSameProcess(_provider, _home, _appLifetime, _window.Token);
+        try
+        {
+            await original.AwaitAsync(files.AdmitOriginalShellInitializationAsync(token));
+            files.CheckOriginalAppContentProfile(actor.ProfileId);
+            var state = await original.AwaitAsync(files.ObserveOriginalWorkspaceRootAsync(token));
+            if (state.RequiresRecoveryChoice) return false;
+            if (state.State == FilesWorkspaceRootState.NotRegistered &&
+                (state.Warnings.Count != 0 || await original.AwaitAsync(files.OpenOrProvisionOriginalDefaultWorkspaceAsync(token)) is not null))
+                return false;
+            var configuration = await original.AwaitAsync(files.ReadOriginalSetupConfigurationAsync(token));
+            if (configuration is null) return false;
+            if (!configuration.AppFolders.ContainsKey("sites") &&
+                await original.AwaitAsync(files.EnsureOriginalKnownAppFoldersAsync(token)) is not null)
+                return false;
+            await original.AwaitAsync(files.RevalidateOriginalAppContentForBuildAsync(actor.ProfileId, token));
+            var authority = _provider.GetRequiredService<ISiteNativeWorkspaceAuthority>();
+            var binding = await original.AwaitAsync(authority.GetCurrentAsync(token));
+            return binding is not null && binding.ProfileId == actor.ProfileId &&
+                binding.ActorId == actor.ActorId && binding.AuthenticationRevision == actor.AuthenticationRevision;
+        }
+        finally
+        {
+            await original.AwaitAsync(files.CloseAndDrainAsync());
+        }
+    }
+
+    private async Task<HomePermissionRequestState> ReviewInHomeAsync(string requestId, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DemandAlive();
+        var owner = _provider.GetRequiredService<HomeNativeApprovalWindowOwner>();
+        if (_actor is not { } actor || !owner.IsBoundToOriginalComposition(_home) ||
+            owner.ResolveHavenHost?.Invoke() is not { } host || host.Actor != actor ||
+            !ReferenceEquals(host.Window, TopLevel.GetTopLevel(this)) || !IsEffectivelyVisible)
+            throw new UnauthorizedAccessException("Return to the current Sites tab to review this change.");
+        var answer = await owner.OpenAndObserveDecisionOriginalAsync(requestId, token);
+        token.ThrowIfCancellationRequested();
+        DemandAlive();
+        if (!answer.MatchesRequest(requestId, actor))
+            throw new UnauthorizedAccessException("The Sites review changed.");
+        return answer.State;
     }
 
     internal Task RevalidateAsync(CancellationToken caller) => _work.RunAsync(async original =>

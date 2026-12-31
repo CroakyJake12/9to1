@@ -44,6 +44,8 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     private string? _responsiveEvidence, _responsiveBreakpoint;
     public new event PropertyChangedEventHandler? PropertyChanged;
     public CuiThemePreferenceContext? ThemePreference { get; init; }
+    public bool RequiresFilesSetup { get; init; }
+    public Func<string, CancellationToken, Task<HomePermissionRequestState>>? ReviewInHome { get; init; }
     public bool CanClose => !_busy && _pending is null && _textDrafts.Count == 0;
 
     public SitesNativeAuthoringSurface(SiteNativeAuthoringSession session, AuthenticatedResourceActor originalActor,
@@ -68,19 +70,27 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         _hostRetirement = _hostLifetime.Register(static state => _ = ((SitesNativeAuthoringSurface)state!).CloseAndDrainAsync(), this);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
         await RequireReadyAsync(linked.Token);
-        var page = await _session.ReadAsync(_actor, linked.Token);
+        var page = RequiresFilesSetup ? null : await _session.ReadAsync(_actor, linked.Token);
         _scene = new CuiSceneHost();
         var available = await _scene.ShowAsync(new("sites", "Sites", "Authoring", Load(), this, this, _readiness) { ThemePreference = this.ThemePreference }, linked.Token);
         if (available.State != CuiSceneAvailabilityState.Ready) throw new UnauthorizedAccessException(available.Message);
-        await _session.RevalidateAsync(page, _actor, linked.Token); await RequireReadyAsync(linked.Token);
+        if (page is not null) await _session.RevalidateAsync(page, _actor, linked.Token);
+        await RequireReadyAsync(linked.Token);
         _page = page; _view++; RequireAlive(linked.Token); Content = _scene;
-        _status = $"{page.Projects.Count} projects"; Changed(); RequireAlive(linked.Token);
+        _status = page is null ? "Open Files to check your workspace, then reopen Sites." : $"{page.Projects.Count} projects";
+        Changed(); RequireAlive(linked.Token);
     });
 
     // Native host protocol only: the original privately issued page and source
     // still own all resource/revision checks; these methods confer no authority.
     public Task RevalidateOriginalOwnerAsync(CancellationToken token = default) => TrackAsync(async () =>
     {
+        if (RequiresFilesSetup)
+        {
+            await RequireReadyAsync(token);
+            CheckOriginalPublicationAlive();
+            return;
+        }
         var originalPage = _page ?? throw new InvalidOperationException("The original Sites page is unavailable.");
         await RequireReadyAsync(token);
         await _session.RevalidateAsync(originalPage, _actor, token);
@@ -96,7 +106,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     public void DemandExternalOriginalRetirementJoin() =>
         CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
 
-    private bool Available => Alive() && !_busy && _scene is not null;
+    private bool Available => !RequiresFilesSetup && Alive() && !_busy && _scene is not null;
     private bool Editing => Available && _pending is null && _page is not null;
     public bool? IsActionAvailable(string action) => action switch
     {
@@ -137,7 +147,9 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         if (TryCanvasValue(path, out value)) return true;
         value = path switch
         {
-            "Selection" => Project is { } project ? $"{project.Name} · {SelectedPage?.Name ?? "Select a page"} · saved revision {project.Revision}" : "Select a project",
+            "RequiresFilesSetup" => RequiresFilesSetup,
+            "WorkspaceReady" => !RequiresFilesSetup,
+            "Selection" => RequiresFilesSetup ? "Workspace unavailable" : Project is { } project ? $"{project.Name} · {SelectedPage?.Name ?? "Select a page"} · saved revision {project.Revision}" : "Select a project",
             "SelectedComponent" => DescribeSelectedComponent(), "ComponentSource" => DescribeComponentSource(),
             "TextDraftStatus" => DescribeTextDraft(), "SavedTextForReview" => SavedTextForReview(),
             "OutlineStatus" => _outlineStatus,
@@ -155,7 +167,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             "CanApply" => IsActionAvailable("9to1.Sites.Apply"), "CanCancel" => IsActionAvailable("9to1.Sites.CancelReview"),
             "CanRetryAudit" => IsActionAvailable("9to1.Sites.RetryAudit"), _ => null
         };
-        return path is "Selection" or "SelectedComponent" or "ComponentSource" or "TextDraftStatus" or "SavedTextForReview" or "OutlineStatus" or "PendingChange" or "Status" or "CanEdit" or "CanEditResponsiveWidth" or "CanRefresh" or "CanCreateProject" or "CanCreatePage"
+        return path is "RequiresFilesSetup" or "WorkspaceReady" or "Selection" or "SelectedComponent" or "ComponentSource" or "TextDraftStatus" or "SavedTextForReview" or "OutlineStatus" or "PendingChange" or "Status" or "CanEdit" or "CanEditResponsiveWidth" or "CanRefresh" or "CanCreateProject" or "CanCreatePage"
             or "CanAdd" or "CanSaveText" or "CanPreview" or "CanApply" or "CanCancel" or "CanRetryAudit"
             or "ResponsiveLayout" or "CanInspectDesktop" or "CanInspectTablet" or "CanInspectMobile"
             or "CanSetMaximumWidth" or "CanResetMaximumWidth";
@@ -271,14 +283,36 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
                 _pendingTarget = selection;
                 Retained(); _status = _pending.Approval.IsAllowed ? "Ready to apply this edit."
                     : _pending.Approval.State == HomePermissionRequestState.PendingApproval
-                        ? "Review this edit in Home, then choose Apply." : _pending.Approval.Message;
+                        ? ReviewInHome is null ? "Review this edit in Home, then choose Apply."
+                            : "Choose Apply to review this change in Home."
+                        : _pending.Approval.Message;
                 return;
             }
             Guid? retain = project?.SiteId;
             SiteProject? receipt = null;
             if (action == "9to1.Sites.Apply")
             {
-                var outcome = await _session.ApplyAsync(originalPending!, linked.Token);
+                if (originalPending!.Approval.State == HomePermissionRequestState.PendingApproval && ReviewInHome is { } review)
+                {
+                    var decision = await review(originalPending.Approval.RequestId, linked.Token);
+                    Retained();
+                    if (!ReferenceEquals(_pending, originalPending)) return;
+                    if (decision != HomePermissionRequestState.Approved)
+                    {
+                        if (decision is HomePermissionRequestState.Denied or HomePermissionRequestState.Cancelled or HomePermissionRequestState.Blocked)
+                        {
+                            _session.RetireReview(originalPending);
+                            _pending = null;
+                            _pendingTarget = null;
+                            _status = "Change declined. Your draft is unchanged.";
+                        }
+                        else _status = "The review has not finished. No change was applied.";
+                        return;
+                    }
+                }
+                // A decision is not execution authority. The original writer still
+                // verifies the actor, revision and exact resource capability.
+                var outcome = await _session.ApplyAsync(originalPending, linked.Token);
                 // Settle the SAME completed receipt before any presentation-currentness check.
                 // A late selection callback cannot keep an already executed edit available to replay.
                 _status = outcome.Message;
@@ -302,6 +336,11 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
             {
                 selection = latestSelection; retain = selection.Project?.SiteId;
                 retainResponsive = _responsiveEvidence is not null; responsiveBreakpoint = _responsiveBreakpoint;
+            }
+            else if (receipt is not null && receipt.SiteId != project?.SiteId)
+            {
+                _name = _path = "";
+                selection = selection with { Page = null, Component = null, OutlinePath = null };
             }
             else if (receipt is not null && project is not null && receipt.SiteId == project.SiteId)
             {

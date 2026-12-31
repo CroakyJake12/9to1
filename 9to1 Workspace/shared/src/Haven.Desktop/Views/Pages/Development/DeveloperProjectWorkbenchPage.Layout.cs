@@ -72,6 +72,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (TryGetWorkspaceLayoutValue(path, out value)) return true;
         value = path switch
         {
+            "StacksNotice" => _stacksUnavailable
+                ? "This project is saved locally. Open a copy on a supported drive to use Stacks." : "",
             "ShowProjectVersions" => _stacksNavigator is not null && !_stacksUnavailable,
             "ProblemCount" => $"Problems ({(CurrentBuildProblems()?.Report.Diagnostics.Count ?? 0) + (CurrentCuiAnalysis()?.Problems.Count ?? 0)})",
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,

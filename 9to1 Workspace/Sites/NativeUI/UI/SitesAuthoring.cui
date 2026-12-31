@@ -12,10 +12,15 @@
         <Text Text="Sites" FontSize="21" FontWeight="750" VerticalAlignment="Center" />
         <Text Text="{Binding Selection}" VerticalAlignment="Center" TextWrapping="Wrap" />
         <Button Content="{Binding DraftCount}" Action="9to1.Sites.Drafts" IsVisible="{Binding HasDrafts}" Selected="{Binding ShowDrafts}" />
-        <Button Content="Refresh" Action="9to1.Sites.Refresh" Interactive="{Binding CanRefresh}" />
+        <Button Content="Refresh" IsVisible="{Binding WorkspaceReady}" Action="9to1.Sites.Refresh" Interactive="{Binding CanRefresh}" />
         <Button Content="Preview HTML" Action="9to1.Sites.Preview" IsVisible="{Binding CanPreview}" />
       </Container>
-      <Container Row="1" Type="Grid" ColumnSizes="{Binding Columns}" RowSizes="{Binding Rows}" CellGap="12">
+      <Container Row="1" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480"
+        Padding="22" CellGap="12" CornerRadius="18" Background="{Resource CuiPanelBrush}" IsVisible="{Binding RequiresFilesSetup}">
+        <Text Text="Your Sites folder is unavailable" FontSize="18" FontWeight="700" TextWrapping="Wrap" />
+        <Text Text="Check the workspace location in Files. If the folder has moved, choose its new location there before opening Sites again." TextWrapping="Wrap" />
+      </Container>
+      <Container Row="1" IsVisible="{Binding WorkspaceReady}" Type="Grid" ColumnSizes="{Binding Columns}" RowSizes="{Binding Rows}" CellGap="12">
         <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="14" CellGap="7" Padding="12" VerticalScrolling="True">
           <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowDrafts}">
             <Text Text="Save or discard drafts before closing." TextWrapping="Wrap" />
