@@ -12,10 +12,13 @@ internal sealed class CreateMediaEncoder(ILocalMediaToolLocator tools)
 {
     private static string? Tool(ILocalMediaToolLocator locator, string name)
     {
-        var path = locator.FindExecutable(name);
-        if (path is null || !Path.IsPathFullyQualified(path)) return null;
         var root = Path.Combine(AppContext.BaseDirectory, "tools");
-        if (Path.GetDirectoryName(path) != root || new DirectoryInfo(root).LinkTarget is not null ||
+        var directory = OperatingSystem.IsLinux() ? Path.Combine(root, "create") : root;
+        var path = locator.FindExecutable(OperatingSystem.IsLinux() ? Path.Combine("create", name) : name);
+        var expected = Path.Combine(directory, OperatingSystem.IsWindows() ? name + ".exe" : name);
+        if (path is null || !Path.IsPathFullyQualified(path) || path != expected ||
+            new DirectoryInfo(root) is not { Exists: true, LinkTarget: null } ||
+            new DirectoryInfo(directory) is not { Exists: true, LinkTarget: null } ||
             new FileInfo(path) is not { Exists: true, LinkTarget: null, Length: > 0 }) return null;
         return path;
     }

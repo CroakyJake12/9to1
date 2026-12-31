@@ -968,12 +968,18 @@ public sealed partial class App
 
         private Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget? CaptureActiveCreateTarget()
         {
-            if (_chrome is null || _workspace is null) return null;
+            if (!IsCurrent || _chrome is null || _workspace is null || _actor is null) return null;
             var tab = _chrome.State.SelectedTab;
-            var title = string.IsNullOrWhiteSpace(tab.Title)
-                ? (tab.Address.Authority is { Length: > 0 } authority ? authority : "Workspace")
-                : tab.Title.Trim();
-            return new Haven.Desktop.Views.Pages.Create.CreateWorkspaceTarget(title, "current");
+            if (tab.Privacy != BrowserTabPrivacy.Standard || tab.ProfileId != _actor.ProfileId) return null;
+            return _chrome.ObserveOriginalAppContent(tab.Id) is IBrowseNativeAppContentSession
+            {
+                IsPublicationCurrent: true,
+                OriginalNativeView: LocalWorkspaceContent
+                {
+                    IsEnabled: true,
+                    Content: Views.Pages.Create.ICreateBriefSource source
+                }
+            } ? source.CaptureBriefTarget() : null;
         }
 
         private WorkChartReferences CreateChartReferences()
