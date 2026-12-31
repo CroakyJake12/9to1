@@ -30,12 +30,9 @@ public static class MailSearchEngine
         if (query.Labels is { Count: > 0 } labels && !labels.Any(label => message.Labels.Contains(label, StringComparer.OrdinalIgnoreCase))) return false;
         if (query.IsRead is { } isRead && message.IsRead != isRead) return false;
         if (query.IsStarred is { } isStarred && message.IsStarred != isStarred) return false;
-        if (query.HasAttachments is { } hasAttachments && (message.AttachmentIds.Count > 0) != hasAttachments) return false;
-        if (query.From is { } from && message.ReceivedAt < from) return false;
-        if (query.To is { } to && message.ReceivedAt > to) return false;
-        if (query.Sender is { Count: > 0 } senders && !senders.Any(value => Contains(message.Sender?.Address, value))) return false;
         var recipients = message.To.Concat(message.Cc).Select(item => item.Address).ToArray();
-        if (query.Recipient is { Count: > 0 } requestedRecipients && !requestedRecipients.Any(value => recipients.Any(item => Contains(item, value)))) return false;
+        if (!MatchesEnvelope(query, message.Sender?.Address, recipients, message.ReceivedAt,
+                message.AttachmentIds.Count > 0)) return false;
         if (query.Subject is { Length: > 0 } subject && !Contains(message.Subject, subject)) return false;
         if (query.Body is { Length: > 0 } body && !Contains(message.PlainBody, body) && !Contains(message.HtmlBody, body)) return false;
         if (query.AttachmentName is { Length: > 0 } fileName &&
@@ -50,6 +47,19 @@ public static class MailSearchEngine
                 !Contains(message.PlainBody, text) && !Contains(message.HtmlBody, text) && !inAttachment) return false;
         }
         return true;
+    }
+
+    // The native OAuth reader has provider summaries, not a second local mail
+    // cache. Use the same envelope predicates after the provider scopes results.
+    public static bool MatchesEnvelope(MailSearchQuery query, string? sender, IEnumerable<string> recipients,
+        DateTimeOffset receivedAt, bool hasAttachments)
+    {
+        if (query.HasAttachments is { } required && hasAttachments != required) return false;
+        if (query.From is { } from && receivedAt < from) return false;
+        if (query.To is { } to && receivedAt > to) return false;
+        if (query.Sender is { Count: > 0 } senders && !senders.Any(value => Contains(sender, value))) return false;
+        return query.Recipient is not { Count: > 0 } requested ||
+            recipients.Any(item => requested.Any(value => Contains(item, value)));
     }
 
     private static bool Contains(string? value, string search) =>

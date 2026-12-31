@@ -1,0 +1,393 @@
+<Cui id="connect" version="1">
+  <Actions>
+    <Action name="Collapse" command="Collapse"/>
+    <Action name="Account" command="Account" parameter="{Binding item.Key}"/>
+    <Action name="Local" command="Local"/>
+    <Action name="NewFolder" command="NewFolder"/>
+    <Action name="Folder" command="Folder" parameter="{Binding item.Key}"/>
+    <Action name="Rename" command="Rename"/>
+    <Action name="DeleteFolder" command="DeleteFolder"/>
+    <Action name="ChatAccount" command="ChatAccount" parameter="{Binding item.Key}"/>
+    <Action name="ChatRefresh" command="ChatRefresh"/>
+    <Action name="Room" command="Room" parameter="{Binding item.Key}"/>
+    <Action name="Search" command="Search"/>
+    <Action name="Filters" command="Filters"/>
+    <Action name="Unread" command="Unread"/>
+    <Action name="Flagged" command="Flagged"/>
+    <Action name="OnlyFiles" command="OnlyFiles"/>
+    <Action name="Clear" command="Clear"/>
+    <Action name="BulkArchive" command="BulkArchive"/>
+    <Action name="BulkRead" command="BulkRead"/>
+    <Action name="BulkUnread" command="BulkUnread"/>
+    <Action name="BulkFlag" command="BulkFlag"/>
+    <Action name="BulkSpam" command="BulkSpam"/>
+    <Action name="BulkImportant" command="BulkImportant"/>
+    <Action name="Move" command="Move"/>
+    <Action name="BulkDelete" command="BulkDelete"/>
+    <Action name="Target" command="Target" parameter="{Binding item.Key}"/>
+    <Action name="Open" command="Open" parameter="{Binding item.Key}"/>
+    <Action name="Mark" command="Mark" parameter="{Binding item.Key}"/>
+    <Action name="Next" command="Next"/>
+    <Action name="Return" command="Return"/>
+    <Action name="Draft" command="Draft" parameter="{Binding item.Key}"/>
+    <Action name="Reply" command="Reply"/>
+    <Action name="ReplyAll" command="ReplyAll"/>
+    <Action name="Forward" command="Forward"/>
+    <Action name="Archive" command="Archive"/>
+    <Action name="More" command="More"/>
+    <Action name="ReadState" command="ReadState"/>
+    <Action name="Flag" command="Flag"/>
+    <Action name="Spam" command="Spam"/>
+    <Action name="Important" command="Important"/>
+    <Action name="Delete" command="Delete"/>
+    <Action name="Summary" command="Summary"/>
+    <Action name="Suggest" command="Suggest"/>
+    <Action name="Download" command="Download" parameter="{Binding item.Key}"/>
+    <Action name="RunAi" command="RunAi"/>
+    <Action name="InsertAi" command="InsertAi"/>
+    <Action name="CloseAi" command="CloseAi"/>
+    <Action name="People" command="People"/>
+    <Action name="Copies" command="Copies"/>
+    <Action name="Address" command="Address" parameter="{Binding item.Key}"/>
+    <Action name="RemoveAddress" command="RemoveAddress" parameter="{Binding item.Key}"/>
+    <Action name="Bold" command="Bold"/>
+    <Action name="Italic" command="Italic"/>
+    <Action name="Underline" command="Underline"/>
+    <Action name="Strike" command="Strike"/>
+    <Action name="Code" command="Code"/>
+    <Action name="Signature" command="Signature"/>
+    <Action name="Plain" command="Plain"/>
+    <Action name="Keep" command="Keep"/>
+    <Action name="ConfirmDiscard" command="ConfirmDiscard"/>
+    <Action name="Close" command="Close"/>
+    <Action name="RemoveFile" command="RemoveFile" parameter="{Binding item.Key}"/>
+    <Action name="Attach" command="Attach"/>
+    <Action name="Save" command="Save"/>
+    <Action name="Discard" command="Discard"/>
+    <Action name="Review" command="Review"/>
+    <Action name="Edit" command="Edit"/>
+    <Action name="Send" command="Send"/>
+    <Action name="Undo" command="Undo"/>
+    <Action name="Participants" command="Participants"/>
+    <Action name="ReviewChat" command="ReviewChat"/>
+    <Action name="EditChat" command="EditChat"/>
+    <Action name="SendChat" command="SendChat"/>
+    <Action name="ClearChat" command="ClearChat"/>
+    <Action name="KeepChats" command="KeepChats"/>
+    <Action name="DiscardChats" command="DiscardChats"/>
+    <Action name="Mail" command="Mail"/>
+    <Action name="Messages" command="Messages"/>
+    <Action name="Expand" command="Expand"/>
+    <Action name="Back" command="Back"/>
+    <Action name="New" command="New"/>
+    <Action name="Refresh" command="Refresh"/>
+    <Action name="CancelDialog" command="CancelDialog"/>
+    <Action name="ConfirmDialog" command="ConfirmDialog"/>
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="connect-workspace" OwnsBackdrop="False">
+      <Container Type="Grid" CellGap="7" RowSizes="Auto 1fr" Padding="12">
+        <Container Type="Vertical Stack" CellGap="7">
+          <Container Type="Wrap" CellGap="7" IsVisible="{Binding ReviewClose}">
+            <Text Text="Unsent Teams drafts are open in this window." TextWrapping="Wrap"/>
+            <Button Action="KeepChats" Content="Keep editing" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button Action="DiscardChats" Content="Discard all Teams drafts" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+          </Container>
+          <Container Type="Wrap" CellGap="7" IsVisible="{Binding Tabs}">
+            <Text Text="Connect" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+            <Button Action="Mail" Content="{Binding MailTab}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button Action="Messages" Content="{Binding ChatTab}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button Action="Expand" Content="Show sidebar" IsVisible="{Binding Expand}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button Action="Back" Content="← List" IsVisible="{Binding Back}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Button Action="New" Content="New message" IsVisible="{Binding New}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+            <Button Action="Refresh" Content="Refresh" IsVisible="{Binding Refresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+          </Container>
+          <Text Text="{Binding Heading}" TextWrapping="Wrap" FontWeight="600"/>
+          <Text Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding MailStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+          <Text Text="{Binding Notice}" TextWrapping="Wrap" IsVisible="{Binding HasNotice}"/>
+        </Container>
+        <Container Type="Grid" CellGap="7" Row="1" ColumnSizes="Auto Auto 1fr">
+          <Container Type="Sidebar Stack" CellGap="7" IsVisible="{Binding Sidebar}" Width="{Binding SidebarWidth}" VerticalScrolling="True" HorizontalScrolling="False">
+            <Container Type="Grid" CellGap="7" ColumnSizes="1fr Auto">
+              <Text Text="{Binding NavTitle}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Button Action="Collapse" Content="‹" MinHeight="32" CornerRadius="12" Padding="10 5" Column="1" AccessibleName="Collapse sidebar"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding MailNav}">
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ChooseAccount}">
+                <Repeat Source="{Binding Accounts}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                  <Button Action="Account" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+                </Repeat>
+              </Container>
+              <Button Action="Local" Content="Local drafts" IsVisible="{Binding Local}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Container Type="Grid" CellGap="7" IsVisible="{Binding Local}" ColumnSizes="1fr Auto">
+                <Text Text="Folders" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+                <Button Action="NewFolder" Content="+" IsVisible="{Binding Manage}" MinHeight="32" CornerRadius="12" Padding="10 5" Column="1" AccessibleName="New folder or label"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding MailFolders}">
+                <Repeat Source="{Binding Folders}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                  <Button Action="Folder" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+                </Repeat>
+              </Container>
+              <Container Type="Wrap" CellGap="7" IsVisible="{Binding ManageSelected}">
+                <Button Action="Rename" Content="Rename" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                <Button Action="DeleteFolder" Content="Delete" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ChatNav}">
+              <Repeat Source="{Binding ChatAccounts}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Button Action="ChatAccount" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+              </Repeat>
+              <Button Action="ChatRefresh" Content="Refresh" IsVisible="{Binding ChatRefresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Repeat Source="{Binding Rooms}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Button Action="Room" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+              </Repeat>
+              <Text Text="{Binding ChatStatus}" TextWrapping="Wrap"/>
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding List}" Column="1" Width="{Binding ListWidth}" VerticalScrolling="True" HorizontalScrolling="False" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding InboxList}">
+              <Text Text="{Binding Folder}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Input Type="Text" Value="{Binding Search, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Search this folder" AccessibleName="Search this folder" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+              <Container Type="Wrap" CellGap="7">
+                <Button Action="Search" Content="Search" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+                <Button Action="Filters" Content="Filters" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                <Button Action="Unread" Content="{Binding Unread}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                <Button Action="Flagged" Content="{Binding Flagged}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Filters}">
+                <Text Text="Filter loaded results" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+                <Input Type="Text" Value="{Binding Sender, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="From" AccessibleName="From" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+                <Input Type="Text" Value="{Binding Recipient, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="To" AccessibleName="To" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+                <Input Type="Text" Value="{Binding Date, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Date (YYYY-MM-DD)" AccessibleName="Date (YYYY-MM-DD)" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+                <Button Action="OnlyFiles" Content="{Binding Files}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding InboxList}">
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Bulk}">
+                <Container Type="Wrap" CellGap="7">
+                  <Text Text="{Binding Count}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+                  <Button Action="Clear" Content="Clear" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                </Container>
+                <Container Type="Wrap" CellGap="7">
+                  <Button Action="BulkArchive" Content="Archive" IsVisible="{Binding Archive}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="BulkRead" Content="Read" IsVisible="{Binding ReadState}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="BulkUnread" Content="Unread" IsVisible="{Binding ReadState}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="BulkFlag" Content="Flag" IsVisible="{Binding Flag}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="BulkSpam" Content="Spam" IsVisible="{Binding Spam}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="BulkImportant" Content="Important" IsVisible="{Binding Important}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="Move" Content="Move" IsVisible="{Binding Move}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="BulkDelete" Content="Delete" IsVisible="{Binding Delete}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                </Container>
+                <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Moving}">
+                  <Repeat Source="{Binding Targets}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                    <Button Action="Target" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+                  </Repeat>
+                </Container>
+              </Container>
+              <Repeat Source="{Binding Rows}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Container Type="Grid" CellGap="7" ColumnSizes="1fr Auto" Padding="6 8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                  <Container Type="Vertical Stack" CellGap="7">
+                    <Text Text="{Binding item.Sender}" TextWrapping="Wrap" FontSize="13" FontWeight="700" MaxLines="2"/>
+                    <Text Text="{Binding item.When}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+                    <Button Action="Open" Content="{Binding item.Subject}" IsVisible="{Binding item.Current}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tooltip="{Binding item.Subject}"/>
+                    <Button Action="Open" Content="{Binding item.Subject}" IsVisible="{Binding item.Other}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tooltip="{Binding item.Subject}"/>
+                    <Text Text="{Binding item.Preview}" TextWrapping="Wrap" FontSize="12" MaxLines="2" Foreground="{Resource CuiTextSoftBrush}"/>
+                  </Container>
+                  <Container Type="Vertical Stack" CellGap="7" Column="1">
+                    <Button Action="Mark" Content="{Binding item.Mark}" IsVisible="{Binding item.CanMark}" MinHeight="32" CornerRadius="12" Padding="10 5" AccessibleName="Select for bulk actions"/>
+                    <Text Text="●" TextWrapping="Wrap" IsVisible="{Binding item.Current}" Foreground="{Resource CuiAccentBrush}"/>
+                  </Container>
+                </Container>
+              </Repeat>
+              <Text Text="No loaded messages match these filters." TextWrapping="Wrap" IsVisible="{Binding NoRows}"/>
+              <Button Action="Next" Content="Load more" IsVisible="{Binding Next}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding DraftList}">
+              <Text Text="Local drafts" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Button Action="Return" Content="Back to mailbox" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Text Text="No unsent drafts for this account." TextWrapping="Wrap" IsVisible="{Binding NoDrafts}"/>
+              <Repeat Source="{Binding Drafts}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Button Action="Draft" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+              </Repeat>
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Read}" Column="2" VerticalScrolling="True" HorizontalScrolling="False" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Text Text="{Binding ReadSubject}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+            <Text Text="{Binding From}" TextWrapping="Wrap" FontWeight="600"/>
+            <Text Text="{Binding When}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+            <Text Text="{Binding Details}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+            <Container Type="Wrap" CellGap="7">
+              <Button Action="Reply" IsVisible="{Binding ReplyAllowed}" Content="Reply" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+              <Button Action="ReplyAll" IsVisible="{Binding ReplyAllowed}" Content="Reply all" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Forward" IsVisible="{Binding ReplyAllowed}" Content="Forward" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Archive" Content="Archive" IsVisible="{Binding Archive}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="More" Content="…" MinHeight="32" CornerRadius="12" Padding="10 5" AccessibleName="More message actions"/>
+            </Container>
+            <Container Type="Wrap" CellGap="7" IsVisible="{Binding More}">
+              <Button Action="ReadState" Content="{Binding ReadLabel}" IsVisible="{Binding ReadState}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Flag" Content="{Binding FlagLabel}" IsVisible="{Binding Flag}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Spam" Content="{Binding SpamLabel}" IsVisible="{Binding Spam}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Important" Content="{Binding ImportantLabel}" IsVisible="{Binding Important}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Move" Content="Move" IsVisible="{Binding Move}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Delete" Content="Delete" IsVisible="{Binding Delete}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Summary" Content="Summarise" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Suggest" IsVisible="{Binding ReplyAllowed}" Content="Draft reply" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Moving}">
+              <Text Text="Move to" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Repeat Source="{Binding Targets}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Button Action="Target" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+              </Repeat>
+            </Container>
+            <Repeat Source="{Binding Attachments}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+              <Button Action="Download" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+            </Repeat>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Ai}" Padding="12" Background="{Resource CuiAccentSoftBrush}" CornerRadius="14">
+              <Text Text="{Binding AiTitle}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Text Text="{Binding Answer}" TextWrapping="Wrap"/>
+              <Container Type="Wrap" CellGap="7">
+                <Button Action="RunAi" Content="Share with model" IsVisible="{Binding RunAi}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+                <Button Action="InsertAi" Content="Use as reply" IsVisible="{Binding InsertAi}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+              </Container>
+              <Button Action="CloseAi" Content="Close" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            </Container>
+            <Repeat Source="{Binding Thread}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+              <Container Type="Vertical Stack" CellGap="7" Padding="12" Margin="0 5" Background="{Resource CuiSurfaceMaterial}" CornerRadius="12">
+                <Text Text="{Binding item.By}" TextWrapping="Wrap" FontSize="13" FontWeight="600"/>
+                <Text Text="Images blocked." TextWrapping="Wrap" FontSize="12" IsVisible="{Binding item.Blocked}"/>
+                <Text Text="{Binding item.Content}" TextWrapping="Wrap"/>
+              </Container>
+            </Repeat>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Compose}" Column="2" VerticalScrolling="True" HorizontalScrolling="False" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Text Text="Compose" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+            <Text Text="{Binding Heading}" TextWrapping="Wrap"/>
+            <Text Text="{Binding DraftStatus}" TextWrapping="Wrap"/>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Editing}">
+              <Container Type="Wrap" CellGap="7">
+                <Button Action="People" Content="People" IsVisible="{Binding HasPeople}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                <Button Action="Copies" Content="Cc / Bcc" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ShowPeople}">
+                <Text Text="Addresses seen in this folder" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+                <Repeat Source="{Binding People}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                  <Button Action="Address" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+                </Repeat>
+              </Container>
+              <Input Type="Text" Value="{Binding To, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="To · separate addresses with ;" AccessibleName="To · separate addresses with ;" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ShowCopies}">
+                <Input Type="Text" Value="{Binding Cc, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Cc" AccessibleName="Cc" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+                <Input Type="Text" Value="{Binding Bcc, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Bcc" AccessibleName="Bcc" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+              </Container>
+              <Repeat Source="{Binding Pills}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Button Action="RemoveAddress" Content="{Binding item.Label}" MinHeight="32" CornerRadius="12" Padding="10 5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0 2" Tooltip="{Binding item.Label}"/>
+              </Repeat>
+              <Input Type="Text" Value="{Binding Subject, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Subject" AccessibleName="Subject" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10"/>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Rich}">
+                <Container Type="Toolbar" CellGap="7" HorizontalScrolling="True" HorizontalOverflowArrows="True">
+                  <Button Action="Bold" Content="Bold" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="Italic" Content="Italic" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="Underline" Content="Underline" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="Strike" Content="Strike" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="Code" Content="Code" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                </Container>
+                <Input Type="Text" Value="{Binding Body, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Message" AccessibleName="Message" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10" AcceptsReturn="True" TextWrapping="Wrap" Height="190" FormattedText="{Binding Formatted}" TextSelection="{Binding Selection}"/>
+                <Button Action="Signature" Content="Insert signature" IsVisible="{Binding AddSignature}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Imported}">
+                <Text Text="{Binding Body}" TextWrapping="Wrap"/>
+                <Text Text="Editing this recovered message as plain text removes the original formatting." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+                <Button Action="Plain" Content="Convert to plain text" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Discarding}">
+              <Text Text="Discard this draft?" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Container Type="Wrap" CellGap="7">
+                <Button Action="Keep" Content="Keep editing" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                <Button Action="ConfirmDiscard" Content="Discard draft" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Reviewing}">
+              <Text Text="Review before sending" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Text Text="{Binding ToLine}" TextWrapping="Wrap"/>
+              <Text Text="{Binding Subject}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Text Text="{Binding Body}" TextWrapping="Wrap"/>
+            </Container>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Locked}">
+              <Text Text="{Binding ToLine}" TextWrapping="Wrap"/>
+              <Text Text="{Binding Subject}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Text Text="{Binding Body}" TextWrapping="Wrap"/>
+              <Button Action="Close" Content="Close" IsVisible="{Binding CloseLocked}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            </Container>
+            <Repeat Source="{Binding DraftFiles}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+              <Container Type="Wrap" CellGap="7">
+                <Text Text="{Binding item.Label}" TextWrapping="Wrap"/>
+                <Button Action="RemoveFile" Content="Remove" IsVisible="{Binding Editing}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              </Container>
+            </Repeat>
+            <Container Type="Wrap" CellGap="7" IsVisible="{Binding Editing}">
+              <Button Action="Attach" Content="Attach" IsVisible="{Binding Attach}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Save" Content="Save draft" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Discard" Content="Discard" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Close" Content="Close" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Review" Content="Send" IsVisible="{Binding CanSend}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+            </Container>
+            <Container Type="Wrap" CellGap="7" IsVisible="{Binding Reviewing}">
+              <Button Action="Edit" Content="Back to draft" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="Send" Content="Confirm send" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+            </Container>
+            <Button Action="Undo" Content="{Binding Undo}" IsVisible="{Binding Holding}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Chat}" Column="2" VerticalScrolling="True" HorizontalScrolling="False" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Text Text="{Binding ChatStatus}" TextWrapping="Wrap"/>
+            <Button Action="ChatRefresh" Content="Refresh" IsVisible="{Binding ChatRefresh}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding HasRoom}">
+              <Text Text="{Binding RoomTitle}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+              <Button Action="Participants" Content="{Binding Roster}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Text Text="{Binding Participants}" TextWrapping="Wrap" IsVisible="{Binding ShowParticipants}"/>
+              <Repeat Source="{Binding Posts}" As="item" Key="{Binding item.Key}" Panel="Vertical Stack">
+                <Container Type="Vertical Stack" CellGap="7" Padding="12" Margin="0 4" CornerRadius="12" Background="{Resource CuiSurfaceMaterial}">
+                  <Text Text="{Binding item.By}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+                  <Text Text="{Binding item.Content}" TextWrapping="Wrap"/>
+                </Container>
+              </Repeat>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ChatEdit}">
+                <Input Type="Text" Value="{Binding ChatDraft, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Write a Teams message" AccessibleName="Write a Teams message" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10" AcceptsReturn="True" TextWrapping="Wrap" Height="95"/>
+                <Text Text="Enter adds a new line. Drafts stay in this window." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}"/>
+                <Button Action="ReviewChat" Content="Send" IsVisible="{Binding ChatSend}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ChatReview}">
+                <Text Text="Review Teams message" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+                <Text Text="{Binding ChatDraft}" TextWrapping="Wrap"/>
+                <Container Type="Wrap" CellGap="7">
+                  <Button Action="EditChat" Content="Edit" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+                  <Button Action="SendChat" Content="Confirm send" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ChatUncertain}">
+                <Text Text="Unconfirmed message" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+                <Text Text="{Binding ChatDraft}" TextWrapping="Wrap"/>
+              </Container>
+              <Button Action="ClearChat" Content="Discard text" IsVisible="{Binding ChatClear}" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding Dialog}" Column="2" VerticalAlignment="Center" MaxWidth="430" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Text Text="{Binding DialogTitle}" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+            <Input Type="Text" Value="{Binding FolderName, mode=TwoWay}" Interactive="{Binding InputEnabled}" PlaceholderText="Name" AccessibleName="Name" HorizontalAlignment="Stretch" MinHeight="36" CornerRadius="10" IsVisible="{Binding FolderEditor}"/>
+            <Container Type="Wrap" CellGap="7">
+              <Button Action="CancelDialog" Content="Cancel" MinHeight="32" CornerRadius="12" Padding="10 5"/>
+              <Button Action="ConfirmDialog" Content="{Binding ConfirmLabel}" MinHeight="32" CornerRadius="12" Padding="10 5" AccentRole="Primary"/>
+            </Container>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding NoAccount}" Column="2" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+            <Text Text="Connect an account" TextWrapping="Wrap" FontSize="18" FontWeight="700"/>
+            <Text Text="In Settings, connect Google or Microsoft with Mail access. Return here and refresh." TextWrapping="Wrap"/>
+          </Container>
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding EmptyReader}" Column="2" VerticalAlignment="Center">
+            <Text Text="{Binding Hint}" TextWrapping="Wrap"/>
+          </Container>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

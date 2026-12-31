@@ -99,7 +99,9 @@ public sealed class GoogleMailProvider(
             Text(root, "id"), Text(root, "threadId"), Header(headers, "Message-ID"),
             ParseSingleAddress(Header(headers, "From")), ParseAddresses(Header(headers, "To")),
             ParseAddresses(Header(headers, "Cc")), ParseAddresses(Header(headers, "Bcc")),
-            Header(headers, "Subject"), parts.PlainText, parts.Html, received, !labels.Contains("UNREAD"),
+            Header(headers, "Subject"), string.IsNullOrWhiteSpace(parts.PlainText) && parts.Html is not null
+                ? new MailHtmlSanitizer().ToPlainText(parts.Html) : parts.PlainText,
+            parts.Html, received, !labels.Contains("UNREAD"),
             labels.Contains("STARRED"), labels.Contains("IMPORTANT"), labels, parts.Attachments);
     }
 

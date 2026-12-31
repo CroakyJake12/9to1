@@ -25,7 +25,7 @@ public sealed partial class MailPageViewModel
         CancelPendingDraftAutosave();
         var source = new CancellationTokenSource();
         _draftAutosaveCancellation = source;
-        _ = AutosaveDraftAfterDelayAsync(source);
+        _startWork(() => AutosaveDraftAfterDelayAsync(source));
     }
 
     public void CancelDraftAutosave() => CancelPendingDraftAutosave();
@@ -67,6 +67,14 @@ public sealed partial class MailPageViewModel
         {
             try
             {
+                var current = await _mail.GetDraftAsync(localDraftId, CancellationToken.None);
+                if (!CanPublishCompose(generation)) return;
+                if (current is not null && (current.AccountId != SelectedAccount?.AccountId
+                    || _draftRevision is not null && current.UpdatedAt != _draftRevision))
+                {
+                    ComposeStatus = "This draft changed elsewhere. Save a separate copy before discarding.";
+                    return;
+                }
                 var result = await _mail.DiscardDraftAsync(localDraftId, CancellationToken.None);
                 if (!CanPublishCompose(generation)) return;
                 if (!result.Succeeded)

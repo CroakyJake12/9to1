@@ -54,9 +54,26 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
     private bool _isAiPanelVisible;
     private string _aiTitle = string.Empty;
     private string _aiText = string.Empty;
+    private ModelDescriptor? _reviewModel;
+    private bool _draftRequested;
+    private bool _reviewProposal;
+
+    internal bool AwaitingAiConsent => _reviewModel is not null && IsAiPanelVisible;
+    internal bool CanInsertProposal => _reviewProposal && IsAiPanelVisible && !IsComposeOpen;
+
+    private readonly Action<Func<Task>> _startWork;
 
     public MailPageViewModel(IMailService mail, IProviderModelClient models)
+        : this(mail, models, body => { _ = body(); })
     {
+        StartLoading();
+    }
+
+    internal void StartLoading() => _startWork(InitializeAsync);
+
+    internal MailPageViewModel(IMailService mail, IProviderModelClient models, Action<Func<Task>> startWork)
+    {
+        _startWork = startWork;
         _mail = mail;
         _models = models;
 
@@ -79,8 +96,6 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         DraftWithAiCommand = new AsyncRelayCommand(DraftWithAiAsync, () => CanEditCompose);
         CloseAiCommand = new RelayCommand(() => IsAiPanelVisible = false);
         RemoveComposeAttachmentCommand = new RelayCommand<MailComposeAttachmentItem>(RemoveComposeAttachment, _ => CanEditCompose);
-
-        _ = InitializeAsync();
     }
 
     public ObservableCollection<MailAccount> Accounts { get; } = [];
@@ -108,8 +123,8 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             InvalidateComposeCallbacks();
             RaisePropertyChanged(nameof(AccountLabel));
             RaiseCapabilityProperties();
-            _ = LoadAccountAsync();
-            _ = RestoreAccountDraftAsync();
+            _startWork(LoadAccountAsync);
+            _startWork(RestoreAccountDraftAsync);
         }
     }
 
@@ -122,7 +137,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             ClearMessageScope();
             NotifyFolderSelectionChanged();
             RaisePropertyChanged(nameof(FolderLabel));
-            _ = LoadMessagesAsync();
+            _startWork(LoadMessagesAsync);
         }
     }
 
@@ -132,7 +147,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _selectedSummary, value)) return;
-            _ = LoadSelectedMessageAsync();
+            _startWork(LoadSelectedMessageAsync);
         }
     }
 
@@ -242,25 +257,31 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         {
             var accounts = await _mail.GetAccountsAsync(_lifetime.Token);
             if (_lifetime.IsCancellationRequested) return;
+            if (IsComposeOpen) return;
+            var previous = SelectedAccount;
             Accounts.Clear();
             foreach (var account in accounts) Accounts.Add(account);
             RaisePropertyChanged(nameof(HasAccounts));
             if (Accounts.Count == 0)
             {
+                SelectedAccount = null;
                 State = MailUiState.ConnectionRequired;
                 Status = "Connect Google or Microsoft in Settings to use Mail.";
                 return;
             }
-            SelectedAccount = Accounts[0];
+            var selected = Accounts.FirstOrDefault(account => account.AccountId == previous?.AccountId) ?? Accounts[0];
+            if (selected == previous) await LoadAccountAsync();
+            else SelectedAccount = selected;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             ApplyFailure(ex);
+            IsBusy = false;
         }
         finally
         {
-            if (SelectedAccount is null) IsBusy = false;
+            if (SelectedAccount is null || IsComposeOpen) IsBusy = false;
         }
     }
 
@@ -276,12 +297,7 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
 
     private async Task RefreshAsync()
     {
-        if (SelectedAccount is null)
-        {
-            await InitializeAsync();
-            return;
-        }
-        await LoadAccountAsync();
+        if (!IsComposeOpen) await InitializeAsync();
     }
 
     private async Task LoadAccountAsync()
@@ -360,6 +376,8 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         IsBulkDeleteConfirmationOpen = false;
         Messages.Clear();
         SelectedSummary = null;
+        _reviewModel = null;
+        _reviewProposal = false;
         IsAiPanelVisible = false;
         AiText = string.Empty;
     }
@@ -394,6 +412,8 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         var generation = ++_readerGeneration;
         SelectedMessage = null;
         ThreadMessages.Clear();
+        _reviewModel = null;
+        _reviewProposal = false;
         IsAiPanelVisible = false;
         AiText = string.Empty;
         if (account is null || summary is null) return;
@@ -405,6 +425,8 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             if (generation != _readerGeneration) return;
             var selected = thread.FirstOrDefault(item => item.Id == summary.Id)
                 ?? await _mail.GetMessageAsync(account.AccountId, summary.Id, token);
+            if (selected.Id != summary.Id)
+                throw new MailProviderException(MailFailureKind.InvalidRequest, "Select the message again.");
             if (generation != _readerGeneration) return;
             foreach (var item in thread.Append(selected).DistinctBy(item => item.Id).OrderBy(item => item.ReceivedAt))
                 ThreadMessages.Add(item);
@@ -419,7 +441,9 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            if (generation == _readerGeneration) ApplyFailure(ex, preserveMessages: true);
+            if (generation != _readerGeneration) return;
+            if (SelectedMessage is null) SelectedSummary = null;
+            ApplyFailure(ex, preserveMessages: true);
         }
     }
 
@@ -594,6 +618,55 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    // The account, recipient and body remain with the draft owner. Discovery
+    // alone cannot send the selected message to a model or create a reply.
+    internal async Task PrepareAiAsync(bool draft)
+    {
+        if (SelectedMessage is null || IsComposeOpen) return;
+        var reader = _readerGeneration;
+        _reviewModel = null;
+        _reviewProposal = false;
+        _draftRequested = draft;
+        IsAiPanelVisible = true;
+        AiTitle = draft ? "Draft reply" : "Summarise";
+        AiText = "Checking model availability…";
+        try
+        {
+            var models = await _models.GetModelsAsync(_lifetime.Token);
+            if (reader != _readerGeneration || !IsAiPanelVisible) return;
+            _reviewModel = models.FirstOrDefault();
+        }
+        catch (Exception)
+        {
+            if (reader == _readerGeneration) AiText = "Model access is unavailable. Check Models in Settings.";
+            return;
+        }
+        if (_reviewModel is not { } model)
+        {
+            AiText = "No model is available. Check Models in Settings.";
+            return;
+        }
+        var location = model.ProviderIdentity?.IsLocal == true ? "local" : "may run remotely";
+        AiText = $"Share this email’s subject, sender and message text with {model.Label} ({location})?";
+    }
+
+    internal async Task RunReviewedAiAsync()
+    {
+        if (!AwaitingAiConsent || IsComposeOpen) return;
+        if (_draftRequested) await DraftWithAiAsync();
+        else await SummarizeAsync();
+    }
+
+    internal void InsertProposal()
+    {
+        if (!CanInsertProposal || SelectedMessage is null || !CanEditCompose) return;
+        _reviewProposal = false;
+        IsAiPanelVisible = false;
+        OpenResponse(MailResponseKind.Reply);
+        ComposeBody = AiText;
+        NotifyComposeChanged();
+    }
+
     private async Task SummarizeAsync()
     {
         if (SelectedMessage is null) return;
@@ -615,9 +688,10 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             IsAiPanelVisible = true;
             AiTitle = title;
             AiText = "Working…";
-            var models = await _models.GetModelsAsync(CancellationToken.None);
+            var reviewed = _reviewModel;
+            _reviewModel = null;
+            var model = reviewed ?? (await _models.GetModelsAsync(_lifetime.Token)).FirstOrDefault();
             if (reader != _readerGeneration || !IsAiPanelVisible) return;
-            var model = models.FirstOrDefault();
             if (model is null)
             {
                 AiText = "No compatible model is available. Configure a model in Settings.";
@@ -625,11 +699,16 @@ public sealed partial class MailPageViewModel : ObservableObject, IDisposable
             }
             var text = await _models.CompleteAsync(new OllamaChatRequest(
                 model.Name, [new OllamaMessage("user", prompt)], EffortLevel.Low,
-                "You are 9to1 Mail's contextual writing assistant. Work only from the supplied email content."), CancellationToken.None);
+                "You are 9to1 Mail's contextual writing assistant. Work only from the supplied email content."), _lifetime.Token);
             if (reader != _readerGeneration || !IsAiPanelVisible) return;
             AiText = text.Trim();
             if (applyToCompose && !IsComposeOpen && CanPublishCompose(generation))
             {
+                if (reviewed is not null)
+                {
+                    _reviewProposal = AiText.Length > 0;
+                    return;
+                }
                 OpenResponse(MailResponseKind.Reply);
                 ComposeBody = AiText;
                 NotifyComposeChanged();
