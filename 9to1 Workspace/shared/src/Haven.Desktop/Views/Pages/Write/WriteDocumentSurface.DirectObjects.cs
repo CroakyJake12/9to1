@@ -378,39 +378,33 @@ internal sealed partial class WriteDocumentSurface
         }
     }
 
-    private bool MoveTableCell(int delta)
-    {
-        if (_editor?.SelectedBlock?.Table is not { } table || _activeTableCellId is null) return false;
-        var cells = table.Rows.SelectMany(row => row.Cells).ToArray();
-        var index = Array.FindIndex(cells, cell => cell.Id == _activeTableCellId);
-        if (index < 0 || cells.Length == 0) return false;
-        var next = Math.Clamp(index + delta, 0, cells.Length - 1);
-        _tableCellSelection = null;
-        _activeTableCellId = cells[next].Id;
-        _editor.SelectTableCell(_editor.SelectedBlock!.Id, cells[next].Id);
-        _tableCellCaret = Math.Min(_tableCellCaret, cells[next].Text.Length);
-        SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate();
-        return true;
-    }
+    // Traverse visible anchors in exactly the same order used for paint and hit testing.
+    private bool MoveTableCell(int delta) => MoveCell(delta, vertical: false);
+    private bool MoveTableCellVertical(int deltaRow) => MoveCell(deltaRow, vertical: true);
 
-    private bool MoveTableCellVertical(int deltaRow)
+    private bool MoveCell(int delta, bool vertical)
     {
-        if (_editor?.SelectedBlock?.Table is not { } table || _activeTableCellId is null) return false;
-        for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+        if (_editor?.SelectedBlock is not { Table: { } } block || ActiveTableCell() is not { } active) return false;
+        BuildLayout();
+        var visible = _layouts.Where(layout => layout.Block.Id == block.Id)
+            .SelectMany(BuildTableCellLayouts).DistinctBy(c => c.Cell.Id).ToArray();
+        var index = Array.FindIndex(visible, c => c.Cell.Id == active.Id);
+        if (index < 0) return true;
+        var current = visible[index];
+        var next = visible[Math.Clamp(index + delta, 0, visible.Length - 1)];
+        if (vertical)
         {
-            var row = table.Rows[rowIndex];
-            var cellIndex = row.Cells.FindIndex(cell => cell.Id == _activeTableCellId);
-            if (cellIndex < 0) continue;
-            var targetRow = Math.Clamp(rowIndex + deltaRow, 0, table.Rows.Count - 1);
-            var target = table.Rows[targetRow].Cells[Math.Min(cellIndex, table.Rows[targetRow].Cells.Count - 1)];
-            _tableCellSelection = null;
-            _activeTableCellId = target.Id;
-            _editor.SelectTableCell(_editor.SelectedBlock!.Id, target.Id);
-            _tableCellCaret = Math.Min(_tableCellCaret, target.Text.Length);
-            SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate();
-            return true;
+            var row = delta < 0 ? current.Row - 1 : current.Row + current.Cell.RowSpan;
+            next = visible.FirstOrDefault(c => c.Row <= row && row < c.Row + c.Cell.RowSpan &&
+                c.Column <= current.Column && current.Column < c.Column + c.Cell.ColumnSpan) ?? current;
         }
-        return false;
+        _tableCellSelection = null;
+        _activeTableCellId = next.Cell.Id;
+        _editor.SelectTableCell(block.Id, next.Cell.Id);
+        _tableCellCaret = Math.Min(_tableCellCaret, next.Cell.Text.Length);
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        Invalidate();
+        return true;
     }
 
     private bool CollapseTableCellSelection(bool toEnd)

@@ -53,7 +53,8 @@ internal sealed partial class WriteDocumentSurface
         else
         {
             if (!State.HasFlag(HavenElementState.Focused)) return false;
-            var layout = _layouts.FirstOrDefault(l => l.Block.Id == position.BlockId);
+            var layout = _layouts.FirstOrDefault(l => l.Block.Id == _editor.SelectedBlockId)
+                ?? _layouts.FirstOrDefault(l => l.Block.Id == position.BlockId);
             if (layout?.Block.Kind is NotesBlockKind.Table or NotesBlockKind.Shape)
             {
                 point = new(Bounds.X + layout.ContentRect.X, Bounds.Y + layout.ContentRect.Y);
