@@ -52,6 +52,7 @@ internal sealed class ChromiumLease : IAsyncDisposable
 internal sealed class ChromiumProfilePool
 {
     private readonly object _gate = new();
+    private readonly Dictionary<string, Task> _closing = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Func<string, CancellationToken, Task<IChromiumEndpoint>> _connect;
 
@@ -173,6 +174,12 @@ internal sealed class ChromiumProfilePool
         }
     }
 
+    private async Task<IChromiumEndpoint> ConnectAfterCloseAsync(string profile, Task close, CancellationToken token)
+    {
+        await close.WaitAsync(token).ConfigureAwait(false);
+        return await _connect(profile, token).ConfigureAwait(false);
+    }
+
     public async Task<ChromiumLease> AcquireAsync(string profileDirectory, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(profileDirectory)) throw new ArgumentException("A canonical engine profile is required.", nameof(profileDirectory));
@@ -188,7 +195,8 @@ internal sealed class ChromiumProfilePool
             }
             else entry = existing;
             entry.RefCount++;
-            connecting = entry.Connecting ??= _connect(normalized, cancellationToken);
+            connecting = entry.Connecting ??= ConnectAfterCloseAsync(normalized,
+                _closing.GetValueOrDefault(normalized, Task.CompletedTask), cancellationToken);
         }
 
         try
@@ -213,6 +221,7 @@ internal sealed class ChromiumProfilePool
     internal async ValueTask ReleaseAsync(string profile)
     {
         IChromiumEndpoint? toClose = null;
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             if (_entries.TryGetValue(profile, out var entry))
@@ -221,10 +230,20 @@ internal sealed class ChromiumProfilePool
                 if (entry.RefCount <= 0)
                 {
                     _entries.Remove(profile);
-                    if (entry.Connecting is { IsCompletedSuccessfully: true }) toClose = entry.Connecting.Result;
+                    if (entry.Connecting is { IsCompletedSuccessfully: true })
+                    {
+                        toClose = entry.Connecting.Result;
+                        _closing[profile] = released.Task;
+                    }
                 }
             }
         }
-        if (toClose is not null) await toClose.DisposeAsync().ConfigureAwait(false);
+        if (toClose is null) return;
+        try { await toClose.DisposeAsync().ConfigureAwait(false); }
+        finally
+        {
+            lock (_gate) _closing.Remove(profile);
+            released.TrySetResult();
+        }
     }
 }

@@ -232,8 +232,26 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
 
     private async Task CloseCoreAsync()
     {
-        _lifetime.Cancel();
+        // Last lease only. Let Chromium commit its own profile and release its
+        // locks before falling back to forced termination of this owned child.
         var failures = new List<Exception>();
+        if (_process is { HasExited: false } child)
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                await _client.SendAsync(null, "Browser.close", null, deadline.Token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is OperationCanceledException or ChromiumCdpException or
+                System.Net.WebSockets.WebSocketException or InvalidOperationException or IOException)
+            {
+                // The browser can close the socket before acknowledging the command.
+            }
+            try { await child.WaitForExitAsync(deadline.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+        }
+        _lifetime.Cancel();
+        _client.Recv -= OnClientRecv;
         async Task Join(Task? task) { if (task is null) return; try { await task.ConfigureAwait(false); } catch (Exception failure) { failures.Add(failure); } }
 
         await Join(_client.DisposeAsync().AsTask());
@@ -241,6 +259,9 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
         await Join(_stderrDrain);
         await Join(_stdoutDrain);
         await Join(WaitForProcessExitAsync());
+        if (_process is { HasExited: false })
+            failures.Add(new InvalidOperationException("Chromium could not release its profile."));
+        else _process?.Dispose();
         _lifetime.Dispose();
         if (failures.Count != 0) throw new AggregateException("Chromium retained its process source failures.", failures);
     }
