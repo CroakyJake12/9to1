@@ -1,5 +1,7 @@
 <Cui id="dev.project-workbench" version="1">
   <Actions>
+    <Action name="dev.code.choose" command="dev.code.choose" parameter="{Binding suggestion.Key}" />
+    <Action name="dev.code.unwatch" command="dev.code.unwatch" parameter="{Binding watch.Key}" />
     <Action name="dev.workspace.toggle" command="dev.workspace.toggle" parameter="{Binding card.Tool}" />
     <Action name="dev.workspace.move-in" command="dev.workspace.move-in" parameter="{Binding floating.Tool}" />
     <Action name="dev.workspace.remove" command="dev.workspace.remove" parameter="{Binding floating.Tool}" />
@@ -242,6 +244,8 @@
             <Container id="dev-editor-context" Type="Grid" ColumnSizes="{Binding LayoutEditorContextColumns}" RowSizes="{Binding LayoutEditorContextRows}" CellGap="4" Padding="12 6" MinHeight="36">
               <Text text="{Binding EditorTitle}" TextTrimming="CharacterEllipsis" AccessibleName="Selected source and draft revision" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
               <Container Type="Wrap" CellGap="4" Column="{Binding LayoutEditorActionsColumn}" Row="{Binding LayoutEditorActionsRow}">
+                <Button Content="Split editor" Action="dev.code.split" Selected="{Binding SplitCode}" IsVisible="{Binding OfferToolSplit}" Tooltip="Edit two views of this draft" CornerRadius="17" FontSize="11" Padding="9 6" />
+                <Button Content="Code tools" Action="dev.code.panel" Selected="{Binding ToolsOpen}" IsVisible="{Binding OfferToolPanel}" CornerRadius="17" FontSize="11" Padding="9 6" />
                 <Button Content="Find" Tooltip="Find and go to" Action="dev.layout.find" CornerRadius="17" Selected="{Binding LayoutFindVisible}" FontSize="11" Padding="9 6" />
                 <Button Content="Line endings" Action="dev.layout.line-endings" CornerRadius="17" Selected="{Binding LayoutLineEndingsVisible}" FontSize="11" Padding="9 6" />
                 <Button Content="Compare" Action="dev.layout.review" CornerRadius="17" Tooltip="Show the original file and your draft" Selected="{Binding LayoutReviewVisible}" FontSize="11" Padding="9 6" />
@@ -268,8 +272,50 @@
               TextWrapping="NoWrap" accessible-name="Selected source section editor" />
           </Container>
           <Container id="dev-editor-body" IsVisible="{Binding StandardSourceVisible}" Type="Grid" ColumnSizes="{Binding LayoutEditorBodyColumns}" RowSizes="{Binding LayoutEditorBodyRows}" CellGap="0" Row="1">
-            <Input id="dev-code-editor" font-family="monospace" min-height="0" min-width="0" accessible-name="Complete source editor" Type="Text" Value="{Binding DraftText}" TextSelection="{Binding EditorTextSelection}" Multiline="true" Interactive="{Binding CanEditSource}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" TextWrapping="NoWrap" FontSize="13" Padding="14 16" CornerRadius="0" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" />
+            <Container Type="Grid" ColumnSizes="{Binding SplitColumns}" RowSizes="{Binding SplitRows}" CellGap="2" Background="{Resource CuiLineBrush}">
+              <Input id="dev-code-editor" font-family="monospace" min-height="0" min-width="0" accessible-name="Complete source editor" Type="Text" Value="{Binding DraftText}" TextSelection="{Binding EditorTextSelection}" Multiline="true" Interactive="{Binding CanEditSource}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" TextWrapping="NoWrap" FontSize="13" Padding="14 16" CornerRadius="0" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" />
+              <Input id="dev-code-split" Column="{Binding SplitColumn}" Row="{Binding SplitRow}" IsVisible="{Binding SplitCode}" font-family="monospace" min-height="0" min-width="0" accessible-name="Second view of the same draft" Type="Text" Value="{Binding DraftText}" Multiline="true" Interactive="{Binding CanEditSource}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" TextWrapping="NoWrap" FontSize="13" Padding="14 16" CornerRadius="0" BorderWidth="0" Background="{Resource CuiWorkspaceBrush}" />
+            </Container>
             <Container id="dev-editor-details" Type="Vertical Stack" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding LayoutEditorDetailsVisible}" Column="{Binding LayoutEditorDetailsColumn}" Row="{Binding LayoutEditorDetailsRow}" Padding="12" Margin="8 0 0 0" CornerRadius="10" Background="{Resource CuiPanelBrush}" AccessibleName="Current draft tools and review">
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ToolsOpen}" Padding="10" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
+                <Text Text="Code tools" FontSize="16" FontWeight="700" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button Action="dev.code.check" Content="Check draft" Tooltip="Check the open draft with its language server" IsVisible="{Binding OfferToolCheck}" />
+                  <Button Action="dev.code.definition" Content="Definition" IsVisible="{Binding OfferToolDefinition}" />
+                  <Button Action="dev.code.references" Content="References" IsVisible="{Binding OfferToolReferences}" />
+                  <Button Action="dev.code.complete" Content="Complete" Tooltip="Suggest completions at the caret" IsVisible="{Binding OfferToolComplete}" />
+                  <Button Action="dev.code.hover" Content="Documentation" IsVisible="{Binding OfferToolHover}" />
+                  <Button Action="dev.code.debug" Content="Debug" Tooltip="Debug the saved source with the configured adapter" IsVisible="{Binding OfferToolDebug}" />
+                  <Button Action="dev.code.break" Content="Toggle breakpoint" Tooltip="Toggle a breakpoint at the caret" IsVisible="{Binding OfferToolBreak}" />
+                  <Button Action="dev.code.inspect" Content="Inspect" IsVisible="{Binding OfferToolInspect}" />
+                  <Button Action="dev.code.step" Content="Step over" IsVisible="{Binding OfferToolStep}" />
+                  <Button Action="dev.code.continue" Content="Continue" IsVisible="{Binding OfferToolContinue}" />
+                  <Button Action="dev.code.close" Content="End debugging" IsVisible="{Binding OfferToolClose}" />
+                  <Button Action="dev.code.cancel" Content="Cancel request" IsVisible="{Binding OfferToolCancel}" />
+                </Container>
+                <Text Text="{Binding ToolStatus}" TextWrapping="Wrap" Role="status" />
+                <Repeat id="dev-code-results" Source="{Binding ToolResults}" As="suggestion" Key="{Binding suggestion.Key}">
+                  <Button Action="dev.code.choose" Tooltip="{Binding suggestion.Hint}" HorizontalContentAlignment="Left">
+                    <Text Text="{Binding suggestion.Label}" TextWrapping="Wrap" />
+                  </Button>
+                </Repeat>
+                <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding OfferToolWatch}">
+                  <Text Text="{Binding Breakpoints}" TextWrapping="Wrap" />
+                  <Text Text="Watch variables" FontWeight="700" />
+                  <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                    <Input Type="Text" Value="{Binding WatchName}" AccessibleName="Variable name" PlaceholderText="Variable name" MinWidth="0" />
+                    <Button Column="1" Action="dev.code.watch" Content="Watch" />
+                  </Container>
+                  <Repeat id="dev-watches" Source="{Binding Watches}" As="watch" Key="{Binding watch.Key}">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6">
+                      <Text Text="{Binding watch.Label}" TextWrapping="Wrap" />
+                      <Button Column="1" Action="dev.code.unwatch" Content="Remove" AccessibleName="Remove this watch" />
+                    </Container>
+                  </Repeat>
+                  <Text Text="Local variables" FontWeight="700" />
+                  <Text Text="{Binding Locals}" TextWrapping="Wrap" />
+                </Container>
+              </Container>
               <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasRecoveredConflicts}" accessible-name="Protected drafts requiring explicit reconciliation" Padding="10 8" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="8">
                 <Text text="Your saved drafts are safe. Source changed while they were closed." font-size="16" font-weight="750" text-wrapping="Wrap" />
                 <Repeat id="dev-recovered-drafts" Source="{Binding RecoveredDraftCandidates}" As="recovered" Key="{Binding recovered.SelectionKey}">
@@ -1007,6 +1053,10 @@
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" IsVisible="{Binding LayoutAdHocCommands}">
                 <Input id="dev-terminal-command" placeholdertext="Explicit command in this project" accessible-name="Terminal command" Type="Text" Value="{Binding Command}" Column="0" FontSize="12" FontFamily="monospace" MinHeight="36" />
                 <Button id="dev-terminal-run" action="dev.run-command" content="Run command" Column="1" Interactive="{Binding CanRunCommand}" />
+              </Container>
+              <Container Type="Wrap" CellGap="6">
+                <Button Action="dev.code.previous" Content="Previous command" IsVisible="{Binding OfferToolPrevious}" />
+                <Button Action="dev.code.next" Content="Next command" IsVisible="{Binding OfferToolNext}" />
               </Container>
             </Container>
             <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutTestsSelected}">

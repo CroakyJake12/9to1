@@ -65,7 +65,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             (splitAcross ? 1 - SplitSecondaryFraction : 1);
         var compactEditorHeader = editorWidth < 460;
         var preview = _workbenchPanel == "preview";
-        var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
+        var details = _toolsOpen || _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
         var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900
             && (!_workbenchReview || !_workspaceActive && editorWidth >= 1180);
         var outputVisible = _workspaceActive || ShowsWorkbenchOutput;

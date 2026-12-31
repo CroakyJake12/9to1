@@ -21,6 +21,25 @@ public sealed partial class DeveloperProjectWorkbenchPage
 
     private void OnWorkbenchKeyDown(object? sender, KeyEventArgs args)
     {
+        if (args.Source is TextBox source && !args.Handled)
+        {
+            var id = Avalonia.Automation.AutomationProperties.GetAutomationId(source);
+            var tool = (id, args.KeyModifiers, args.Key) switch
+            {
+                ("dev-terminal-command", KeyModifiers.None, Key.Up) => "previous",
+                ("dev-terminal-command", KeyModifiers.None, Key.Down) => "next",
+                ("dev-code-editor" or "dev-code-split", KeyModifiers.Control, Key.Space) => "complete",
+                ("dev-code-editor" or "dev-code-split", KeyModifiers.None, Key.F9) => "break",
+                ("dev-code-editor" or "dev-code-split", KeyModifiers.Control | KeyModifiers.Shift, Avalonia.Input.Key.D) => "panel",
+                _ => null
+            };
+            if (tool is not null && OffersTool(tool))
+            {
+                args.Handled = true;
+                _ = DispatchKeyboardAsync("dev.code." + tool);
+                return;
+            }
+        }
         if (args.Key == Avalonia.Input.Key.Tab && args.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             args.Handled = true;
@@ -34,10 +53,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
         if (IsActionAvailable(command) != true) return;
         args.Handled = true;
         _saveKeyHeld = true;
-        _ = SaveReviewedFromKeyboardAsync(command);
+        _ = DispatchKeyboardAsync(command);
     }
 
-    private async Task SaveReviewedFromKeyboardAsync(string command)
+    private async Task DispatchKeyboardAsync(string command)
     {
         long generation; lock (_gate) generation = _generation;
         try
@@ -46,7 +65,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
         catch (Exception error)
         {
-            lock (_gate) _status = "Save changes could not complete: " + error.Message;
+            lock (_gate) _status = "Could not complete this action: " + error.Message;
             _work.RunSynchronous(original =>
             {
                 original.BindPublicationGuard(() => IsCurrent(generation));

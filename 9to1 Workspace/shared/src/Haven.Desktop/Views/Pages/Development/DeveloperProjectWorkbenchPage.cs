@@ -223,6 +223,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _work.DemandAdmission();
             Content = _host;
             _work.DemandAdmission();
+            GotFocus += (_, args) =>
+            {
+                if (args.Source is TextBox source && AutomationProperties.GetAutomationId(source) is "dev-code-editor" or "dev-code-split")
+                    _focusedSource = source;
+            };
             AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyUpEvent, OnWorkbenchKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             LostFocus += (_, _) => _saveKeyHeld = false;
@@ -301,6 +306,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _work.DemandAdmission();
             Content = _host;
             _work.DemandAdmission();
+            GotFocus += (_, args) =>
+            {
+                if (args.Source is TextBox source && AutomationProperties.GetAutomationId(source) is "dev-code-editor" or "dev-code-split")
+                    _focusedSource = source;
+            };
             AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyUpEvent, OnWorkbenchKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             LostFocus += (_, _) => _saveKeyHeld = false;
@@ -425,6 +435,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         {
             // Preserve source/outcome evidence in its actual owner; a withdrawn binding cannot disclose it.
             if (!_active || _work.IsRetiring) { value = null; return false; }
+            if (TryGetCodeToolValue(path, out value)) return true;
             if (TryGetWorkbenchLayoutValue(path, out value)) return true;
             if (TryGetSharedAiBarValue(path, out value)) return true;
             if (TryGetDevelopmentContextValue(path, out value)) return true;
@@ -555,6 +566,11 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
     }
     public bool TrySetValue(string path, object? value)
     {
+        if (path == "WatchName" && value is string watch && OffersTool("watch"))
+        {
+            _watch = watch;
+            return true;
+        }
         if (path == "WorkspaceFilter" && value is string filter)
         {
             if (!_workspaceEditing || !_active || _work.IsRetiring) return false;
@@ -677,6 +693,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         lock (_gate)
         {
             if (!_active || _work.IsRetiring) return false;
+            if (command.StartsWith("dev.code.", StringComparison.Ordinal)) return OffersTool(command[9..]);
             if (IsToolCardAction(command)) return _workspaceEditing;
             if (IsCuiLiveReloadCommand(command)) return true;
             if (IsDevelopmentContextCommand(command)) return IsDevelopmentContextActionAvailable(command);
@@ -852,6 +869,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command.StartsWith("dev.code.", StringComparison.Ordinal)) return DispatchCodeTool(command[9..], parameter, cancellationToken);
         if (IsToolCardAction(command)) return DispatchToolCard(command, parameter, cancellationToken);
         if (IsDevelopmentContextCommand(command)) return DispatchDevelopmentContextAsync(command, cancellationToken);
         if (IsDevelopmentReviewCommand(command)) return DispatchDevelopmentReviewAsync(command, parameter, cancellationToken);
@@ -996,6 +1014,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                         state.Draft, state.AfterSha256, state.DraftRevision, state.ReviewRevision, state.Reviewed);
                 }).ToArray());
             }
+            if (command == "dev.run-command") RememberCommand(_command);
             _pending = true; generation = _generation; path = _sourcePath; query = _searchQuery; terminal = _command; test = _testCommand;
             stageTask = _stageTaskId; stage = _stageId; branch = _branchName; editor = _editor; pass = _pass;
             if (command == "dev.select-source-tab") path = _sourceTabs.Single(tab => tab.Id == requestedTab).Path;
@@ -2011,6 +2030,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (_directoryExplorer is { } directory)
             try { await directory.DisposeAsync().ConfigureAwait(false); _directoryExplorer = null; }
             catch (Exception error) { errors.Add(error); }
+        try { await CloseDebuggerAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         try { await CloseAutonomousEngineAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         try { await CloseCuiPreviewScenesAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         // Acquired business originals settled before this cleanup callback. Join the SAME
