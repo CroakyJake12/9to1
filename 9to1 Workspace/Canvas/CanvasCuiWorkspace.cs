@@ -6,7 +6,11 @@ using Haven.Application;
 namespace HavenOS.Apps.Canvas;
 
 public enum CanvasWorkspaceCommandKind { Open, Import, Flush, Export, Undo, Redo, FitView, ZoomIn, ZoomOut }
-public sealed record CanvasWorkspaceCommand(CanvasWorkspaceCommandKind Kind, Guid? ArtifactId, Guid? BaseRevisionId);
+public enum CanvasExportFormat { Rnote, Canvas, Pdf, Svg, Png }
+public sealed record CanvasWorkspaceCommand(CanvasWorkspaceCommandKind Kind, Guid? ArtifactId, Guid? BaseRevisionId)
+{
+    public CanvasExportFormat Format { get; init; } = CanvasExportFormat.Rnote;
+}
 
 /// <summary>App-owned semantic bindings; the native host supplies Home-brokered typed dispatch.</summary>
 public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged, IDisposable
@@ -23,6 +27,13 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     private string? _unavailableToolStatus;
     private int _viewZoomPercent = 100;
     private bool _showPenOptions;
+    private bool _showDetails, _showExport;
+
+    public void ShowNotice(string? text)
+    {
+        _unavailableToolStatus = text;
+        RefreshAvailability();
+    }
     private static readonly Dictionary<string, CanvasRnoteInkKind> Shapes = new(StringComparer.Ordinal)
     {
         ["Rectangle"] = CanvasRnoteInkKind.Rectangle,
@@ -63,8 +74,14 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     {
         _snapshot = snapshot is null ? null : CanvasArtifactCodec.Deserialize(CanvasArtifactCodec.Serialize(snapshot));
         _persistence = persistenceStatus;
-        _compatibility = report is null ? "" : string.Join(" ", report.Issues.Select(issue => $"{issue.Feature}: {issue.Disposition}. {issue.Reason}"));
-        _selection = selectedIds is { Count: > 0 } ? $"{selectedIds.Count} selected: {string.Join(", ", selectedIds)}" : "No content selected";
+        _compatibility = report?.SourceFormat switch
+        {
+            "pdf" => "Imported PDF pages are background images.",
+            "png" or "jpg" or "jpeg" or "svg" => "The imported picture is a single background.",
+            "rnote" or "xopp" => "New ink is editable. Imported items stay together.",
+            _ => ""
+        };
+        _selection = selectedIds is { Count: > 0 } ? $"{selectedIds.Count} selected" : "No content selected";
         _unavailableToolStatus = null;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
@@ -107,6 +124,8 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         value = path switch
         {
             "Notice" => _unavailableToolStatus ?? "",
+            "StatusDetailsOpen" => _showDetails,
+            "ExportMenuOpen" => _showExport && _isAvailable(CanvasWorkspaceCommandKind.Export),
             "HasNotice" => !string.IsNullOrEmpty(_unavailableToolStatus),
             "InkWidth" => _tools?.InkStyle.BaseWidth ?? 2.5,
             "InkWidthLabel" => $"{_tools?.InkStyle.BaseWidth:0.#} px",
@@ -183,7 +202,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         };
         return path is "InkWidth" or "InkWidthLabel" or "InkOpacity" or "InkOpacityLabel" or "InkSolid" or "InkPencil" or "InkMarker"
             or "BrushChoicesVisible" or "ShapesVisible" or "InkColourEntry" or "PenPresetsVisible" or "EraserNatural" or "EraserQuick" or "EraserPartial" or "EraserWhole"
-            or "EraserWidthLabel" or "HasSelection" or "HasMove" or "Notice" or "HasNotice" or "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
+            or "EraserWidthLabel" or "HasSelection" or "HasMove" or "Notice" or "HasNotice" or "ExportMenuOpen" or "StatusDetailsOpen" or "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
             or "CanOpen" or "CanImport" or "CanFlush" or "CanExport" or "CanUndo" or "CanRedo" or "CanEditInk"
             or "CanFitView" or "CanZoomIn" or "CanZoomOut"
             or "CanNaturalErase" or "CanQuickErase" or "CanWholeErase" or "CanPartialErase" or "CanEditEraser" or "CanChooseEraseTarget" or "CanEraseChosenTarget" or "EraseTargetSummary" or "EraseInputStatus" or "EraserOptionsVisible" or "PenOptionsVisible"
@@ -228,7 +247,8 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
 
     public bool? IsActionAvailable(string command)
     {
-        if (command == "9to1.Canvas.DismissNotice") return true;
+        if (command is "9to1.Canvas.DismissNotice" or "9to1.Canvas.Details") return true;
+        if (command == "9to1.Canvas.ExportMenu") return _snapshot is not null && _isAvailable(CanvasWorkspaceCommandKind.Export);
         if (command == "9to1.Canvas.Tool.ai" && RequestAsk is not null) return _snapshot is not null;
         if (command.StartsWith("9to1.Canvas.Selection.", StringComparison.Ordinal)) return SelectionActionAvailable(command);
         if(command.StartsWith("9to1.Canvas.Erase.",StringComparison.Ordinal))return EraserOptionAvailable(command);
@@ -246,6 +266,14 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     {
         if (parameter is not null) throw new ArgumentException("Canvas document commands do not accept raw paths or caller identity arguments.", nameof(parameter));
         cancellationToken.ThrowIfCancellationRequested();
+        if (command is "9to1.Canvas.Details" or "9to1.Canvas.ExportMenu")
+        {
+            if (IsActionAvailable(command) != true) return ValueTask.CompletedTask;
+            _showDetails = command == "9to1.Canvas.Details" && !_showDetails;
+            _showExport = command == "9to1.Canvas.ExportMenu" && !_showExport;
+            ShowNotice(null);
+            return ValueTask.CompletedTask;
+        }
         if (command == "9to1.Canvas.DismissNotice")
         {
             _unavailableToolStatus = null;
@@ -378,7 +406,17 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         _unavailableToolStatus = null;
         // Capture the target at invocation. Later focus/selection changes cannot
         // silently retarget the operation while Home is authorizing it.
-        return _dispatch(new(kind, _snapshot?.ArtifactId, _snapshot?.RevisionId), cancellationToken);
+        var format = command switch
+        {
+            "9to1.Canvas.Export.Native" => CanvasExportFormat.Canvas,
+            "9to1.Canvas.Export.Pdf" => CanvasExportFormat.Pdf,
+            "9to1.Canvas.Export.Svg" => CanvasExportFormat.Svg,
+            "9to1.Canvas.Export.Png" => CanvasExportFormat.Png,
+            _ => CanvasExportFormat.Rnote
+        };
+        _showExport = false;
+        RefreshAvailability();
+        return _dispatch(new(kind, _snapshot?.ArtifactId, _snapshot?.RevisionId) { Format = format }, cancellationToken);
     }
 
     private static bool TryCommand(string command, out CanvasWorkspaceCommandKind kind)
@@ -388,7 +426,8 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "9to1.Canvas.Artifact.Open" => CanvasWorkspaceCommandKind.Open,
             "9to1.Canvas.Import" => CanvasWorkspaceCommandKind.Import,
             "9to1.Canvas.Artifact.Save" => CanvasWorkspaceCommandKind.Flush,
-            "9to1.Canvas.Artifact.Export" => CanvasWorkspaceCommandKind.Export,
+            "9to1.Canvas.Artifact.Export" or "9to1.Canvas.Export.Native" or "9to1.Canvas.Export.Pdf" or
+                "9to1.Canvas.Export.Svg" or "9to1.Canvas.Export.Png" => CanvasWorkspaceCommandKind.Export,
             "9to1.Canvas.History.Undo" => CanvasWorkspaceCommandKind.Undo,
             "9to1.Canvas.History.Redo" => CanvasWorkspaceCommandKind.Redo,
             "9to1.Canvas.View.Fit" => CanvasWorkspaceCommandKind.FitView,

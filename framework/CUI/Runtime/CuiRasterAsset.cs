@@ -28,6 +28,23 @@ public static class CuiRasterAsset
         return bytes;
     }
 
+    /// <summary>Encode an owned premultiplied BGRA drawing without any UI-thread controls.</summary>
+    public static byte[] EncodePng(byte[] bgra, int width, int height, int stride)
+    {
+        if (width is <= 0 or > 16384 || height is <= 0 or > 16384 || (long)width * height > MaxPixels ||
+            stride < width * 4 || (long)stride * height != bgra.LongLength)
+            throw new InvalidDataException("Invalid drawing pixel dimensions.");
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var data = bitmap.GetPixels();
+        if (data == IntPtr.Zero) throw new InvalidOperationException("Unable to prepare drawing pixels.");
+        for (var y = 0; y < height; y++)
+            System.Runtime.InteropServices.Marshal.Copy(bgra, y * stride, IntPtr.Add(data, y * bitmap.RowBytes), width * 4);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        if (encoded is null || encoded.Size == 0) throw new InvalidDataException("Unable to encode the PNG image.");
+        return encoded.ToArray();
+    }
+
     /// <summary>Check the decoded size before allocating pixels. Editors admitting a
     /// new file can request a full decode to reject a truncated or damaged stream.</summary>
     public static (int Width, int Height, string? MediaType) Inspect(byte[] bytes, bool decode = false)

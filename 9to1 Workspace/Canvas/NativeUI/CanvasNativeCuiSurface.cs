@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui;
@@ -12,7 +11,7 @@ namespace HavenOS.Apps.Canvas;
 
 /// <summary>Owning Canvas CUI over a document opened by the host's exact canonical Files proof.
 /// The supplied document transfers ownership to this surface; readiness remains the shared Home policy.</summary>
-public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRnoteDocument>> open,
+public sealed partial class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRnoteDocument>> open,
     ICuiSceneReadiness readiness, CanvasNativeInkContext? ink = null,CanvasNativeEraserContext? eraser = null,
     CakeOS.Cui.Themes.CuiThemePreferenceContext? theme = null) : UserControl, IDisposable
 {
@@ -294,7 +293,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         if (!_available || _disposed || _viewport is null) return false;
         if (kind is CanvasWorkspaceCommandKind.ZoomIn or CanvasWorkspaceCommandKind.ZoomOut or CanvasWorkspaceCommandKind.FitView)
             return !IsDrawing;
-        if (kind == CanvasWorkspaceCommandKind.Export) return !HasDraft && !IsDrawing && !_draftLocked;
+        if (kind == CanvasWorkspaceCommandKind.Export) return !_exporting && !HasDraft && !IsDrawing && !_draftLocked;
         if (kind is not (CanvasWorkspaceCommandKind.Undo or CanvasWorkspaceCommandKind.Redo) || !CanChangeDraft) return false;
         var undo = kind == CanvasWorkspaceCommandKind.Undo;
         if (HasDraft || _viewport.InkDraft.CanRedo)
@@ -321,32 +320,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         }
         if (command.Kind == CanvasWorkspaceCommandKind.Export)
         {
-            var top = TopLevel.GetTopLevel(this) ?? throw new InvalidOperationException("Export needs a desktop window with a file picker.");
-            var displayName = _document.Snapshot.DisplayName;
-            using var documents = await top.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Documents);
-            using var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Export Canvas drawing",
-                SuggestedStartLocation = documents,
-                SuggestedFileName = string.IsNullOrWhiteSpace(displayName) ? "canvas.rnote" : displayName + ".rnote",
-                DefaultExtension = "rnote", ShowOverwritePrompt = true,
-                FileTypeChoices = [new FilePickerFileType("Rnote drawing") { Patterns = ["*.rnote"] }],
-            });
-            if (file is null)
-            {
-                _bindings?.Refresh(_document.Snapshot, "Export cancelled. The Canvas is unchanged.", _document.CompatibilityReport);
-                return;
-            }
-            if (_disposed || !CommandAvailable(command.Kind) ||
-                _document.Identity != (command.ArtifactId, command.BaseRevisionId)) return;
-            var bytes = _document.ExportRnote();
-            await using (var stream = await file.OpenWriteAsync())
-            {
-                if (stream.CanSeek) stream.SetLength(0);
-                await stream.WriteAsync(bytes, cancellationToken);
-                await stream.FlushAsync(cancellationToken);
-            }
-            _bindings?.Refresh(_document.Snapshot, $"Exported Rnote drawing to {file.Name}.", _document.CompatibilityReport);
+            await ExportDrawingAsync(command, cancellationToken);
             return;
         }
         if (command.Kind == CanvasWorkspaceCommandKind.FitView) _viewport.ResetView();

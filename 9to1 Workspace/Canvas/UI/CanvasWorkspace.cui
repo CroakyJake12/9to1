@@ -1,13 +1,9 @@
 <Cui id="9to1.Canvas.Workspace" version="1">
-  <Actions>
-    <Action name="ToggleStatusDetails"><Toggle Target="StatusDetailsOpen" /></Action>
-  </Actions>
-  <Variable Type="bool" ID="StatusDetailsOpen">False</Variable>
   <Page>
     <Container ID="canvas-shell" AccessibleName="Canvas workspace" Type="Grid" RowSizes="56 1fr 152" Background="{Resource CuiPanelBrush}">
       <Container Type="Horizontal Stack" CellGap="3" Padding="5" MinHeight="44" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="22" ID="canvas-document-controls" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 8 14 4">
-        <Button ID="canvas-export" Action="9to1.Canvas.Artifact.Export" AccessibleName="Export Rnote drawing" ToolTip="Export Rnote drawing" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanExport}" IsEnabled="{Binding CanExport}"><Image ID="canvas-export-icon" Source="icon:file-export" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
-        <Button ID="canvas-status-details-toggle" Action="ToggleStatusDetails" AccessibleName="Drawing details" ToolTip="Drawing details" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Selected="{Binding StatusDetailsOpen}"><Image ID="canvas-status-details-toggle-icon" Source="icon:info" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+        <Button ID="canvas-export" Action="9to1.Canvas.ExportMenu" AccessibleName="Export drawing" ToolTip="Export drawing" Selected="{Binding ExportMenuOpen}" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Interactive="{Binding CanExport}" IsEnabled="{Binding CanExport}"><Image ID="canvas-export-icon" Source="icon:file-export" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+        <Button ID="canvas-status-details-toggle" Action="9to1.Canvas.Details" AccessibleName="Drawing details" ToolTip="Drawing details" Width="34" MinWidth="34" Height="34" MinHeight="34" Padding="0 0" CornerRadius="17" BorderWidth="0" Chromeless="True" Background="{Resource CuiTransparentBrush}" Selected="{Binding StatusDetailsOpen}"><Image ID="canvas-status-details-toggle-icon" Source="icon:info" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
       </Container>
       <Object ID="canvas-surface" AccessibleName="Editable Canvas drawing surface" Type="CanvasSpatialSurface" Row="1" Margin="0 8" />
       <Container Type="Horizontal Stack" CellGap="1" Padding="4" MinHeight="40" Background="{Resource CuiFloatingSurfaceMaterial}" CornerRadius="20" ID="canvas-view-controls" Row="{Binding AidZoomRow}" HorizontalAlignment="Right" VerticalAlignment="{Binding AidZoomAlignment}" Margin="{Binding AidZoomMargin}">
@@ -22,6 +18,46 @@
           <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas compatibility report" />
           <Text id="canvas-selection" text="{Binding SelectionSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas selected object information" />
           <Text id="canvas-layers" text="{Binding LayersSummary}" font-size="12" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas layers in order with visibility and lock state" />
+      </Container>
+      <Container ID="canvas-export-options" Type="Vertical Stack" Row="1" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="12"
+                 Width="330" Padding="16" CellGap="8" CornerRadius="16" Background="{Resource CuiFloatingSurfaceMaterial}" MaxHeight="430" VerticalScrolling="True" Active="{Binding ExportMenuOpen}">
+        <Container Type="Grid" ColumnSizes="1fr Auto">
+          <Text Text="Export drawing" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+          <Button Action="9to1.Canvas.ExportMenu" AccessibleName="Close export" ToolTip="Close" Column="1" Chromeless="True" Width="32" Height="32" Padding="0">
+            <Image Source="icon:close" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Button>
+        </Container>
+        <Text Text="Export a copy of the whole drawing. The original stays in Files." TextWrapping="Wrap" FontSize="13" />
+        <Button Action="9to1.Canvas.Export.Native" AccessibleName="Canvas (.9to1c)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
+          <Container Type="Vertical Stack" CellGap="3">
+            <Text Text="Canvas (.9to1c)" FontWeight="SemiBold" FontSize="14" />
+            <Text Text="Editable layers and ink, without sharing or undo history." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+          </Container>
+        </Button>
+        <Button Action="9to1.Canvas.Artifact.Export" AccessibleName="Rnote (.rnote)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
+          <Container Type="Vertical Stack" CellGap="3">
+            <Text Text="Rnote (.rnote)" FontWeight="SemiBold" FontSize="14" />
+            <Text Text="Drawing layers and page images for Rnote." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+          </Container>
+        </Button>
+        <Button Action="9to1.Canvas.Export.Pdf" AccessibleName="PDF" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
+          <Container Type="Vertical Stack" CellGap="3">
+            <Text Text="PDF" FontWeight="SemiBold" FontSize="14" />
+            <Text Text="Pages for printing, with ink fixed in place." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+          </Container>
+        </Button>
+        <Button Action="9to1.Canvas.Export.Svg" AccessibleName="SVG" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
+          <Container Type="Vertical Stack" CellGap="3">
+            <Text Text="SVG" FontWeight="SemiBold" FontSize="14" />
+            <Text Text="One vector drawing with embedded pictures." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+          </Container>
+        </Button>
+        <Button Action="9to1.Canvas.Export.Png" AccessibleName="PNG" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="10 6" CornerRadius="10" Interactive="{Binding CanExport}">
+          <Container Type="Vertical Stack" CellGap="3">
+            <Text Text="PNG" FontWeight="SemiBold" FontSize="14" />
+            <Text Text="One flattened image, up to 4,096 pixels." Foreground="{Resource CuiTextSoftBrush}" FontSize="12" TextWrapping="Wrap" />
+          </Container>
+        </Button>
       </Container>
       <Container ID="canvas-feedback" Type="Grid" Row="1" ColumnSizes="1fr Auto" CellGap="8" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12" MaxWidth="470" Padding="14 5" CornerRadius="20" Background="{Resource CuiFloatingSurfaceMaterial}" Active="{Binding HasNotice}">
         <Text Text="{Binding Notice}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" />
