@@ -8,6 +8,8 @@
   <Actions>
     <Action name="CopyBlock" command="CopyBlock" />
     <Action name="PasteBelow" command="PasteBelow" />
+    <Action name="PasteTable" command="PasteTable" />
+    <Action name="PasteMarkdown" command="PasteMarkdown" />
     <Action name="ToggleMoveMenu" command="ToggleMoveMenu" />
     <Action name="ToggleDesignMenu" command="ToggleDesignMenu" />
     <Action name="MoveUp" command="ApplyBlockAction" parameter="{Binding MoveUpRequest}" />
@@ -35,6 +37,13 @@
               IconSource="icon:copy" Action="CopyBlock" AccessibleName="{Binding CopyLabel}" Height="34" MinHeight="34" />
       <Button Type="Menu Item" ID="BlockPasteBelow" Content="Paste below" Active="{Binding CanPasteBlock}"
               IconSource="icon:paste" Action="PasteBelow" AccessibleName="Paste below this block" Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockPasteTable" Content="Paste as table" Active="{Binding CanImportText}"
+              IconSource="icon:table" Action="PasteTable" AccessibleName="Paste as table"
+              AccessibleDescription="Use comma, semicolon or tab separated columns. The first row becomes the header."
+              Height="34" MinHeight="34" />
+      <Button Type="Menu Item" ID="BlockPasteMarkdown" Content="Paste Markdown" Active="{Binding CanImportText}"
+              IconSource="icon:edit" Action="PasteMarkdown" AccessibleName="Paste formatted Markdown below"
+              Height="34" MinHeight="34" />
       <Button Type="Menu Item" Foreground="{Resource CuiTextBrush}" FontSize="13" FontWeight="SemiBold" ID="BlockMoveMenuToggle" Content="Move Block" IconSource="icon:move"
               Action="ToggleMoveMenu" IsEnabled="{Binding CanManage}" AccessibleName="Move block menu"
               Height="34" MinHeight="34" AccessibleDescription="{Binding MoveMenuDescription}" />

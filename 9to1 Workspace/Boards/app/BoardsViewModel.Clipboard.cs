@@ -47,13 +47,15 @@ public sealed partial class BoardsViewModel
         return true;
     }
 
-    internal Task TransferBlockAsync(string id, bool copy, TextBox? field = null)
+    internal Task TransferBlockAsync(string id, bool copy, TextBox? field = null,
+        BoardsEngine.PasteFormat format = BoardsEngine.PasteFormat.Original)
     {
         if (_clipboard is not { } owner || !owner.Work.IsCompleted) return Task.CompletedTask;
-        return owner.Work = TransferCoreAsync(owner, id, copy, field);
+        return owner.Work = TransferCoreAsync(owner, id, copy, field, format);
     }
 
-    private async Task TransferCoreAsync(ClipboardOwner owner, string id, bool copy, TextBox? field)
+    private async Task TransferCoreAsync(ClipboardOwner owner, string id, bool copy, TextBox? field,
+        BoardsEngine.PasteFormat format)
     {
         var ct = owner.Lifetime;
         if (ct.IsCancellationRequested || !owner.Current() || !CanPasteBlocks ||
@@ -102,9 +104,9 @@ public sealed partial class BoardsViewModel
             using var data = await clipboard.TryGetDataAsync();
             if (!Current()) return;
             if (data is null) { ShowEditIssue("Copy a block or some text first."); return; }
-            var raw = await WorkClipboard.ReadAsync(data);
+            var raw = format == BoardsEngine.PasteFormat.Original ? await WorkClipboard.ReadAsync(data) : null;
             if (!Current()) return;
-            IReadOnlyList<NotesBlock> incoming;
+            List<HavenRichBlock> additions;
             if (raw is null)
             {
                 var text = await data.TryGetTextAsync();
@@ -118,14 +120,16 @@ public sealed partial class BoardsViewModel
                     field.SelectedText = text;
                     return;
                 }
-                incoming = [NotesBlock.CreateParagraph(text)];
+                additions = format == BoardsEngine.PasteFormat.Original
+                    ? [BoardWorkContent.Import(NotesBlock.CreateParagraph(text))]
+                    : await BoardsEngine.ImportAsync(format, pageId, text, ct);
+                if (!Current()) { ShowEditIssue("The page changed. Paste again."); return; }
             }
             else
             {
                 var objects = WorkTransfer.Decode(owner.Engine, raw, identity);
-                incoming = objects.Select(WorkTransfer.ReadNotes).ToArray();
+                additions = objects.Select(WorkTransfer.ReadNotes).Select(BoardWorkContent.Import).ToList();
             }
-            var additions = incoming.Select(BoardWorkContent.Import).ToList();
             var snapshot = await adapter.GetDetachedContractDocumentAsync(ct);
             if (!Current() || snapshot.DocumentId != owner.Document || snapshot.RichNotes is not { } original)
             { ShowEditIssue("The board changed. Choose the insertion point again."); return; }
