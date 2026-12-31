@@ -26,7 +26,8 @@ public partial class CanvasNativeViewport
         private readonly CanvasNativeViewport _owner;
         private readonly Dictionary<Guid, VisualBlock> _visible = [];
         private readonly CuiControlLoader _moveLoader = new(), _sizeLoader = new();
-        private readonly Control _move, _size;
+        private readonly CuiControlLoader _outlineLoader = new();
+        private readonly Control _move, _size, _outline;
         private IPointer? _pointer;
         private Point _origin;
         private CanvasRect? _drag;
@@ -37,13 +38,20 @@ public partial class CanvasNativeViewport
         internal Action<BlockFocus, TextBox?>? Selected { get; set; }
         internal Action<BlockFocus, TextBox>? Edited { get; set; }
         internal Action<Guid, CanvasRect>? Moved { get; set; }
-        internal CuiThemePreferenceContext? Theme { get; set; }
+        internal CuiThemePreferenceContext? Preference { get; set; }
 
         internal WorkLayer(CanvasNativeViewport owner)
         {
             _owner = owner;
             ClipToBounds = true;
             IsHitTestVisible = false;
+            _outline = _outlineLoader.LoadMarkup("""
+                <Cui><Container Type="Grid" BorderColor="{Resource CuiAccentBrush}" BorderWidth="2" CornerRadius="4" /></Cui>
+                """, "WorkSelection.cui").Root ?? throw new InvalidDataException("Cannot load the block outline.");
+            _outline.IsHitTestVisible = false;
+            _outline.IsVisible = false;
+            _outline.ZIndex = 1;
+            Children.Add(_outline);
             _move = Grip(_moveLoader, false);
             _size = Grip(_sizeLoader, true);
             owner.ViewChanged += Reproject;
@@ -133,7 +141,7 @@ public partial class CanvasNativeViewport
             _editing = editable;
             IsHitTestVisible = editable;
             _active = selected;
-            _move.IsVisible = _size.IsVisible = Active is not null && editable;
+            _move.IsVisible = _size.IsVisible = _outline.IsVisible = Active is not null && editable;
             InvalidateArrange();
             InvalidateVisual();
         }
@@ -189,7 +197,7 @@ public partial class CanvasNativeViewport
             {
                 var loader = printing ?? new CuiControlLoader();
                 loader.SetSurface("Canvas", "app.canvas");
-                if (Theme is not null) loader.SetThemePreferenceContext(Theme);
+                if (Preference is not null) loader.SetThemePreferenceContext(Preference);
                 var block = WorkTransfer.ReadNotes(value);
                 if (block.Table is { } grid)
                     view = WorkTableView.Create(grid, loader, (box, cell) => Bind(box, cell.Row, cell.Column), fillFrame: true);
@@ -242,6 +250,7 @@ public partial class CanvasNativeViewport
         {
             foreach (var block in _visible.Values)
                 block.View.Measure(ContentSize(block.Item, GeometryOf(block.Item)));
+            _outline.Measure(availableSize);
             _move.Measure(new Size(64, 28));
             _size.Measure(new Size(28, 28));
             return default;
@@ -270,18 +279,11 @@ public partial class CanvasNativeViewport
             if (Active is { } selected && _editing)
             {
                 var rect = Project(selected.Item, map);
+                _outline.Arrange(rect.Inflate(3));
                 _move.Arrange(new Rect(Math.Max(0, rect.X), Math.Max(0, rect.Y - 33), 64, 28));
                 _size.Arrange(new Rect(rect.Right - 6, rect.Bottom - 6, 28, 28));
             }
             return finalSize;
-        }
-
-        public override void Render(DrawingContext context)
-        {
-            base.Render(context);
-            if (_editing && Active is { } selected && _owner._selectionFeedback.OutlineBrush is { } brush &&
-                _owner.TryProjection(out var map, out _))
-                context.DrawRectangle(null, new Pen(brush, 2), Project(selected.Item, map).Inflate(2), 3, 3);
         }
 
         // Recreate only document content. Never capture the pointer, editor
@@ -319,6 +321,7 @@ public partial class CanvasNativeViewport
             _visible.Clear();
             _sizeLoader.Dispose();
             _moveLoader.Dispose();
+            _outlineLoader.Dispose();
         }
     }
 }

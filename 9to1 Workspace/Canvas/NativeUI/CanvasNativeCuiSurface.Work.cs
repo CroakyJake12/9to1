@@ -35,7 +35,7 @@ public sealed partial class CanvasNativeCuiSurface
         _blocks = DisplayedBlocks(_page);
         _saved = _blocks.ToDictionary(item => item.ObjectId);
         var layer = viewport.Blocks;
-        layer.Theme = theme;
+        layer.Preference = theme;
         layer.Writable = () => WorkEditable && SelectedBlock is { } item && EditableLayer(item.LayerId);
         layer.Selected = SelectBlock;
         layer.Edited = EditBlock;

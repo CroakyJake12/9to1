@@ -151,7 +151,7 @@ public sealed partial class CanvasHostSurface
             var viewport = Original(() => preparation.Viewport = new CanvasNativeViewport(document, new ImportPreviewReadiness(this, preparation)));
             if (format == "9to1c")
             {
-                viewport.Blocks.Theme = _themePreference;
+                viewport.Blocks.Preference = _themePreference;
                 viewport.Blocks.Display(CanvasNativeCuiSurface.DisplayedBlocks(document.Snapshot.Pages[0]));
             }
             if (!await _originalWork.ObserveOriginalAsync(Original(() => preparation.PreviewRefresh = viewport.RefreshAsync(token))))
