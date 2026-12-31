@@ -63,6 +63,34 @@ public sealed partial class NewChatPage
         await SubmitOriginalInstructionAsync(prompt);
     }
 
+#if !ANDROID
+    // Keep an explicitly requested live interaction in the draft when Ask opens
+    // a new tab over the requested document. Never send a different text-only
+    // request or silently include document data in a cloud review.
+    private string? WorkInteractionNotice(ModelDescriptor model)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_appReferences.Count == 0 || !_taskAttachments.Capabilities.Any(item => item.Key == "blitz-surface")) return null;
+        if (IsTemporary || _conversation.Mode != HavenMode.Chat || _dual is { IsActive: true } || _activeAgent != null)
+            return "Use a regular single-model Chat for live document help, or remove Blitz.";
+        if (_scene.ComposerSource.ConversationActions?.Current?.ApprovalPolicy?.Level == ConversationApprovalLevel.BlockAllActions)
+            return "Actions are blocked in this chat. Remove Blitz to send a document question.";
+        if (EffectiveChatActionMode != ChatActionMode.AllowAllActions)
+            return "Blitz needs the full tool set. Review Permissions or remove Blitz to send a document question.";
+        if (model.ProviderIdentity is not { IsLocal: true } || !model.Supports(ToolCapability.Tools))
+            return "Choose a local model with tool support for this interaction. Remove Blitz to ask a document question instead.";
+        if (_pendingAttachmentIds.Count > 0 || _persistedAttachments.Count > 0 || _attachedImages.Count > 0 || _attachedContext.Count > 0 ||
+            _taskAttachments.Capabilities.Any(item => item.Key != "blitz-surface"))
+            return "Keep only Blitz and the Work tabs you want to use. Send other attachments and tools in a separate message.";
+        var surfaces = Haven.Desktop.Services.BlitzWorkReference.Capture(_appReferences);
+        if (surfaces.Length != _appReferences.Count)
+            return "Choose an open Work document for Blitz. Reattach it if the tab changed.";
+        var host = Avalonia.Controls.TopLevel.GetTopLevel(this);
+        return host != null && surfaces.Any(item => item.View() is { } view && Avalonia.Controls.TopLevel.GetTopLevel(view) == host)
+            ? null : "Show the attached document beside Chat in a split tab, then send your draft.";
+    }
+#endif
+
     private async Task<ReviewedDocumentTurn?> ReviewDocumentAsync(ModelDescriptor model, string question,
         IReadOnlyList<string> sections, OriginalResponseRegeneration? retry)
     {

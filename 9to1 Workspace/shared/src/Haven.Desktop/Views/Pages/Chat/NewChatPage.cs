@@ -2196,6 +2196,19 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _acceptedPersistedContextNeedsRefresh = false;
         }
 
+#if !ANDROID
+        if (regeneration is null && _appReferences.Count > 0)
+        {
+            string? notice = null;
+            await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
+            {
+                DemandOriginalChatPublication();
+                notice = WorkInteractionNotice(admittedModel);
+                if (notice != null) SetProjectionStatus(notice);
+            }));
+            if (notice != null) return;
+        }
+#endif
         ReviewedDocumentTurn? documentTurn = null;
         var documentSections = regeneration?.AttachmentContext ?? _attachedContext.Values.ToArray();
         if (admittedModel.ProviderIdentity is not { IsLocal: true } &&
