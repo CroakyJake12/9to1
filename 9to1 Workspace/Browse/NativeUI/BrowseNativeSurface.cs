@@ -6,9 +6,8 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.LogicalTree;
-using Avalonia.Platform;
+using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 
@@ -50,12 +49,6 @@ public static class BrowseNativeSurface
         _ => false
     };
 
-    private static readonly Lazy<Bitmap> HostMark = new(() =>
-    {
-        using var source = AssetLoader.Open(new Uri("avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png"));
-        return new Bitmap(source);
-    });
-
     public static CuiNativeScene CreateScene(BrowseNativeWorkspace workspace, ICuiSceneReadiness originalReadiness, CuiAppearance? appearance = null)
         => CreateScene(workspace, originalReadiness, appearance, themePreference: null);
 
@@ -64,7 +57,7 @@ public static class BrowseNativeSurface
     {
         ArgumentNullException.ThrowIfNull(workspace); ArgumentNullException.ThrowIfNull(originalReadiness);
         var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = workspace.IsEmbeddedHost };
-        registry.RegisterObjectRenderer("browse.engine", _ => new BrowseEngineViewport(workspace));
+        registry.RegisterObjectRenderer("browse.engine", _ => new BrowseEngineViewport(workspace, themePreference));
         registry.RegisterObjectRenderer("contextual.agent", _ => workspace.ContextualAgentView);
         registry.RegisterObjectRenderer("organise.conversation", _ => workspace.OrganiseConversationView);
         registry.RegisterObjectRenderer("task.effects", _ => workspace.TaskEffectsView);
@@ -77,19 +70,6 @@ public static class BrowseNativeSurface
         registry.RegisterObjectRenderer("dev.contextual-agent", _ => workspace.DevAgentView);
         registry.RegisterObjectRenderer("organise.actions", _ => workspace.ActionsView);
         registry.RegisterObjectRenderer("intel.integrations", _ => workspace.IntegrationsView);
-        registry.BindAuthoredControl("HavenHostMark", _ => new Image { Source = HostMark.Value });
-        foreach (var (id, action) in new[]
-        {
-            ("BrowseWindowMinimizeButton", "minimize"), ("BrowseWindowMaximizeButton", "maximize"),
-            ("BrowseWindowCloseButton", "close"), ("BrowseWindowMenuMinimize", "minimize"),
-            ("BrowseWindowMenuMaximize", "maximize"), ("BrowseWindowMenuClose", "close")
-        })
-            registry.BindAuthoredControl(id, _ =>
-            {
-                var button = new Button();
-                button.Click += (_, _) => workspace.RunNativeWindowControl(action);
-                return button;
-            });
         return new("browse", "Browse", "Browse", BrowseNativeWorkspace.LoadDocument(), workspace, workspace, originalReadiness)
             { ControlRegistry = registry, Appearance = appearance, ThemePreference = themePreference, IsPublicationCurrent = () => workspace.IsOriginalPublicationCurrent };
     }
@@ -264,12 +244,12 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private CuiSceneHost? _findKeyScope;
     private CuiContainerControl? _tabStrip;
     private Window? _menuWindow;
-    private readonly Grid _root = new();
+    private readonly CuiMaterialPanel _root = new();
     private readonly Grid _surfaces = new();
     private readonly Canvas _dragAnchorLayer = new() { ClipToBounds = false, IsHitTestVisible = false };
-    private readonly Border _paneSplitDropPreview = new() { Name = "BrowsePaneSplitDropPreview",
+    private readonly CuiMaterialBorder _paneSplitDropPreview = new() { Name = "BrowsePaneSplitDropPreview",
         IsHitTestVisible = false, IsVisible = false, Opacity = .22, CornerRadius = new CornerRadius(12) };
-    private readonly Border _tabDragAnchor = new() { Name = "BrowseTabDragAnchor", Width = 1, Height = 1, Background = Brushes.Transparent,
+    private readonly CuiMaterialBorder _tabDragAnchor = new() { Name = "BrowseTabDragAnchor", Width = 1, Height = 1, Background = Brushes.Transparent,
         IsHitTestVisible = false };
     private const double DividerWidth = 8;
     private readonly CuiContainerControl _splitDivider = new("Overlay")
@@ -287,66 +267,20 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private BrowseNativeWorkspace.TabRow? _tabDropTarget;
     private BrowseNativeWorkspace.TabDropZone _tabDropZone;
     private Popup? _tabDragPreview;
-    private readonly TextBlock _unavailableHeading = new()
-    {
-        // The scene root can attach before BrowseNativeWorkspace observes the
-        // completed Show. Until that readiness arrives we have no tab failure.
-        Text = "Opening your workspace…",
-        FontSize = 18,
-        FontWeight = Avalonia.Media.FontWeight.Bold,
-        TextWrapping = TextWrapping.Wrap
-    };
-    private readonly TextBlock _unavailable = new()
-    {
-        Text = "Getting the selected tab ready.",
-        TextWrapping = TextWrapping.Wrap,
-        FontSize = 13,
-        LineHeight = 20
-    };
-    private readonly Border _unavailableCard;
-    private readonly StackPanel _unavailableActions = new() { IsVisible = false };
+    private readonly CuiThemePreferenceContext? _theme;
+    private readonly CuiMaterialBorder _unavailableCard = new() { IsHitTestVisible = false };
+    private CuiControlLoader? _cardLoader, _dragLoader;
+    private readonly CuiViewModel _cardState = new();
     private BrowseNativeWorkspace.SavedBoardLocationAction? _savedBoardLocationAction;
-    private Button? _openSavedBoardLocation;
-    public BrowseEngineViewport(BrowseNativeWorkspace workspace)
+
+    public BrowseEngineViewport(BrowseNativeWorkspace workspace, CuiThemePreferenceContext? theme = null)
     {
+        _theme = theme;
         _workspace = workspace; _root.Children.Add(_surfaces); _root.Children.Add(_dragAnchorLayer);
         _dragAnchorLayer.Children.Add(_paneSplitDropPreview);
         _dragAnchorLayer.Children.Add(_tabDragAnchor); Content = _root;
         _surfaces.ColumnDefinitions = new ColumnDefinitions("*,1,*");
         _surfaces.RowDefinitions = new RowDefinitions("*,1,*");
-        _unavailableCard = new Border
-        {
-            // Pending presentation is informational only. The real unavailable
-            // detail keeps its existing scrolling after readiness is observed.
-            IsHitTestVisible = false,
-            MaxWidth = 560,
-            Margin = new Thickness(24),
-            Padding = new Thickness(24),
-            CornerRadius = new CornerRadius(14),
-            BorderThickness = new Thickness(1),
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Spacing = 10,
-                Children =
-                {
-                    _unavailableHeading,
-                    new ScrollViewer
-                    {
-                        MaxHeight = 240,
-                        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-                        Content = _unavailable
-                    },
-                    _unavailableActions
-                }
-            }
-        };
-        _unavailableCard.Bind(Border.BackgroundProperty, _unavailableCard.GetResourceObservable("CuiPanelBrush"));
-        _unavailableCard.Bind(Border.BorderBrushProperty, _unavailableCard.GetResourceObservable("CuiLineBrush"));
-        _unavailableHeading.Bind(TextBlock.ForegroundProperty, _unavailableHeading.GetResourceObservable("CuiTextBrush"));
-        _unavailable.Bind(TextBlock.ForegroundProperty, _unavailable.GetResourceObservable("CuiTextSoftBrush"));
         // Before real pane placement is known, center across the whole viewport.
         Grid.SetColumnSpan(_unavailableCard, 3); Grid.SetRowSpan(_unavailableCard, 3);
         _splitDivider.Bind(Border.BackgroundProperty, _splitDivider.GetResourceObservable("CuiLineBrush"));
@@ -363,6 +297,9 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     }
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
     {
+        _cardState.Set("Heading", "Opening your workspace…");
+        _cardState.Set("Message", "Getting the selected tab ready.");
+        ShowSavedBoardLocationAction(null);
         _workspace.ToolbarAnchor = ToolbarAnchor;
         _workspace.GroupAnchor = GroupAnchor;
         _workspace.TabClipboard = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -380,6 +317,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                 CuiToolTips.KeepClear(rows[1], rows[0]);
             }
             foreach (var button in HistoryButtons(_findKeyScope)) button.ContextRequested += OnHistoryRequested;
+            _findKeyScope.AddHandler(Button.ClickEvent, OnWindowAction, RoutingStrategies.Bubble);
             _findKeyScope.SizeChanged += OnSceneSizeChanged;
             UpdateHostChromeWidth(_findKeyScope.Bounds.Width);
             if (_workspace.IsEmbeddedHost)
@@ -415,7 +353,10 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private void OnDetached(object? sender, VisualTreeAttachmentEventArgs args)
     {
         _workspace.PropertyChanged -= OnChanged;
-        ShowSavedBoardLocationAction(null);
+        _savedBoardLocationAction = null;
+        _unavailableCard.Child = null;
+        _cardLoader?.Dispose();
+        _cardLoader = null;
         foreach (var original in _originalViews.Keys.OfType<IBrowseNativeSelectedEnginePresentation>())
             original.SetBrowsePagePresentation(false, false);
         CancelResize();
@@ -439,6 +380,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _menuWindow = null;
         if (_findKeyScope is not null)
         {
+            _findKeyScope.RemoveHandler(Button.ClickEvent, OnWindowAction);
             _findKeyScope.SizeChanged -= OnSceneSizeChanged;
             _findKeyScope.ResourcesChanged -= OnSceneResourcesChanged;
         }
@@ -875,23 +817,20 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     }
     private void ShowTabDragPreview(Point position)
     {
-        if (_tabDragSource is not { } source || _findKeyScope is not { } scope) return;
+        if (_tabDragSource is not { } source || _findKeyScope == null) return;
         MoveTabDragAnchor(position);
         if (_tabDragPreview is null)
         {
-            var foreground = new SolidColorBrush(source.ForegroundColor);
-            var background = scope.TryFindResource("CuiPanelBrush", out var panel) && panel is IBrush panelBrush
-                ? panelBrush : Brushes.Transparent;
-            var preview = new Border
-            {
-                Width = 190, Height = 34, Padding = new Thickness(12, 4), CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(2), BorderBrush = foreground, Background = background,
-                Opacity = .92, IsHitTestVisible = false, Child = new TextBlock
-                {
-                    Text = source.Label, Foreground = foreground, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-                }
-            };
+            var dragState = new CuiViewModel();
+            dragState.Set("Title", source.Label);
+            var preview = LoadPresentation(ref _dragLoader, dragState, """
+                <Cui><Theme Name="user_preference"><Page>
+                  <Container Type="Overlay" Width="190" Height="34" Padding="12 4" CornerRadius="8" BorderWidth="2"
+                             BorderColor="{Resource CuiAccentBrush}" Background="{Resource CuiPanelBrush}" Opacity="0.92" IsHitTestVisible="False">
+                    <Text Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="13" />
+                  </Container>
+                </Page></Theme></Cui>
+                """, "BrowseTabPreview.cui");
             _tabDragPreview = new Popup { PlacementTarget = _tabDragAnchor, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false,
                 IsHitTestVisible = false, TakesFocusFromNativeControl = false, Child = preview };
             CuiPopupPresentation.RequestNonInteractive(_tabDragPreview);
@@ -973,6 +912,8 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         if (preview is not null)
         {
             preview.IsOpen = false; preview.Child = null; _root.Children.Remove(preview);
+            _dragLoader?.Dispose();
+            _dragLoader = null;
         }
         // Capture loss resets the donor Button's pressed state even when the
         // drag consumed release or was cancelled before release. A normal click
@@ -1131,7 +1072,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
                         if (view.Parent is not null) throw new InvalidOperationException("The original app view belongs to another native owner.");
                         // The app owns its authored visibility and bindings. The
                         // host owns only this stable tab presentation boundary.
-                        mountedApp = new Border { Child = view };
+                        mountedApp = new CuiMaterialBorder { Child = view };
                         // Keep the tab edge-to-edge. Authored reading columns consume
                         // the inherited content width inside the app's own navigation.
                         if (view is IBrowseDocumentAssistantEntry entry)
@@ -1192,14 +1133,14 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _unavailableCard.IsHitTestVisible = true;
         _unavailableCard.IsVisible = !selectedHasView && selected.NativePage == Haven.Browser.BrowserNativePage.None
             && !BrowseNativeWorkspace.NeedsEngineCard(selected) && !_workspace.ShowPreviewCard;
-        _unavailableHeading.Text = selected.EngineState == BrowseEngineState.Crashed
+        var heading = selected.EngineState == BrowseEngineState.Crashed
             ? "This tab stopped responding"
             : !selected.Address.IsWeb
                 ? (string.IsNullOrWhiteSpace(selected.Title) ? "Couldn’t open app" : $"Couldn’t open {selected.Title}")
-                : "Browser renderer unavailable";
-        _unavailable.Text = selected.RestoreGuidance ?? (selected.EngineState == BrowseEngineState.Crashed
+                : "Couldn’t load this page";
+        var message = selected.RestoreGuidance ?? (selected.EngineState == BrowseEngineState.Crashed
             ? "Open Browser tools and select Recover this tab. Your address and bookmarks are still available."
-            : !selected.Address.IsWeb ? selected.Status
+            : !selected.Address.IsWeb ? "Try reopening the app from Home."
             : "The page can’t load at the moment. Your address and bookmarks are still available.");
         var originalLocation = _unavailableCard.IsVisible
             ? _workspace.CaptureSavedBoardLocationAction(selected) : null;
@@ -1207,50 +1148,85 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         {
             if (_workspace.SavedBoardLocationNeedsManualSelection(originalLocation))
             {
-                _unavailable.Text = "This saved version couldn’t be opened. Its location already has a Files tab. Select that Files tab to open or inspect the location.";
+                message = "This saved version couldn’t be opened. Its location already has a Files tab. Select that Files tab to open or inspect the location.";
                 originalLocation = null;
             }
             else
-                _unavailable.Text = "This saved version couldn’t be opened. The current item may be available in Files. Open its location to choose the current version.";
+                message = "This saved version couldn’t be opened. The current item may be available in Files. Open its location to choose the current version.";
         }
+        _cardState.Set("Heading", heading);
+        _cardState.Set("Message", message);
         ShowSavedBoardLocationAction(originalLocation);
         PlaceInPane(_unavailableCard, state.PaneTabIds, selected.Id, state.SplitOrientation);
     }
 
+    private void OnWindowAction(object? sender, RoutedEventArgs args)
+    {
+        if (args.Source is not Button button || !button.IsEffectivelyEnabled || !button.IsEffectivelyVisible) return;
+        var action = button.Name switch
+        {
+            "BrowseWindowMinimizeButton" or "BrowseWindowMenuMinimize" => "minimize",
+            "BrowseWindowMaximizeButton" or "BrowseWindowMenuMaximize" => "maximize",
+            "BrowseWindowCloseButton" or "BrowseWindowMenuClose" => "close",
+            _ => null
+        };
+        if (action == null ||
+            !ReferenceEquals(button.GetVisualAncestors().OfType<CuiSceneHost>().FirstOrDefault(), _findKeyScope) ||
+            !button.GetVisualAncestors().OfType<CuiContainerControl>()
+            .Any(parent => parent.Name is "BrowseTabStrip" or "BrowseWindowMenu")) return;
+        args.Handled = true;
+        _workspace.RunNativeWindowControl(action);
+    }
+
+    private Control LoadPresentation(ref CuiControlLoader? owner, CuiViewModel model, string markup, string name)
+    {
+        owner?.Dispose();
+        var loader = new CuiControlLoader(new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = _workspace.IsEmbeddedHost });
+        if (_theme != null) loader.SetThemePreferenceContext(_theme);
+        loader.SetBindingContext(model);
+        loader.SetActionDispatcher(model);
+        var (root, diagnostics) = loader.LoadMarkup(markup, name);
+        if (root == null || diagnostics.Any(entry => entry.Severity == CuiDiagnosticSeverity.Error))
+        {
+            loader.Dispose();
+            throw new InvalidDataException($"Could not open {name}.");
+        }
+        owner = loader;
+        loader.WireBindings(root);
+        return root;
+    }
+
     private void ShowSavedBoardLocationAction(BrowseNativeWorkspace.SavedBoardLocationAction? action)
     {
-        if (_savedBoardLocationAction != action)
+        _cardState.Set("ShowLocation", action != null);
+        _cardState.Set("CanOpenLocation", action != null && _workspace.CanOpenSavedBoardLocationAction(action));
+        if (_cardLoader != null && _savedBoardLocationAction == action) return;
+        _savedBoardLocationAction = action;
+        var card = LoadPresentation(ref _cardLoader, _cardState, """
+            <Cui><Theme Name="user_preference"><Page>
+              <Container Type="Vertical Stack" MaxWidth="560" Padding="24" Margin="24" CellGap="10" CornerRadius="14"
+                         Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Text Text="{Binding Heading}" FontRole="SectionTitle" FontSize="18" TextWrapping="Wrap" />
+                <Container Type="Vertical Stack" MaxHeight="240" VerticalScrolling="True" HorizontalScrolling="False">
+                  <Text Text="{Binding Message}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Button id="BrowseOpenSavedBoardLocation" IsVisible="{Binding ShowLocation}" IsEnabled="{Binding CanOpenLocation}"
+                        Content="Open location in Files" HorizontalAlignment="Left" />
+              </Container>
+            </Page></Theme></Cui>
+            """, "BrowseRecovery.cui");
+        _unavailableCard.Child = card;
+        // A delayed click remains bound to its original tab and Files destination.
+        if (action != null) card.AddHandler(Button.ClickEvent, async (_, args) =>
         {
-            // Each exact issued card gets its own button/closure. A delayed
-            // click cannot read the destination of a later selected card.
-            if (_openSavedBoardLocation is not null)
-                CuiPropertyPresentation.Detach(_openSavedBoardLocation);
-            _unavailableActions.Children.Clear();
-            _savedBoardLocationAction = action;
-            _openSavedBoardLocation = null;
-            if (action is not null)
-            {
-                var button = new Button
-                {
-                    Name = "BrowseOpenSavedBoardLocation", Content = "Open location in Files",
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
-                };
-                CuiPropertyPresentation.Attach(button);
-                Avalonia.Automation.AutomationProperties.SetName(button, "Open location in Files");
-                button.Click += async (_, _) =>
-                {
-                    if (!this.IsAttachedToVisualTree() || !ReferenceEquals(button, _openSavedBoardLocation) ||
-                        !ReferenceEquals(action, _savedBoardLocationAction)) return;
-                    try { await _workspace.OpenSavedBoardLocationAsync(action); }
-                    catch (Exception failure) { System.Diagnostics.Trace.TraceError("Browse retained saved Board location navigation failure: {0}", failure); }
-                };
-                _unavailableActions.Children.Add(button);
-                _openSavedBoardLocation = button;
-            }
-        }
-        _unavailableActions.IsVisible = action is not null;
-        if (_openSavedBoardLocation is not null && action is not null)
-            _openSavedBoardLocation.IsEnabled = _workspace.CanOpenSavedBoardLocationAction(action);
+            if (args.Source is not Button { Name: "BrowseOpenSavedBoardLocation" } ||
+                !this.IsAttachedToVisualTree() || !ReferenceEquals(card, _unavailableCard.Child) ||
+                !ReferenceEquals(action, _savedBoardLocationAction)) return;
+            args.Handled = true;
+            try { await _workspace.OpenSavedBoardLocationAsync(action); }
+            catch (Exception failure) { System.Diagnostics.Trace.TraceError("Location failed: {0}", failure.GetType().Name); }
+        });
     }
 
     private static void PlaceInPane(Control view, IReadOnlyList<Guid> paneTabIds, Guid tabId,

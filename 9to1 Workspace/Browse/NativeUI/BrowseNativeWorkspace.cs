@@ -201,40 +201,40 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (_integrationsOpen && _integrationsView is IBrowseCompanionDrawer i) i.OnActiveContextChanged();
     }
 
-    public Control ContextualAgentView => _contextualAgent is { } agent ? agent.View : new Border();
+    public Control ContextualAgentView => _contextualAgent is { } agent ? agent.View : new CuiMaterialBorder();
     private readonly Control? _organiseConversationView;
     private bool _organiseConversationOpen;
     private readonly Control? _taskEffectsView;
     private bool _taskEffectsOpen;
-    public Control TaskEffectsView => _taskEffectsView ?? new Border();
+    public Control TaskEffectsView => _taskEffectsView ?? new CuiMaterialBorder();
     private readonly Control? _blitzView;
     private bool _blitzOpen;
-    public Control BlitzView => _blitzView ?? new Border();
+    public Control BlitzView => _blitzView ?? new CuiMaterialBorder();
     private readonly Control? _createView;
     private bool _createOpen;
-    public Control CreateView => _createView ?? new Border();
+    public Control CreateView => _createView ?? new CuiMaterialBorder();
     private readonly Control? _workView;
     private bool _workOpen;
-    public Control WorkView => _workView ?? new Border();
+    public Control WorkView => _workView ?? new CuiMaterialBorder();
     private readonly Control? _outputsView;
     private bool _outputsOpen;
-    public Control OutputsView => _outputsView ?? new Border();
+    public Control OutputsView => _outputsView ?? new CuiMaterialBorder();
     private readonly Control? _experimentsView;
     private bool _experimentsOpen;
-    public Control ExperimentsView => _experimentsView ?? new Border();
+    public Control ExperimentsView => _experimentsView ?? new CuiMaterialBorder();
     private readonly Control? _manageView;
     private bool _manageOpen;
-    public Control ManageView => _manageView ?? new Border();
+    public Control ManageView => _manageView ?? new CuiMaterialBorder();
     private readonly Control? _devAgentView;
     private bool _devAgentOpen;
-    public Control DevAgentView => _devAgentView ?? new Border();
+    public Control DevAgentView => _devAgentView ?? new CuiMaterialBorder();
     private readonly Control? _actionsView;
     private bool _actionsOpen;
-    public Control ActionsView => _actionsView ?? new Border();
+    public Control ActionsView => _actionsView ?? new CuiMaterialBorder();
     private readonly Control? _integrationsView;
     private bool _integrationsOpen;
-    public Control IntegrationsView => _integrationsView ?? new Border();
-    public Control OrganiseConversationView => _organiseConversationView ?? new Border();
+    public Control IntegrationsView => _integrationsView ?? new CuiMaterialBorder();
+    public Control OrganiseConversationView => _organiseConversationView ?? new CuiMaterialBorder();
 
     private void OnContextualAgentChanged()
     {

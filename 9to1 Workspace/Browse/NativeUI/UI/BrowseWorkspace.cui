@@ -59,7 +59,7 @@
         <Container Type="Grid" ColumnSizes="Auto 1fr Auto" VerticalAlignment="Center" Padding="{Binding Browse.TabStripPadding}">
         <Container id="BrowseTabCluster" Type="Grid" ColumnSizes="Auto 1fr 34" MaxWidth="{Binding Browse.TabClusterMaximumWidth}" HorizontalAlignment="Left" VerticalAlignment="Center">
           <If Condition="{Binding Haven.HostMarkVisible}">
-            <Image id="HavenHostMark" Width="25" Height="25" Margin="0 0 10 0" VerticalAlignment="Center" AccessibleName="9to1 Haven" IsHitTestVisible="False" />
+            <Image id="HavenHostMark" Source="avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png" Width="25" Height="25" Margin="0 0 10 0" VerticalAlignment="Center" AccessibleName="9to1 Haven" IsHitTestVisible="False" />
           </If>
           <Container id="BrowseTabViewport" Type="Overlay" Column="1" ClipToBounds="True" HorizontalScrolling="True" HorizontalOverflowArrows="True" VerticalScrolling="False">
             <Repeat Source="{Binding TabStripGroups}" As="stripGroup" Key="{Binding stripGroup.Key}" Panel="Horizontal Stack">
