@@ -1,0 +1,24 @@
+<Project>
+  <!-- Rebuild the small ABI bridge from the locked source on this platform.
+       All runtime consumers use the same app-local image and licence. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux')) and ('$(RuntimeIdentifier)' == 'linux-x64' or ('$(RuntimeIdentifier)' == '' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64' and '$(Platform)' != 'arm64' and '$(Platform)' != 'ARM64'))">
+    <TerminalNativeRoot>$(MSBuildThisFileDirectory)</TerminalNativeRoot>
+    <TerminalLinuxLibrary>$(MSBuildThisFileDirectory)../obj/terminal-linux-x64/$(Configuration)/libnine_terminal.so</TerminalLinuxLibrary>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TerminalLinuxLibrary)' != ''">
+    <Content Include="$(TerminalLinuxLibrary)" Link="libnine_terminal.so" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+    <Content Include="$(TerminalNativeRoot)../Source/libvterm/LICENSE" Link="ThirdPartyNotices/libvterm/LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildTerminalLinuxX64" BeforeTargets="PrepareForBuild" Condition="'$(TerminalLinuxLibrary)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="python3 -B &quot;$(TerminalNativeRoot)build_linux.py&quot; &quot;$(TerminalLinuxLibrary)&quot;" />
+  </Target>
+  <Target Name="MatchTerminalLinuxX64" AfterTargets="Publish" Condition="'$(TerminalLinuxLibrary)' != ''">
+    <GetFileHash Files="$(TerminalLinuxLibrary)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_TerminalBuiltHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(PublishDir)libnine_terminal.so" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_TerminalPublishedHash" />
+    </GetFileHash>
+    <Error Condition="'$(_TerminalBuiltHash)' == '' Or '$(_TerminalBuiltHash)' != '$(_TerminalPublishedHash)'" Text="Published Terminal is different from the compiled source." />
+  </Target>
+</Project>

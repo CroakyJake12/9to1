@@ -326,5 +326,6 @@
   <Target Name="PublishOfficeLinuxX64" AfterTargets="Publish" Condition="'$(OfficeLinuxSourceTool)' != ''">
     <Exec Command="python3 -B &quot;$(OfficeLinuxSourceTool)&quot; --verify --stage &quot;$([System.IO.Path]::GetFullPath('$(PublishDir)Tools/Office'))&quot;" />
   </Target>
+  <Import Project="../../../Terminal/Native/Terminal.targets" />
   <Import Project="../../../Boards/engine/Boards.targets" />
 </Project>
