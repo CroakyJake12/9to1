@@ -67,7 +67,9 @@ public sealed class MotionTimelineControl : Control
         var foreground = Brush("CuiTextBrush"); var accent = Brush("CuiAccentBrush"); var surface = Brush("CuiPanelBrush");
         var width = Math.Max(1, Bounds.Width - LabelWidth); var duration = Duration;
         var typeface = new Typeface(GetValue(TextBlock.FontFamilyProperty), FontStyle.Normal, FontWeight.Medium);
-        void Text(string text, double x, double y) => context.DrawText(new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, foreground), new(x, y));
+        var onAccent = Brush("CuiAccentForegroundBrush");
+        void Text(string text, double x, double y, IBrush? ink = null) => context.DrawText(new FormattedText(
+            text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, ink ?? foreground), new(x, y));
         var divisions = (int)Math.Min(duration, Math.Max(1, (int)(width / 94)));
         for (var tick = 0; tick < divisions; tick++)
         {
@@ -80,14 +82,19 @@ public sealed class MotionTimelineControl : Control
         for (var index = 0; index < _workspace.Sequence.VideoTracks.Count; index++)
         {
             var track = _workspace.Sequence.VideoTracks[index]; var top = RulerHeight + index * RowHeight;
-            Text(track.Name + (track.Locked ? " [locked]" : ""), 0, top + 8);
+            using (context.PushClip(new Rect(0, top, LabelWidth - 5, RowHeight)))
+                Text(track.Name + (track.Locked ? " [locked]" : ""), 0, top + 8);
             context.DrawRectangle(surface, new Pen(foreground, .5), new Rect(LabelWidth, top + 2, width, RowHeight - 4));
             foreach (var element in track.Elements)
             {
                 var x = LabelWidth + (double)element.TimelineStart / duration * width;
                 var clipWidth = Math.Max(2, (double)element.Duration / duration * width);
                 context.DrawRectangle(accent, new Pen(foreground, element.ElementId == _workspace.SelectedElementId ? 3 : 1), new Rect(x, top + 5, clipWidth, RowHeight - 10));
-                if (clipWidth > 60) Text(_workspace.ClipLabel(element), x + 6, top + 10);
+                if (clipWidth > 60)
+                {
+                    using var bounds = context.PushClip(new Rect(x + 2, top + 5, clipWidth - 4, RowHeight - 10));
+                    Text(_workspace.ClipLabel(element), x + 6, top + 10, onAccent);
+                }
             }
         }
         foreach (var marker in _workspace.Sequence.Markers ?? [])

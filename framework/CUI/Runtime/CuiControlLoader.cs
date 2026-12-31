@@ -162,6 +162,10 @@ public sealed partial class CuiControlLoader : IDisposable
                     var resolution = ResolveTheme(name);
                     if (!ApplyResolvedTheme(control, resolution)) continue;
                     if (!_authoredControls.TryGetValue(control, out var component)) continue;
+                    // Object renderers resolve palette brushes in Render. A palette
+                    // change need not update a bound property or resize the object.
+                    if (component.Type.Equals("Object", StringComparison.OrdinalIgnoreCase))
+                        control.InvalidateVisual();
                     _themeStack.Push(resolution.Theme.BaseTheme);
                     try
                     {

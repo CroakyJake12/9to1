@@ -139,7 +139,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
         _vm.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == "search") ShowProjects();
-            if (!_busy && args.PropertyName is "heading" or "prompt" or "subtitle" or "ending" or "seed")
+            if (!_busy && args.PropertyName is "heading" or "prompt" or "subtitle" or "ending" or "seed" or "format")
                 Status("");
         };
     }
@@ -436,7 +436,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
             if (_active && ReferenceEquals(job, _job) && !job.IsCancellationRequested) Status(message);
         }
         var progress = new Progress<string>(Update);
-        if (command is not "Render") Update("Preparing…");
+        Update(command == "Render" ? "Choose a destination for the video." : "Preparing…");
         if (command == "Install")
         {
             if (_ready || TopLevel.GetTopLevel(this) is not Window window) { Status(""); return; }
@@ -468,7 +468,8 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
                 SuggestedFileName = $"Motion-{project.ProjectId.ToString("N")[..8]}-v{project.Revision + 1}.{extension}",
                 FileTypeChoices = [new FilePickerFileType(extension.ToUpperInvariant() + " video") { Patterns = ["*." + extension] }]
             });
-            if (file is null) return;
+            if (file is null) { Status("Render cancelled. No video was saved."); return; }
+            token.ThrowIfCancellationRequested();
             var path = file.TryGetLocalPath() ?? throw new ArgumentException("Choose a local destination.");
             await DemandAsync(token);
             using var output = new SelectedLocalOutput(path, extension);
@@ -494,7 +495,7 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
             await DemandAsync(token);
             output.Publish(token);
             _job = null;
-            Status($"Rendered {source.Length} frames · {renderWidth} × {renderHeight} · {frameRate} fps · {source.Length / (double)frameRate:0.000} s · Silent · {path}");
+            Status($"Rendered {extension.ToUpperInvariant()} · {source.Length} frames · {renderWidth} × {renderHeight} · {frameRate} fps · {source.Length / (double)frameRate:0.000} s · Silent · {path}");
             return;
         }
 

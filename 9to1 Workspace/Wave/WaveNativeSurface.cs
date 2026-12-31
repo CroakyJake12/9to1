@@ -136,7 +136,11 @@ public interface IWaveTimelineSource : System.ComponentModel.INotifyPropertyChan
 /// It does not fabricate waveform samples or simulate a playback backend.</summary>
 public sealed class WaveTimelineControl : Control
 {
-    private const double LabelWidth = 116, RowHeight = 46;
+    private const double LabelWidth = 116, RowHeight = 46, RulerHeight = 24;
+    private double Ruler => _workspace.BeatsPerMinute is >= 30 and <= 300 ? RulerHeight : 0;
+
+    public static double TimelineHeight(int tracks, int tempo) =>
+        Math.Max(60, tracks * RowHeight + 6) + (tempo is >= 30 and <= 300 ? RulerHeight : 0);
     private readonly IWaveTimelineSource _workspace;
     public WaveTimelineControl(IWaveTimelineSource workspace)
     {
@@ -156,8 +160,9 @@ public sealed class WaveTimelineControl : Control
             FlowDirection.LeftToRight, typeface, 12, foreground), new(x, y));
         for (var index = 0; index < project.Tracks.Count; index++)
         {
-            var track = project.Tracks[index]; var top = index * RowHeight;
-            Text(track.Name.Length > 14 ? track.Name[..14] + "…" : track.Name, 0, top + 8);
+            var track = project.Tracks[index]; var top = Ruler + index * RowHeight;
+            using (context.PushClip(new Rect(0, top, LabelWidth - 5, RowHeight)))
+                Text(track.Name, 0, top + 8);
             context.DrawRectangle(panel, new Pen(foreground, .5), new Rect(LabelWidth, top + 2, width, RowHeight - 4));
             foreach (var clip in track.Clips)
             {
@@ -196,8 +201,9 @@ public sealed class WaveTimelineControl : Control
             for (long beat = 0; beat * spacing < width; beat += stride)
             {
                 var x = LabelWidth + beat * spacing;
-                context.DrawLine(beat % 4 == 0 ? strong : weak, new(x, 0), new(x, 6));
-                if (beat % (stride * 4) == 0) Text((1 + beat / 4).ToString(CultureInfo.CurrentCulture), x + 2, 4);
+                context.DrawLine(beat % 4 == 0 ? strong : weak, new(x, RulerHeight - 6), new(x, RulerHeight));
+                if (beat % (stride * 4) == 0 && x + 28 < Bounds.Width)
+                    Text((1 + beat / 4).ToString(CultureInfo.CurrentCulture), x + 3, 0);
             }
         }
         if (_workspace.Loop is { } loop)
@@ -205,7 +211,7 @@ public sealed class WaveTimelineControl : Control
             var left = LabelWidth + width * loop.First / duration;
             var right = LabelWidth + width * loop.Last / duration;
             var line = new Pen(accent, 2);
-            context.DrawLine(line, new(left, 1), new(right, 1));
+            context.DrawLine(line, new(left, Ruler + 1), new(right, Ruler + 1));
             context.DrawLine(line, new(left, 0), new(left, Bounds.Height));
             context.DrawLine(line, new(right, 0), new(right, Bounds.Height));
         }
@@ -220,8 +226,12 @@ public sealed class WaveTimelineControl : Control
     protected override void OnPointerPressed(PointerPressedEventArgs args)
     {
         base.OnPointerPressed(args); var point = args.GetPosition(this);
-        if (point.X < LabelWidth) return;
-        var project = _workspace.Project; var track = project.Tracks.ElementAtOrDefault((int)(point.Y / RowHeight));
+        if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed || point.X < LabelWidth) return;
+        var project = _workspace.Project;
+        var track = point.Y < Ruler
+            ? project.Tracks.FirstOrDefault(row => row.Clips.Any(clip => clip.ClipId == _workspace.SelectedClipId))
+                ?? project.Tracks.FirstOrDefault()
+            : project.Tracks.ElementAtOrDefault((int)((point.Y - Ruler) / RowHeight));
         if (track is null) return;
         var frame = (long)Math.Clamp(Math.Round((point.X - LabelWidth) / Math.Max(1, Bounds.Width - LabelWidth) * _workspace.Duration), 0, _workspace.Duration);
         var clip = track.Clips.LastOrDefault(item => item.TimelineStartFrame <= frame && frame < item.TimelineStartFrame + item.FrameCount);

@@ -193,7 +193,7 @@ internal sealed partial class WaveGenerator : UserControl, ILocalWorkspaceConten
         Set("cancel", _work is { IsCancellationRequested: false });
         Set("reload", dirty && !_busy);
         Set("playLabel", _playing ? "Pause" : "Play");
-        Set("timelineHeight", Math.Max(60, (_shown?.Tracks.Count ?? 0) * 46 + 6));
+        Set("timelineHeight", WaveTimelineControl.TimelineHeight(_shown?.Tracks.Count ?? 0, _tempo));
         Set("tracks", _shown?.Tracks.Select(track =>
         {
             var start = track.Clips.Min(c => c.TimelineStartFrame);

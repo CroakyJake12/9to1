@@ -144,8 +144,8 @@
             </Container>
           </Container>
         </Container>
-        <Container id="motion-progress" Row="2" Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="0 10 0 0" IsVisible="{Binding hasStatus}">
-          <Text Text="{Binding status}" Role="status" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center"/>
+        <Container id="motion-progress" Row="2" Type="Grid" ColumnSizes="1fr Auto" CellGap="10" Margin="0 10 0 0" MinHeight="40">
+          <Text Text="{Binding status}" Role="status" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center" IsVisible="{Binding hasStatus}"/>
           <Button Column="1" Action="Cancel" Content="Cancel" IsVisible="{Binding cancellable}" CornerRadius="18" Padding="16 8"/>
         </Container>
       </Container>
