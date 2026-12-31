@@ -1422,9 +1422,26 @@
             <Container id="home-settings-local-general" Type="Vertical Stack" CellGap="8" Padding="18"
                        Background="{Resource CuiSurfaceMaterial}" CornerRadius="14"
                        IsVisible="{Binding SettingsLocalGeneralVisible, fallback=false}">
-              <Text id="home-settings-local-general-title" Text="Device storage &amp; runtime" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
-              <Text id="home-settings-local-general-storage" Text="{Binding SettingsLocalGeneralStorage}" FontSize="13" TextWrapping="Wrap" />
-              <Text id="home-settings-local-general-runtime" Text="{Binding SettingsLocalGeneralRuntime}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-title" Text="{Binding SettingsDeviceHeading}" FontSize="16" FontRole="SectionTitle" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-storage" IsVisible="{Binding SettingsDeviceStorage, fallback=false}" Text="{Binding SettingsLocalGeneralStorage}" FontSize="13" TextWrapping="Wrap" />
+              <Text id="home-settings-local-general-runtime" IsVisible="{Binding SettingsDeviceRuntime, fallback=false}" Text="{Binding SettingsLocalGeneralRuntime}" FontSize="13" TextWrapping="Wrap" />
+              <Container Type="Vertical Stack" IsVisible="{Binding DeviceHasGpus, fallback=false}" CellGap="10">
+                <Text Text="Detected GPUs" FontSize="15" FontRole="SectionTitle" />
+                <Repeat Source="{Binding DeviceGpuRows}" As="gpu" Key="{Binding gpu.Key}">
+                  <Container Type="Vertical Stack" CellGap="5" Padding="16" Margin="0 0 0 8" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Text Text="{Binding gpu.Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <Text Text="{Binding gpu.Detail}" IsVisible="{Binding gpu.HasDetail}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Repeat>
+              </Container>
+              <Container Type="Vertical Stack" IsVisible="{Binding DeviceHasModels, fallback=false}" CellGap="8">
+                <Repeat Source="{Binding DeviceModelRows}" As="deviceModel" Key="{Binding deviceModel.Key}">
+                  <Container Type="Vertical Stack" Padding="16" Margin="0 0 0 8" CellGap="5" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="14">
+                    <Text Text="{Binding deviceModel.Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <Text Text="{Binding deviceModel.Detail}" TextWrapping="Wrap" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" />
+                  </Container>
+                </Repeat>
+              </Container>
               <Text id="home-settings-local-general-diagnostics" IsVisible="{Binding SettingsDebugEnabled, fallback=false}" Text="{Binding SettingsLocalGeneralDiagnostics}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               <Container id="home-settings-local-general-actions" Type="Wrap" CellGap="8">
                 <Button id="home-settings-local-general-refresh" Action="SettingsLocalGeneralRefresh" Content="Refresh device status"

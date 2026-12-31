@@ -14,7 +14,10 @@ internal sealed partial class HomeSettingsDestinationPage
     internal UserPreferencesService? LocalPreferences { get; init; }
     private bool CanSetProjectTasks => OperatingSystem.IsLinux() && LocalPreferences != null &&
         Environment.GetEnvironmentVariable(Haven.Infrastructure.NativePersonalTaskColdRecoveryConfiguration.OriginalEnvironmentSelector) is null;
-    private bool _localGeneralLoaded, _localGeneralScheduled, _localGeneralBusy, _savingProjectTasks;
+    private bool _localGeneralScheduled, _localGeneralBusy, _savingProjectTasks;
+    private string? _loadedDeviceCategory;
+    private bool DevicePage => _category is "local-general" or "haven-performance" or "haven-storage-cache" or "local-models";
+    private bool RuntimePage => _category is "haven-performance" or "local-models";
     private string _localGeneralStorage = string.Empty;
     private string _localGeneralRuntime = string.Empty;
     private string _localGeneralDiagnostics = string.Empty;
@@ -23,15 +26,23 @@ internal sealed partial class HomeSettingsDestinationPage
     private static bool IsLocalGeneralCommand(string command) => command is "SettingsLocalGeneralRefresh" or "SettingsProjectTasks";
 
     private bool LocalGeneralActionAvailable(string command) =>
-        (command == "SettingsLocalGeneralRefresh" || command == "SettingsProjectTasks" && CanSetProjectTasks) && _category == "local-general" && AppPaths is not null &&
+        (command == "SettingsLocalGeneralRefresh" || command == "SettingsProjectTasks" && CanSetProjectTasks && _category == "local-general") && DevicePage && AppPaths is not null &&
         _active && IsAlive && !_work.IsRetiring && !_localGeneralBusy && !_savingProjectTasks;
 
     private void RefreshLocalGeneralBindings()
     {
         RefreshDebugMode();
-        var visible = _category == "local-general" && AppPaths is not null;
+        var visible = DevicePage && AppPaths != null && (!RuntimePage || _dulche != null);
+        _bindings.Set("SettingsDeviceStorage", visible && !RuntimePage);
+        _bindings.Set("SettingsDeviceRuntime", visible && RuntimePage);
+        _bindings.Set("SettingsDeviceHeading", _category switch
+        {
+            "local-models" => "Local model library",
+            "haven-performance" => "Device resources",
+            _ => "Device storage"
+        });
         _bindings.Set("SettingsLocalGeneralVisible", visible);
-        _bindings.Set("ShowProjectTaskSetup", visible && CanSetProjectTasks);
+        _bindings.Set("ShowProjectTaskSetup", visible && _category == "local-general" && CanSetProjectTasks);
         _bindings.Set("ProjectTasksEnabled", LocalPreferences?.EnableProjectTasks == true);
         _bindings.Set("SettingsProjectTasksCanChange", LocalGeneralActionAvailable("SettingsProjectTasks"));
         _bindings.Set("SettingsLocalGeneralCanRefresh", LocalGeneralActionAvailable("SettingsLocalGeneralRefresh"));
@@ -43,18 +54,19 @@ internal sealed partial class HomeSettingsDestinationPage
 
     private void MaybeScheduleLocalGeneralLoad()
     {
-        if (_category != "local-general" || AppPaths is null || !_active || _work.IsRetiring)
+        if (!DevicePage || AppPaths is null || !_active || _work.IsRetiring || RuntimePage && _dulche == null)
         {
-            _localGeneralLoaded = false;
+            _loadedDeviceCategory = null;
             return;
         }
-        if (_localGeneralLoaded || _localGeneralScheduled) return;
+        if (_loadedDeviceCategory == _category || _localGeneralScheduled || _localGeneralBusy) return;
         _localGeneralScheduled = true;
         Dispatcher.UIThread.Post(() =>
         {
             _localGeneralScheduled = false;
-            if (!_active || _work.IsRetiring || _category != "local-general" || AppPaths is null || _localGeneralLoaded) return;
-            _localGeneralLoaded = true;
+            if (!_active || _work.IsRetiring || !DevicePage || AppPaths is null ||
+                _loadedDeviceCategory == _category || _localGeneralBusy || RuntimePage && _dulche == null) return;
+            _loadedDeviceCategory = _category;
             _ = LoadLocalGeneralAsync();
         }, DispatcherPriority.Background);
     }
@@ -101,68 +113,114 @@ internal sealed partial class HomeSettingsDestinationPage
         original.BindPublicationGuard(() => _active && IsAlive && generation == _generation && category == _category);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(original.Token);
         _localGeneralBusy = true;
-        _localGeneralStatus = "Reading device storage, runtime and diagnostics…";
+        _localGeneralStatus = "Reading device status…";
+        ClearDeviceReadings();
         RefreshLocalGeneralBindings();
         _loader.RefreshBindings();
         try
         {
             if (!await original.AwaitAsync(IsAdmittedAsync(linked.Token))) return;
             if (!original.IsAcceptedPublicationCurrent) return;
-            var storage = DescribeLocalStorage(paths);
-            var diagnostics = DescribeLocalDiagnostics(paths);
-            var runtime = await DescribeLocalRuntimeAsync(original, linked.Token);
+            var storage = RuntimePage ? "" : DescribeLocalStorage(paths);
+            var diagnostics = DebugPreferences?.Current?.Value.Enabled == true ? DescribeLocalDiagnostics(paths) : "";
+            var runtime = RuntimePage ? await ReadLocalRuntimeAsync(original, linked.Token) : null;
             if (!original.IsAcceptedPublicationCurrent) return;
             original.RunAcceptedPublicationCallback(() =>
             {
                 _localGeneralStorage = storage;
-                _localGeneralRuntime = runtime;
+                if (runtime != null) PublishLocalRuntime(runtime);
                 _localGeneralDiagnostics = diagnostics;
-                _localGeneralStatus = "Device status refreshed " + DateTimeOffset.Now.ToString("g", CultureInfo.CurrentCulture) + ".";
+                _localGeneralStatus = RuntimePage && runtime == null ? "Could not read local model activity. Try refreshing." :
+                    "Updated " + DateTimeOffset.Now.ToString("t", CultureInfo.CurrentCulture);
             });
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception failure)
+        catch (Exception failure) when (failure is not OutOfMemoryException)
         {
             if (original.IsAcceptedPublicationCurrent)
                 original.RunAcceptedPublicationCallback(() =>
-                    _localGeneralStatus = "Device status could not be read completely: " + failure.Message);
+                    _localGeneralStatus = "Could not read device status. Try refreshing.");
         }
         finally
         {
             _localGeneralBusy = false;
             if (_active && IsAlive && original.IsAcceptedPublicationCurrent)
                 original.RunAcceptedPublicationCallback(() => { RefreshLocalGeneralBindings(); _loader.RefreshBindings(); });
+            else if (_active && IsAlive)
+            {
+                _loadedDeviceCategory = null;
+                MaybeScheduleLocalGeneralLoad();
+            }
         }
     });
 
-    private async Task<string> DescribeLocalRuntimeAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
+    private void ClearDeviceReadings()
     {
-        if (_dulche is null) return "Dulche local runtime is not configured in this session.";
+        _localGeneralStorage = _localGeneralRuntime = _localGeneralDiagnostics = "";
+        _bindings.Set("DeviceGpuRows", Array.Empty<object>());
+        _bindings.Set("DeviceModelRows", Array.Empty<object>());
+        _bindings.Set("DeviceHasGpus", false);
+        _bindings.Set("DeviceHasModels", false);
+    }
+
+    private async Task<DeveloperDulcheStatus?> ReadLocalRuntimeAsync(DesktopOriginalWorkLifetime.Original original,
+        CancellationToken token)
+    {
+        if (_dulche == null) return null;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
-            var status = await original.AwaitAsync(_dulche.GetStructuredStatusAsync(timeout.Token)).ConfigureAwait(false);
-            return DescribeRuntimeStatus(status);
+            return await original.AwaitAsync(_dulche.GetStructuredStatusAsync(timeout.Token)).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            return "Dulche runtime status did not respond within 3 seconds.";
-        }
-        catch (Exception failure) when (failure is IOException or HttpRequestException or InvalidOperationException or InvalidDataException or System.Text.Json.JsonException or OperationCanceledException)
-        {
-            return "Dulche runtime status is unavailable: " + failure.Message;
-        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        catch (Exception error) when (error is IOException or HttpRequestException or InvalidOperationException
+            or InvalidDataException or System.Text.Json.JsonException) { return null; }
     }
 
-    private static string DescribeRuntimeStatus(DeveloperDulcheStatus status)
+    private void PublishLocalRuntime(DeveloperDulcheStatus runtime)
     {
-        var loaded = status.Models.Count(model => model.IsLoaded);
-        var gpu = status.Resources.Gpus.FirstOrDefault();
-        var gpuText = gpu is null ? string.Empty
-            : $" · GPU {gpu.Name} {gpu.UsedMiB.ToString("N0", CultureInfo.InvariantCulture)}/{gpu.TotalMiB.ToString("N0", CultureInfo.InvariantCulture)} MiB";
-        return $"Dulche phase {status.Phase} · {status.Models.Count.ToString(CultureInfo.InvariantCulture)} model(s), {loaded.ToString(CultureInfo.InvariantCulture)} loaded · RAM " +
-            $"{status.Resources.HostAvailableMiB.ToString("N0", CultureInfo.InvariantCulture)} of {status.Resources.HostTotalMiB.ToString("N0", CultureInfo.InvariantCulture)} MiB available" + gpuText;
+        var resources = runtime.Resources;
+        var summary = new List<string>();
+        if (resources.HostTotalMiB > 0 && resources.HostAvailableMiB >= 0 && resources.HostAvailableMiB <= resources.HostTotalMiB)
+            summary.Add($"{resources.HostAvailableMiB / 1024d:N1} of {resources.HostTotalMiB / 1024d:N1} GiB RAM available");
+        if (resources.CpuLoad1m is { } load && double.IsFinite(load) && load >= 0)
+            summary.Add($"CPU load average (1 min) {load:N2}");
+        var loaded = runtime.Models.Count(model => model.IsLoaded);
+        summary.Add(loaded == 1 ? "1 model loaded" : $"{loaded} models loaded");
+        _localGeneralRuntime = string.Join(" · ", summary);
+
+        var devices = resources.Gpus.Where(gpu => !string.IsNullOrWhiteSpace(gpu.Name)).Select((gpu, index) =>
+        {
+            var details = new List<string>();
+            if (gpu.TotalMiB > 0 && gpu.UsedMiB >= 0 && gpu.UsedMiB <= gpu.TotalMiB)
+                details.Add($"{gpu.UsedMiB / 1024d:N1} of {gpu.TotalMiB / 1024d:N1} GiB VRAM in use");
+            if (gpu.UtilizationPercent is >= 0 and <= 100) details.Add($"{gpu.UtilizationPercent:N0}% utilisation");
+            if (gpu.TemperatureC is { } temperature && double.IsFinite(temperature)) details.Add($"{temperature:N0} °C");
+            return new Dictionary<string, object?>
+            {
+                ["Key"] = index.ToString(CultureInfo.InvariantCulture), ["Name"] = gpu.Name,
+                ["HasDetail"] = details.Count > 0, ["Detail"] = string.Join(" · ", details)
+            };
+        }).ToArray();
+        _bindings.Set("DeviceHasGpus", _category == "haven-performance" && devices.Length != 0);
+        _bindings.Set("DeviceGpuRows", devices);
+
+        var models = runtime.Models.Where(model => !string.IsNullOrWhiteSpace(model.Name) &&
+            (model.IsLoaded || model.IsAvailableForInference || model.State.Equals("installed", StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(model => model.IsLoaded).ThenBy(model => model.Name).Select((model, index) =>
+        {
+            var details = new List<string> { model.IsLoaded ? "Loaded" : "Not loaded" };
+            if (model.ContextLength > 0) details.Add($"{model.ContextLength:N0} context tokens");
+            if (model.IsLoaded && !string.IsNullOrWhiteSpace(model.Gpu)) details.Add(model.Gpu);
+            return new Dictionary<string, object?>
+            {
+                ["Key"] = index.ToString(CultureInfo.InvariantCulture), ["Name"] = model.Name,
+                ["Detail"] = string.Join(" · ", details)
+            };
+        }).ToArray();
+        _bindings.Set("DeviceHasModels", _category == "local-models" && models.Length != 0);
+        _bindings.Set("DeviceModelRows", models);
     }
 
     private static string DescribeLocalStorage(IAppPaths paths)
@@ -178,12 +236,10 @@ internal sealed partial class HomeSettingsDestinationPage
             }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException) { }
-        var database = SafeFileSize(paths.DatabasePath, out var databasePresent);
         var disk = total > 0
             ? $"{FormatBytes(free)} free of {FormatBytes(total)}"
             : "disk capacity unavailable";
-        return $"Device storage: {disk} · profile data {paths.DataDirectory} · database " +
-            (databasePresent ? FormatBytes(database) : "not created yet");
+        return disk;
     }
 
     private static string DescribeLocalDiagnostics(IAppPaths paths)

@@ -1272,7 +1272,17 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
 #if !ANDROID
         if (changed) InvalidateLibraryReview();
 #endif
-        if (changed) { ResetBrowserReview(); CancelKeymapReview(); }
+        if (changed)
+        {
+            ResetBrowserReview();
+            CancelKeymapReview();
+            if (DevicePage)
+            {
+                ClearDeviceReadings();
+                _loadedDeviceCategory = null;
+                _localGeneralStatus = "";
+            }
+        }
         _category = category;
         _themePage = page;
         _narrowNavOpen = false;
