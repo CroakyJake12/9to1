@@ -69,7 +69,10 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         // Loading must not depend on realising the initially hidden image frame.
         if (IsDrawing)
         {
-            root.Focusable = true;
+            // The 9UI lifecycle already captured the container's built-in
+            // focus policy. Declare the drawing as a keyboard stop at instance
+            // priority, below the runtime's interaction and permission gates.
+            CuiPropertyPresentation.Set(root, "Focusable", true, CuiPropertyLevel.Instance, "Boards drawing selection");
             root.GotFocus += (_, _) => owner.FocusBlock(block.Id);
             root.KeyDown += (sender, args) =>
             {
@@ -88,8 +91,7 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
             owner.FocusBlock(block.Id);
             if (IsDrawing)
             {
-                FocusDrawing(root, NavigationMethod.Pointer);
-                args.Handled = true;
+                if (FocusDrawing(root, NavigationMethod.Pointer)) args.Handled = true;
             }
         }, RoutingStrategies.Tunnel);
         root.Loaded += (_, _) =>
@@ -132,14 +134,15 @@ internal sealed class BoardPicture(BoardsViewModel owner, RichBoardBlock block)
         return root;
     }
 
-    private static void FocusDrawing(Control root, NavigationMethod method)
+    private static bool FocusDrawing(Control root, NavigationMethod method)
     {
         var accepted = root.Focus(method);
         if (Environment.GetEnvironmentVariable("BOARDS_DIAG") == "1")
         {
             var focus = TopLevel.GetTopLevel(root)?.FocusManager?.GetFocusedElement();
-            Console.Error.WriteLine($"[Boards] Drawing focus {method}, accepted={accepted}, target={focus?.GetType().Name}.");
+            Console.Error.WriteLine($"[Boards] Drawing focus {method}, accepted={accepted}, target={focus?.GetType().Name}, eligible={root.Focusable && root.IsEffectivelyEnabled && root.IsEffectivelyVisible}.");
         }
+        return accepted;
     }
 
     private async Task LoadAsync(CancellationToken token)

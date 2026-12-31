@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Apps.Boards.Contract;
+using CakeOS.Cui.Runtime;
 using System.Collections.Concurrent;
 
 namespace CakeOS.Apps.Boards.App;
@@ -94,7 +95,8 @@ public sealed class BoardInkInteractionController : IDisposable
 
                 _overlay.Children.Clear();
                 var canDraw = _viewModel.IsDrawMode && _viewModel.CanEdit && _viewModel.IsEditMode;
-                _overlay.IsHitTestVisible = canDraw;
+                CuiPropertyPresentation.Set(_overlay, "IsHitTestVisible", canDraw, CuiPropertyLevel.Instance, "Boards drawing input");
+                CuiPropertyPresentation.Set(_overlay, "Focusable", canDraw, CuiPropertyLevel.Instance, "Boards drawing input");
                 // An empty absolute panel with no fill is not a hit-test target, so pen presses
                 // fell through to the text underneath and Draw looked dead. A transparent fill
                 // makes the sized layer receive them while Draw is on.
@@ -130,6 +132,7 @@ public sealed class BoardInkInteractionController : IDisposable
         if (e.Pointer.Type == PointerType.Mouse && !e.GetCurrentPoint(_overlay).Properties.IsLeftButtonPressed) return;
         var pageId = _viewModel.SelectedPageId;
         var location = ToInkCoordinates(e.GetPosition(_overlay), _viewModel.InkPanX, _viewModel.InkPanY, _viewModel.InkZoom);
+        _overlay.Focus(NavigationMethod.Pointer);
         if (string.Equals(_viewModel.InkTool, "Eraser", StringComparison.OrdinalIgnoreCase))
         {
             _erasing = true;
