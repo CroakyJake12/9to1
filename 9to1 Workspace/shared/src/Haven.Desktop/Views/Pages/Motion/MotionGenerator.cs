@@ -274,8 +274,9 @@ internal sealed partial class MotionGenerator : UserControl, ILocalWorkspaceCont
         {
             await DemandAsync(token);
             await _encoder.DiscoverAsync(token);
-            var media = await _video.GetCapabilitiesAsync(token);
-            _formats = new[] { "mp4", "webm", "mkv" }.Where(x => x == "mp4" ? media.GStreamerAvailable : _encoder.Supports(x)).ToArray();
+            token.ThrowIfCancellationRequested();
+            _formats = new[] { "mp4", "webm", "mkv" }
+                .Where(x => x == "mp4" ? _video.CanExportFrames : _encoder.Supports(x)).ToArray();
             Set("formats", _formats.Select(x => x == "mp4" ? "MP4 · H.264" : x.ToUpperInvariant() + " · VP9").ToArray());
             Set("format", 0);
             _recent = await Task.Run(() => _projects.Recent(token), token);

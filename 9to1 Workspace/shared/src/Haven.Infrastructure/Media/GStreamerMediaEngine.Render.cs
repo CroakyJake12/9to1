@@ -5,6 +5,8 @@ namespace Haven.Infrastructure.Media;
 
 public sealed partial class GStreamerMediaEngine
 {
+    public bool CanExportFrames => _native?.CanExportFrames == true;
+
     /// <summary>Encode a frozen range of generated PNG frames. The native graph
     /// sees only an owned private staging directory and integer media settings.
     /// Only a successful end-of-stream may publish to the chosen destination.</summary>
@@ -19,7 +21,7 @@ public sealed partial class GStreamerMediaEngine
         if (File.Exists(path)) throw new IOException("Choose a different file name. Your original is unchanged.");
         return Task.Run(async () =>
         {
-            if (_native is null) throw new NotSupportedException("GStreamer is not available on this device.");
+            if (_native?.CanExportFrames != true) throw new NotSupportedException("MP4 export is unavailable on this device.");
             var root = Directory.CreateTempSubdirectory("9to1-motion-");
             var pending = path + "." + Guid.NewGuid().ToString("N") + ".partial";
             var created = false;
@@ -67,12 +69,20 @@ public sealed partial class GStreamerMediaEngine
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint Structure(nint message);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void MessageUnref(nint message);
 
+        private static readonly string[] FramePlugins =
+            ["multifilesrc", "pngdec", "videoconvert", "videorate", "x264enc", "h264parse", "mp4mux", "filesink"];
+
+        internal bool CanExportFrames => !_disposed && FramePlugins.All(HasFactory) &&
+            NativeLibrary.TryGetExport(_library, "gst_element_get_bus", out _) &&
+            NativeLibrary.TryGetExport(_library, "gst_bus_timed_pop_filtered", out _) &&
+            NativeLibrary.TryGetExport(_library, "gst_message_get_structure", out _) &&
+            NativeLibrary.TryGetExport(_library, "gst_message_unref", out _);
+
         internal void Render(string folder, int count, int rate, CancellationToken token)
         {
             if (folder.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('/' or '_' or '-' or '.' or ':' or '\\' or ' ')))
                 throw new NotSupportedException("Choose a local temporary folder without special characters.");
-            foreach (var plugin in new[] { "multifilesrc", "pngdec", "videoconvert", "videorate", "x264enc", "h264parse", "mp4mux", "filesink" })
-                if (!HasFactory(plugin)) throw new NotSupportedException("GStreamer needs " + plugin + " to export MP4.");
+            if (!CanExportFrames) throw new NotSupportedException("MP4 export is unavailable on this device.");
             var busOf = Load<ElementBus>("gst_element_get_bus");
             var wait = Load<TimedPop>("gst_bus_timed_pop_filtered");
             var structure = Load<Structure>("gst_message_get_structure");
