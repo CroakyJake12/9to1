@@ -125,7 +125,7 @@ public sealed partial class App
                         native.OriginalNativeView is not CanvasHostSurface canvas ||
                         await canvas.ReadSavedSummaryAsync(expected, caller) is not { } summary)
                         throw new UnauthorizedAccessException("This drawing needs a fresh selection.");
-                    return new ChatAppReference(source.TabId, source.Title, expected.Revision.ToString("N"), summary, async token =>
+                    return BlitzWorkReference.Bind(new ChatAppReference(source.TabId, source.Title, expected.Revision.ToString("N"), summary, async token =>
                     {
                         if (await _host.ObserveActorAsync(token).ConfigureAwait(false) != actor)
                             throw new UnauthorizedAccessException("The profile changed. Choose the drawing again.");
@@ -137,14 +137,14 @@ public sealed partial class App
                         }).GetTask().ConfigureAwait(false);
                         if (await read.ConfigureAwait(false) != summary)
                             throw new UnauthorizedAccessException("This drawing changed. Attach it again.");
-                    });
+                    }), "canvas", source.Owner);
                 }
                 var text = snapshot is { HasLiveContent: true } document
                     ? string.IsNullOrWhiteSpace(document.SelectionExcerpt) ? document.DocumentContent : document.SelectionExcerpt
                     : source.Title;
                 var excerpt = text.Length <= 6000 ? text : text[..6000] + "…";
                 var reference = snapshot?.SelectionId ?? source.TabId.ToString("N");
-                return new ChatAppReference(source.TabId, source.Title, reference, excerpt, async token =>
+                return BlitzWorkReference.Bind(new ChatAppReference(source.TabId, source.Title, reference, excerpt, async token =>
                 {
                     if (await _host.ObserveActorAsync(token).ConfigureAwait(false) != actor)
                         throw new UnauthorizedAccessException("The profile changed. Choose the reference again.");
@@ -154,7 +154,7 @@ public sealed partial class App
                         if (ResolveApp(source) != snapshot)
                             throw new UnauthorizedAccessException("The attached item changed. Reattach it before sending.");
                     });
-                });
+                }), snapshot?.App, source.Owner);
             }
 
             internal async Task<ChatAppReference> CaptureWorkReferenceAsync(BrowseTabSnapshot tab, CancellationToken token)

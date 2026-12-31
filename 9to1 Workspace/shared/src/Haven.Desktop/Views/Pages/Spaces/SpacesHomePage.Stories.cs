@@ -23,8 +23,9 @@ public sealed partial class SpacesHomePage
     private string _storyName = "", _stepName = "", _storyBody = "", _choice = "", _storyStatus = "";
     private int _stepType, _targetIndex, _conditionIndex;
 
-    internal void AttachStories(IVersionedSettingsStore store, string profileId, Func<CancellationToken, Task<bool>> admit) =>
-        _stories = new(store, profileId, "stories", admit, admit, new(1, []), shelf => shelf.IsValid());
+    internal void AttachStories(IVersionedSettingsStore store, string profileId, Func<CancellationToken, Task<bool>> admit,
+        Func<CancellationToken, Task<bool>> prepareWrite) =>
+        _stories = new(store, profileId, "stories", admit, prepareWrite, new(1, []), shelf => shelf.IsValid());
 
     private bool StorySelected => _stories != null && _controller.State.Selection is { IsBuiltIn: true } selection &&
         selection.Id == SpaceRegistry.StorySequencesSpaceId && !_controller.State.IsManaging;

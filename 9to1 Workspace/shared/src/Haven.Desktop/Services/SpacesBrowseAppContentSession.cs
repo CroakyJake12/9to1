@@ -440,6 +440,23 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                                 "The authenticated Home profile changed before the Spaces selector preference was saved.");
                     }));
             _spacesPage = page;
+            page.AttachStories(_services.GetRequiredService<IVersionedSettingsStore>(), _request.ProfileId, async ct =>
+            {
+                ct.ThrowIfCancellationRequested();
+                DemandAlive();
+                var current = await home.Profiles.GetCurrentAsync(ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                DemandAlive();
+                return current == actor && home.OriginalCloseTask is null && home.OriginalProcessRetirementRequestTask is null;
+            }, async ct =>
+            {
+                DemandAlive();
+                var setup = _services.GetRequiredService<SpacesOriginalStoreSetupBackend>();
+                var snapshot = await setup.EnsureOriginalNewEmptyStoreAsync(ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                DemandAlive();
+                return snapshot.IsOwned && snapshot.Actor == actor;
+            });
             BindTaskSidebar(page);
             try
             {

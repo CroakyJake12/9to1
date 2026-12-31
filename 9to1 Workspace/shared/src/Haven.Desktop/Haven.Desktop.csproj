@@ -140,6 +140,7 @@
     <EmbeddedResource Include="Views/Pages/Home/HomeSettings.cui" LogicalName="Haven.Desktop.Home.Settings.cui" />
     <EmbeddedResource Include="Views/Pages/Organise/OrganiseConversation.cui" LogicalName="Haven.Desktop.Organise.Conversation.cui" />
     <EmbeddedResource Include="Views/Pages/TaskEffects/TaskEffectActivity.cui" LogicalName="Haven.Desktop.TaskEffects.Activity.cui" />
+    <None Update="Views/Pages/Blitz/Freefall/LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Views/Pages/Blitz/BlitzWorkspace.cui" LogicalName="Haven.Desktop.Blitz.Workspace.cui" />
     <EmbeddedResource Include="Views/Pages/Create/CreateWorkspace.cui" LogicalName="Haven.Desktop.Create.Workspace.cui" />
     <EmbeddedResource Include="Views/Pages/Work/WorkChat.cui" LogicalName="Haven.Desktop.Work.WorkChat.cui" />

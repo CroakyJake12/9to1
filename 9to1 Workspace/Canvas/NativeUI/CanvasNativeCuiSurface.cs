@@ -32,6 +32,24 @@ public sealed partial class CanvasNativeCuiSurface(Func<CancellationToken, Task<
         ink?.IsAvailable() == true && _ink?.HasSubmittedStroke != true &&
         _eraser?.HasSubmittedOperation != true && _selection?.HasSubmittedOperation != true;
 
+    /// <summary>Requests one stroke through the original Canvas/Home review and
+    /// committed-revision owner. This never grants a save or changes the user's draft.</summary>
+    public async Task RequestBlitzStrokeAsync(CanvasNativeViewport viewport,
+        IReadOnlyList<RnotePointerSample> samples, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(viewport, _viewport) || !StageInkForSave || !CanChangeDraft ||
+            HasDraft || ink is null || ink.ExpectedStoreId == Guid.Empty ||
+            _document?.Identity != (ink.ArtifactId, ink.ArtifactRevision) || !viewport.IsEffectivelyVisible ||
+            TopLevel.GetTopLevel(viewport) is not Window { IsActive: true })
+            throw new InvalidOperationException("Open the drawing and finish your Canvas changes first.");
+        var intent = CanvasStrokeWriteIntent.Capture(ink.FileId, ink.FilesRevision, ink.ArtifactId,
+            ink.ArtifactRevision, Guid.NewGuid(), ink.ExpectedStoreId, samples);
+        token.ThrowIfCancellationRequested();
+        await ink.RequestOperation(intent, token);
+    }
+
     internal void SetReviewPending(bool reviewing)
     {
         if (_disposed || reviewing == _draftLocked) return;

@@ -642,6 +642,13 @@ public sealed partial class App
                 ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new(false), _ => true);
             await chatDiagnostics.RestoreAsync(currentToken);
             DemandCurrent();
+            var blitzPreferences = new HavenLayoutPreferences<BlitzPreferences>(
+                _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "blitz",
+                ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new(), value => value.IsValid());
+            await blitzPreferences.RestoreAsync(currentToken);
+            DemandCurrent();
+            var liveBlitz = _services.GetServices<Haven.Application.IPlatformToolProvider>().OfType<BlitzLiveEngine>().SingleOrDefault();
+            liveBlitz?.Attach(blitzPreferences, _actualWindow);
             await conversationLayout.RestoreAsync(currentToken);
             DemandCurrent();
             _contentLayout = conversationLayout;
@@ -717,6 +724,8 @@ public sealed partial class App
                     ReadKeyboardAutomations = ReadKeyboardAutomationsAsync,
                     ConversationPreferences = conversationLayout,
                     DebugPreferences = chatDiagnostics,
+                    BlitzPreferencesStore = liveBlitz is not null && request.Privacy == BrowserTabPrivacy.Standard &&
+                        request.ProfileId == _actor?.ProfileId ? blitzPreferences : null,
                     MemoryOwner = _services.GetService<OriginalSpaceRequestPolicySource>(),
                     SidebarPreferences = sidebar,
                     SidebarLocations = bookmarks => SidebarLocations(request, bookmarks),
@@ -867,7 +876,7 @@ public sealed partial class App
                 taskEffectsView: new Haven.Desktop.Views.Pages.TaskEffects.TaskEffectActivityCuiView(
                     _services.GetService<V10TaskEffectActivityService>()),
                 blitzView: new Haven.Desktop.Views.Pages.Blitz.BlitzWorkspaceCuiView(
-                    _services.GetService<V10FreefallBlitzService>()),
+                    liveBlitz, blitzPreferences),
                 createView: new Haven.Desktop.Views.Pages.Create.CreateWorkspaceCuiView(
                     _services.GetService<V10CreateCandidateService>(),
                     CaptureActiveCreateTarget),

@@ -53,7 +53,7 @@ public sealed partial class ChatPage
         private readonly ChatPage _page;
         private readonly ChatComposerCuiView _composerView;
         private readonly ChatTranscriptCuiView _transcript;
-        private readonly ChatSpacePage.AvaloniaTopLevelClipboardService _clipboard;
+        private readonly Haven.Desktop.Services.AvaloniaTopLevelClipboardService _clipboard;
         private readonly Dictionary<MessageBubbleViewModel, PropertyChangedEventHandler> _subscriptions = [];
         private readonly ConditionalWeakTable<object, Identity> _ids = new();
         private sealed class Identity { public Guid Id { get; } = Guid.NewGuid(); }

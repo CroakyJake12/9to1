@@ -354,14 +354,14 @@
                       <Text Text="{Binding story.publication}" TextWrapping="Wrap" />
                       <Container Type="Wrap" CellGap="8">
                         <Button Content="Publish locally" Action="story.publish" AccentRole="Primary" />
-                        <Button Content="Cancel" Action="story.cancel" />
+                        <Button id="story-cancel-publish-locally" Content="Cancel" Action="story.cancel" />
                       </Container>
                     </Container>
                     <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding story.restartReview}">
                       <Text Text="Replace your saved progress with a new attempt on the latest published version?" TextWrapping="Wrap" />
                       <Container Type="Wrap" CellGap="8">
                         <Button Content="Replace progress" Action="story.replace" />
-                        <Button Content="Cancel" Action="story.cancel" />
+                        <Button id="story-cancel-replace-progress" Content="Cancel" Action="story.cancel" />
                       </Container>
                     </Container>
                     <Container Type="Vertical Stack" CellGap="8" Padding="14" CornerRadius="14" Background="{Resource CuiPanelBrush}">
@@ -404,7 +404,7 @@
                         <Text Text="{Binding story.deleteImpact}" TextWrapping="Wrap" />
                         <Container Type="Wrap" CellGap="8">
                           <Button Content="Confirm deletion" Action="story.remove" AccentRole="Negative" />
-                          <Button Content="Cancel" Action="story.cancel" />
+                          <Button id="story-cancel-confirm-deletion" Content="Cancel" Action="story.cancel" />
                         </Container>
                       </Container>
                     </Container>

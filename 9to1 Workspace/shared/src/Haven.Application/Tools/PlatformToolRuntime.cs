@@ -68,7 +68,8 @@ public sealed class PlatformToolInvocation
     internal ChatActionDeadline? Deadline { get; }
     internal Func<OllamaToolCall, CancellationToken, ChatActionDeadline?, Task<WorkspaceToolResult>> Nested { get; }
     internal Action<string>? Progress { get; }
-    internal CancellationToken TurnLifetime { get; }
+    /// <summary>The issuing turn's cancellation signal. It conveys no execution permission.</summary>
+    public CancellationToken TurnLifetime { get; }
     internal ChatCommandGroup? Commands { get; }
 }
 
