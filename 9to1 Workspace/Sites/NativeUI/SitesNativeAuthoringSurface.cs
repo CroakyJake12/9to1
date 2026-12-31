@@ -77,7 +77,8 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         if (page is not null) await _session.RevalidateAsync(page, _actor, linked.Token);
         await RequireReadyAsync(linked.Token);
         _page = page; _view++; RequireAlive(linked.Token); Content = _scene;
-        _status = page is null ? "Open Files to check your workspace, then reopen Sites." : $"{page.Projects.Count} projects";
+        _status = page is null ? "Open Files to check your workspace, then reopen Sites." :
+            page.Projects.Count == 1 ? "1 project" : $"{page.Projects.Count} projects";
         Changed(); RequireAlive(linked.Token);
     });
 
