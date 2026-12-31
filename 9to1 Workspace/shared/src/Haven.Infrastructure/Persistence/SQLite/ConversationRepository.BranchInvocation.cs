@@ -188,7 +188,7 @@ public sealed partial class ConversationRepository
         // observed record and prove this is the only input on its only branch
         // under the same immediate writer. Never rename existing history.
         string? firstTitle = null;
-        if (intent.TitleFirstMessage && !intent.CreatesChat && intent.Coordination is { IsSingleModel: true } &&
+        if (intent.TitleFirstMessage && !intent.CreatesChat && intent.Coordination is not null &&
             actual == intent.Conversation && actual.CreatedAt == actual.UpdatedAt &&
             actual is { Title: "New chat", ParentConversationId: null, CompactedAt: null, IsPinned: false,
                 ContainerId: null, LessonId: null } && actual.SpaceId == SpaceRegistry.ChatSpaceId)

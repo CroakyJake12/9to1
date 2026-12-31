@@ -2136,7 +2136,9 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         DemandAlive();
         if (ActiveTeamNavigation(spaceId) is { } team)
         {
-            await NavigateTeamChatOnUiAsync(team, null, null, token);
+            // A new Team/Swarm can be cancelled before it has members. Keep
+            // it out of Recent chats until it actually owns a saved roster or draft.
+            await ClearTeamChatToEmptyOnUiAsync(team, token);
             return;
         }
         var space = await _services.GetRequiredService<SpaceRegistry>().ReadExistingAsync(spaceId, token)

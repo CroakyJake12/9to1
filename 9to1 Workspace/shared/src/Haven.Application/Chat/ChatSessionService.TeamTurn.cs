@@ -46,7 +46,11 @@ public sealed partial class ChatSessionService
         var recipients = directedParticipantIds?.ToArray();
         var grant = conversationToolGrant?.ToFrozenSet(StringComparer.Ordinal);
         var intent = new PersistedChatInputIntent(conversation, expected.BranchId, turn.AttachmentIds)
-        { Coordination = expected, ExpectedComposerOptions = turn.ExpectedComposerOptions };
+        {
+            Coordination = expected,
+            ExpectedComposerOptions = turn.ExpectedComposerOptions,
+            TitleFirstMessage = conversation.SpaceId == SpaceRegistry.ChatSpaceId
+        };
         turn = turn with { AttachmentIds = intent.AttachmentIds, EligibleModels = turn.EligibleModels.ToArray() };
         if (intent.AttachmentIds.Count > 0 && options.OriginalPrivateContext is not ChatBranchAttachmentGuard)
             throw new InvalidOperationException("The attachment selection is no longer live.");
