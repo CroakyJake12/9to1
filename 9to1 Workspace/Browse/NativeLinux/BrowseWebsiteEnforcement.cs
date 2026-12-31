@@ -74,7 +74,7 @@ internal sealed partial class GeckoEngineTab
         {
             _websiteRefusal = decision.Refusal;
             _completedMainFrame = null;
-            _pendingExplicitNavigation = false;
+            _priorDocument = null;
             Interlocked.Increment(ref _documentGeneration);
             _presentationGeneration++;
         }

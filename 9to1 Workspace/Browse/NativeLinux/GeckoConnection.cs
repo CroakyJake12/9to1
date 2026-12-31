@@ -418,6 +418,10 @@ internal sealed partial class GeckoConnection : IGeckoEndpoint
                 browserName.ValueKind != JsonValueKind.String ||
                 !string.Equals(browserName.GetString(), "firefox", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The WebDriver BiDi endpoint did not report a Firefox browser.");
+            // A headless browser cannot show the normal save prompt. Do not
+            // let its default folder bypass Haven's original-transfer review.
+            await _client.SendAsync("browser.setDownloadBehavior",
+                new { downloadBehavior = new { type = "denied" } }, startup.Token).ConfigureAwait(false);
             foreach (var package in _packages)
                 await NativeBrowserExtensions.InstallFirefoxAsync(_client, package, startup.Token).ConfigureAwait(false);
             await _client.SendAsync("session.subscribe", new Dictionary<string, object?>
@@ -426,7 +430,8 @@ internal sealed partial class GeckoConnection : IGeckoEndpoint
                 {
                     "browsingContext.load", "browsingContext.navigationStarted",
                     "browsingContext.fragmentNavigated", "browsingContext.contextCreated",
-                    "browsingContext.contextDestroyed"
+                    "browsingContext.contextDestroyed", "browsingContext.downloadWillBegin",
+                    "browsingContext.domContentLoaded", "browsingContext.historyUpdated"
                 }
             }, startup.Token).ConfigureAwait(false);
         }

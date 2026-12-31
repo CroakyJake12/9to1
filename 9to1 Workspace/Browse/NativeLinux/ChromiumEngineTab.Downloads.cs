@@ -194,7 +194,7 @@ internal sealed class ChromiumResponseDownloadBridge : IAsyncDisposable
             {
                 if (_expectedLength is > BrowserDownloadTransport.MaximumDownloadBytes)
                 {
-                    await SettleExpectedRefusalAsync("Attachment blocked: it exceeds the canonical Browser size limit.").ConfigureAwait(false);
+                    await SettleExpectedRefusalAsync($"This attachment exceeds the {BrowserDownloadTransport.MaximumDownloadBytes / (1024 * 1024)} MiB download limit.").ConfigureAwait(false);
                     return;
                 }
                 var preparation = OriginalNativeInvocation.Acquire(this, () => _owner._transport.PrepareNativeDownloadOutcomeAsync(
@@ -218,7 +218,7 @@ internal sealed class ChromiumResponseDownloadBridge : IAsyncDisposable
                 var awaitingApproval = false;
                 lock (_gate)
                     if (!_started && !_terminal) { _pending = pending; _expire = ExpireAsync(pending.ExpiresAt); Retain(_expire); awaitingApproval = true; }
-                if (awaitingApproval) _owner.NotifyStatus("Attachment paused for Home approval. Open Downloads to review.");
+                if (awaitingApproval) _owner.NotifyStatus("Download paused. Open Downloads to review this file.");
             }
             catch (Exception failure)
             {
