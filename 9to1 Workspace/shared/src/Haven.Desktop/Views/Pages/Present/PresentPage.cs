@@ -67,7 +67,6 @@ public sealed partial class PresentPage : UserControl, IDisposable
         {
             AcquireOriginalPresentSource(() => { captureOriginalOwner?.Invoke(this); return true; });
             _originalPresentWork.DemandAdmission();
-            InitializeComponent();
             // s8.B.c.viii.2: responsive narrow layout driven by the actual
             // window size (outside render passes, so reparenting is safe).
             SizeChanged += (_, args) =>
@@ -85,7 +84,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
             _route = new PresentHavenScene();
             _sharedInkEngine = sharedInkEngine;
             Scene = new HavenSceneControl(_sharedInkResources, _sharedInkResources) { Name = "Scene" };
-            OriginalSceneHost.Content = Scene;
+            Content = Scene;
             InitializeSharedInkMount();
             InitializeFreehandMount();
             Scene.Root = _route.Root;

@@ -102,7 +102,6 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         {
         InvokePhysicalSource(() => { captureOriginalOwner?.Invoke(this); return true; });
         _work.DemandAdmission();
-        InitializeComponent();
         _route = new WordWriteHavenScene(OwnOriginalSceneCallback, ScheduleOriginalStats);
         _route.SetSpellChecker(spellChecker);
         Scene = new HavenSceneControl(_images, _sharedInkControls) { Name = "Scene" };
