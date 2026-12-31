@@ -12,7 +12,17 @@ public sealed partial class StudioCuiBindings
     private StudioTemplate? _preview;
     private ProjectRevision? _revision;
     private string _view = "Configuration", _savedText = "", _savedName = "";
-    private bool _confirmDiscard, _reviewAgent, _resourcesOpen;
+    private bool _confirmDiscard, _reviewAgent, _narrow, _drawer, _collapsed;
+
+    internal void SetViewportWidth(double width)
+    {
+        if (width <= 0 || _narrow == (width < 820)) return;
+        _narrow = width < 820;
+        _drawer = false;
+        Notify();
+    }
+
+    private bool SidebarVisible => _narrow ? _drawer : !_collapsed;
     private StudioAgentDestinations? _destinations;
     private bool Dirty => _project?.Version == 0 || _name != _savedName || _definition != _savedText
         || (_page == "Agents" && (_description.Length > 0 || _instructions.Length > 0));
@@ -120,7 +130,10 @@ public sealed partial class StudioCuiBindings
         "AgentSummary" => $"{_name} · {_description}\n{_instructions}",
         "CanTest" => _review == "" && _api.HasRuntime && !Dirty && _project is { Version: > 0, ProjectType: StudioProjectType.Harness },
         "CanInstall" => _review == "" && _api.HasRuntime && !Dirty && _project is { Version: > 0, ProjectType: StudioProjectType.Tool },
-        "Resources" => _resourcesOpen,
+        "Sidebar" => SidebarVisible, "ShowMenu" => !SidebarVisible,
+        "Columns" => _narrow || _collapsed ? "0 1fr" : "276 1fr",
+        "SidebarSpan" => _narrow ? 2 : 1, "Drawer" => _drawer,
+        "CanClear" => _search.Length > 0,
         "ChooseHarness" => _page is "Evaluations" or "Test Suites",
         "CreateResourceFromSource" => _page is not ("Evaluations" or "Test Suites"),
         "HasRuns" => _observed.Count > 0,

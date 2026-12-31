@@ -147,6 +147,14 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
         if (IsActionAvailable(command) != true) return;
         if (command == "DismissNotice") { _notice = ""; Notify(); return; }
         if (command == "StopRun") { _run?.Cancel(); return; }
+        if (command == "Sidebar")
+        {
+            if (_narrow) _drawer = !_drawer;
+            else _collapsed = !_collapsed;
+            Notify();
+            return;
+        }
+        if (_drawer) _drawer = false;
         if (CreatingSuite && command is not ("SaveSuite" or "CancelReview"))
         {
             Notice("Finish the case first", "Save or cancel the suite before leaving.");
@@ -193,7 +201,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                 case "ReviewInstall": _review = "Install"; break;
                 case "ReviewExport": _review = "Export"; break;
                 case "ConfirmPackage": await ConfirmPackageAsync(cancellationToken); break;
-                case "Resources": _resourcesOpen = !_resourcesOpen; break;
+                case "ClearSearch": _search = ""; await LoadPageAsync(cancellationToken); break;
                 case "InspectRun" when parameter is StudioCuiRow { Identity: StudioRun run } && _observed.Contains(run):
                     Notice("Historical run · Read only", RunText(run));
                     break;
@@ -236,7 +244,6 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                     _preview = null;
                     _reviewAgent = false;
                     _notice = _search = _definition = "";
-                    _resourcesOpen = false;
                     _page = page; _project = null; _resource = null; _rows = []; _name = "";
                     _description = ""; _instructions = ""; _input = "";
                     if (ResourcePages.TryGetValue(page, out var kind)) _definition = NewResourceDefinition(kind);

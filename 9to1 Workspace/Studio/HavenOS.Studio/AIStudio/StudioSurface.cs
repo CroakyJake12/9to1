@@ -26,6 +26,7 @@ public sealed class StudioSurface : UserControl, IStudioFileDialogs, IAsyncDispo
             if (_closingTask is null) Dispatcher.UIThread.Post(() => { if (_closingTask is null) publish(); });
         });
         Content = _host;
+        SizeChanged += (_, size) => _bindings.SetViewportWidth(size.NewSize.Width);
     }
 
     public Task OpenAsync() => _initialization ??= InitializeSceneAsync();
