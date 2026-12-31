@@ -21,8 +21,8 @@
   <ItemGroup>
     <Content Include="Notices/*" Link="ThirdPartyNotices/Connect/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="UI\MailWorkspace.cui">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
+    <!-- The hosted page is embedded in Haven. This earlier document remains
+         available as source for the standalone markup consumers. -->
+    <Content Include="UI\MailWorkspace.cui" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
 </Project>

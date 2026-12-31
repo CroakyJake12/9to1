@@ -254,6 +254,11 @@
          and compiled-XAML generation. -->
     <AvaloniaResource Remove="MainWindow.axaml" />
     <AvaloniaXaml Remove="MainWindow.axaml" />
+    <!-- Both native entry points now mount the same Connect CUI page. Keep the
+         old Mail screen out of the application and generated XAML resources. -->
+    <AvaloniaResource Remove="Views/Pages/Mail/MailPage.axaml" />
+    <AvaloniaXaml Remove="Views/Pages/Mail/MailPage.axaml" />
+    <Compile Remove="Views/Pages/Mail/MailPage.axaml.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(EnableOperationLiveDevelopment)' == 'true'">
     <DefineConstants>$(DefineConstants);HAVEN_OPERATION_LIVE</DefineConstants>
