@@ -415,6 +415,7 @@ public sealed partial class WritePage
             value = path switch
             {
                 "CanDraw" => IsActionAvailable("write.ink.pen") == true,
+                "HasInk" => IsActionAvailable("write.ink.copy") == true,
                 "CanUndo" => IsActionAvailable("write.ink.undo") == true,
                 "CanRedo" => IsActionAvailable("write.ink.redo") == true,
                 "DrawingColour" => owner._sharedInkStyle.Color,
@@ -425,7 +426,7 @@ public sealed partial class WritePage
                     owner._sharedInkStyle.BaseWidth.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " pt",
                 _ => null
             };
-            return path is "CanDraw" or "CanUndo" or "CanRedo" or "DrawingTool" or "DrawingColour"
+            return path is "CanDraw" or "HasInk" or "CanUndo" or "CanRedo" or "DrawingTool" or "DrawingColour"
                 or "PenSelected" or "MarkerSelected" or "EraserSelected";
         }
         public bool? IsActionAvailable(string command)
@@ -436,6 +437,7 @@ public sealed partial class WritePage
                 !owner._sharedInkEntries.TryGetValue(id, out var entry) || !ReferenceEquals(entry.Owner, editor) || !entry.Input.CanDraw) return false;
             return command switch
             {
+                "write.ink.copy" => entry.Input.TryBorrowScene(out _, out _),
                 "write.ink.undo" => editor.CanUndo,
                 "write.ink.redo" => editor.CanRedo,
                 "write.ink.pen" or "write.ink.marker" or "write.ink.erase" or
@@ -457,6 +459,10 @@ public sealed partial class WritePage
                 switch (command)
                 {
                     case "write.ink.done": owner.StopInk(); return;
+                    case "write.ink.copy":
+                        owner._route.DocumentSurface.RequestClipboard(owner._route.PageDrawingId.HasValue
+                            ? WriteClipboardCommand.CopyPageDrawing : WriteClipboardCommand.CopyBlock);
+                        return;
                     case "write.ink.pen": owner._sharedInkEraseMode = false; owner._sharedInkStyle = owner._sharedInkStyle with { Kind = CanvasRnoteInkKind.Solid, Opacity = 1 }; break;
                     case "write.ink.marker": owner._sharedInkEraseMode = false; owner._sharedInkStyle = owner._sharedInkStyle with { Kind = CanvasRnoteInkKind.Marker, Opacity = .45 }; break;
                     case "write.ink.erase": owner._sharedInkEraseMode = true; break;

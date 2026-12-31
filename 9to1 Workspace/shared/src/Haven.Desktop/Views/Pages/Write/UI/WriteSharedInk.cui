@@ -6,6 +6,9 @@
         <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding PenSelected}" id="write-ink-pen" content="Pen" action="write.ink.pen" Interactive="{Binding CanDraw}" />
         <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding MarkerSelected}" id="write-ink-marker" content="Highlighter" action="write.ink.marker" Interactive="{Binding CanDraw}" />
         <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" BorderWidth="0" Background="Transparent" SelectionRole="Navigation" Selected="{Binding EraserSelected}" id="write-ink-erase" content="Eraser" action="write.ink.erase" Interactive="{Binding CanDraw}" accessible-name="Erase whole strokes" />
+        <Button id="write-ink-copy" MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4"
+                Content="Copy ink" Action="write.ink.copy" Active="{Binding HasInk}" Interactive="{Binding CanDraw}"
+                AccessibleName="Copy this drawing" Tooltip="Copy all strokes in this drawing" />
         <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" content="Undo" action="write.ink.undo" Interactive="{Binding CanUndo}" />
         <Button MinHeight="32" FontSize="12" CornerRadius="15" Padding="8 4" content="Redo" action="write.ink.redo" Interactive="{Binding CanRedo}" />
       </Container>

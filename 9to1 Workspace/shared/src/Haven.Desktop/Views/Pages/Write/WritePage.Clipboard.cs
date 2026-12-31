@@ -8,7 +8,7 @@ using HavenOS.Apps.Canvas;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
-internal enum WriteClipboardCommand { Copy, CopyBlock, Cut, Paste, PasteText }
+internal enum WriteClipboardCommand { Copy, CopyBlock, CopyPageDrawing, Cut, Paste, PasteText }
 
 internal sealed partial class WriteDocumentSurface
 {
@@ -69,6 +69,23 @@ public sealed partial class WritePage
         if (TopLevel.GetTopLevel(this) is not { Clipboard: { } clipboard } owner || surface.GetTarget() is not { } target)
         {
             Publish(() => _route.SetStatus("The clipboard isn't available in this window."));
+            return;
+        }
+
+        if (command == WriteClipboardCommand.CopyPageDrawing)
+        {
+            if (_route.PageDrawingId is not { } pageId || _sharedInkEngine is not { } sharedInk ||
+                target.Editor.CapturePageSharedInk(pageId) is not { Bundles.Count: > 0 } pageDrawing) return;
+            try
+            {
+                var strokes = pageDrawing.Bundles.SelectMany(bundle => sharedInk.ParseBundle(bundle.GetRawText()).Objects).ToArray();
+                var bytes = WorkTransfer.Encode(sharedInk, TransferContext(target), strokes, "Drawing");
+                if (!StillEditing(target, owner) || !target.Editor.IsPageSharedInkCurrent(pageDrawing)) return;
+                await ObserveOriginalAsync(() => clipboard.SetDataAsync(WorkClipboard.Create("Drawing", bytes)));
+                if (StillEditing(target, owner)) Publish(() => _route.SetStatus("Drawing copied."));
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or NotSupportedException)
+            { Publish(() => _route.SetStatus("Choose a smaller drawing to copy.")); }
             return;
         }
 
@@ -181,6 +198,8 @@ public sealed partial class WritePage
                 });
             }
             catch (InvalidDataException error) { Publish(() => _route.SetStatus(error.Message)); }
+            catch (Exception error) when (error is NotSupportedException or ArgumentException or System.Text.Json.JsonException)
+            { Publish(() => _route.SetStatus("This selection can’t be inserted here.")); }
             return;
         }
         if (command == WriteClipboardCommand.Paste && target.Formatted)
