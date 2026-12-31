@@ -1494,6 +1494,26 @@ public static partial class HavenRichNotesOps
         Touch(notes);
     }
 
+    /// <summary>Move up/down operates on the visible level. Reassign only
+    /// sibling slots. Subtrees follow their stable parent ids and embedded
+    /// pane pages stay in their own positions.</summary>
+    public static void ReorderSibling(HavenRichNotes notes, string sectionId, string pageId, int targetIndex)
+    {
+        var section = RequireSection(notes, sectionId);
+        var page = section.Pages.Single(item => item.Id == pageId && item.TabberOwnerBlockId is null);
+        var slots = section.Pages.Select((item, index) => (item, index))
+            .Where(pair => pair.item.ParentPageId == page.ParentPageId && pair.item.TabberOwnerBlockId is null)
+            .ToArray();
+        if (targetIndex < 0 || targetIndex >= slots.Length) throw new ArgumentOutOfRangeException(nameof(targetIndex));
+        if (slots[targetIndex].item == page) return;
+        var ordered = slots.Select(pair => pair.item).ToList();
+        ordered.Remove(page);
+        ordered.Insert(targetIndex, page);
+        for (var i = 0; i < slots.Length; i++) section.Pages[slots[i].index] = ordered[i];
+        NormalizePages(section);
+        Touch(notes);
+    }
+
     public static void MovePage(HavenRichNotes notes, string pageId, string targetSectionId, int targetIndex)
     {
         ArgumentNullException.ThrowIfNull(notes);

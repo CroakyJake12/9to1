@@ -72,9 +72,8 @@ internal static partial class BoardsEngine
         return order.Length == 0 ? null : order[Math.Min(index, order.Length - 1)];
     }
 
-    internal static async Task<int> PageIndexAsync(HavenRichSection section, string page, int to, CancellationToken ct)
+    internal static async Task<int> PageIndexAsync(string parent, string[] ids, string page, int to, CancellationToken ct)
     {
-        var ids = section.Pages.Select(item => item.Id).ToArray();
         var from = Array.IndexOf(ids, page);
         // Cross-section reparenting and tab ownership are handled by the board owner.
         if (!Supported || from < 0) return to;
@@ -82,7 +81,7 @@ internal static partial class BoardsEngine
         var expected = ids.ToList();
         expected.RemoveAt(from);
         expected.Insert(to, page);
-        var order = await OrderAsync(new { op = "movePage", parent = section.Id, ids, from, to }, expected, ct)
+        var order = await OrderAsync(new { op = "movePage", parent, ids, from, to }, expected, ct)
             .ConfigureAwait(false);
         return Array.IndexOf(order, page);
     }

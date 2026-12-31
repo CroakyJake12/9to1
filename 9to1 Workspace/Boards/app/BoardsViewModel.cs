@@ -3224,27 +3224,31 @@ public sealed partial class BoardsViewModel : ICuiWritableBindingContext, ICuiRe
         var section = _session.Document.Sections.FirstOrDefault(s => s.Id == sectionId);
         if (section is null)
             return;
-        var index = section.Pages.FindIndex(p => p.Id == pageId);
-        if (index < 0)
-            return;
-        var target = Math.Clamp(index + delta, 0, section.Pages.Count - 1);
-        if (target == index)
-            return;
+        var page = section.Pages.FirstOrDefault(p => p.Id == pageId && p.TabberOwnerBlockId is null);
+        if (page is null) return;
+        var slots = section.Pages.Select((item, position) => (item, position))
+            .Where(pair => pair.item.ParentPageId == page.ParentPageId && pair.item.TabberOwnerBlockId is null)
+            .ToArray();
+        var index = Array.FindIndex(slots, slot => slot.item == page);
+        var target = Math.Clamp(index + delta, 0, slots.Length - 1);
+        if (target == index) return;
         if (_session is ContractSessionAdapter adapter)
         {
             try
             {
                 await adapter.MovePageIfAsync(pageId, sectionId, target,
-                    stillEditable: () => CanEdit && IsEditMode && ReferenceEquals(_session, adapter));
+                    stillEditable: () => CanEdit && IsEditMode && ReferenceEquals(_session, adapter),
+                    siblings: slots.Select(pair => pair.item.Id).ToArray());
                 RefreshAfterEdit();
             }
             catch (BoardEngineException error) { ShowEditIssue(error.Message); return; }
         }
         else
         {
-            var page = section.Pages[index];
-            section.Pages.RemoveAt(index);
-            section.Pages.Insert(target, page);
+            var ordered = slots.Select(pair => pair.item).ToList();
+            ordered.RemoveAt(index);
+            ordered.Insert(target, page);
+            for (var i = 0; i < slots.Length; i++) section.Pages[slots[i].position] = ordered[i];
             PushDocumentToBindings();
             _session.MarkDirty();
             RequestRebuild();

@@ -1775,7 +1775,7 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
         MovePageIfAsync(pageId, targetSectionId, targetIndex, () => true, cancellationToken);
 
     internal async ValueTask MovePageIfAsync(string pageId, string targetSectionId, int targetIndex,
-        Func<bool> stillEditable, CancellationToken cancellationToken = default)
+        Func<bool> stillEditable, CancellationToken cancellationToken = default, string[]? siblings = null)
     {
         ThrowIfDisposed();
         await _mergeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1785,11 +1785,28 @@ public sealed partial class ContractSessionAdapter : IRichBoardSession, IBoardTe
             var version = DocumentVersion;
             var stamp = BlockActionStamp();
             var section = _real.Rich.Sections.Single(item => item.Id == targetSectionId);
-            var destination = await BoardsEngine.PageIndexAsync(section, pageId, targetIndex, cancellationToken)
+            var parent = section.Id;
+            var ids = section.Pages.Select(item => item.Id).ToArray();
+            if (siblings is not null)
+            {
+                var page = section.Pages.SingleOrDefault(item => item.Id == pageId);
+                if (page is null || page.TabberOwnerBlockId is not null)
+                    throw new BoardEngineException("Choose a page in this section.");
+                parent = page.ParentPageId ?? section.Id;
+                ids = section.Pages.Where(item => item.ParentPageId == page.ParentPageId && item.TabberOwnerBlockId is null)
+                    .Select(item => item.Id).ToArray();
+                if (!ids.SequenceEqual(siblings) || targetIndex < 0 || targetIndex >= ids.Length)
+                    throw new BoardEngineException("The page order changed. Choose the page again.");
+            }
+            var destination = await BoardsEngine.PageIndexAsync(parent, ids, pageId, targetIndex, cancellationToken)
                 .ConfigureAwait(false);
             var applied = await _real.MutateIfAsync(rich => !_disposed && CanEdit && rich.Version == version &&
                     stillEditable() && stamp == BlockActionStamp(),
-                rich => HavenRichNotesOps.MovePage(rich, pageId, targetSectionId, destination), cancellationToken)
+                rich =>
+                {
+                    if (siblings is null) HavenRichNotesOps.MovePage(rich, pageId, targetSectionId, destination);
+                    else HavenRichNotesOps.ReorderSibling(rich, targetSectionId, pageId, destination);
+                }, cancellationToken, requireReadableDocument: true)
                 .ConfigureAwait(false);
             if (!applied) throw new BoardEngineException("The board changed. Choose the page again.");
             RefreshView();
