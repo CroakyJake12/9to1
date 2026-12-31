@@ -47,6 +47,9 @@ public sealed class CanvasRnoteDocument : IDisposable
     {
         _engine = engine;
         CompatibilityReport = report;
+        // Embedded PDFs, pictures and imported donor layouts retain their own
+        // page limits. Only the native freeform sheet has unbounded input.
+        ExpandsWithContent = artifact.CanvasMode == CanvasDocumentMode.Infinite && report.SourceFormat == "9to1c";
         try
         {
             ValidateNativeStrokeBindings(artifact, engine);
@@ -60,6 +63,7 @@ public sealed class CanvasRnoteDocument : IDisposable
     }
 
     public CanvasImportCompatibilityReport CompatibilityReport { get; }
+    public bool ExpandsWithContent { get; }
     public CanvasArtifact Snapshot { get { lock (_gate) { EnsureOpen(); return _session.GetArtifactSnapshot(); } } }
     /// <summary>Exact current identity/revision without copying retained donor bytes. Not a resource grant.</summary>
     public (Guid ArtifactId, Guid RevisionId) Identity

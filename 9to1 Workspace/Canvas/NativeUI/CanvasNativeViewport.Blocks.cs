@@ -97,6 +97,8 @@ public partial class CanvasNativeViewport
 
         private VisualBlock? Active => _active is { } id ? _visible.GetValueOrDefault(id) : null;
         internal bool Dragging => _pointer is not null;
+        internal IEnumerable<Rect> Extents => _visible.Values.Select(block => BoundsOf(block.Item.Geometry));
+        private static Rect BoundsOf(CanvasRect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
         internal TextBox? Input(BlockFocus focus) => _visible.GetValueOrDefault(focus.Id)?.Fields.GetValueOrDefault((focus.Row, focus.Column));
         internal bool Owns(TextBox input) => _visible.Values.Any(block => block.Fields.ContainsValue(input));
 

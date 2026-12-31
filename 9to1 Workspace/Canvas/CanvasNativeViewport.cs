@@ -34,6 +34,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
     internal DrawingAids Aids { get; }
     private (Guid ArtifactId, Guid RevisionId)? _frameIdentity;
     private bool _disposed;
+    private Rect? _fitContent;
     private double _zoom = 1;
     private Vector _pan;
     private IPointer? _panPointer;
@@ -71,7 +72,11 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         InkDraft = new CanvasInkDraft(this);
         Blocks = new WorkLayer(this);
         Aids = new DrawingAids(this);
-        Content = new Grid { Children = { _camera, InkDraft, Blocks, Aids, _status, _selectionFeedback } };
+        Content = new Grid
+        {
+            Background = Brushes.Transparent,
+            Children = { _camera, InkDraft, Blocks, Aids, _status, _selectionFeedback }
+        };
         PointerWheelChanged += Wheel;
         PointerPressed += BeginPan;
         PointerMoved += ContinuePan;
@@ -122,6 +127,8 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
                 _raster = raster;
                 _frameIdentity = snapshot;
                 _image.Source = bitmap;
+                CaptureFitContent();
+                UpdateCamera();
                 Blocks.IsVisible = true;
                 Blocks.InvalidateArrange();
                 _status.IsVisible = false;
@@ -160,8 +167,12 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         if (!HasCurrentFrame() || Bounds.Width <= 0 || Bounds.Height <= 0) return null;
         if (!double.IsFinite(viewportPosition.X) || !double.IsFinite(viewportPosition.Y) ||
             viewportPosition.X < 0 || viewportPosition.Y < 0 || viewportPosition.X > Bounds.Width || viewportPosition.Y > Bounds.Height) return null;
-        return TryProjection(out var projection, out var clip) && clip.Contains(viewportPosition) &&
-            projection.TryInvert(out var inverse) ? viewportPosition.Transform(inverse) : null;
+        if (!TryProjection(out var projection, out var clip) ||
+            !_document.ExpandsWithContent && !clip.Contains(viewportPosition) ||
+            !projection.TryInvert(out var inverse)) return null;
+        var point = viewportPosition.Transform(inverse);
+        if (_document.ExpandsWithContent && (Math.Abs(point.X) > 100000 || Math.Abs(point.Y) > 100000)) return null;
+        return point;
     }
 
     /// <summary>Changes only this native view, never the donor document or durable Files revision.</summary>
@@ -198,6 +209,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed) return;
+        CaptureFitContent();
         _zoom = 1; _pan = default; ApplyView();
     }
 
@@ -223,6 +235,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         base.OnPropertyChanged(change);
         if (change.Property == BoundsProperty && _selectionFeedback is not null)
         {
+            UpdateCamera();
             _selectionFeedback.Reproject();
             InkDraft?.InvalidateVisual();
             Aids.InvalidateVisual();
@@ -235,9 +248,45 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
            _frameIdentity is { } identity && _document.Identity == identity;
     private static bool ValidPan(Vector pan) => double.IsFinite(pan.X) && double.IsFinite(pan.Y) &&
         Math.Abs(pan.X) <= 1_000_000 && Math.Abs(pan.Y) <= 1_000_000;
+    // Freeze the framing until Fit or a newly opened revision. A drag, pen
+    // gesture or keystroke must never move the viewport under the pointer.
+    private void CaptureFitContent()
+    {
+        _fitContent = null;
+        if (!_document.ExpandsWithContent || _frame is not { } frame) return;
+        var extent = new Rect(frame.X, frame.Y, frame.Width, frame.Height);
+        foreach (var block in Blocks.Extents)
+            extent = extent.Union(block);
+        foreach (var gesture in InkDraft.Extents)
+            extent = extent.Union(gesture);
+        _fitContent = extent;
+    }
+
+    private Matrix Camera()
+    {
+        var scale = 1d;
+        var offset = default(Vector);
+        if (_fitContent is { } content && _frame is { } frame && _bitmap is { } bitmap &&
+            Bounds.Width > 0 && Bounds.Height > 0)
+        {
+            var fit = Math.Min(Bounds.Width / bitmap.PixelSize.Width, Bounds.Height / bitmap.PixelSize.Height);
+            var dx = bitmap.PixelSize.Width * fit / frame.Width;
+            var dy = bitmap.PixelSize.Height * fit / frame.Height;
+            scale = Math.Min(1, Math.Min(Bounds.Width / (content.Width * dx), Bounds.Height / (content.Height * dy)));
+            var centre = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            var shift = new Vector((content.Center.X - frame.X - frame.Width / 2) * dx,
+                (content.Center.Y - frame.Y - frame.Height / 2) * dy);
+            offset = centre - (centre + shift) * scale;
+        }
+        var translation = _pan + offset * _zoom;
+        return new Matrix(_zoom * scale, 0, 0, _zoom * scale, translation.X, translation.Y);
+    }
+
+    private void UpdateCamera() => _camera.RenderTransform = new MatrixTransform(Camera());
+
     private void ApplyView()
     {
-        _camera.RenderTransform = new MatrixTransform(new Matrix(_zoom, 0, 0, _zoom, _pan.X, _pan.Y));
+        UpdateCamera();
         _selectionFeedback.Reproject();
         InkDraft?.InvalidateVisual();
         Aids.InvalidateVisual();
@@ -279,6 +328,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
         _bitmap?.Dispose();
         _bitmap = null;
         _frame = null;
+        _fitContent = null;
         _raster = null;
         Aids.Clear();
         _frameIdentity = null;

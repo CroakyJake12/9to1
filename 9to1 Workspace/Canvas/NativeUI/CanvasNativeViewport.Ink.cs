@@ -38,6 +38,9 @@ public partial class CanvasNativeViewport
         internal IReadOnlyList<CanvasStrokeWriteIntent> Pending => _entries.Select(entry => entry.Intent).ToArray();
         internal void DiscardRedo() => _redo.Clear();
         internal int Count => _entries.Count;
+        internal IEnumerable<Rect> Extents => _entries.Select(entry =>
+            (entry.Path.Dot ? new Rect(entry.Path.Start, default(Size)) : entry.Path.Geometry.Bounds)
+                .Inflate(Math.Max(1, entry.Path.Pen.Thickness)));
         internal bool CanRedo => _redo.Count > 0;
         internal bool Fits(int sampleCount) => Count < CanvasStructuredStrokeTransactionLimits.MaximumEntriesPerSet
             && sampleCount <= CanvasStructuredStrokeTransactionLimits.MaximumAggregateSampleAndSegmentEntries - _points;
@@ -266,7 +269,7 @@ public partial class CanvasNativeViewport
         {
             base.Render(context);
             if (!_view.TryProjection(out var projection, out var frame)) return;
-            using var clip = context.PushClip(frame);
+            using var clip = context.PushClip(_view._document.ExpandsWithContent ? new Rect(Bounds.Size) : frame);
             using var transform = context.PushTransform(projection);
             BuildPreview();
             if (_paint is { } ink && _layer is { } layer)
