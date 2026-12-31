@@ -253,7 +253,8 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
     public Task GoBackAsync(CancellationToken cancellationToken) => HistoryStepAsync(-1, cancellationToken);
     public Task GoForwardAsync(CancellationToken cancellationToken) => HistoryStepAsync(+1, cancellationToken);
 
-    private async Task HistoryStepAsync(int delta, CancellationToken cancellationToken, BrowseHistoryStep? step = null)
+    private async Task HistoryStepAsync(int delta, CancellationToken cancellationToken,
+        BrowseHistoryStep? step = null, Func<Uri, bool>? admit = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfDisposed();
@@ -276,7 +277,10 @@ internal sealed partial class GeckoEngineTab : IBrowseNativeEngineTab, IBrowseOr
                 Publish(State with { Status = delta < 0 ? "No previous page." : "No forward page." });
                 return;
             }
-            var expected = new Uri(_history[target]);
+            if (!Uri.TryCreate(_history[target], UriKind.Absolute, out var expected) ||
+                expected.Scheme is not ("http" or "https") || expected.UserInfo.Length != 0 ||
+                !GeckoNavigationPolicy.Assess(expected).IsAllowed || step != null && admit?.Invoke(expected) != true)
+                throw new InvalidOperationException("Check the selected tab and site engine before opening this page.");
             Interlocked.Increment(ref _documentGeneration);
             await SendVoidAsync("browsingContext.traverseHistory", new Dictionary<string, object?>
             {

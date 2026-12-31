@@ -28,12 +28,15 @@ internal sealed partial class ChromiumEngineTab : IBrowseHistorySource, IBrowseH
         return steps;
     }
 
-    public async Task JumpAsync(BrowseHistoryStep step, CancellationToken token)
+    public async Task JumpAsync(BrowseHistoryStep step, Func<Uri, bool> admit, CancellationToken token)
     {
         if (step.Source != _historySource ||
             !((await ReadStepsAsync(false, token).ConfigureAwait(false)).Contains(step) ||
               (await ReadStepsAsync(true, token).ConfigureAwait(false)).Contains(step)))
             throw new InvalidOperationException("Navigation history changed. Choose a page again.");
+        if (!Uri.TryCreate(step.Address, UriKind.Absolute, out var uri) ||
+            !ChromiumNavigationPolicy.Assess(uri).IsAllowed || !admit(uri))
+            throw new InvalidOperationException("Check the selected tab and site engine before opening this page.");
         await SendVoidAsync("Page.navigateToHistoryEntry",
             new Dictionary<string, object?> { ["entryId"] = step.EntryId }, token).ConfigureAwait(false);
     }
@@ -62,5 +65,5 @@ internal sealed partial class GeckoEngineTab : IBrowseHistorySource, IBrowseHard
         return Task.FromResult<IReadOnlyList<BrowseHistoryStep>>(steps);
     }
 
-    public Task JumpAsync(BrowseHistoryStep step, CancellationToken token) => HistoryStepAsync(0, token, step);
+    public Task JumpAsync(BrowseHistoryStep step, Func<Uri, bool> admit, CancellationToken token) => HistoryStepAsync(0, token, step, admit);
 }

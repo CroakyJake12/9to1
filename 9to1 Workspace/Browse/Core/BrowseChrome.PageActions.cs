@@ -10,7 +10,7 @@ public sealed record BrowseHistoryStep(int EntryId, string Title, string Address
 internal interface IBrowseHistorySource
 {
     Task<IReadOnlyList<BrowseHistoryStep>> ReadStepsAsync(bool forward, CancellationToken token);
-    Task JumpAsync(BrowseHistoryStep step, CancellationToken token);
+    Task JumpAsync(BrowseHistoryStep step, Func<Uri, bool> admit, CancellationToken token);
 }
 
 internal interface IBrowseHardReload
@@ -62,9 +62,9 @@ public sealed partial class BrowseChrome
     {
         ThrowIfCannotAccept();
         var tab = RequireTab(tabId);
-        if (!tab.Address.IsWeb || tab.Host is not IBrowseHistorySource engine) return [];
+        if (_selectedTabId != tabId || !tab.Address.IsWeb || tab.Host is not IBrowseHistorySource engine) return [];
         var steps = await engine.ReadStepsAsync(forward, token).ConfigureAwait(false);
-        return ReferenceEquals(tab.Host, engine) ? steps : [];
+        return _selectedTabId == tabId && ReferenceEquals(tab.Host, engine) ? steps : [];
     }
 
     public Task<BrowseChromeSnapshot> JumpToHistoryAsync(Guid tabId, BrowseHistoryStep step,
@@ -76,7 +76,13 @@ public sealed partial class BrowseChrome
             EnsureWebAddress(tab.Address);
             if (tab.Host is not IBrowseHistorySource engine)
                 throw new InvalidOperationException("This tab no longer has that navigation history.");
-            await engine.JumpAsync(step, cancellation).ConfigureAwait(false);
+            // Resolve again after the engine has checked its own history. A menu
+            // opened before a tab switch or site override is no longer authority.
+            bool Admit(Uri uri) => _selectedTabId == tab.Id && ReferenceEquals(tab.Host, engine) &&
+                tab.EngineState == BrowseEngineState.Ready && tab.Address.IsWeb &&
+                BrowserNativeRequestPolicy.AssessTopLevel(uri).IsAllowed && !NeedsEngineChoice(uri, tab.Id) &&
+                _enginePolicy.Resolve(uri, tab.Id) == tab.Engine;
+            await engine.JumpAsync(step, Admit, cancellation).ConfigureAwait(false);
             ApplyHostState(tab, tab.Session.State);
         }, token);
     }
