@@ -1,4 +1,7 @@
+using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 
 namespace HavenOS.Apps.Browse;
@@ -150,14 +153,67 @@ public sealed partial class BrowseNativeWorkspace
             Changed();
             return true;
         }
-        if (!properties.IsLeftButtonPressed) return false;
+        // A disabled tab or nested button can hit its containing panel while
+        // a command settles. Only the dedicated empty caption can start a move.
+        if (!properties.IsLeftButtonPressed || properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed ||
+            args.Source is not Control source || source.GetSelfAndVisualAncestors().OfType<Control>()
+                .FirstOrDefault(control => control.Name == "BrowseCaptionDragRegion") is not { } region ||
+            source.GetSelfAndVisualAncestors().TakeWhile(control => control != region)
+                .Any(control => control is Button or TextBox or MenuItem)) return false;
         DismissTransientMenus();
         if (args.ClickCount == 2)
         {
             if (_windowControls.CanMaximize) _windowControls.ToggleMaximize();
         }
-        else if (args.ClickCount == 1) _windowControls.BeginMoveDrag(args);
+        else if (args.ClickCount == 1) AwaitCaptionDrag(region, args);
         return true;
+    }
+
+    private void AwaitCaptionDrag(Control region, PointerPressedEventArgs press)
+    {
+        var start = press.GetPosition(region);
+        var pointer = press.Pointer;
+        if (!region.IsAttachedToVisualTree() || !region.IsEffectivelyVisible) return;
+        pointer.Capture(region);
+        if (pointer.Captured != region) return;
+        region.AddHandler(InputElement.PointerMovedEvent, Moved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        region.AddHandler(InputElement.PointerReleasedEvent, Released, RoutingStrategies.Tunnel, handledEventsToo: true);
+        region.PointerCaptureLost += Lost;
+        region.DetachedFromVisualTree += Detached;
+
+        void Stop()
+        {
+            region.RemoveHandler(InputElement.PointerMovedEvent, Moved);
+            region.RemoveHandler(InputElement.PointerReleasedEvent, Released);
+            region.PointerCaptureLost -= Lost;
+            region.DetachedFromVisualTree -= Detached;
+            if (pointer.Captured == region) pointer.Capture(null);
+        }
+
+        void Released(object? sender, PointerReleasedEventArgs release)
+        {
+            if (release.Pointer == pointer) Stop();
+        }
+        void Lost(object? sender, PointerCaptureLostEventArgs lost)
+        {
+            if (lost.Pointer == pointer) Stop();
+        }
+        void Detached(object? sender, Avalonia.VisualTreeAttachmentEventArgs detached) => Stop();
+
+        void Moved(object? sender, PointerEventArgs move)
+        {
+            if (move.Pointer != pointer) return;
+            var current = move.GetCurrentPoint(region);
+            if (!current.Properties.IsLeftButtonPressed || pointer.Captured != region ||
+                !region.IsEffectivelyVisible || !IsOriginalPublicationCurrent || _windowControls?.IsAvailable != true)
+            { Stop(); return; }
+            if ((current.Position - start).Length < 6) return;
+            // Keep the original press for the platform's move contract, but
+            // admit only a synchronous motion while that same pointer is held.
+            move.Handled = true;
+            try { _windowControls.BeginMoveDrag(press); }
+            finally { Stop(); }
+        }
     }
 
     internal void RunNativeWindowControl(string action)
