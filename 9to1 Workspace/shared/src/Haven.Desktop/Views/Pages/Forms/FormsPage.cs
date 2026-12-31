@@ -21,12 +21,13 @@ public sealed class FormsPage : CuiContainerControl
 
     public FormsPage(FormHostSession session, CuiThemePreferenceContext theme, Func<Guid?> selectedForm,
         Func<string, bool> available, Func<FormField, CancellationToken, Task<FormBindingSelection?>>? pickBinding = null,
-        IFormDataReferenceLookupSource? lookup = null) : base("Overlay")
+        IFormDataReferenceLookupSource? lookup = null,
+        Func<string, ReadOnlyMemory<byte>, CancellationToken, Task<bool>>? saveCsv = null) : base("Overlay")
     {
         _session = session;
         _theme = theme;
         Workspace = new FormsCuiWorkspace(session.Publications, session.Authoring, selectedForm, available,
-            ShowPreviewAsync, session.Responses, ShowResponseAsync, lookup) { PickBinding = pickBinding };
+            ShowPreviewAsync, session.Responses, ShowResponseAsync, lookup) { PickBinding = pickBinding, SaveCsv = saveCsv };
         _builderLoader.SetThemePreferenceContext(theme);
         _builder = Workspace.Mount(_builderLoader);
         AddChild(_builder);

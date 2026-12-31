@@ -28,7 +28,14 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
         Func<FormNativeResponseSurface, CancellationToken, Task>? showResponse = null)
         : this(publications, authoring, selectedForm, available, showPreview, responseSessions, showResponse, null) { }
 
-    private readonly Dictionary<Guid, Guid> _responseIDs = [];
+    private IReadOnlyList<(Guid FormID, string Title)> _forms = [];
+    private IReadOnlyList<FormAttemptSummary> _attempts = [];
+    private int _formIndex = -1, _attemptIndex = -1;
+    private Guid? SelectedFormID => _formIndex >= 0 && _formIndex < _forms.Count ? _forms[_formIndex].FormID : selectedForm();
+    private FormAttemptSummary? Attempt => _attemptIndex >= 0 && _attemptIndex < _attempts.Count ? _attempts[_attemptIndex] : null;
+    private long? _publishReview;
+    private int? _remainingAttempts;
+    public Func<string, ReadOnlyMemory<byte>, CancellationToken, Task<bool>>? SaveCsv { get; init; }
     private FormPublication? _opened;
     private FormProject? _project;
     private Guid? _pageID, _fieldID, _optionID, _columnID, _fixedRowID;
@@ -125,6 +132,19 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
     {
         value = path switch
         {
+            "CanBrowse" => IsActionAvailable("9to1.Forms.Browse"),
+            "FormNames" => _forms.Select(item => item.Title).ToArray(), "FormIndex" => _formIndex,
+            "HasForms" => _forms.Count > 0,
+            "CanListResponses" => IsActionAvailable("9to1.Forms.ListResponses"),
+            "AttemptNames" => _attempts.Select(item => $"Version {item.Version} · {item.StartedAt.ToLocalTime():g} · " +
+                (item.SubmittedAt is null ? "In progress" : "Submitted")).ToArray(),
+            "AttemptIndex" => _attemptIndex,
+            "HasAttempts" => _attempts.Count > 0,
+            "CanExport" => IsActionAvailable("9to1.Forms.Export"),
+            "RespondLabel" => Attempt?.SubmittedAt is null ? "Resume" : "Review",
+            "StartLabel" => _attempts.Count == 0 ? "Begin" : "Start another response",
+            "PublishLabel" => _publishReview is not null ? "Publish this version" : "Publish",
+            "ReviewingPublication" => _publishReview is not null,
             "Modes" => new[] { "Form", "Test", "Quiz" }, "Mode" => _mode,
             "CanSetup" => _opened is null && IsActionAvailable("9to1.Forms.Create") == true,
             "HasForm" => _project is not null,
@@ -201,6 +221,10 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
     public bool TrySetValue(string path, object? value)
     {
         if (_busy) return false;
+        if (path == "FormIndex" && value is int formIndex && formIndex >= 0 && formIndex < _forms.Count)
+        { _formIndex = formIndex; Changed(); return true; }
+        if (path == "AttemptIndex" && value is int attemptIndex && attemptIndex >= 0 && attemptIndex < _attempts.Count)
+        { _attemptIndex = attemptIndex; Changed(); return true; }
         if (path is "Lower" or "Upper" && value is string bound && bound.Length <= 64 && (NumberKey || TextKey))
         {
             if (path == "Lower") _lower = bound; else _upper = bound;
@@ -309,11 +333,17 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
         "9to1.Forms.ClearKey" => Assessable && Field?.Assessment is not null,
         "9to1.Forms.Branch" => CanBranch && Choice is not null && !HasDirtyInspector,
         "9to1.Forms.TestBinding" => CanTestBinding && !HasDirtyInspector,
-        "9to1.Forms.NewResponse" => responseSessions is not null && showResponse is not null && _opened?.State == FormPublicationState.Published && !HasDirtyInspector && _project!.RuntimeSettings.MaximumAttempts > 1 && _responseIDs.ContainsKey(_opened.FormID),
+        "9to1.Forms.Browse" => !HasDirtyInspector,
+        "9to1.Forms.CancelPublish" => _publishReview is not null,
+        "9to1.Forms.ListResponses" => responseSessions is not null && _opened?.Versions.Count > 0 && !HasDirtyInspector,
+        "9to1.Forms.Export" => responseSessions is not null && SaveCsv is not null && Attempt?.SubmittedAt is not null && !HasDirtyInspector,
+        "9to1.Forms.NewResponse" => responseSessions is not null && showResponse is not null && _opened?.State == FormPublicationState.Published &&
+            !HasDirtyInspector && _remainingAttempts > 0,
         "9to1.Forms.MoveEarlier" => _opened is not null && !HasDirtyInspector && FieldPosition is { Index: > 0 },
         "9to1.Forms.MoveLater" => _opened is not null && !HasDirtyInspector && FieldPosition is { } position && position.Index < position.Page.Children.Count - 1,
-        "9to1.Forms.Respond" => responseSessions is not null && showResponse is not null && _opened?.State == FormPublicationState.Published && !HasDirtyInspector,
-        "9to1.Forms.Create" => !HasDirtyInspector, "9to1.Forms.Open" => selectedForm() is not null && !HasDirtyInspector,
+        "9to1.Forms.Respond" => responseSessions is not null && showResponse is not null &&
+            Attempt is not null && (_opened?.State == FormPublicationState.Published || Attempt.SubmittedAt is not null) && !HasDirtyInspector,
+        "9to1.Forms.Create" => !HasDirtyInspector, "9to1.Forms.Open" => SelectedFormID is not null && !HasDirtyInspector,
         "9to1.Forms.Close" => _opened?.State == FormPublicationState.Published && !HasDirtyInspector,
         "9to1.Forms.NextField" => !_assessmentDirty && !_boundsDirty && OrderedFields.Length > 0,
         "9to1.Forms.NextPage" => _project?.Pages.Count > 1,
@@ -341,16 +371,45 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
     {
         if (parameter is not null || IsActionAvailable(command) != true) throw new InvalidOperationException("Forms action is unavailable.");
         var opened = _opened; var project = _project; var page = Page; var field = Field;
-        var selected = selectedForm(); var title = _title; var label = _label; var help = _help;
+        var selected = SelectedFormID; var title = _title; var label = _label; var help = _help;
         var paletteKind = Palette[_paletteIndex].Kind; var choice = Choice; var choiceLabel = ChoiceLabel;
         var fixedRowID = _fixedRowID; var tableBounds = TableBounds;
         var column = Column; var columnLabel = ColumnLabel; var columnType = ColumnTypes[_columnTypeIndex];
         _busy = true; Changed();
         try
         {
+            if (command != "9to1.Forms.Publish") _publishReview = null;
             FormPublicationResult? result = null;
             switch (command)
             {
+                case "9to1.Forms.Browse":
+                    _forms = [];
+                    _formIndex = -1;
+                    _forms = await publications.ListAsync(cancellationToken);
+                    if (_forms.Count > 0) _formIndex = 0;
+                    _status = _forms.Count == 0 ? "No forms available." : "Choose a form to open.";
+                    return;
+                case "9to1.Forms.ListResponses":
+                    await LoadAttemptsAsync(opened!.FormID, cancellationToken);
+                    _status = $"{_attempts.Count} attempts · {_attempts.Count(entry => entry.SubmittedAt is not null)} submitted";
+                    if (opened.State == FormPublicationState.Published && opened.ActiveVersionID is { } live)
+                    {
+                        var definition = FormProjectCodec.Decode(Encoding.UTF8.GetBytes(
+                            opened.Versions.Single(item => item.FormVersionID == live).Project.GetRawText()));
+                        var settings = definition.RuntimeSettings;
+                        _remainingAttempts = settings.MaximumAttempts - _attempts.Count;
+                        var time = settings.TimeLimit is { } limit ? $"{limit.TotalMinutes:g} minutes from start" : "Untimed";
+                        _status += $" · {definition.ModeDefinition.Kind} · {definition.Fields.Count} questions · {time} · " +
+                            $"{Math.Max(0, _remainingAttempts.Value)} attempts left";
+                    }
+                    return;
+                case "9to1.Forms.Export":
+                    var export = await responseSessions!.ReadSessionAsync(opened!.FormID, Attempt!.ResponseID, cancellationToken);
+                    if (!export.Success || export.Response?.State != FormResponseState.Submitted)
+                        throw new UnauthorizedAccessException();
+                    _status = await SaveCsv!(export.Presentation!.Title, ResponseCsv(export.Presentation, export.Response), cancellationToken)
+                        ? "Response exported." : "Export cancelled.";
+                    return;
                 case "9to1.Forms.SetBounds":
                     result = await authoring.UpdateFieldAsync(opened!.FormID, opened.Revision, WithBounds(field!), cancellationToken);
                     if (result.Success) _boundsDirty = false;
@@ -477,17 +536,20 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
                     return;
                 case "9to1.Forms.NewResponse":
                 case "9to1.Forms.Respond":
-                    // Retain the actual durable ID before presentation. A failed native mount must not
-                    // start a duplicate response when the user retries presentation.
-                    if (!_responseIDs.TryGetValue(opened!.FormID, out var responseID) || command == "9to1.Forms.NewResponse")
+                    var requested = Attempt?.ResponseID;
+                    await LoadAttemptsAsync(opened!.FormID, cancellationToken);
+                    Guid responseID;
+                    if (command == "9to1.Forms.NewResponse")
                     {
                         var started = await responseSessions!.StartAsync(opened.FormID, opened.Revision, cancellationToken);
                         if (!started.Success) throw new InvalidOperationException(started.Code);
-                        responseID = started.Response!.ResponseID; _responseIDs[opened.FormID] = responseID;
+                        responseID = started.Response!.ResponseID;
                     }
+                    else responseID = requested ?? throw new InvalidOperationException();
                     var responseOpen = await FormNativeResponseSurface.OpenAsync(responseSessions!, opened.FormID, responseID, cancellationToken, referenceLookup);
                     if (!responseOpen.Success) throw new InvalidOperationException(responseOpen.Code);
                     using (var responseSurface = responseOpen.Surface!) await showResponse!(responseSurface, cancellationToken);
+                    await LoadAttemptsAsync(opened.FormID, cancellationToken, responseID);
                     _status = "Response closed. Open my response to review your saved answers.";
                     return;
                 case "9to1.Forms.MoveEarlier":
@@ -497,13 +559,34 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
                         originalPosition.Page.PageID, originalPosition.Index + (command == "9to1.Forms.MoveEarlier" ? -1 : 1), cancellationToken);
                     if (result.Success) _pageID = originalPosition.Page.PageID;
                     break;
-                case "9to1.Forms.Publish": result = await publications.PublishAsync(opened!.FormID, opened.Revision, cancellationToken); break;
+                case "9to1.Forms.CancelPublish":
+                    _publishReview = null;
+                    _status = "Publication cancelled.";
+                    return;
+                case "9to1.Forms.Publish":
+                    if (_publishReview != opened!.Revision)
+                    {
+                        _publishReview = opened.Revision;
+                        _status = $"Review {project!.Title} · revision {opened.Revision} · {project.Fields.Count} questions · " +
+                            $"{project.ModeDefinition.Kind} · Only you can respond. Earlier responses keep their original version.";
+                        return;
+                    }
+                    _publishReview = null;
+                    result = await publications.PublishAsync(opened.FormID, opened.Revision, cancellationToken);
+                    break;
                 case "9to1.Forms.Close": result = await publications.CloseAsync(opened!.FormID, opened.Revision, cancellationToken); break;
             }
             if (result is not null)
             {
                 if (!result.Success) throw new InvalidOperationException(result.Code);
                 if (_opened?.FormID != result.Publication!.FormID) { _fieldDrafts.Clear(); _optionDrafts.Clear(); _columnDrafts.Clear(); _tableDrafts.Clear(); }
+                _publishReview = null;
+                if (_opened?.FormID != result.Publication!.FormID)
+                {
+                    _attempts = [];
+                    _attemptIndex = -1;
+                }
+                _remainingAttempts = null;
                 _opened = result.Publication!;
                 _project = FormProjectCodec.Decode(Encoding.UTF8.GetBytes(_opened.Draft.GetRawText()));
             }
@@ -533,6 +616,42 @@ public sealed partial class FormsCuiWorkspace(FormPublicationService publication
         }
         finally { _busy = false; Changed(); }
     }
+    private async Task LoadAttemptsAsync(Guid id, CancellationToken token, Guid? selected = null)
+    {
+        _remainingAttempts = null;
+        _attempts = [];
+        _attemptIndex = -1;
+        _attempts = await responseSessions!.ListMineAsync(id, token);
+        _attemptIndex = _attempts.ToList().FindIndex(item => item.ResponseID == selected);
+        if (_attemptIndex < 0 && _attempts.Count != 0) _attemptIndex = 0;
+    }
+
+    private static byte[] ResponseCsv(FormResponsePresentation definition, FormResponse response)
+    {
+        static string Cell(string text)
+        {
+            if (text.TrimStart().FirstOrDefault() is '=' or '+' or '-' or '@') text = "'" + text;
+            return "\"" + text.Replace("\"", "\"\"") + "\"";
+        }
+        var result = new StringBuilder("Question,Answer,Released marks,Maximum marks\r\n");
+        var fields = definition.Fields.ToDictionary(field => field.FieldID);
+        foreach (var answer in response.Answers)
+        {
+            var field = fields[answer.FieldID];
+            var value = answer.Value.ToString();
+            if (answer.Value.ValueKind == JsonValueKind.Array && field.Options is { } choices)
+                value = string.Join(", ", answer.Value.EnumerateArray().Select(item =>
+                    Guid.TryParse(item.ToString(), out var id) ? choices.FirstOrDefault(choice => choice.OptionID == id)?.Label ?? item.ToString() : item.ToString()));
+            else if (Guid.TryParse(value, out var option))
+                value = field.Options?.FirstOrDefault(candidate => candidate.OptionID == option)?.Label ?? value;
+            response.ReleasedResults.TryGetValue(field.FieldID, out var mark);
+            result.Append(Cell(field.Label)).Append(',').Append(Cell(value)).Append(',')
+                .Append(mark?.AwardedPoints.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(mark?.MaximumPoints.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+        }
+        return Encoding.UTF8.GetBytes(result.ToString());
+    }
+
     public void RefreshAvailability() => Changed();
     private void Changed()
     {

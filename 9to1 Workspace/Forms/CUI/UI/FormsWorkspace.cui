@@ -9,11 +9,17 @@
         <Button action="9to1.Forms.Settings" content="Save settings" IsVisible="{Binding SettingsDirty}" />
         <Button action="9to1.Forms.DiscardInspector" content="Discard unsaved edits" IsVisible="{Binding CanDiscard}" />
         <Button action="9to1.Forms.Create" content="Create form" IsVisible="{Binding CanSetup}" />
+        <Button action="9to1.Forms.Browse" content="My forms" IsVisible="{Binding CanBrowse}" />
+        <Input Type="Select" AccessibleName="My forms" ItemsSource="{Binding FormNames}" SelectedIndex="{Binding FormIndex, mode=TwoWay, type=int}" IsVisible="{Binding HasForms}" />
         <Button action="9to1.Forms.Open" content="Open selected form" IsVisible="{Binding CanOpen}" />
         <Button action="9to1.Forms.Preview" content="{Binding PreviewLabel}" IsVisible="{Binding CanPreview}" />
-        <Button action="9to1.Forms.NewResponse" content="Start another response" IsVisible="{Binding CanNewResponse}" />
-        <Button action="9to1.Forms.Respond" content="Open my response" IsVisible="{Binding CanRespond}" />
-        <Button action="9to1.Forms.Publish" content="Publish version" IsVisible="{Binding CanPublish}" />
+        <Button action="9to1.Forms.ListResponses" content="Attempts and responses" IsVisible="{Binding CanListResponses}" />
+        <Input Type="Select" AccessibleName="My responses" ItemsSource="{Binding AttemptNames}" SelectedIndex="{Binding AttemptIndex, mode=TwoWay, type=int}" IsVisible="{Binding HasAttempts}" />
+        <Button action="9to1.Forms.Export" content="Export response CSV" IsVisible="{Binding CanExport}" />
+        <Button action="9to1.Forms.NewResponse" content="{Binding StartLabel}" IsVisible="{Binding CanNewResponse}" />
+        <Button action="9to1.Forms.Respond" content="{Binding RespondLabel}" IsVisible="{Binding CanRespond}" />
+        <Button action="9to1.Forms.CancelPublish" content="Cancel" IsVisible="{Binding ReviewingPublication}" />
+        <Button action="9to1.Forms.Publish" content="{Binding PublishLabel}" IsVisible="{Binding CanPublish}" />
         <Button action="9to1.Forms.Close" content="Close responses" IsVisible="{Binding CanClose}" />
       </Container>
       <Container margin="16" Type="Grid" Row="1" ColumnSizes="240 1fr 300" CellGap="16" IsVisible="{Binding HasForm}">
@@ -99,7 +105,7 @@
           </Container>
         </Container>
       </Container>
-      <Text text="{Binding Status}" accessible-name="Forms operation status" Row="2" />
+      <Text text="{Binding Status}" TextWrapping="Wrap" accessible-name="Forms operation status" Row="2" />
     </Container>
   </Page>
 </Cui>

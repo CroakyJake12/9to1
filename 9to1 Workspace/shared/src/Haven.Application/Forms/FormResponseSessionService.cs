@@ -3,6 +3,7 @@ using Haven.Core.Forms;
 
 namespace Haven.Application;
 
+public sealed record FormAttemptSummary(Guid ResponseID, int Version, DateTimeOffset StartedAt, DateTimeOffset? SubmittedAt);
 public sealed record FormResponseSessionScope(Guid StoreID, AuthenticatedResourceActor Actor);
 /// <summary>Presentation projection of the retained version. It deliberately excludes authored marking rules,
 /// Data target bindings, audience grants and question banks; it is not a saveable authored project.</summary>
@@ -25,6 +26,30 @@ public sealed partial class FormResponseSessionService(FormPublicationService pu
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private static string Key(Guid formID) => "forms.response-sessions.v1." + formID.ToString("N");
+
+    /// <summary>Only the original respondent's attempt metadata. Opening or exporting a
+    /// selection still goes through ReadSessionAsync against its own pinned version.</summary>
+    public async Task<IReadOnlyList<FormAttemptSummary>> ListMineAsync(Guid formID, CancellationToken token)
+    {
+        var actor = await actors.GetCurrentAsync(token).ConfigureAwait(false) ?? throw new UnauthorizedAccessException();
+        var root = await identities.GetStoreIdentityAsync(token).ConfigureAwait(false);
+        if (root.SchemaVersion != 1 || root.StoreId == Guid.Empty) throw new UnauthorizedAccessException();
+        var read = await publications.ReadForOriginalActorAsync(formID, actor, root.StoreId, token).ConfigureAwait(false);
+        if (!read.Success || read.Publication is not { } publication ||
+            await AuthorizeAsync(root.StoreId, publication, "forms.response.read", token).ConfigureAwait(false) != actor)
+            throw new UnauthorizedAccessException();
+        var (state, _, storeID) = await LoadAsync(formID, token).ConfigureAwait(false);
+        if (storeID != root.StoreId) throw new UnauthorizedAccessException();
+        var versions = publication.Versions.Select((version, index) => (version.FormVersionID, Number: index + 1))
+            .ToDictionary(entry => entry.FormVersionID, entry => entry.Number);
+        var owner = Owner.From(actor);
+        var result = state.Responses.Where(entry => entry.Owner == owner).Select(entry => entry.Checkpoint)
+            .OrderByDescending(item => item.StartedAt).Select(item => new FormAttemptSummary(item.ResponseID,
+                versions[item.FormVersionID], item.StartedAt, item.SubmittedAt)).ToArray();
+        if (await AuthorizeAsync(storeID, publication, "forms.response.read", token).ConfigureAwait(false) != actor)
+            throw new UnauthorizedAccessException();
+        return result;
+    }
 
     public async Task<FormResponseSessionResult> StartAsync(Guid formID, long expectedPublicationRevision, CancellationToken token = default)
     {
