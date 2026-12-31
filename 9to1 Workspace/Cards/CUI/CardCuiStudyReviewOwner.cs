@@ -108,6 +108,7 @@ public sealed class CardCuiStudyReviewOwner(
                 : new CardReviewWriteReceipt(outcome.ReviewSaved, outcome.ReviewCode, outcome.StudyState)
                 {
                     Rating = operation.Request.Rating,
+                    ReviewedAt = outcome.ReviewedAtUtc,
                 };
         }
         finally { _dispatch.Release(); }

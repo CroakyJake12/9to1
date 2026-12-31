@@ -39,6 +39,7 @@ public sealed record CardReviewWriteReceipt(
     CardStudyEvidenceState StudyState = CardStudyEvidenceState.StudyNotConfirmed)
 {
     public CardReviewRating? Rating { get; init; }
+    public DateTimeOffset? ReviewedAt { get; init; }
 }
 
 /// <summary>Personal review history seam (f.iv.6): read this learner's
@@ -48,6 +49,8 @@ public sealed record CardReviewWriteReceipt(
 public interface ICardCuiReviewHistory
 {
     Task<IReadOnlyList<CardReviewRecord>> ReadAsync(Guid setId, CancellationToken cancellationToken);
+    Task<CardReviewWriteReceipt> CorrectObservedAsync(CardReviewRecord observed, CardReviewRating rating, CancellationToken token) =>
+        Task.FromResult(new CardReviewWriteReceipt(false, "RevisionConflict"));
     Task<CardReviewWriteReceipt> CorrectAsync(Guid setId, Guid cardId, CardReviewRating rating, CancellationToken cancellationToken);
 }
 
@@ -103,7 +106,7 @@ public sealed class CardCuiWorkspace(
     ICardCuiCardCreator? creator = null,
     ICardCuiDeleteReviewer? deletion = null,
     ICardCuiReviewHistory? history = null,
-    ICardCuiTopicCatalogue? topics = null)
+    ICardCuiTopicCatalogue? topics = null, DecksScheduleSource? schedule = null)
     : ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly SemaphoreSlim _operations = new(1, 1);
@@ -113,12 +116,18 @@ public sealed class CardCuiWorkspace(
     private int _recoveryOffset;
     private int _selectedRecoveryIndex;
     private const int RecoveryPageSize = 25;
-    private string _status = "Open an authorised Cards set";
+    private string _status = "Open a study set";
     private List<Guid> _reviewOrder = [];
     private int _reviewPosition = -1;
     private int _reviewRatedCount;
     private bool _reviewActive;
-    private (Guid CardId, CardReviewRating Rating)? _lastRated;
+    private readonly HashSet<Guid> _rated = [];
+    private Guid? _pendingCard;
+    public CardSide? CurrentSide => _navigation.FrontVisible ? Selected?.Front : Selected?.Back;
+    public bool IsEditing => _navigation.Mode == CardInteractionMode.Edit;
+    public bool IsBusy => _busy;
+    public Guid? SetId => _set?.SetId;
+    private (Guid CardId, CardReviewRating Rating, DateTimeOffset? At)? _lastRated;
     private string _reviewOrderMode = "Set order";
     private IReadOnlyList<CardReviewRecord> _historyRecords = [];
     private readonly HashSet<Guid> _bulkSelected = [];
@@ -160,7 +169,7 @@ public sealed class CardCuiWorkspace(
     private int _bulkCreateExcludedEmpty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
-    public string SetTitle => _set?.Title ?? "Cards";
+    public string SetTitle => _set?.Title ?? "Decks";
     public string Status => _status;
     public string SearchText => _navigation.SearchText;
     public string ModeLabel => _navigation.Mode == CardInteractionMode.Edit ? "Switch to view" : "Switch to edit";
@@ -179,7 +188,7 @@ public sealed class CardCuiWorkspace(
     public bool CanGroup => !_busy && _set is not null;
     public bool CanSelectGroup => CanGroup && GroupNames.Count > 0;
     public string SideLabel => _navigation.FrontVisible ? "Front" : "Back";
-    public bool CanOpen => !_busy;
+    public bool CanOpen => !_busy && reviews?.HasPendingReview != true;
     public bool CanChangeMode => !_busy && _set is not null;
     public bool CanFlip => !_busy && _navigation.Current is not null;
     public bool CanEdit => !_busy && _navigation.Mode == CardInteractionMode.Edit
@@ -206,25 +215,29 @@ public sealed class CardCuiWorkspace(
         ? $"Deleted cards {page.Offset + (page.Items.Count > 0 ? 1 : 0)}–{page.Offset + page.Items.Count}"
         : "No deleted cards";
     public bool CanRate => !_busy && reviews is not null
+        && (!_reviewActive || Selected is { } selected && _reviewOrder.Contains(selected.CardId) && !_rated.Contains(selected.CardId))
         && !reviews.HasPendingReview && _navigation.Mode == CardInteractionMode.View
         && _navigation.HasRevealedCurrentBack;
     public bool CanCheckReview => !_busy && reviews?.HasPendingReview == true;
     public string ReviewOrderMode => _reviewOrderMode;
-    public IReadOnlyList<string> ReviewOrderModes => ["Set order", "Shuffle"];
-    public int SelectedReviewOrderIndex => _reviewOrderMode == "Shuffle" ? 1 : 0;
+    public IReadOnlyList<string> ReviewOrderModes => schedule is null ? ["Set order", "Shuffle"] : ["Set order", "Shuffle", "Due for review"];
+    public int SelectedReviewOrderIndex => ReviewOrderModes.ToList().IndexOf(_reviewOrderMode);
     public string ReviewSessionLabel => !_reviewActive
         ? "No review session. Prepare one to capture card scope and order."
         : _reviewPosition >= _reviewOrder.Count
             ? $"Session complete: {_reviewRatedCount} rated"
             : $"Session: {_reviewRatedCount} rated \u00b7 card {_reviewPosition + 1} of {_reviewOrder.Count}";
-    public bool CanPrepareReview => !_busy && _set is not null && reviews is not null && _navigation.Count > 0;
+    public bool CanPrepareReview => !_busy && !IsEditing && reviews?.HasPendingReview != true && _set is not null && reviews is not null && _navigation.Count > 0;
     public bool CanUndoRating => !_busy && _lastRated is not null && history is not null;
     public bool CanShowHistory => !_busy && _set is not null && history is not null;
     public IReadOnlyList<string> HistoryLabels => _historyRecords.Select(record =>
-        $"{record.Rating} \u00b7 {record.ReviewedAt:yyyy-MM-dd HH:mm} \u00b7 rev {record.ReviewedCardRevision}").ToArray();
+        $"{Truncate(_set?.Cards.FirstOrDefault(item => item.CardId == record.CardId)?.Front.SearchText ?? "Removed card")} · {record.Rating} \u00b7 {record.ReviewedAt:yyyy-MM-dd HH:mm} \u00b7 rev {record.ReviewedCardRevision}").ToArray();
     public int SelectedHistoryIndex => _selectedHistoryIndex >= 0 && _selectedHistoryIndex < _historyRecords.Count
         ? _selectedHistoryIndex : -1;
-    public bool CanCorrectHistory => !_busy && history is not null && SelectedHistoryIndex >= 0;
+    public bool CanCorrectHistory => !_busy && history is not null && SelectedHistoryIndex >= 0
+        && _historyRecords[SelectedHistoryIndex] is { ReviewedCardRevision: not null } selected
+        && _set?.Cards.Any(card => !card.IsDeleted && card.CardId == selected.CardId && card.Revision == selected.ReviewedCardRevision) == true
+        && !_historyRecords.Take(SelectedHistoryIndex).Any(item => item.CardId == selected.CardId);
     // f.vii.1 bulk operations act on the rail multi-selection. Background is
     // a side-level authored property, so it can be previewed/applied through
     // the gateway without touching structured Document content.
@@ -277,7 +290,7 @@ public sealed class CardCuiWorkspace(
         string.IsNullOrWhiteSpace(option.SubjectId) ? option.Label : $"{option.Label} ({option.SubjectId})").ToArray();
     public int SelectedTopicIndex { get => _selectedTopicIndex; private set => _selectedTopicIndex = value; }
     public string TopicChooserHint => topics is null
-        ? "Topic chooser unavailable in this host (Study catalogue not connected). Clearing an override still works."
+        ? ""
         : _topicOptions.Count == 0 ? "No topics available from Study."
         : "Choose a topic, then Apply topic.";
     private bool InspectorEditable => !_busy && _navigation.Mode == CardInteractionMode.Edit && _set is not null;
@@ -306,8 +319,7 @@ public sealed class CardCuiWorkspace(
         : _navigation.Window().Previous?.Front.SearchText ?? "";
     public string NextPreview => _set is null ? ""
         : _navigation.Window().Next?.Front.SearchText ?? "";
-    public string ContentHint => _navigation.Current is null ? "No card selected"
-        : "Structured rich content is owned by the shared productivity renderer.";
+    public string ContentHint => CurrentSide?.SearchText ?? "No card selected";
     private CardEntry? Selected => _navigation.Current;
 
     /// <summary>Native keyboard/touch input must call this once the host binds its
@@ -338,6 +350,10 @@ public sealed class CardCuiWorkspace(
     {
         value = path switch
         {
+            "Editing" => IsEditing, "Viewing" => !IsEditing,
+            "HasTopics" => _topicOptions.Count != 0,
+            "HasHistory" => _historyRecords.Count != 0,
+            "HasTrash" => IsEditing && RecoveryPage is { Items.Count: > 0 },
             "SetTitle" => SetTitle, "Status" => Status, "SearchText" => SearchText,
             "ModeLabel" => ModeLabel, "OrientationLabel" => OrientationLabel,
             "CanChangeOrientation" => CanChangeOrientation, "GroupModeLabel" => GroupModeLabel,
@@ -383,21 +399,7 @@ public sealed class CardCuiWorkspace(
             "CanNext" => CanNext,
             _ => null,
         };
-        return path is "SetTitle" or "Status" or "SearchText" or "ModeLabel"
-            or "OrientationLabel" or "CanChangeOrientation"
-            or "GroupModeLabel" or "GroupNames" or "SelectedGroupIndex"
-            or "CanGroup" or "CanSelectGroup" or "SideLabel"
-            or "PreviousPreview" or "NextPreview" or "ContentHint" or "PositionLabel"
-            or "CanOpen" or "CanChangeMode" or "CanFlip" or "CanEdit" or "CanRate" or "ReviewHint"
-            or "CanCheckReview" or "ReviewOrderMode" or "ReviewOrderModes" or "SelectedReviewOrderIndex" or "ReviewSessionLabel" or "CanPrepareReview"
-            or "CanUndoRating" or "CanShowHistory" or "HistoryLabels" or "SelectedHistoryIndex" or "CanCorrectHistory"
-            or "BulkBackgroundNames" or "SelectedBulkBackgroundIndex" or "BulkSideNames" or "SelectedBulkSideIndex"
-            or "BulkSelectionLabel" or "CanToggleBulkSelect" or "CanBulkApply" or "CanUndoBulk" or "BulkText" or "BulkTextModes" or "SelectedBulkTextModeIndex" or "CanBulkText"
-            or "BulkCreatePaste" or "BulkCreateFront" or "BulkCreateBack" or "BulkCreateRowLabels" or "SelectedBulkCreateRowIndex" or "BulkCreateIncludeValidLabel" or "BulkCreateSummary" or "CanAddBulkCreateRow" or "CanPasteBulkCreate" or "CanPreviewBulkCreate" or "CanCreateBulkCards" or "CanRemoveBulkCreateRow"
-            or "CardLabelText" or "TopicLinkText" or "TopicOptionLabels" or "SelectedTopicIndex" or "TopicChooserHint" or "CanApplyTopic" or "CanClearTopic" or "CanUndoTopic" or "SelectedInspectorBackgroundIndex" or "CanApplyInspectorBackground" or "CanUndoInspectorBackground"
-            or "CanPrevious" or "CanNext" or "CanCreate" or "CanDuplicate" or "CanDelete"
-            or "CanRestore" or "CanNextRecoveryPage" or "CanPreviousRecoveryPage"
-            or "RecoveryNames" or "SelectedRecoveryIndex" or "RecoveryPosition";
+        return value is not null;
     }
 
     public bool TrySetValue(string path, object? value)
@@ -410,9 +412,9 @@ public sealed class CardCuiWorkspace(
             Changed();
             return true;
         }
-        if (path == "SelectedReviewOrderIndex" && value is int orderIndex && orderIndex is >= 0 and <= 1)
+        if (path == "SelectedReviewOrderIndex" && value is int orderIndex && orderIndex >= 0 && orderIndex < ReviewOrderModes.Count)
         {
-            _reviewOrderMode = orderIndex == 1 ? "Shuffle" : "Set order";
+            _reviewOrderMode = ReviewOrderModes[orderIndex];
             Changed();
             return true;
         }
@@ -498,11 +500,13 @@ public sealed class CardCuiWorkspace(
             && index >= 0 && index < GroupNames.Count)
         {
             if (!_navigation.SelectGroup(GroupNames[index])) return false;
+            _reviewActive = false;
             Changed();
             return true;
         }
         if (path != "SearchText" || value is not string text)
             return false;
+        if (_navigation.SearchText != text) _reviewActive = false;
         _navigation.SetSearch(text);
         Changed();
         return true;
@@ -555,7 +559,7 @@ public sealed class CardCuiWorkspace(
     {
         if (parameter is not null || IsActionAvailable(command) != true)
             throw new InvalidOperationException("The requested Cards action is unavailable.");
-        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _operations.WaitAsync(cancellationToken);
         try
         {
             if (IsActionAvailable(command) != true)
@@ -567,7 +571,7 @@ public sealed class CardCuiWorkspace(
                 switch (command)
                 {
                     case "9to1.Cards.Open":
-                        await OpenAsync(cancellationToken).ConfigureAwait(false);
+                        await OpenAsync(cancellationToken);
                         break;
                     case "9to1.Cards.Next":
                     case "9to1.Cards.Previous":
@@ -579,18 +583,20 @@ public sealed class CardCuiWorkspace(
                         if (!_navigation.Flip()) throw new InvalidOperationException("No card is focused.");
                         break;
                     case "9to1.Cards.CycleGrouping":
+                        _reviewActive = false;
                         _navigation.SetGrouping(_navigation.Preferences.Grouping switch
                         {
                             CardGroupingKind.Set => CardGroupingKind.Subject,
                             CardGroupingKind.Subject => CardGroupingKind.Topic,
                             _ => CardGroupingKind.Set,
                         });
-                        _status = GroupModeLabel + " (session only; settings persistence not connected)";
+                        _status = GroupModeLabel + " for this session";
                         break;
                     case "9to1.Cards.ToggleOrientation":
-                        await ToggleOrientationAsync(cancellationToken).ConfigureAwait(false);
+                        await ToggleOrientationAsync(cancellationToken);
                         break;
                     case "9to1.Cards.ToggleMode":
+                        _reviewActive = false;
                         _navigation.SetMode(_navigation.Mode == CardInteractionMode.Edit
                             ? CardInteractionMode.View : CardInteractionMode.Edit);
                         _status = _navigation.Mode == CardInteractionMode.Edit
@@ -598,19 +604,19 @@ public sealed class CardCuiWorkspace(
                             : "View mode; content editing disabled";
                         break;
                     case "9to1.Cards.EditSide":
-                        await EditAsync(cancellationToken).ConfigureAwait(false);
+                        await EditAsync(cancellationToken);
                         break;
                     case "9to1.Cards.Add":
-                        await AddAsync(cancellationToken).ConfigureAwait(false);
+                        await AddAsync(cancellationToken);
                         break;
                     case "9to1.Cards.Duplicate":
-                        await DuplicateAsync(cancellationToken).ConfigureAwait(false);
+                        await DuplicateAsync(cancellationToken);
                         break;
                     case "9to1.Cards.Delete":
-                        await DeleteAsync(cancellationToken).ConfigureAwait(false);
+                        await DeleteAsync(cancellationToken);
                         break;
                     case "9to1.Cards.Restore":
-                        await RestoreAsync(cancellationToken).ConfigureAwait(false);
+                        await RestoreAsync(cancellationToken);
                         break;
                     case "9to1.Cards.RecoveryNext":
                         _recoveryOffset += RecoveryPageSize;
@@ -625,21 +631,21 @@ public sealed class CardCuiWorkspace(
                     case "9to1.Cards.RateRed":
                     case "9to1.Cards.RateAmber":
                     case "9to1.Cards.RateGreen":
-                        await RateAsync(command, cancellationToken).ConfigureAwait(false);
+                        await RateAsync(command, cancellationToken);
                         break;
                     case "9to1.Cards.PrepareReview":
-                        PrepareReviewSession();
+                        await PrepareReviewSessionAsync(cancellationToken);
                         break;
                     case "9to1.Cards.UndoRating":
-                        await UndoRatingAsync(cancellationToken).ConfigureAwait(false);
+                        await UndoRatingAsync(cancellationToken);
                         break;
                     case "9to1.Cards.ShowHistory":
-                        await ShowHistoryAsync(cancellationToken).ConfigureAwait(false);
+                        await ShowHistoryAsync(cancellationToken);
                         break;
                     case "9to1.Cards.CorrectRed":
                     case "9to1.Cards.CorrectAmber":
                     case "9to1.Cards.CorrectGreen":
-                        await CorrectHistoryAsync(command, cancellationToken).ConfigureAwait(false);
+                        await CorrectHistoryAsync(command, cancellationToken);
                         break;
                     case "9to1.Cards.ToggleBulkSelect":
                         ToggleBulkSelect();
@@ -648,13 +654,13 @@ public sealed class CardCuiWorkspace(
                         PreviewBulkBackground();
                         break;
                     case "9to1.Cards.BulkApply":
-                        await ApplyBulkBackgroundAsync(undo: false, cancellationToken).ConfigureAwait(false);
+                        await ApplyBulkBackgroundAsync(undo: false, cancellationToken);
                         break;
                     case "9to1.Cards.BulkTextPreview":
                         PreviewBulkText();
                         break;
                     case "9to1.Cards.BulkApplyText":
-                        await ApplyBulkTextAsync(cancellationToken).ConfigureAwait(false);
+                        await ApplyBulkTextAsync(cancellationToken);
                         break;
                     case "9to1.Cards.AddBulkCreateRow":
                         _bulkCreateRows.Add(new BulkCreateDraftRow
@@ -687,7 +693,7 @@ public sealed class CardCuiWorkspace(
                         _status = PreviewBulkCreateRows();
                         break;
                     case "9to1.Cards.CreateBulkCards":
-                        await CreateBulkCardsAsync(cancellationToken).ConfigureAwait(false);
+                        await CreateBulkCardsAsync(cancellationToken);
                         break;
                     case "9to1.Cards.RemoveBulkCreateRow":
                     {
@@ -706,29 +712,36 @@ public sealed class CardCuiWorkspace(
                         _status = $"Bulk create: {BulkCreateIncludeValidLabel}.";
                         break;
                     case "9to1.Cards.ApplyTopic":
-                        await AssignTopicAsync(cancellationToken, undo: false).ConfigureAwait(false);
+                        await AssignTopicAsync(cancellationToken, undo: false);
                         break;
                     case "9to1.Cards.ClearTopic":
-                        await AssignTopicAsync(cancellationToken, undo: false, clear: true).ConfigureAwait(false);
+                        await AssignTopicAsync(cancellationToken, undo: false, clear: true);
                         break;
                     case "9to1.Cards.UndoTopic":
-                        await AssignTopicAsync(cancellationToken, undo: true).ConfigureAwait(false);
+                        await AssignTopicAsync(cancellationToken, undo: true);
                         break;
                     case "9to1.Cards.ApplyInspectorBackground":
-                        await ApplyInspectorBackgroundAsync(cancellationToken, undo: false).ConfigureAwait(false);
+                        await ApplyInspectorBackgroundAsync(cancellationToken, undo: false);
                         break;
                     case "9to1.Cards.UndoInspectorBackground":
-                        await ApplyInspectorBackgroundAsync(cancellationToken, undo: true).ConfigureAwait(false);
+                        await ApplyInspectorBackgroundAsync(cancellationToken, undo: true);
                         break;
                     case "9to1.Cards.UndoBulk":
-                        await ApplyBulkBackgroundAsync(undo: true, cancellationToken).ConfigureAwait(false);
+                        await ApplyBulkBackgroundAsync(undo: true, cancellationToken);
                         break;
                     case "9to1.Cards.CheckReview":
-                        CardReviewWriteReceipt checkedReview = await reviews!.CheckPendingAsync(cancellationToken)
-                            .ConfigureAwait(false);
+                        CardReviewWriteReceipt checkedReview = await reviews!.CheckPendingAsync(cancellationToken);
                         _status = DescribeReview(checkedReview, checkedReview.Rating);
+                        if (checkedReview.Committed && checkedReview.Rating is { } rating && _pendingCard is { } cardId)
+                            CompleteRating(cardId, rating, checkedReview.ReviewedAt);
+                        if (!reviews.HasPendingReview) _pendingCard = null;
                         break;
                 }
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or CardOperationException
+                or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+            {
+                _status = "The action could not be confirmed. Check your access and reopen the set.";
             }
             finally
             {
@@ -741,24 +754,29 @@ public sealed class CardCuiWorkspace(
 
     private async Task OpenAsync(CancellationToken token)
     {
-        CardSet? loaded = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        CardSet? loaded = await sets.OpenCurrentAsync(token);
         if (loaded is null)
         {
-            _status = "The current authorised Cards set is unavailable";
+            _status = "This set could not be opened.";
             return;
         }
         CardSetOperations.Validate(loaded);
         CardViewPreferences? savedPreferences = preferences is null ? null
-            : await preferences.ReadCurrentAsync(loaded.SetId, token).ConfigureAwait(false);
+            : await preferences.ReadCurrentAsync(loaded.SetId, token);
         if (savedPreferences is not null)
             _navigation.ApplyPreferences(savedPreferences);
         _set = loaded;
+        _reviewActive = false;
+        _lastRated = null;
+        _historyRecords = [];
+        _selectedHistoryIndex = -1;
+        _navigation.SetMode(CardInteractionMode.View);
         _recoveryOffset = 0;
         _selectedRecoveryIndex = 0;
         _navigation.Load(loaded);
         if (topics is not null && _topicOptions.Count == 0)
         {
-            _topicOptions = await topics.ListAsync(token).ConfigureAwait(false);
+            _topicOptions = await topics.ListAsync(token);
             _selectedTopicIndex = _topicOptions.Count > 0 ? 0 : -1;
         }
         _status = $"Opened {loaded.Title} at revision {loaded.Revision}";
@@ -773,15 +791,15 @@ public sealed class CardCuiWorkspace(
         if (preferences is null)
         {
             _navigation.ApplyPreferences(proposed);
-            _status = "Orientation changed for this session; persistent settings unavailable";
+            _status = "Orientation changed for this session.";
             return;
         }
 
         CardPreferencesWriteReceipt receipt = await preferences.SaveCurrentAsync(set.SetId,
-            proposed, token).ConfigureAwait(false);
+            proposed, token);
         if (!receipt.Committed)
         {
-            _status = $"Orientation not changed: {receipt.Code}";
+            _status = $"The orientation could not be changed.";
             return;
         }
         // A signed store receipt reports the exact requested settings as committed;
@@ -793,7 +811,7 @@ public sealed class CardCuiWorkspace(
     private async Task AddAsync(CancellationToken token)
     {
         CardSet set = _set ?? throw new InvalidOperationException("Open the set first.");
-        CardDraft? draft = await creator!.CreateAsync(set.SetId, token).ConfigureAwait(false);
+        CardDraft? draft = await creator!.CreateAsync(set.SetId, token);
         if (draft is null)
         {
             _status = "New card cancelled; nothing saved";
@@ -801,8 +819,8 @@ public sealed class CardCuiWorkspace(
         }
         var request = new CardMutation.AddCards(Guid.NewGuid().ToString("D"), set.SetId,
             set.Revision, CardInteractionMode.Edit, [draft]);
-        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
-        await ReloadAfterCommitAsync(set, receipt, "Card created", token).ConfigureAwait(false);
+        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token);
+        await ReloadAfterCommitAsync(set, receipt, "Card created", token);
     }
 
     private async Task DuplicateAsync(CancellationToken token)
@@ -811,8 +829,8 @@ public sealed class CardCuiWorkspace(
         CardEntry card = Selected ?? throw new InvalidOperationException("Select a card first.");
         var request = new CardMutation.Duplicate(Guid.NewGuid().ToString("D"), set.SetId,
             set.Revision, CardInteractionMode.Edit, card.CardId);
-        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
-        await ReloadAfterCommitAsync(set, receipt, "Card duplicated", token).ConfigureAwait(false);
+        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token);
+        await ReloadAfterCommitAsync(set, receipt, "Card duplicated", token);
     }
 
     private async Task DeleteAsync(CancellationToken token)
@@ -820,7 +838,7 @@ public sealed class CardCuiWorkspace(
         CardSet set = _set ?? throw new InvalidOperationException("Open the set first.");
         CardEntry card = Selected ?? throw new InvalidOperationException("Select a card first.");
         CardDeletePreview preview = CardSetOperations.PreviewDelete(set, [card.CardId]);
-        bool approved = await deletion!.ApproveAsync(preview, token).ConfigureAwait(false);
+        bool approved = await deletion!.ApproveAsync(preview, token);
         if (!approved)
         {
             _status = "Deletion cancelled; no changes saved";
@@ -830,9 +848,9 @@ public sealed class CardCuiWorkspace(
         // compare-and-swap commit still run in the canonical mutation gateway.
         var request = new CardMutation.Delete(Guid.NewGuid().ToString("D"), set.SetId,
             preview.ExpectedSetRevision, CardInteractionMode.Edit, preview.CardIds);
-        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token);
         await ReloadAfterCommitAsync(set, receipt, "Card moved to recoverable deletion",
-            token).ConfigureAwait(false);
+            token);
     }
 
     private async Task RestoreAsync(CancellationToken token)
@@ -847,8 +865,8 @@ public sealed class CardCuiWorkspace(
         // The canonical commit store must still enforce the latest revision.
         var request = new CardMutation.Restore(Guid.NewGuid().ToString("D"), set.SetId,
             page.SetRevision, CardInteractionMode.Edit, selected.CardId);
-        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
-        await ReloadAfterCommitAsync(set, receipt, "Card restored", token).ConfigureAwait(false);
+        CardMutationOutcome receipt = await mutations.ExecuteAsync(request, token);
+        await ReloadAfterCommitAsync(set, receipt, "Card restored", token);
     }
 
     private async Task ReloadAfterCommitAsync(CardSet original, CardMutationOutcome receipt,
@@ -856,10 +874,10 @@ public sealed class CardCuiWorkspace(
     {
         if (!receipt.Succeeded)
         {
-            _status = $"No changes saved: {receipt.Code}";
+            _status = "Changes could not be confirmed.";
             return;
         }
-        CardSet? committed = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        CardSet? committed = await sets.OpenCurrentAsync(token);
         if (committed is null || committed.SetId != original.SetId
             || committed.Revision != receipt.CommittedRevision)
         {
@@ -884,21 +902,21 @@ public sealed class CardCuiWorkspace(
         CardEntry card = Selected ?? throw new InvalidOperationException("Select a card first.");
         CardSide current = _navigation.FrontVisible ? card.Front : card.Back;
         CardSide? replacement = await richEditor!.EditAsync(set.SetId, card.CardId,
-            _navigation.FrontVisible, current, token).ConfigureAwait(false);
+            _navigation.FrontVisible, current, token);
         if (replacement is null) { _status = "Editing cancelled; no changes saved"; return; }
         var request = new CardMutation.BulkEdit(Guid.NewGuid().ToString("D"), set.SetId,
             set.Revision, CardInteractionMode.Edit,
             [new(card.CardId, card.Revision, _navigation.FrontVisible ? replacement : null,
                 _navigation.FrontVisible ? null : replacement)]);
-        CardMutationOutcome result = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        CardMutationOutcome result = await mutations.ExecuteAsync(request, token);
         if (!result.Succeeded)
         {
-            _status = $"No changes saved: {result.Code}";
+            _status = "Changes could not be confirmed.";
             return;
         }
         // Never assume the rich editor's draft or an optimistic local successor
         // equals the canonical committed revision.
-        CardSet? saved = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        CardSet? saved = await sets.OpenCurrentAsync(token);
         if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
         {
             _status = "Save acknowledged; reopen the canonical revision to refresh";
@@ -916,27 +934,51 @@ public sealed class CardCuiWorkspace(
         CardReviewRating rating = action.EndsWith("Red", StringComparison.Ordinal)
             ? CardReviewRating.Red : action.EndsWith("Amber", StringComparison.Ordinal)
                 ? CardReviewRating.Amber : CardReviewRating.Green;
+        _pendingCard = card.CardId;
         CardReviewWriteReceipt receipt = await reviews!.RateCurrentAsync(_set!.SetId,
-            card.CardId, card.Revision, rating, token).ConfigureAwait(false);
+            card.CardId, card.Revision, rating, token);
         _status = DescribeReview(receipt, rating);
-        if (receipt.Committed)
-        {
-            _lastRated = (card.CardId, rating);
-            if (_reviewActive)
-            {
-                _reviewRatedCount++;
-                AdvanceReviewSession();
-            }
-        }
+        if (receipt.Committed) CompleteRating(card.CardId, rating, receipt.ReviewedAt);
+        if (!reviews.HasPendingReview) _pendingCard = null;
     }
 
-
-    // f.iii.3: prepare captures the currently visible (filtered/grouped)
-    // CardIDs and their order for this session; Shuffle fixes the sequence
-    // once here (reconnecting/navigation never reshuffles it).
-    private void PrepareReviewSession()
+    private void CompleteRating(Guid cardId, CardReviewRating rating, DateTimeOffset? at)
     {
-        _reviewOrder = _navigation.VisibleCards.Select(card => card.CardId).ToList();
+        _lastRated = (cardId, rating, at);
+        _historyRecords = [];
+        _selectedHistoryIndex = -1;
+        if (!_reviewActive)
+        {
+            if (_navigation.SelectedCardId == cardId && !_navigation.Move(1)) _navigation.SelectFront(cardId);
+            return;
+        }
+        if (!_rated.Add(cardId)) return;
+        _reviewRatedCount = _rated.Count;
+        AdvanceReviewSession();
+    }
+
+    private async Task PrepareReviewSessionAsync(CancellationToken token)
+    {
+        var order = _navigation.VisibleCards.Select(card => card.CardId).ToList();
+        if (_reviewOrderMode == "Due for review")
+        {
+            var scheduleForSet = await schedule!.ReadAsync(_set!.SetId, token);
+            if (scheduleForSet.SetRevision != _set.Revision)
+            {
+                _status = "The set changed. Reopen it before starting a review.";
+                return;
+            }
+            var visible = order.ToHashSet();
+            order = scheduleForSet.Due.Where(item => visible.Contains(item.CardId)).Select(item => item.CardId).ToList();
+        }
+        _reviewOrder = order;
+        _rated.Clear();
+        _reviewActive = false;
+        if (_reviewOrder.Count == 0)
+        {
+            _status = "Nothing is due in this selection.";
+            return;
+        }
         if (_reviewOrderMode == "Shuffle")
         {
             for (var index = _reviewOrder.Count - 1; index > 0; index--)
@@ -956,8 +998,8 @@ public sealed class CardCuiWorkspace(
     private void AdvanceReviewSession()
     {
         if (!_reviewActive) return;
-        var ratedIndex = _reviewOrder.IndexOf(_lastRated!.Value.CardId);
-        _reviewPosition = ratedIndex + 1;
+        _reviewPosition = _reviewOrder.FindIndex(id => !_rated.Contains(id));
+        if (_reviewPosition < 0) _reviewPosition = _reviewOrder.Count;
         if (_reviewPosition >= _reviewOrder.Count)
         {
             _status = $"Session complete: {_reviewRatedCount} rated. {_status}";
@@ -969,10 +1011,7 @@ public sealed class CardCuiWorkspace(
 
     private void SelectReviewCard(Guid cardId)
     {
-        var visibleIndex = Array.FindIndex(_navigation.VisibleCards.ToArray(), card => card.CardId == cardId);
-        if (visibleIndex < 0) return;
-        _navigation.Move(visibleIndex - _navigation.Index);
-        if (!_navigation.FrontVisible) _navigation.Flip();
+        _navigation.SelectFront(cardId);
     }
 
     // f.iv.5 Undo rating supersedes via a correction record restoring the
@@ -981,28 +1020,37 @@ public sealed class CardCuiWorkspace(
     private async Task UndoRatingAsync(CancellationToken token)
     {
         if (_lastRated is not { } last || history is null) return;
-        var records = (await history.ReadAsync(_set!.SetId, token).ConfigureAwait(false))
-            .Where(record => record.CardId == last.CardId)
-            .OrderByDescending(record => record.ReviewedAt).ToArray();
-        var prior = records.Skip(1).FirstOrDefault(record => record.Rating != last.Rating) ?? records.Skip(1).FirstOrDefault();
+        var records = (await history.ReadAsync(_set!.SetId, token))
+            .Where(record => record.CardId == last.CardId && record.SetId == _set.SetId)
+            .Reverse().OrderByDescending(record => record.ReviewedAt).ToArray();
+        var prior = records.Length > 1 && records[0].ReviewedAt == last.At && records[0].Rating == last.Rating &&
+            records[0].ReviewedCardRevision == records[1].ReviewedCardRevision ? records[1] : null;
         if (prior is null)
         {
             _lastRated = null;
             _status = "No earlier rating to restore; this rating stands.";
             return;
         }
-        var receipt = await history.CorrectAsync(_set.SetId, last.CardId, prior.Rating, token).ConfigureAwait(false);
-        _lastRated = null;
-        if (_reviewActive && _reviewRatedCount > 0) _reviewRatedCount--;
+        var receipt = await history.CorrectObservedAsync(records[0], prior.Rating, token);
+        if (receipt.Committed)
+        {
+            _lastRated = null;
+            _rated.Remove(last.CardId);
+            _reviewRatedCount = _rated.Count;
+            _reviewPosition = _reviewOrder.IndexOf(last.CardId);
+            SelectReviewCard(last.CardId);
+            _historyRecords = [];
+            _selectedHistoryIndex = -1;
+        }
         _status = receipt.Committed
             ? $"Rating undone: restored {prior.Rating} for this card."
-            : $"Undo not saved: {receipt.Code}";
+            : $"Could not undo. Check the latest review.";
     }
 
     private async Task ShowHistoryAsync(CancellationToken token)
     {
-        _historyRecords = (await history!.ReadAsync(_set!.SetId, token).ConfigureAwait(false))
-            .OrderByDescending(record => record.ReviewedAt).ToArray();
+        _historyRecords = (await history!.ReadAsync(_set!.SetId, token))
+            .Where(record => record.SetId == _set.SetId).Reverse().OrderByDescending(record => record.ReviewedAt).ToArray();
         _selectedHistoryIndex = _historyRecords.Count > 0 ? 0 : -1;
         _status = _historyRecords.Count == 0
             ? "No personal review history for this set yet."
@@ -1014,13 +1062,13 @@ public sealed class CardCuiWorkspace(
         var record = _historyRecords[SelectedHistoryIndex];
         var rating = action.EndsWith("Red", StringComparison.Ordinal) ? CardReviewRating.Red
             : action.EndsWith("Amber", StringComparison.Ordinal) ? CardReviewRating.Amber : CardReviewRating.Green;
-        var receipt = await history!.CorrectAsync(_set!.SetId, record.CardId, rating, token).ConfigureAwait(false);
+        var receipt = await history!.CorrectObservedAsync(record, rating, token);
         _status = receipt.Committed
             ? $"Corrected rating to {rating} for this card (superseding record saved)."
-            : $"Correction not saved: {receipt.Code}";
+            : $"Could not correct this rating. Refresh the history.";
         if (receipt.Committed)
         {
-            await ShowHistoryAsync(token).ConfigureAwait(false);
+            await ShowHistoryAsync(token);
             _status = $"Corrected rating to {rating} for this card (superseding record saved).";
         }
     }
@@ -1088,13 +1136,13 @@ public sealed class CardCuiWorkspace(
         if (edits.Count == 0) { _status = "No bulk changes to apply."; return; }
         var request = new CardMutation.BulkEdit(Guid.NewGuid().ToString("D"), set.SetId,
             set.Revision, CardInteractionMode.Edit, edits);
-        var result = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        var result = await mutations.ExecuteAsync(request, token);
         if (!result.Succeeded)
         {
-            _status = $"Bulk changes not saved: {result.Code}";
+            _status = $"The bulk changes could not be confirmed.";
             return;
         }
-        var saved = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        var saved = await sets.OpenCurrentAsync(token);
         if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
         {
             _status = "Bulk save acknowledged; reopen the canonical revision to refresh";
@@ -1142,12 +1190,11 @@ public sealed class CardCuiWorkspace(
         }
         var request = new CardMutation.AssignGrouping(Guid.NewGuid().ToString("D"), set.SetId,
             set.Revision, CardInteractionMode.Edit, cardId, subjectId, topicId);
-        var receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        var receipt = await mutations.ExecuteAsync(request, token);
         if (receipt.Succeeded && previous is { } before) _topicUndo = before;
         else if (receipt.Succeeded && undo) _topicUndo = null;
         await ReloadAfterCommitAsync(set, receipt,
-            undo ? "Topic link change undone" : clear ? "Topic override cleared" : "Topic link updated", token)
-            .ConfigureAwait(false);
+            undo ? "Topic link change undone" : clear ? "Topic override cleared" : "Topic link updated", token);
     }
 
     // f.vi.1 card background: one authored side property edit through the
@@ -1180,11 +1227,11 @@ public sealed class CardCuiWorkspace(
             front ? null : target.Back with { BackgroundColor = color });
         var request = new CardMutation.BulkEdit(Guid.NewGuid().ToString("D"), set.SetId,
             set.Revision, CardInteractionMode.Edit, [edit]);
-        var receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        var receipt = await mutations.ExecuteAsync(request, token);
         if (receipt.Succeeded && previous is { } before) _backgroundUndo = before;
         else if (receipt.Succeeded && undo) _backgroundUndo = null;
         await ReloadAfterCommitAsync(set, receipt,
-            undo ? "Card background change undone" : "Card background updated", token).ConfigureAwait(false);
+            undo ? "Card background change undone" : "Card background updated", token);
     }
 
     private string BulkCreateSignature(IEnumerable<BulkCreateDraftRow> rows) =>
@@ -1248,15 +1295,15 @@ public sealed class CardCuiWorkspace(
         var drafts = validRows.Select(row => CardSetOperations.PlainTextDraft(row.Front, row.Back)).ToArray();
         var request = new CardMutation.AddCards(_bulkCreateOperationId!, set.SetId,
             set.Revision, CardInteractionMode.Edit, drafts);
-        var receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        var receipt = await mutations.ExecuteAsync(request, token);
         if (!receipt.Succeeded)
         {
             foreach (var row in attempted) row.State = "Failed";
-            _status = $"Bulk create not saved: {receipt.Code}. {attempted.Count} row(s) retained for correction; " +
+            _status = $"Bulk creation was not confirmed. {attempted.Count} row(s) retained for correction; " +
                 "retrying reuses the same operation and reconciles before adding more.";
             return;
         }
-        var saved = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        var saved = await sets.OpenCurrentAsync(token);
         if (saved is null || saved.SetId != set.SetId || saved.Revision != receipt.CommittedRevision
             || saved.Cards.Count < set.Cards.Count + validRows.Length)
         {
@@ -1289,13 +1336,13 @@ public sealed class CardCuiWorkspace(
     private void PreviewBulkText()
     {
         var lines = _set!.Cards.Where(card => _bulkSelected.Contains(card.CardId))
-            .Select(card => $"{card.CardId:D} front \\u201c{Truncate(card.Front.SearchText)}\\u201d -> \\u201c{Truncate(ProposedBulkText(card.Front.SearchText))}\\u201d")
+            .Select(card => $"{card.CardId:D} front “{Truncate(card.Front.SearchText)}” -> “{Truncate(ProposedBulkText(card.Front.SearchText))}”")
             .Take(8).ToList();
         _status = $"Bulk text preview ({_bulkTextMode}):\n" + string.Join("\n", lines)
-            + (_bulkSelected.Count > 8 ? $"\n\\u2026 and {_bulkSelected.Count - 8} more" : string.Empty);
+            + (_bulkSelected.Count > 8 ? $"\n… and {_bulkSelected.Count - 8} more" : string.Empty);
     }
 
-    private static string Truncate(string text) => text.Length <= 40 ? text : text[..37] + "\\u2026";
+    private static string Truncate(string text) => text.Length <= 40 ? text : text[..37] + "…";
 
     // Bulk text goes through the shared rich editor per card/side: the
     // editor owns the structured Document result; cancelled cards are
@@ -1313,13 +1360,13 @@ public sealed class CardCuiWorkspace(
             if (_bulkSide is "Front" or "Both")
             {
                 var proposed = card.Front with { SearchText = ProposedBulkText(card.Front.SearchText) };
-                front = await richEditor!.EditAsync(set.SetId, card.CardId, true, proposed, token).ConfigureAwait(false);
+                front = await richEditor!.EditAsync(set.SetId, card.CardId, true, proposed, token);
                 if (front is null) cancelled = true;
             }
             if (!cancelled && _bulkSide is "Back" or "Both")
             {
                 var proposed = card.Back with { SearchText = ProposedBulkText(card.Back.SearchText) };
-                back = await richEditor!.EditAsync(set.SetId, card.CardId, false, proposed, token).ConfigureAwait(false);
+                back = await richEditor!.EditAsync(set.SetId, card.CardId, false, proposed, token);
                 if (back is null) cancelled = true;
             }
             if (cancelled) { skipped++; continue; }
@@ -1334,13 +1381,13 @@ public sealed class CardCuiWorkspace(
             return;
         }
         var result = await mutations.ExecuteAsync(new CardMutation.BulkEdit(
-            Guid.NewGuid().ToString("D"), set.SetId, set.Revision, CardInteractionMode.Edit, edits), token).ConfigureAwait(false);
+            Guid.NewGuid().ToString("D"), set.SetId, set.Revision, CardInteractionMode.Edit, edits), token);
         if (!result.Succeeded)
         {
-            _status = $"Bulk text not saved: {result.Code}";
+            _status = $"The text changes could not be confirmed.";
             return;
         }
-        var saved = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        var saved = await sets.OpenCurrentAsync(token);
         if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
         {
             _status = "Bulk text acknowledged; reopen the canonical revision to refresh";

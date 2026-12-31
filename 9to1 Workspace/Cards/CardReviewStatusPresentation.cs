@@ -11,7 +11,7 @@ public static class CardReviewStatusPresentation
     {
         ArgumentNullException.ThrowIfNull(outcome);
         if (!outcome.ReviewSaved)
-            return $"Review not saved: {outcome.ReviewCode}";
+            return "Your rating could not be confirmed. Check review history.";
         string study = outcome.StudyState switch
         {
             CardStudyEvidenceState.StudySubmitted => "Study evidence submitted",
@@ -19,7 +19,13 @@ public static class CardReviewStatusPresentation
             CardStudyEvidenceState.Unlinked => "no linked Study topic",
             _ => "Study progress not confirmed",
         };
-        return $"Review saved: {rating}; {study}";
+        var label = rating switch
+        {
+            CardReviewRating.Red => "Revisit",
+            CardReviewRating.Amber => "Developing",
+            _ => "Confident"
+        };
+        return $"Review saved · {label} · {study}";
     }
 }
 
