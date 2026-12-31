@@ -224,16 +224,16 @@
         </Container>
         <Container Type="Menu" Active="{Binding DrawingBlockMode}" ID="AdaptiveDrawingBlock">
           <Button Type="Menu Item" Content="Drawing" Height="32" Padding="8 0" AccessibleName="Drawing size and colour">
-            <Button Content="Smaller" Action="DrawingSmaller" Active="{Binding CanShrinkDrawing}" Type="Menu Item" AccessibleName="Make drawing smaller" />
-            <Button Content="Larger" Action="DrawingLarger" Active="{Binding CanEnlargeDrawing}" Type="Menu Item" AccessibleName="Make drawing larger" />
-            <Button Content="Blue" Action="DrawingBlue" IconSource="swatch:#FF1A73E8" Type="Menu Item" AccessibleName="Colour drawing blue" />
-            <Button Content="Green" Action="DrawingGreen" IconSource="swatch:#FF1E8E3E" Type="Menu Item" AccessibleName="Colour drawing green" />
-            <Button Content="Purple" Action="DrawingPurple" IconSource="swatch:#FF9334E6" Type="Menu Item" AccessibleName="Colour drawing purple" />
-            <Button Content="Red" Action="DrawingRed" IconSource="swatch:#FFD32F2F" Type="Menu Item" AccessibleName="Colour drawing red" />
-            <Button Content="Black" Action="DrawingBlack" IconSource="swatch:#FF151619" Type="Menu Item" AccessibleName="Colour drawing black" />
+            <Button ID="InlineDrawingSmaller" Content="Smaller" Action="DrawingSmaller" Active="{Binding CanShrinkDrawing}" Type="Menu Item" AccessibleName="Make drawing smaller" />
+            <Button ID="InlineDrawingLarger" Content="Larger" Action="DrawingLarger" Active="{Binding CanEnlargeDrawing}" Type="Menu Item" AccessibleName="Make drawing larger" />
+            <Button ID="InlineDrawingBlue" Content="Blue" Action="DrawingBlue" IconSource="swatch:#FF1A73E8" Type="Menu Item" AccessibleName="Colour drawing blue" />
+            <Button ID="InlineDrawingGreen" Content="Green" Action="DrawingGreen" IconSource="swatch:#FF1E8E3E" Type="Menu Item" AccessibleName="Colour drawing green" />
+            <Button ID="InlineDrawingPurple" Content="Purple" Action="DrawingPurple" IconSource="swatch:#FF9334E6" Type="Menu Item" AccessibleName="Colour drawing purple" />
+            <Button ID="InlineDrawingRed" Content="Red" Action="DrawingRed" IconSource="swatch:#FFD32F2F" Type="Menu Item" AccessibleName="Colour drawing red" />
+            <Button ID="InlineDrawingBlack" Content="Black" Action="DrawingBlack" IconSource="swatch:#FF151619" Type="Menu Item" AccessibleName="Colour drawing black" />
           </Button>
         </Container>
-        <Button Content="Copy drawing" Height="32" Padding="8 0" Action="CopyDrawing" Active="{Binding CanCopyDrawing}" AccessibleName="Copy drawing" />
+        <Button ID="InlineCopyDrawing" Content="Copy drawing" Height="32" Padding="8 0" Action="CopyDrawing" Active="{Binding CanCopyDrawing}" AccessibleName="Copy drawing" />
         <Container ID="AdaptiveObjectSection" Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" Active="{Binding OtherMode}">
           <Text Text="{Binding ObjectLabel}" VerticalAlignment="Center" Margin="8 0" ID="AdaptiveObjectSection_Binding_ObjectLabel" />
         </Container>
@@ -361,15 +361,15 @@
               <Text Text="{Binding ContextRowHeightLabel}" Active="{Binding ContextHasCell}" VerticalAlignment="Center" Margin="5 0" ID="OverflowAdaptiveOverflow_Table_Binding_ContextRowHeightLabel" />
             </Button>
             <Button Type="Menu Item" Content="Drawing" Active="{Binding DrawingBlockMode}" ID="OverflowDrawingBlock">
-              <Button Content="Smaller" Action="DrawingSmaller" Active="{Binding CanShrinkDrawing}" Type="Menu Item" AccessibleName="Make drawing smaller" />
-              <Button Content="Larger" Action="DrawingLarger" Active="{Binding CanEnlargeDrawing}" Type="Menu Item" AccessibleName="Make drawing larger" />
-              <Button Content="Blue" Action="DrawingBlue" IconSource="swatch:#FF1A73E8" Type="Menu Item" AccessibleName="Colour drawing blue" />
-              <Button Content="Green" Action="DrawingGreen" IconSource="swatch:#FF1E8E3E" Type="Menu Item" AccessibleName="Colour drawing green" />
-              <Button Content="Purple" Action="DrawingPurple" IconSource="swatch:#FF9334E6" Type="Menu Item" AccessibleName="Colour drawing purple" />
-              <Button Content="Red" Action="DrawingRed" IconSource="swatch:#FFD32F2F" Type="Menu Item" AccessibleName="Colour drawing red" />
-              <Button Content="Black" Action="DrawingBlack" IconSource="swatch:#FF151619" Type="Menu Item" AccessibleName="Colour drawing black" />
+              <Button ID="OverflowDrawingSmaller" Content="Smaller" Action="DrawingSmaller" Active="{Binding CanShrinkDrawing}" Type="Menu Item" AccessibleName="Make drawing smaller" />
+              <Button ID="OverflowDrawingLarger" Content="Larger" Action="DrawingLarger" Active="{Binding CanEnlargeDrawing}" Type="Menu Item" AccessibleName="Make drawing larger" />
+              <Button ID="OverflowDrawingBlue" Content="Blue" Action="DrawingBlue" IconSource="swatch:#FF1A73E8" Type="Menu Item" AccessibleName="Colour drawing blue" />
+              <Button ID="OverflowDrawingGreen" Content="Green" Action="DrawingGreen" IconSource="swatch:#FF1E8E3E" Type="Menu Item" AccessibleName="Colour drawing green" />
+              <Button ID="OverflowDrawingPurple" Content="Purple" Action="DrawingPurple" IconSource="swatch:#FF9334E6" Type="Menu Item" AccessibleName="Colour drawing purple" />
+              <Button ID="OverflowDrawingRed" Content="Red" Action="DrawingRed" IconSource="swatch:#FFD32F2F" Type="Menu Item" AccessibleName="Colour drawing red" />
+              <Button ID="OverflowDrawingBlack" Content="Black" Action="DrawingBlack" IconSource="swatch:#FF151619" Type="Menu Item" AccessibleName="Colour drawing black" />
             </Button>
-            <Button Type="Menu Item" Content="Copy drawing" Action="CopyDrawing" Active="{Binding CanCopyDrawing}" AccessibleName="Copy drawing" />
+            <Button ID="OverflowCopyDrawing" Type="Menu Item" Content="Copy drawing" Action="CopyDrawing" Active="{Binding CanCopyDrawing}" AccessibleName="Copy drawing" />
             <Button Type="Menu Item" Content="Image" Active="{Binding ImageMode}" ID="OverflowAdaptiveOverflow_Image">
               <Container Type="Menu" ID="OverflowAdaptiveOverflow_Image_Menu">
                 <Button Type="Menu Item" Content="Image" Height="32" Padding="7 0" AccessibleName="Image tools" ID="OverflowAdaptiveOverflow_Image_Menu_Image_tools">
