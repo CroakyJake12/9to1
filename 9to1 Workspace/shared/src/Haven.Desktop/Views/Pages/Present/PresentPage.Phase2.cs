@@ -433,13 +433,7 @@ public sealed partial class PresentPage
         });
     }
 
-    private static PresentTextStyle CloneRangeStyle(PresentTextStyle style) => new()
-    {
-        FontFamily = style.FontFamily, FontSizePoints = style.FontSizePoints,
-        Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
-        Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
-        VerticalAlignment = style.VerticalAlignment
-    };
+    private static PresentTextStyle CloneRangeStyle(PresentTextStyle style) => style.Copy();
 
     private static PresentTextStyle StyleAtPosition(PresentElement element, int position)
     {

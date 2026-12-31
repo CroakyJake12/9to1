@@ -254,13 +254,7 @@ public sealed partial class PresentEditor
         return true;
     }
 
-    internal static PresentTextStyle CloneTextStyle(PresentTextStyle style) => new()
-    {
-        FontFamily = style.FontFamily, FontSizePoints = style.FontSizePoints,
-        Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
-        Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
-        VerticalAlignment = style.VerticalAlignment
-    };
+    internal static PresentTextStyle CloneTextStyle(PresentTextStyle style) => style.Copy();
 
     private static void AddRun(List<PresentTextRunData> runs, string text, PresentTextStyle style)
     {

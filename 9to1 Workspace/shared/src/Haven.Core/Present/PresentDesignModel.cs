@@ -512,6 +512,8 @@ public sealed class PresentShadowStyle
 
 public sealed class PresentTextStyle
 {
+    public PresentTextStyle Copy() => (PresentTextStyle)MemberwiseClone();
+
     public string FontFamily { get; set; } = string.Empty;
     public double FontSizePoints { get; set; } = 22;
     public bool Bold { get; set; }

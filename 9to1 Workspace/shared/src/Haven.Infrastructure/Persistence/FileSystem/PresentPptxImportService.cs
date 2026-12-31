@@ -7,7 +7,7 @@ using Haven.Core;
 
 namespace Haven.Infrastructure;
 
-public sealed class PresentPptxImportService : IPresentImportService
+public sealed partial class PresentPptxImportService : IPresentImportService
 {
     private const double EmuPerInch = 914_400d;
     private static readonly XNamespace Presentation = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -23,9 +23,9 @@ public sealed class PresentPptxImportService : IPresentImportService
 
     public PresentImportSupport Support { get; } = new(
         ".pptx",
-        "Editable PPTX subset: slide order and size, titles, styled text boxes, rectangles and speaker notes are reconstructed. Unsupported PowerPoint features are not presented as lossless.",
-        ["slide order", "slide dimensions", "slide titles", "plain text boxes", "text-box geometry", "uniform text formatting", "rectangles", "solid fills and strokes", "speaker notes", "hidden slides"],
-        ["native images and media", "custom shape paths", "mixed formatting within a text box", "charts and SmartArt", "animations and transitions", "theme/layout fidelity"]);
+        "Slides, formatted text, tables, rectangles and speaker notes are editable. Review the layout and unsupported objects before saving a native copy.",
+        ["slide order", "slide dimensions", "slide titles", "plain text boxes", "text-box geometry", "formatted text runs", "tables", "merged cells", "rectangles", "solid fills and strokes", "speaker notes", "hidden slides"],
+        ["native images and media", "custom shape paths", "charts and SmartArt", "animations and transitions", "theme/layout fidelity"]);
 
     public async Task<PresentDocument> ImportAsync(string sourcePath, CancellationToken cancellationToken)
     {
@@ -95,8 +95,15 @@ public sealed class PresentPptxImportService : IPresentImportService
         var background = ReadColor(xml.Root?.Element(Presentation + "cSld")?.Element(Presentation + "bg")?.Element(Presentation + "bgPr")?.Element(Drawing + "solidFill"));
         if (background is not null) { slide.Background.Kind = PresentBackgroundKind.Solid; slide.Background.Color = background; }
         var bodyAssigned = false;
-        foreach (var shape in xml.Root?.Element(Presentation + "cSld")?.Element(Presentation + "spTree")?.Elements(Presentation + "sp") ?? [])
+        foreach (var shape in xml.Root?.Element(Presentation + "cSld")?.Element(Presentation + "spTree")?.Elements() ?? [])
         {
+            if (shape.Name == Presentation + "graphicFrame" && shape.Element(Drawing + "graphic")?
+                .Element(Drawing + "graphicData")?.Element(Drawing + "tbl") is { } table)
+            {
+                slide.Elements.Add(ReadTable(shape, table, slideSize, slide.Elements.Count, titleSource));
+                continue;
+            }
+            if (shape.Name != Presentation + "sp") continue;
             var textBody = shape.Element(Presentation + "txBody");
             var text = ReadText(textBody);
             var nonVisual = shape.Element(Presentation + "nvSpPr");
@@ -127,6 +134,7 @@ public sealed class PresentPptxImportService : IPresentImportService
                 ApplyTextStyle(element.TextStyle, ResolveThemeColors(textBody, titleSource));
                 ResolveThemeFont(element.TextStyle, titleSource);
             }
+            ReadTextRuns(element, textBody, titleSource);
             if (rectangle)
             {
                 element.Style.FillColor = ReadColor(ResolveThemeColors(properties?.Element(Drawing + "solidFill"), titleSource)) ?? (properties?.Element(Drawing + "noFill") is not null ? "#00000000" : "");
@@ -158,7 +166,8 @@ public sealed class PresentPptxImportService : IPresentImportService
 
     private static void ApplyGeometry(PresentElement element, XElement shape, PresentSlideSize slideSize)
     {
-        var transform = shape.Element(Presentation + "spPr")?.Element(Drawing + "xfrm");
+        var transform = shape.Element(Presentation + "spPr")?.Element(Drawing + "xfrm")
+            ?? shape.Element(Presentation + "xfrm");
         var offset = transform?.Element(Drawing + "off");
         var extent = transform?.Element(Drawing + "ext");
         if (offset is null || extent is null) return;
@@ -175,10 +184,12 @@ public sealed class PresentPptxImportService : IPresentImportService
         string.Join("\n", body.Elements(Drawing + "p").Select(paragraph => string.Concat(paragraph.Elements().Select(node =>
             node.Name == Drawing + "br" ? "\n" : node.Name == Drawing + "r" || node.Name == Drawing + "fld" ? (string?)node.Element(Drawing + "t") ?? "" : ""))));
 
-    private static void ApplyTextStyle(PresentTextStyle style, XElement? body)
+    private static void ApplyTextStyle(PresentTextStyle style, XElement? body, XElement? paragraph = null,
+        XElement? segment = null)
     {
-        var paragraph = body?.Element(Drawing + "p");
-        var run = paragraph?.Element(Drawing + "r")?.Element(Drawing + "rPr") ?? paragraph?.Element(Drawing + "endParaRPr");
+        paragraph ??= body?.Element(Drawing + "p");
+        var run = segment is not null ? segment.Element(Drawing + "rPr") :
+            paragraph?.Element(Drawing + "r")?.Element(Drawing + "rPr") ?? paragraph?.Element(Drawing + "endParaRPr");
         var paragraphProperties = paragraph?.Element(Drawing + "pPr");
         var listProperties = body?.Element(Drawing + "lstStyle")?.Element(Drawing + "lvl1pPr");
         var defaults = paragraphProperties?.Element(Drawing + "defRPr");
