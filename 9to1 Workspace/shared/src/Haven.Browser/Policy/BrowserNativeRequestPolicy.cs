@@ -73,6 +73,36 @@ public static class BrowserNativeRequestPolicy
         return BrowserTopLevelAssessment.Allow("The top-level address uses an allowed web scheme without embedded credentials.");
     }
 
+    /// <summary>Keep known one-time sign-in and signed-link parameters out of
+    /// browser records. Evaluate parameter names only, never values.</summary>
+    public static bool RequiresEphemeralAddress(Uri address)
+    {
+        if (!address.IsAbsoluteUri || address.Scheme is not ("http" or "https")) return false;
+        if (address.UserInfo.Length != 0) return true;
+        var code = false;
+        var state = false;
+        foreach (var field in new[] { address.Query, address.Fragment })
+        {
+            foreach (var parameter in field.Split(['?', '#', '&', ';'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var separator = parameter.IndexOf('=');
+                if (separator < 1) continue;
+                var key = Uri.UnescapeDataString(parameter[..separator]).ToLowerInvariant();
+                switch (key)
+                {
+                    case "access_token" or "id_token" or "refresh_token" or "oauth_token" or "oauth_verifier" or
+                        "client_secret" or "token" or "password" or "otp" or "oobcode" or "samlresponse" or
+                        "samlrequest" or "session_state" or "api_key" or "x-amz-signature" or "x-goog-signature":
+                        return true;
+                    case "code": code = true; break;
+                    case "state": state = true; break;
+                }
+            }
+        }
+        return code && (state || address.AbsolutePath.Contains("callback", StringComparison.OrdinalIgnoreCase) ||
+            address.AbsolutePath.Contains("oauth", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// Bounds untrusted page metadata before it reaches Haven-owned browser chrome.
     /// </summary>
@@ -104,7 +134,7 @@ public static class BrowserNativeRequestPolicy
     {
         var target = AssessTopLevel(requestedAddress);
         if (!target.IsAllowed || requestedAddress?.Scheme is not ("http" or "https"))
-            return new BrowserPopupAssessment(BrowserPopupDisposition.BlockUnsafe, "Popup blocked: " + target.Reason);
+            return new BrowserPopupAssessment(BrowserPopupDisposition.BlockUnsafe, "Pop-up blocked because its destination is not a safe web address.");
 
         var requester = AssessTopLevel(requestingAddress);
         if (!requester.IsAllowed || requestingAddress?.Scheme is not ("http" or "https"))
@@ -117,10 +147,10 @@ public static class BrowserNativeRequestPolicy
                 "The requesting origin is allowed to open the target in a new 9to1 browser tab."),
             BrowserSitePermissionDecision.Deny => new BrowserPopupAssessment(
                 BrowserPopupDisposition.BlockDenied,
-                "Popup blocked by the saved WindowManagement decision for this origin."),
+                "Pop-ups are blocked for this site."),
             _ => new BrowserPopupAssessment(
                 BrowserPopupDisposition.BlockAsk,
-                "Popup blocked. Set WindowManagement to Allow in Browser Safety to open it in a new tab.")
+                "Pop-up blocked. To allow it, open Engine and Site Settings, allow Pop-ups and try again.")
         };
     }
 }

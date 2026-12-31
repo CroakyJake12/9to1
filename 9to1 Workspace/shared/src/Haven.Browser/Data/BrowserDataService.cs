@@ -33,6 +33,14 @@ public sealed record BrowserHistoryEntry(Guid Id, string Title, string Address, 
 /// </summary>
 public sealed record BrowserTabState(Guid Id, string Title, string Address, BrowserTabPrivacy Privacy, string Group, DateTimeOffset UpdatedAt)
 {
+    public BrowserTabState ForPersistence()
+    {
+        if (!Uri.TryCreate(Address, UriKind.Absolute, out var address) ||
+            !BrowserNativeRequestPolicy.RequiresEphemeralAddress(address)) return this;
+        var site = new UriBuilder(address.Scheme, address.IdnHost, address.IsDefaultPort ? -1 : address.Port);
+        return this with { Address = site.Uri.AbsoluteUri, Title = address.IdnHost, RestoreOnRequest = true };
+    }
+
     /// <summary>Presentation metadata, never authentication. The actual app owner
     /// revalidates its original Home profile on every launch and restore.</summary>
     public string ProfileId { get; init; } = string.Empty;
@@ -229,6 +237,8 @@ public sealed partial class BrowserDataService : IDisposable
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new ArgumentException("Bookmark address must be an HTTP or HTTPS URL.", nameof(address));
+        if (BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri))
+            throw new InvalidOperationException("Open a permanent page before bookmarking. This link contains sign-in or temporary access information.");
 
         return MutateAndSaveAsync(data =>
         {
@@ -246,6 +256,8 @@ public sealed partial class BrowserDataService : IDisposable
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new ArgumentException("Bookmark address must be an HTTP or HTTPS URL.", nameof(address));
+        if (BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri))
+            throw new InvalidOperationException("Open a permanent page before bookmarking. This link contains sign-in or temporary access information.");
         var canonical = uri.ToString();
         var added = false;
         await MutateAndSaveAsync(data =>
@@ -278,7 +290,8 @@ public sealed partial class BrowserDataService : IDisposable
     /// </summary>
     public Task RecordVisitAsync(string title, string address, bool isPrivate, CancellationToken cancellationToken)
     {
-        if (isPrivate || !_data.Settings.SaveHistory || !Uri.TryCreate(address, UriKind.Absolute, out _)) return Task.CompletedTask;
+        if (isPrivate || !_data.Settings.SaveHistory || !Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+            BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri)) return Task.CompletedTask;
         // Recheck under the same gate as the settings write: a visit queued before
         // recording was disabled must not be appended after that change commits.
         return MutateAndSaveAsync(data => !data.Settings.SaveHistory ? data : data with
@@ -306,6 +319,7 @@ public sealed partial class BrowserDataService : IDisposable
         ArgumentNullException.ThrowIfNull(tabs);
         var safeTabs = tabs.Where(item => item.Privacy != BrowserTabPrivacy.Private)
             .Where(item => BrowserNativePages.IsStoredTabAddress(item.Address))
+            .Select(item => item.ForPersistence())
             .GroupBy(item => item.Id)
             .Select(group => group.OrderByDescending(item => item.UpdatedAt).First())
             .OrderByDescending(item => item.UpdatedAt)
@@ -321,6 +335,7 @@ public sealed partial class BrowserDataService : IDisposable
         ArgumentNullException.ThrowIfNull(recentlyClosedTabs);
         var safeTabs = tabs.Where(item => item.Privacy != BrowserTabPrivacy.Private)
             .Where(item => BrowserNativePages.IsStoredTabAddress(item.Address))
+            .Select(item => item.ForPersistence())
             .GroupBy(item => item.Id)
             .Select(group => group.OrderByDescending(item => item.UpdatedAt).First())
             .OrderByDescending(item => item.UpdatedAt)
@@ -335,6 +350,7 @@ public sealed partial class BrowserDataService : IDisposable
                 (item.Tab.ProfileId.Length == 0 || !string.IsNullOrWhiteSpace(item.Tab.ProfileId)) &&
                 BrowserNativePages.IsStoredTabAddress(item.Tab.Address))
             .Where(item => seen.Add(item.Tab.Id))
+            .Select(item => item with { Tab = item.Tab.ForPersistence() })
             .Take(25)
             .Reverse()
             .ToArray();

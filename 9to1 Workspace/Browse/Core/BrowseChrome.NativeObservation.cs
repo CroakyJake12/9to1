@@ -108,7 +108,7 @@ public sealed partial class BrowseChrome
             return RefuseStaleOriginalPopup();
         if (notice.IssuedDecision is not { } issued)
             return new(BrowserPopupDisposition.BlockAsk,
-                "Popup blocked because the original page's site permission receipt is unavailable. Reopen its tab and retry the action.");
+                "Pop-up blocked. Reopen the original tab and check its site permissions.");
         var originalDecision = BrowserNativeRequestPolicy.AssessPopup(document.Address, notice.RequestedAddress, issued);
         if (!originalDecision.IsAllowed) return originalDecision; // never upgrade a previously refused notice
         // Exact original tab-local private permission or the already resolved

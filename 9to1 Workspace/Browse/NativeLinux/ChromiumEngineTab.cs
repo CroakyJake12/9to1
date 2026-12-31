@@ -657,6 +657,9 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         }
         switch (e.Method)
         {
+            case "Page.navigatedWithinDocument":
+                HandleSameDocument(e.Params);
+                break;
             case "Page.frameNavigated":
                 HandleFrameNavigated(e.Params);
                 break;
@@ -685,6 +688,32 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
                 Crash("Chromium renderer crashed.");
                 break;
         }
+    }
+
+    private void HandleSameDocument(JsonElement parameters)
+    {
+        if (_mainFrameId == null || !parameters.TryGetProperty("frameId", out var frame) ||
+            frame.GetString() != _mainFrameId || !parameters.TryGetProperty("url", out var url) ||
+            !Uri.TryCreate(url.GetString(), UriKind.Absolute, out var address) ||
+            address.Scheme is not ("http" or "https") || !ChromiumNavigationPolicy.Assess(address).IsAllowed) return;
+        BrowserSnapshot snapshot;
+        lock (_gate)
+        {
+            if (_retiring || _disposed || _websiteRefusal != null || _navigationBlocked ||
+                _committedAddress?.GetLeftPart(UriPartial.Authority) != address.GetLeftPart(UriPartial.Authority)) return;
+            _committedAddress = address;
+            if (_loadingMainFrame != null) _loadingMainFrame = address;
+            else _completedMainFrame = address;
+            snapshot = _state = _state with
+            {
+                Address = address, IsLoading = _loadingMainFrame != null,
+                Status = _loadingMainFrame == null ? "Page updated." : "Loading…"
+            };
+        }
+        // A route change is not a new document or a new popup approval.
+        StateChanged?.Invoke(this, snapshot);
+        _ = QueueInputAsync(RefreshHistoryStateAsync);
+        RequestSettledCapture();
     }
 
     private void HandleFrameNavigated(JsonElement parameters)
@@ -983,9 +1012,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
     private void HandleTargetCreated(JsonElement parameters)
     {
         if (_targetId is null || _disposed || !parameters.TryGetProperty("targetInfo", out var info)) return;
-        if (info.TryGetProperty("type", out var type) && type.GetString() != "page") return;
+        if (!info.TryGetProperty("type", out var type) || type.GetString() != "page") return;
         if (!info.TryGetProperty("targetId", out var targetIdEl) || targetIdEl.ValueKind != JsonValueKind.String) return;
         var targetId = targetIdEl.GetString()!;
+        if (targetId == _targetId || string.IsNullOrEmpty(targetId)) return;
         // Only popups opened by THIS page (opener id matches) belong to this tab; a
         // managed sibling tab in the same profile is never surfaced or closed.
         if (!info.TryGetProperty("openerId", out var opener) || opener.GetString() != _targetId) return;
@@ -1002,7 +1032,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             CloseUnmanagedTarget(targetId);
             return;
         }
-        PopupRequested?.Invoke(this, new BrowsePopupRequest(uri));
+        // The managed admission creates a separate tab. Its decision (including
+        // a refusal) must never leave the unsolicited target running invisibly.
+        try { PopupRequested?.Invoke(this, new BrowsePopupRequest(uri)); }
+        finally { CloseUnmanagedTarget(targetId); }
     }
 
     private void HandleFetchRequestPaused(JsonElement parameters)

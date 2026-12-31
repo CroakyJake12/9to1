@@ -1,3 +1,5 @@
+using Haven.Browser;
+
 namespace HavenOS.Apps.Browse;
 
 internal sealed partial class ChromiumEngineTab : IBrowseHistorySource, IBrowseHardReload
@@ -19,7 +21,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseHistorySource, IBrowseH
         {
             var entry = entries[i];
             if (!Uri.TryCreate(entry.GetProperty("url").GetString(), UriKind.Absolute, out var uri) ||
-                uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 ||
+                uri.Scheme is not ("http" or "https") || BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri) ||
                 !ChromiumNavigationPolicy.Assess(uri).IsAllowed) continue;
             var title = entry.GetProperty("title").GetString();
             steps.Add(new BrowseHistoryStep(entry.GetProperty("id").GetInt32(),
@@ -62,7 +64,7 @@ internal sealed partial class GeckoEngineTab : IBrowseHistorySource, IBrowseHard
             for (var i = _historyIndex + delta; i >= 0 && i < _history.Count; i += delta)
             {
                 if (!Uri.TryCreate(_history[i], UriKind.Absolute, out var uri) ||
-                    uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 ||
+                    uri.Scheme is not ("http" or "https") || BrowserNativeRequestPolicy.RequiresEphemeralAddress(uri) ||
                     !GeckoNavigationPolicy.Assess(uri).IsAllowed) continue;
                 steps.Add(new BrowseHistoryStep(i, uri.Host, _history[i]) { Source = _historySource });
             }
