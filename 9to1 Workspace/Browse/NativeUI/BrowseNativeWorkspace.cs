@@ -296,13 +296,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Browse.TabStripMinimumHeight" => 42d,
             "Browse.TabControlHeight" => 34d,
             "Browse.NavigationMinimumHeight" => 47d,
-            "Browse.TabStripPadding" => _wideHostChrome ? "12 4" : "8 4",
+            "Browse.TabStripPadding" => CompactStrip ? "6 4" : _wideHostChrome ? "12 4" : "8 4",
             "Browse.NavigationPadding" => _wideHostChrome ? "12 5 12 6" : "8 5 8 6",
             "Browse.NavigationGap" => _wideHostChrome ? 6d : 4d,
-            "Browse.TabMargin" => _wideHostChrome ? "0 0 6 0" : "0 0 5 0",
-            "Browse.TabMinimumWidth" => _wideHostChrome ? 96d : 82d,
-            "Browse.TabMaximumWidth" => Math.Clamp(Math.Floor((_searchViewportWidth - 300) /
-                Math.Max(1, _tabRows.Length)) - 6, _wideHostChrome ? 126d : 108d, 244d),
+            "Browse.TabMargin" => CompactStrip ? "0 0 3 0" : _wideHostChrome ? "0 0 6 0" : "0 0 5 0",
+            "Browse.TabMinimumWidth" => CompactStrip ? 80d : _wideHostChrome ? 96d : 82d,
+            "Browse.TabMaximumWidth" => Math.Clamp(StripSlot - (CompactStrip ? 5 : 6), 80d, 244d),
             "Browse.HistoryControlsVisible" => _wideHostChrome,
             "Browse.ReloadVisible" => !selected.IsLoading,
             "Browse.StopVisible" => selected.IsLoading,
@@ -2034,7 +2033,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 "CollapseLabel" => group.IsCollapsed ? "Expand " + group.Name : "Collapse " + group.Name, _ => null };
         else if (item is TabRow row && _allTabRows.Any(current => ReferenceEquals(current, row)))
             value = path switch { "Key" => row.Key, "Label" => row.Label, "Target" => row.Target, "Selected" => row.Selected,
-                "IconSource" => row.IconSource, "HasIcon" => row.IconSource is not null,
+                "IconSource" => row.IconSource, "HasIcon" => row.IconSource is not null && !CompactStrip,
                 "TitleRole" => row.Selected ? "SelectedNavigation" : "Navigation",
                 "Description" => row.Description, "SearchDestination" => row.SearchDestination, "SearchDetail" => row.SearchDetail,
                 "CanClose" => row.CanClose, "CloseLabel" => "Close " + row.Label,
@@ -2109,6 +2108,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     public sealed record UsageWindowRow(string Key, string Label, double UsedUnits, double LimitUnits);
     public bool TrySetItemValue(object item, string path, object? value) => false;
     internal bool IsEmbeddedHost => _hostContext?.IsEmbedded == true;
+
+    // Fit one more full title before engaging the shared overflow gutters.
+    // Reserve caption, logo and new-tab space, then leave the close target intact.
+    private double StripSlot => Math.Floor((_searchViewportWidth - 300) / Math.Max(1, _tabRows.Length));
+    private bool CompactStrip => StripSlot < 120;
 
     internal void SetHostChromeWidth(double width)
     {
