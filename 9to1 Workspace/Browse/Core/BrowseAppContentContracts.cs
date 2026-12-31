@@ -36,6 +36,8 @@ public interface IBrowseAppContentFactory
     /// <summary>Pure address-bar preflight. No session or permission is acquired.
     /// Factories without a static catalogue still decide at session creation.</summary>
     bool HasNativeBinding(string authority) => true;
+    /// <summary>Whether an existing app requires a profile opt-in before a new visit.</summary>
+    bool PreviewRequired(string authority) => false;
     IBrowseAppContentSession CreateSession(BrowseAppContentRequest request);
 }
 

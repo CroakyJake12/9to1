@@ -74,10 +74,10 @@ public sealed record HomeAppsPresentation(IReadOnlyList<HomeAppHubSection> Hubs,
     public string CatalogueGridColumns => string.Join(' ', Enumerable.Repeat("1fr", CatalogueColumns));
     public string PinnedGridColumns => string.Join(' ', Enumerable.Repeat("1fr", PinnedColumns));
     public string PinnedGridRows => HomeAppHubCatalogue.AutoRows(Pinned.Count, PinnedColumns);
-    public string FilterLabel => Filter switch { HomeAppsFilter.All => "All apps", HomeAppsFilter.Pinned => "Pinned", _ => "Installed" };
-    public string EmptyTitle => Query.Length > 0 ? "No apps found" : Filter == HomeAppsFilter.Pinned ? "No pinned apps" : "No apps are installed";
+    public string FilterLabel => Filter == HomeAppsFilter.Pinned ? "Pinned" : "Available Apps";
+    public string EmptyTitle => Query.Length > 0 ? "No apps found" : Filter == HomeAppsFilter.Pinned ? "No pinned apps" : "No apps available";
     public string EmptyDetail => Query.Length > 0 ? "Try a different search, or clear the search." :
-        Filter == HomeAppsFilter.Pinned ? "Pin an app from the catalogue to keep it here." : "Choose All apps to see the catalogue and availability.";
+        Filter == HomeAppsFilter.Pinned ? "Pin an app from the catalogue to keep it here." : "Check the apps available to this profile.";
 }
 
 /// <summary>
@@ -112,10 +112,8 @@ public static class HomeAppHubCatalogue
          new("motion", "Motion", "Video and animation", "motion", 25),
          new("sculpt", "Sculpt", "3D models and scenes", "box")]),
         new("develop", "Develop", "Projects, source and execution", "code",
-        [new("code", "Code", "Source and software projects", "code"),
-         new("sites", "Sites", "Websites and visual development", "globe"),
+        [new("build", "Build", "Code, Sites and Stacks", "code", 28, "dev"),
          new("data", "Data", "Tables and structured data", "data", 10),
-         new("stacks", "Stacks", "Block-based development", "layers"),
          new("games", "Games", "Interactive projects", "gamepad"),
          new("device", "Virtual Device", "Virtual devices and environments", "monitor", RegisteredKey: "virtual-device"),
          new("terminal", "Terminal", "Commands and environments", "terminal", 20)]),
@@ -138,8 +136,7 @@ public static class HomeAppHubCatalogue
          new("forms", "Forms", "Forms, quizzes and responses", "forms", 26)]),
         new("experiment", "Experiment", "Try, evaluate and explore", "flask",
         [new("play", "Play", "Human and agent games", "play", 12),
-         new("studio", "AI Studio", "Agents, tools and experiments", "studio", 4),
-         new("stories", "Story Sequences", "Branching activities and stories", "route", RegisteredKey: "paths")]),
+         new("studio", "AI Studio", "Agents, tools and experiments", "studio", 4)]),
         new("admin", "Admin", "Organisation and system management", "shield-check",
         [new("admin", "Admin", "People, policy and resources", "shield-check")])
     ];
@@ -175,11 +172,6 @@ public static class HomeAppHubCatalogue
         {
             var identities = hub.Apps.Select(spec => Find(spec, actual)?.StableIdentity ?? "reference:" + spec.Key).ToList();
             foreach (var identity in identities) assigned.Add(identity);
-            // Build is still an installed canonical owner. Until separate Code/Sites/Stacks routes
-            // are registered, keep its real entry visible instead of silently aliasing all three.
-            if (hub.Key == "develop")
-                foreach (var app in actual.Where(app => IsBuiltIn(app, 28)))
-                    if (assigned.Add(app.StableIdentity)) identities.Add(app.StableIdentity);
             hubs.Add(new(hub.Key, hub.Name, hub.Description, hub.IconKey, identities));
         }
         var additional = actual.Where(app => !app.IsGroup && !assigned.Contains(app.StableIdentity)).Select(app => app.StableIdentity).ToArray();
@@ -216,7 +208,7 @@ public static class HomeAppHubCatalogue
         var searchByIdentity = actual.GroupBy(app => app.StableIdentity, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         bool Matches(HomeAppItem app, string hubName = "") =>
-            (filter != HomeAppsFilter.Installed || app.IsInstalled) &&
+            app.IsInstalled && app.IsAvailable &&
             (filter != HomeAppsFilter.Pinned || app.CanonicalId is { } id && pinnedIds.Contains(id)) &&
             (query.Length == 0 || app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              app.Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -255,13 +247,13 @@ public static class HomeAppHubCatalogue
                     unplaced.Select((app, index) => Place(app, index, columns)).ToArray(), columns));
             }
         }
-        var pinned = new List<HomeAppPlacement>();
-        for (var index = 0; index < orderedPins.Length; index++)
-        {
-            var app = all.FirstOrDefault(item => item.CanonicalId == orderedPins[index].ModeId);
-            if (app is null || !Matches(app) || selectedHub is not null && !visibleIds.Contains(app.StableIdentity)) continue;
-            pinned.Add(Place(app, pinned.Count, pinnedColumns, index > 0, index < orderedPins.Length - 1));
-        }
+        // Hidden app pins retain their saved positions. Only offer a move
+        // when another visible pin can actually exchange places with it.
+        var visiblePins = orderedPins.Select(pin => all.FirstOrDefault(app => app.CanonicalId == pin.ModeId))
+            .OfType<HomeAppItem>().Where(app => Matches(app) &&
+                (selectedHub is null || visibleIds.Contains(app.StableIdentity))).ToArray();
+        var pinned = visiblePins.Select((app, index) =>
+            Place(app, index, pinnedColumns, index > 0, index < visiblePins.Length - 1)).ToArray();
         return new(sections, pinned, visibleIds.Count, columns, pinnedColumns, query, filter);
     }
 
@@ -273,9 +265,8 @@ public static class HomeAppHubCatalogue
         var navigationColumns = contentWidth > 1000 ? 7 : contentWidth > 650 ? 4 : contentWidth > 380 ? 3 : 2;
         var appColumns = state.Editing || contentWidth <= 650 ? 1 : 2;
         var selected = state.Hubs.FirstOrDefault(hub => hub.Key == state.SelectedHub) ?? state.Hubs.FirstOrDefault();
-        bool MatchesFilter(HomeAppItem app) => state.Editing ||
-            (filter != HomeAppsFilter.Installed || app.IsInstalled) &&
-            (filter != HomeAppsFilter.Pinned || app.CanonicalId is { } id && pinnedIds.Contains(id));
+        bool MatchesFilter(HomeAppItem app) => app.IsInstalled && app.IsAvailable &&
+            (state.Editing || filter != HomeAppsFilter.Pinned || app.CanonicalId is { } id && pinnedIds.Contains(id));
         bool MatchesQuery(HomeAppItem app) => query.Length == 0 ||
             app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             app.Key.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -298,6 +289,7 @@ public static class HomeAppHubCatalogue
                 var identity = selected.AppIdentities[index];
                 var app = ResolvePlacement(actual, identity);
                 var target = new HomeHubActionTarget(state.Revision, selected.Key, identity);
+                if (!MatchesFilter(app) || !state.Editing && !MatchesQuery(app)) continue;
                 if (!state.Editing && selected.Key == "develop" && IsBuiltIn(app, 28))
                 {
                     // Shared projects remain in their actual Build owner. No example project or
@@ -305,7 +297,6 @@ public static class HomeAppHubCatalogue
                     build = new(app, target, 0, 0);
                     continue;
                 }
-                if (!MatchesFilter(app) || !state.Editing && !MatchesQuery(app)) continue;
                 apps.Add(new(app, target, apps.Count / appColumns, apps.Count % appColumns,
                     state.CanEdit && state.Customise, state.CanEdit && state.Customise && index > 0,
                     state.CanEdit && state.Customise && index < selected.AppIdentities.Count - 1));
@@ -314,7 +305,7 @@ public static class HomeAppHubCatalogue
         var occupied = selected?.AppIdentities.Select(identity => ResolvePlacement(actual, identity).StableIdentity)
             .ToHashSet(StringComparer.Ordinal) ?? [];
         HomeHubAppRow[] addable = selected is null ? [] : Catalogue(actual).DistinctBy(app => app.StableIdentity)
-            .Where(app => !occupied.Contains(app.StableIdentity))
+            .Where(app => app.IsInstalled && app.IsAvailable && !occupied.Contains(app.StableIdentity))
             .Select(app => new HomeHubAppRow(app, new(state.Revision, selected.Key, app.StableIdentity), 0, 0,
                 state.CanEdit && state.Customise)).ToArray();
         return new(state, navigation, editors, selected, apps, addable, build, navigationColumns, appColumns);

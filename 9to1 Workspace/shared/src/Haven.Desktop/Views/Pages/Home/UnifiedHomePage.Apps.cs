@@ -14,6 +14,83 @@ namespace Haven.Desktop.Views.Pages.Home;
 
 internal sealed partial class UnifiedHomePage
 {
+    private readonly HavenLayoutPreferences<PreviewApps>? _preview;
+    private HavenLayoutPreferences<PreviewApps>.Snapshot? _displayedPreview;
+    private IReadOnlyList<ModeDefinition> _appModes = [];
+    private bool _previewSaving;
+
+    private bool ShowApp(string key) => _preview is null || PreviewApps.Allows(key, _preview.Current?.Value);
+
+    private bool ShowSidebarEntry(HomeSidebarItem item) => item.AppId is null
+        ? item.Key != "files" || ShowApp("files")
+        : AppContentAddress.TryParse(item.Target, out var route) && ShowApp(route!.Authority);
+
+    private void ProjectAppModes()
+    {
+        _appsCatalogue = _appModes.Where(HomeAppHubCatalogue.IsAppRecord)
+            .OrderBy(mode => mode.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(mode =>
+            {
+                var nativeAvailable = _shortcutAppAvailable?.Invoke(mode) ?? true;
+                return new HomeAppItem(mode.Key, mode.Name, mode.Description, mode.IconKey,
+                    CanonicalId: mode.Id, Source: mode.Source,
+                    IsAvailable: mode.IsEnabled && nativeAvailable,
+                    IsInstalled: nativeAvailable,
+                    AvailabilityNote: !mode.IsEnabled ? "Disabled in this profile." :
+                        !nativeAvailable ? "This app has no available native workspace." : string.Empty,
+                    InstallState: mode.InstallState,
+                    UnavailableReason: !mode.IsEnabled ? HomeAppUnavailableReason.DisabledInProfile :
+                        !nativeAvailable ? HomeAppUnavailableReason.NotYetImplemented : null);
+            })
+            .ToArray();
+    }
+
+    private void OnPreviewChanged(HavenLayoutPreferences<PreviewApps>.Snapshot saved)
+    {
+        if (!IsAlive || !ReferenceEquals(_preview?.Current, saved)) return;
+        _railBindings.Refresh();
+        if (_section is "apps" or "hubs" or "hubs-customise")
+        {
+            ProjectAppModes();
+            UpdateAppsState();
+        }
+        if (_section == "newtab" && SavedShortcuts.Any(pin => pin.AppId.HasValue))
+            _ = _work.RunAsync(original => RefreshShortcutAppsAsync(original, original.Token));
+    }
+
+    private async Task ChangePreviewsAsync(bool enabled, DesktopOriginalWorkLifetime.Original original,
+        CancellationToken token)
+    {
+        if (_section != "apps" || _previewSaving || _preview is not { } store || _displayedPreview is not { } before ||
+            _admitAppChange is null || enabled == before.Value.Enabled || !ReferenceEquals(before, store.Current)) return;
+        var visit = _selection;
+        original.BindPublicationGuard(() => IsAlive && _section == "apps" && _selection == visit);
+        _previewSaving = true;
+        var notice = "";
+        try
+        {
+            UpdateAppsState("Saving preview preference…");
+            await original.AwaitAsync(_admitAppChange(token));
+            if (!original.IsAcceptedPublicationCurrent || !ReferenceEquals(before, store.Current)) return;
+            var result = await original.AwaitAsync(store.SaveAsync(before, new(enabled), token));
+            if (!result.Saved && original.IsAcceptedPublicationCurrent)
+            {
+                await original.AwaitAsync(store.RestoreAsync(token));
+                notice = "Preview apps could not be changed. Check the current setting and try again.";
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
+        {
+            notice = "Could not save the preview preference for this profile.";
+        }
+        finally
+        {
+            _previewSaving = false;
+            if (original.IsAcceptedPublicationCurrent) original.RunAcceptedPublicationCallback(() => UpdateAppsState(notice));
+        }
+    }
+
     private IPinRepository? _appPins;
     private HomeAppHubPreferences? _appHubPreferences;
     private HomeAppHubPreferences.Snapshot _appHubSnapshot = new(HomeAppHubLayout.Default, null);
@@ -121,10 +198,14 @@ internal sealed partial class UnifiedHomePage
 
     private void ApplyAppPresentation()
     {
+        _displayedPreview = _preview?.Current;
         _appsState = _appsState with
         {
             Pins = _appPinSnapshot,
-            Filter = _appHubSnapshot.Layout.Filter,
+            PreviewEnabled = _displayedPreview?.Value.Enabled == true,
+            PreviewAvailable = _displayedPreview is not null && _admitAppChange is not null,
+            CanChangePreview = !_previewSaving && !_appsMutation,
+            Filter = _appHubSnapshot.Layout.Filter == HomeAppsFilter.All ? HomeAppsFilter.Installed : _appHubSnapshot.Layout.Filter,
             CanEditPins = !_appsMutation && _appPins is IOrderedPinRepository,
             Hubs = _appHubSnapshot.Layout.Customise ? _appHubSnapshot.Layout.CustomHubs : null
         };
@@ -199,10 +280,15 @@ internal sealed partial class UnifiedHomePage
             }
             else
             {
-                var destination = dropTarget is { } target ? Array.FindIndex(ordered, pin => pin.ModeId == target) : index + delta!.Value;
-                if (index < 0 || destination < 0 || destination >= ordered.Length || destination == index) return;
-                var order = ordered.Select(pin => pin.ModeId).ToList();
-                order.RemoveAt(index); order.Insert(destination, id);
+                var visible = _appsBindings.Presentation.Pinned.Select(pin => pin.App.CanonicalId).OfType<Guid>().ToList();
+                var from = visible.IndexOf(id);
+                var to = dropTarget is { } target ? visible.IndexOf(target) : from + delta!.Value;
+                if (from < 0 || to < 0 || to >= visible.Count || from == to) return;
+                visible.RemoveAt(from);
+                visible.Insert(to, id);
+                var moving = visible.ToHashSet();
+                var next = 0;
+                var order = ordered.Select(pin => moving.Contains(pin.ModeId) ? visible[next++] : pin.ModeId).ToArray();
                 var saved = await original.AwaitAsync(pins.TryReorderAsync(expected, order, token, _admitAppChange));
                 if (!original.IsAcceptedPublicationCurrent) return;
                 if (!saved)
@@ -255,6 +341,7 @@ internal sealed partial class UnifiedHomePage
 
     private void StopHomeApps()
     {
+        if (_preview is not null) _preview.Committed -= OnPreviewChanged;
         EndAppPinDrag();
         StopAppPinDrag();
         StopHomeHubs();

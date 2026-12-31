@@ -5,7 +5,6 @@
     <Action name="MoveAppEarlier" command="home.app-move-earlier" parameter="{Binding app.pinId}" />
     <Action name="MoveAppLater" command="home.app-move-later" parameter="{Binding app.pinId}" />
     <Action name="FilterInstalled" command="home.app-filter" parameter="installed" />
-    <Action name="FilterAll" command="home.app-filter" parameter="all" />
     <Action name="FilterPinned" command="home.app-filter" parameter="pinned" />
     <Action name="OpenBuild" command="home.open-app" parameter="dev" />
   </Actions>
@@ -27,7 +26,7 @@
                      Background="{Resource CuiTransparentBrush}" BorderWidth="0" Padding="0" VerticalContentAlignment="Center" />
               <Text id="home-apps-count" Column="1" Text="{Binding apps.resultCount}" FontSize="12"
                     Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" Margin="0 0 4 0"
-                    AccessibleName="Installed app count" />
+                    AccessibleName="Available app count" />
               <Button id="home-apps-clear" Column="2" Action="home.clear-app-query" AccessibleName="Clear app search"
                       Tooltip="Clear app search" Width="28" Height="28" Padding="6" VerticalAlignment="Center"
                       Chromeless="True" IsVisible="{Binding apps.hasQuery}">
@@ -44,19 +43,18 @@
                 <Image Source="icon:chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
               </Container>
               <Container id="home-apps-filter-menu" Type="Context Menu" AccessibleName="Filter apps">
-                <Button Type="Menu Item" Content="Installed" IconSource="icon:monitor" IconSize="16" FontSize="13" FontWeight="600" MinWidth="182" Action="FilterInstalled" ToggleType="Radio" Checked="{Binding apps.filterInstalled}" />
-                <Button Type="Menu Item" Content="All apps" IconSource="icon:apps" IconSize="16" FontSize="13" FontWeight="600" MinWidth="182" Action="FilterAll" ToggleType="Radio" Checked="{Binding apps.filterAll}" />
+                <Button Type="Menu Item" Content="Available Apps" IconSource="icon:monitor" IconSize="16" FontSize="13" FontWeight="600" MinWidth="182" Action="FilterInstalled" ToggleType="Radio" Checked="{Binding apps.filterInstalled}" />
                 <Button Type="Menu Item" Content="Pinned" IconSource="icon:pin" IconSize="16" FontSize="13" FontWeight="600" MinWidth="182" Action="FilterPinned" ToggleType="Radio" Checked="{Binding apps.filterPinned}" />
               </Container>
             </Button>
-            <Button id="home-apps-manage" Row="{Binding apps.manageRow}" Column="{Binding apps.manageColumn}"
-                    Action="home.manage-apps" AccessibleName="Manage apps" Tooltip="Manage installed apps"
-                    MinHeight="40" Padding="16 9" VerticalAlignment="Center" HorizontalAlignment="Right" CornerRadius="{Binding apps.buttonRadius}" AccentRole="Primary">
-              <Container Type="Horizontal Stack" CellGap="10" VerticalAlignment="Center">
-                <Image Source="icon:settings" Width="16" Height="16" VerticalAlignment="Center" />
-                <Text Text="Manage apps" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
-              </Container>
-            </Button>
+            <Container id="home-apps-preview" Type="Horizontal Stack" CellGap="10" Row="{Binding apps.previewRow}"
+                       Column="{Binding apps.previewColumn}" IsVisible="{Binding apps.previewAvailable}"
+                       VerticalAlignment="Center" HorizontalAlignment="Right" MinHeight="40">
+              <Text Text="Preview apps" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
+              <Input id="home-apps-preview-switch" Type="Switch" IsChecked="{Binding apps.previewEnabled, mode=TwoWay, type=bool}"
+                     IsEnabled="{Binding apps.previewCanChange}" AccessibleName="Preview apps" VerticalAlignment="Center"
+                     Tooltip="Show apps still in development. Turning previews off keeps your open tabs and files." />
+            </Container>
           </Container>
         </Container>
         <Container id="home-apps-pinned-section" Type="Vertical Stack" CellGap="12" IsVisible="{Binding apps.hasPinned}">
@@ -99,9 +97,6 @@
           </Container>
         </Container>
         <Container id="home-apps-catalogue-section" Type="Vertical Stack" CellGap="20" Margin="0 18 0 0">
-          <Container Type="Grid" ColumnSizes="1fr Auto">
-            <Text Text="{Binding apps.catalogueHeading, fallback=ALL APPS}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
-          </Container>
           <Repeat Source="{Binding apps.hubs}" As="hub" Key="{Binding hub.key}" Panel="Vertical Stack">
             <Container id="home-apps-hub" Type="Vertical Stack" CellGap="12" Margin="0 0 0 24">
               <Container Type="Horizontal Stack" CellGap="10">

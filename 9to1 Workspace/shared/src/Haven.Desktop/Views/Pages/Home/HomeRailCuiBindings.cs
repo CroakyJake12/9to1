@@ -13,6 +13,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     private bool _narrow;
     private bool _drawer, _editing;
     private readonly bool _assistantsAvailable, _filesAvailable, _eventsAvailable, _libraryAvailable, _specialistsAvailable;
+    private readonly Func<HomeSidebarItem, bool>? _showEntry;
     private HomeSidebarLayout _layout = HomeSidebarLayout.Default;
 
     internal HomeSidebarItem? Find(string key) => _layout.Items.FirstOrDefault(item => item.Key == key);
@@ -25,11 +26,12 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
 
     public HomeRailCuiBindings(Func<string> section, bool settingsAvailable, bool filesAvailable, bool assistantsAvailable,
         bool exploreAvailable = false, bool specialistsAvailable = false, bool libraryAvailable = false,
-        bool eventsAvailable = false, bool canEdit = false)
+        bool eventsAvailable = false, bool canEdit = false, Func<HomeSidebarItem, bool>? showEntry = null)
     {
         _section = section ?? throw new ArgumentNullException(nameof(section));
         _assistantsAvailable = assistantsAvailable;
         _filesAvailable = filesAvailable;
+        _showEntry = showEntry;
         _eventsAvailable = eventsAvailable;
         _libraryAvailable = libraryAvailable;
         _specialistsAvailable = specialistsAvailable;
@@ -85,7 +87,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
             "newtab" or "explore" => "explore",
             var section => section
         };
-        _values.Set("rail.items", _layout.Items.Select((entry, index) =>
+        _values.Set("rail.items", _layout.Items.Where(entry => _showEntry?.Invoke(entry) != false).Select((entry, index) =>
         {
             var enabled = entry.Key switch
             {

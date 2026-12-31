@@ -586,6 +586,11 @@ public sealed partial class App
             // The SAME production registration helper builds the genuine native-app set (files, spaces,
             // dev, boards, canvas, present); legacy callers retain their existing registration set.
             // Chat is canonicalized to the Spaces Chat resource by HomeLaunchRouteResolver before admission.
+            var preview = new HavenLayoutPreferences<PreviewApps>(
+                _services.GetRequiredService<IVersionedSettingsStore>(), _actor.ProfileId, "preview-apps",
+                ObserveAppearanceAuthorityAsync, EnsureLayoutStoreAsync, new(false), _ => true);
+            await preview.RestoreAsync(currentToken);
+            DemandCurrent();
             var apps = new NativeAppContentRegistry(modes,
                 NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
@@ -608,7 +613,10 @@ public sealed partial class App
                         "motion", "Motion", HavenAppRouteKind.ModeWorkspace, (actor, run) =>
                             new Views.Pages.Motion.MotionGenerator(_services, _home, actor, run)))
                     .Append(ModelWorkspaceAppContentFactory.Voice(_services, _home, _appLifetime, _windowLifetime))
-                    .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent);
+                    .Append(ModelWorkspaceAppContentFactory.Train(_services, _home, _appLifetime, _windowLifetime)), () => IsCurrent)
+            {
+                Preview = preview
+            };
             apps.ReviewUnsaved = ReviewUnsavedAsync;
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
             var privacy = _services.GetRequiredService<IPrivacyPreferenceStore>();
@@ -788,6 +796,7 @@ public sealed partial class App
                     token => AdmitHomeAsync(request, token), actualTheme.Context))
             {
                 SidebarPreferences = sidebar,
+                Preview = preview,
                 Suggestions = ExploreSuggestions,
                 Briefing = request => new HomeBriefingSource(_services.GetService<HavenNotificationService>(),
                     _services.GetService<IPlannerRepository>(), token => AdmitHomeAsync(request, token)),

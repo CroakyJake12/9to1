@@ -36,6 +36,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
     private readonly Func<BrowseAppContentRequest, HomeAppHubPreferences>? _appHubs;
     private readonly Func<BrowseAppContentRequest, HomeSavedModelPreferences>? _savedModels;
     internal HavenLayoutPreferences<HomeSidebarLayout>? SidebarPreferences { get; init; }
+    internal HavenLayoutPreferences<PreviewApps>? Preview { get; init; }
     internal Func<BrowseAppContentRequest, bool, IReadOnlyList<ExploreSuggestion>>? Suggestions { get; init; }
     internal Func<BrowseAppContentRequest, HomeBriefingSource>? Briefing { get; init; }
     internal Func<BrowseAppContentRequest, string, CancellationToken, Task<string?>>? SubmitQuestion { get; init; }
@@ -217,7 +218,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
                                 createExplore: _owner._explore is null ? null : () => _owner._explore(_request),
                                 createSpecialists: _owner._specialists is null ? null : () => _owner._specialists(_request),
                                 savedModels: _owner._savedModels?.Invoke(_request), filesAvailable: _owner._filesAvailable,
-                                sidebarPreferences: _owner.SidebarPreferences)
+                                sidebarPreferences: _owner.SidebarPreferences, preview: _owner.Preview)
                             {
                                 ReadSuggestions = _owner.Suggestions,
                                 Briefing = _owner.Briefing?.Invoke(_request),

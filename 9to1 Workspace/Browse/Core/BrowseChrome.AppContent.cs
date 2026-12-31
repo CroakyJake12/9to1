@@ -132,10 +132,16 @@ public sealed partial class BrowseChrome
     private void RetainAppSource(Task source, ContentTransition? fence = null)
     { lock (_nativeSourceGate) { (fence ?? _executingContentTransition.Value)?.Retained.Add(source); _originalNativeSources.RemoveAll(task => task.IsCompletedSuccessfully && !_contractSources.Contains(task)); PruneAdmissionRefusalsLocked(_originalNativeSources); _originalNativeSources.Add(source); } }
 
+    private bool RequiresPreview(AppContentAddress address) =>
+        address.Namespace == AppContentNamespace.NativeApp && _appContentFactory?.PreviewRequired(address.Authority) == true;
+
+    private const string PreviewGuidance = "Turn on Preview apps in Home → Apps, then reload this tab.";
+
     private async Task<AppContentOwner?> InitializeAppOwnerAsync(TabRuntime tab, AppContentAddress address, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         ThrowIfCannotAccept();
+        if (RequiresPreview(address)) return null;
         if (_tabs.Sum(item => item.AppOwners.Count) >= 128)
             throw new InvalidOperationException("Browse retains unresolved original app owners. Retire this host before opening another app.");
         var request = new BrowseAppContentRequest(tab.Id, address, tab.ProfileId, tab.Privacy)
@@ -201,6 +207,11 @@ public sealed partial class BrowseChrome
         {
             var tab = SelectedRuntime();
             if (tab.Address.IsWeb) throw new InvalidOperationException("Web tabs still reload through the selected engine.");
+            if (RequiresPreview(tab.Address))
+            {
+                _status = PreviewGuidance;
+                return Publish();
+            }
             // Reuse navigation's reversible save/preparation lease and acquire
             // a fresh same-factory owner before retiring the current view.
             await ReplaceAppContentAsync(tab, tab.Address, cancellationToken).ConfigureAwait(false);
@@ -221,6 +232,8 @@ public sealed partial class BrowseChrome
         tab.CanGoBack = false; tab.CanGoForward = false; tab.IsLoading = false;
         tab.FindQuery = string.Empty; tab.ZoomPercent = 100; tab.HasOriginalCommittedPage = false;
         tab.Status = owner is null ? "This native content is not registered in the current host. Its route is retained." : tab.Title;
+        tab.RestoreGuidance = owner is null && RequiresPreview(address) ? PreviewGuidance : null;
+        if (tab.RestoreGuidance is not null) tab.Status = "Preview apps are off.";
         if (owner is not null) owner.Published = true;
     }
 

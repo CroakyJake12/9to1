@@ -195,6 +195,9 @@ public sealed record HomeAppsViewState(
     string? SelectedHub = null,
     HomeHubsViewState? HubsView = null)
 {
+    public bool PreviewAvailable { get; init; }
+    public bool PreviewEnabled { get; init; }
+    public bool CanChangePreview { get; init; }
     public static HomeAppsViewState Empty { get; } =
         new([], [], string.Empty, "Loading the installed apps.");
 
@@ -264,7 +267,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
 {
     private static readonly IReadOnlySet<string> KnownCommands = new HashSet<string>(StringComparer.Ordinal)
     {
-        "home.open-app", "home.set-app-query", "home.clear-app-query", "home.app-filter",
+        "home.toggle-previews", "home.open-app", "home.set-app-query", "home.clear-app-query", "home.app-filter",
         "home.app-pin", "home.app-move-earlier", "home.app-move-later", "home.manage-apps", "home.explore-hubs", "home.app-filters"
     };
     private static readonly IReadOnlySet<string> HubCommands = new HashSet<string>(StringComparer.Ordinal)
@@ -476,14 +479,10 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.pinnedRows" => Presentation.PinnedGridRows,
             "apps.filterName" => Presentation.FilterLabel,
             "apps.filterLabel" => "Filter apps · " + Presentation.FilterLabel + " selected",
-            "apps.catalogueHeading" => snapshot.Filter switch
-            {
-                HomeAppsFilter.Installed => "INSTALLED APPS",
-                HomeAppsFilter.Pinned => "PINNED APPS",
-                _ => "ALL APPS"
-            },
+            "apps.previewAvailable" => snapshot.PreviewAvailable,
+            "apps.previewEnabled" => snapshot.PreviewEnabled,
+            "apps.previewCanChange" => snapshot.CanChangePreview,
             "apps.filterInstalled" => snapshot.Filter == HomeAppsFilter.Installed,
-            "apps.filterAll" => snapshot.Filter == HomeAppsFilter.All,
             "apps.filterPinned" => snapshot.Filter == HomeAppsFilter.Pinned,
             "apps.canOpenBuild" => snapshot.All.Any(app => app.Key == "dev" && app.IsAvailable),
             "apps.showBuildLabel" => _contentWidth > 500,
@@ -496,8 +495,8 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.searchColumnSpan" => _contentWidth > 500 ? 1 : 2,
             "apps.filterRow" => _contentWidth > 500 ? 0 : 1,
             "apps.filterColumn" => _contentWidth > 500 ? 1 : 0,
-            "apps.manageRow" => _contentWidth > 500 ? 0 : 1,
-            "apps.manageColumn" => _contentWidth > 500 ? 2 : 1,
+            "apps.previewRow" => _contentWidth > 500 ? 0 : 1,
+            "apps.previewColumn" => _contentWidth > 500 ? 2 : 1,
             "apps.headingSize" => _contentWidth > 500 ? 25d : 22d,
             "apps.pagePadding" => _hostWidth > 750 ? "28 20 28 40" : "16 16 16 32",
             "apps.cardRadius" => _cardRadius,
@@ -568,6 +567,13 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
 
     public bool TrySetValue(string path, object? value)
     {
+        if (path == "apps.previewEnabled" && value is bool enabled)
+        {
+            var current = Snapshot;
+            if (current.PreviewAvailable && current.CanChangePreview && current.PreviewEnabled != enabled)
+                _ = _dispatch("home.toggle-previews", enabled, CancellationToken.None);
+            return true;
+        }
         var command = path.ToLowerInvariant() switch
         {
             "apps.query" => "home.set-app-query", "hubs.query" => "home.hub-set-query",
@@ -586,6 +592,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
         {
             // Clearing is only offered when a query is actually narrowing the catalogue.
             "home.clear-app-query" => snapshot.HasQuery,
+            "home.toggle-previews" => snapshot.PreviewAvailable && snapshot.CanChangePreview,
             // Opening needs a real entry on the currently relevant surface (launcher or group).
             "home.open-app" => snapshot.All.Any(app => app.IsAvailable),
             "home.app-pin" or "home.app-move-earlier" or "home.app-move-later" => snapshot.CanEditPins,

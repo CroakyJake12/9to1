@@ -30,6 +30,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
     private readonly IModeRegistry _apps;
     private readonly Func<bool> _hostIsCurrent;
     internal Func<string, bool, CancellationToken, Task<bool>>? ReviewUnsaved { get; set; }
+    internal HavenLayoutPreferences<PreviewApps>? Preview { get; init; }
     private readonly IReadOnlyDictionary<string, NativeAppContentRegistration> _bindings;
 
     internal NativeAppContentRegistry(IModeRegistry apps, IEnumerable<NativeAppContentRegistration> bindings,
@@ -49,9 +50,12 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         _bindings = registered;
     }
 
-    public bool HasNativeBinding(string authority) => _bindings.ContainsKey(authority);
+    public bool PreviewRequired(string authority) => _bindings.ContainsKey(authority) &&
+        Preview is { } preference && !PreviewApps.Allows(authority, preference.Current?.Value);
 
-    internal bool HasImplementation(ModeDefinition app) => app.IsEnabled
+    public bool HasNativeBinding(string authority) => _bindings.ContainsKey(authority) && !PreviewRequired(authority);
+
+    internal bool HasImplementation(ModeDefinition app) => app.IsEnabled && !PreviewRequired(app.Key.ToLowerInvariant())
         && _bindings.TryGetValue(app.Key.ToLowerInvariant(), out var binding)
         && IsCurrentApp(app, binding);
 
@@ -145,7 +149,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         if (request.TabId == Guid.Empty || request.Address.Namespace != AppContentNamespace.NativeApp
             || string.IsNullOrWhiteSpace(request.ProfileId))
             throw new UnauthorizedAccessException("A native app requires an original tab and Home profile context.");
-        if (!_bindings.TryGetValue(request.Address.Authority, out var binding) ||
+        if (PreviewRequired(request.Address.Authority) ||
+            !_bindings.TryGetValue(request.Address.Authority, out var binding) ||
             binding.RecognizesRequest is { } recognizes && !recognizes(request))
             throw new NativeAppContentAdmissionRefusal(request, this);
         return new RegisteredSession(this, request, binding);
@@ -175,7 +180,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         DemandHost(); token.ThrowIfCancellationRequested();
         var app = await _apps.GetModeByIdAsync(binding.AppId, token);
         DemandHost(); token.ThrowIfCancellationRequested();
-        if (app is null || !IsCurrentApp(app, binding))
+        if (app is null || PreviewRequired(binding.AppKey) || !IsCurrentApp(app, binding))
             throw new UnauthorizedAccessException("The app registration is unavailable, disabled or changed. Refresh Apps to continue.");
         return app;
     }

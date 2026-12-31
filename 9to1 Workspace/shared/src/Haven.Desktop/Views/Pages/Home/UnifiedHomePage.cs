@@ -93,7 +93,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         HomeAppHubPreferences? appHubs = null, Func<CancellationToken, Task>? admitAppChange = null,
         Func<HomeExploreDestinationPage>? createExplore = null, Func<HomeSpecialistsDestinationPage>? createSpecialists = null,
         HomeSavedModelPreferences? savedModels = null, bool filesAvailable = false,
-        HavenLayoutPreferences<HomeSidebarLayout>? sidebarPreferences = null)
+        HavenLayoutPreferences<HomeSidebarLayout>? sidebarPreferences = null,
+        HavenLayoutPreferences<PreviewApps>? preview = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         _request = request; _modes = modes; _createDashboard = createDashboard;
@@ -101,6 +102,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _createExplore = createExplore; _createSpecialists = createSpecialists;
         _savedModels = savedModels;
         _filesAvailable = filesAvailable;
+        _preview = preview;
         _section = request.Address.Authority switch
         {
             _ when UnifiedHomeContentFactory.IsExploreLocation(request.Address) => "newtab",
@@ -131,7 +133,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _shortcutAppAvailable = shortcutAppAvailable;
         _railBindings = new(() => _section, _createSettings is not null, _filesAvailable, _assistantsAvailable,
             _createExplore is not null, _createSpecialists is not null, _createLibrary is not null,
-            _createEvents is not null, sidebarPreferences is not null);
+            _createEvents is not null, sidebarPreferences is not null, ShowSidebarEntry);
         _sidebarPreferences = sidebarPreferences;
         if (sidebarPreferences?.Current is { } sidebar) _railBindings.Apply(sidebar.Value);
         using var stream = typeof(UnifiedHomePage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Unified.cui")
@@ -176,6 +178,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         _status.PropertyChanged += OnHomeStatusChanged;
         RefreshInterfaceViewport(Bounds.Width);
         if (_sidebarPreferences is not null) _sidebarPreferences.Committed += SidebarChanged;
+        if (_preview is not null) _preview.Committed += OnPreviewChanged;
     }
 
     private CuiControlLoader CreateHomeInterfaceLoader(IHomeBrandObservationCoordinator? branding = null)
@@ -245,7 +248,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         ? _createEvents is not null : command is "home.settings" or "home.account" ? _createSettings is not null :
         command == "home.edit-sidebar" ? _sidebarPreferences is not null && _createSettings is not null :
         command == "home.open-sidebar-link" ? _sidebarPreferences is not null :
-        command == "home.files" ? _filesAvailable :
+        command == "home.files" ? _filesAvailable && ShowApp("files") :
         command == "home.library" ? _createLibrary is not null :
         command is "home.navigate" or "home.briefing" or "home.open-navigation" or "home.dismiss-navigation" or "home.explore" ? true :
         command is "home.briefing-open" or "home.refresh-briefing" ? _section == "briefing" && !_readingBriefing :
@@ -362,6 +365,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                 case "home.set-app-query": SetAppsQuery(parameter as string); break;
                 case "home.clear-app-query": SetAppsQuery(string.Empty); break;
                 case "home.app-filters": OpenAppFilters(); break;
+                case "home.toggle-previews" when parameter is bool enabled:
+                    await ChangePreviewsAsync(enabled, original, linked.Token);
+                    break;
                 case "home.app-filter": await SetAppFilterAsync(parameter as string, original, linked.Token); break;
                 case "home.app-pin": await ChangeAppPinAsync(parameter as string, null, original, linked.Token); break;
                 case "home.app-move-earlier": await ChangeAppPinAsync(parameter as string, -1, original, linked.Token); break;
@@ -513,24 +519,8 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             var modes = await original.AwaitAsync(_modes.GetModesAsync(token));
             if (!IsAlive || generation != _selection) return;
             original.DemandPublication();
-            // The installed catalogue and actual native route availability are separate facts.
-            // Disabled/unsupported entries stay visible with their exact identity and reason.
-            _appsCatalogue = modes.Where(HomeAppHubCatalogue.IsAppRecord)
-                .OrderBy(mode => mode.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(mode =>
-                {
-                    var nativeAvailable = _shortcutAppAvailable?.Invoke(mode) ?? true;
-                    return new HomeAppItem(mode.Key, mode.Name, mode.Description, mode.IconKey,
-                        CanonicalId: mode.Id, Source: mode.Source,
-                        IsAvailable: mode.IsEnabled && nativeAvailable,
-                        IsInstalled: nativeAvailable,
-                        AvailabilityNote: !mode.IsEnabled ? "Disabled in this profile." :
-                            !nativeAvailable ? "This app has no available native workspace." : string.Empty,
-                        InstallState: mode.InstallState,
-                        UnavailableReason: !mode.IsEnabled ? HomeAppUnavailableReason.DisabledInProfile :
-                            !nativeAvailable ? HomeAppUnavailableReason.NotYetImplemented : null);
-                })
-                .ToArray();
+            _appModes = modes.ToArray();
+            ProjectAppModes();
             await ReadAppPresentationAsync(original, token);
             if (!original.IsAcceptedPublicationCurrent) return;
             UpdateAppsState();

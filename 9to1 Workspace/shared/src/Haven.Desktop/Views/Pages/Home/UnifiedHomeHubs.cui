@@ -4,7 +4,6 @@
     <Action name="OpenHubApp" command="home.hub-open-app" parameter="{Binding placement.target}" />
     <Action name="OpenBuildProjects" command="home.hub-open-app" parameter="{Binding hubs.buildProjectsTarget}" />
     <Action name="FilterInstalled" command="home.hub-filter" parameter="installed" />
-    <Action name="FilterAll" command="home.hub-filter" parameter="all" />
     <Action name="FilterPinned" command="home.hub-filter" parameter="pinned" />
     <Action name="RenameHub" command="home.hub-rename" parameter="{Binding hub.target}" />
     <Action name="SubmitHubName" command="home.hub-rename" parameter="{Binding Event}" />
@@ -84,9 +83,7 @@
               </Button>
             </Container>
             <Container Type="Wrap" CellGap="5">
-              <Button id="home-hub-filter-installed" Content="Installed" Action="FilterInstalled" Selected="{Binding apps.filterInstalled}" AccentRole="Primary"
-                      Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiTextBrush}" MinHeight="32" Padding="12 7" CornerRadius="{Binding apps.buttonRadius}" BorderWidth="0" />
-              <Button id="home-hub-filter-all" Content="All apps" Action="FilterAll" Selected="{Binding apps.filterAll}" AccentRole="Primary"
+              <Button id="home-hub-filter-installed" Content="Available Apps" Action="FilterInstalled" Selected="{Binding apps.filterInstalled}" AccentRole="Primary"
                       Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiTextBrush}" MinHeight="32" Padding="12 7" CornerRadius="{Binding apps.buttonRadius}" BorderWidth="0" />
               <Button id="home-hub-filter-pinned" Content="Pinned" Action="FilterPinned" Selected="{Binding apps.filterPinned}" AccentRole="Primary"
                       Background="{Resource CuiPanel2Brush}" Foreground="{Resource CuiTextBrush}" MinHeight="32" Padding="12 7" CornerRadius="{Binding apps.buttonRadius}" BorderWidth="0" />

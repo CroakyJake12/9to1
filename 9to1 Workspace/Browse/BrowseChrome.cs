@@ -736,6 +736,13 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         address = AppContentRouteMigration.Canonicalize(address);
         if (!RecognizesLocation(address))
             throw new NotSupportedException("The content route is not registered in this host.");
+        // A disabled preview cannot replace an open document, even from
+        // a saved link or a shortcut created while previews were enabled.
+        if (RequiresPreview(address))
+        {
+            _status = "Turn on Preview apps in Home → Apps to open this app.";
+            return Publish();
+        }
         if (savedLocation is not null && (!openInNewTab || !IsSavedLocationCurrent(savedLocation)))
             return SavedLocationChanged();
         var source = savedLocation is null ? RequireTab(sourceTabId ?? _selectedTabId) : (TabRuntime)savedLocation.Source.Runtime;
