@@ -409,7 +409,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "IsSearchFilesMode" => _omniboxMode == OmniboxMode.Files,
             "AddressHint" => _omniboxMode switch
             {
-                OmniboxMode.Ask => "Ask a question or type @ to add context",
+                OmniboxMode.Ask => "Use @ to open the attach menu.",
                 OmniboxMode.Home => "Search 9to1 or enter a web address",
                 OmniboxMode.Files => "Search files",
                 _ => "Search the web or enter an address"
@@ -907,7 +907,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             {
                 case "9to1.Browse.AskReferences":
                     if (_showAskChoices) EndReferencePicker();
-                    else OfferAskReferences(askHost);
+                    else
+                    {
+                        _askNotice = null;
+                        _mention = askHost.MentionQuery(_address);
+                        OfferAskReferences(askHost);
+                    }
                     Changed();
                     AddressEditRequested?.Invoke();
                     return ValueTask.CompletedTask;
