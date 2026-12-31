@@ -122,7 +122,7 @@
                     <Container id="onboarding-local-choice" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="0">
                       <Text id="onboarding-atlas-text-11" Text="Start on this device" FontSize="18" FontRole="SectionTitle" TextAlignment="Center" TextWrapping="Wrap" />
                       <Text id="onboarding-atlas-text-12" Text="Your documents save locally. You can add an account and AI models whenever you’re ready." Margin="0 12 0 22" FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                      <Text id="onboarding-files-quick-guide" Text="Files opens your local 9to1 workspace automatically." FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Text id="onboarding-files-quick-guide" Text="Open Apps and turn on Preview apps to try Files and the document editors." FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" TextWrapping="Wrap" TextAlignment="Center" />
                       <Button id="onboarding-continue-local" Action="notnow" AccentRole="Primary" MinHeight="42" CornerRadius="14" Padding="20 10" HorizontalAlignment="Center" AccessibleName="Continue in local-only mode">
                         <Container id="onboarding-atlas-container-13" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="false" VerticalAlignment="Center">
                           <Image id="onboarding-atlas-image-14" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" />
@@ -161,11 +161,11 @@
                   <Container id="onboarding-download" Type="Vertical Stack" CellGap="0">
                     <Text id="onboarding-atlas-text-27" Text="9to1" FontSize="58" FontWeight="650" MinHeight="87" Margin="0 0 0 20" TextAlignment="Center" />
                     <Text id="onboarding-atlas-text-28" Text="MODELS (OPTIONAL)" FontSize="12" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" />
-                    <Text id="onboarding-download-title" Text="Download Models?" FontSize="32" FontWeight="900" Margin="0 15" TextAlignment="Center" TextWrapping="Wrap" />
+                    <Text id="onboarding-download-title" Text="Add AI later" FontSize="32" FontWeight="900" Margin="0 15" TextAlignment="Center" TextWrapping="Wrap" />
                     <Container id="onboarding-atlas-container-29" Type="Vertical Stack" Padding="22" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="14">
-                      <Text id="onboarding-download-copy" Text="Local models give you on-device AI. Recommended model downloads are not available in this setup flow yet. Browse and install models in Home’s model settings." FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
-                      <Button id="onboarding-continue" Action="continue-no-model" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Stretch" AccessibleName="Continue without downloading a model">
-                        <Text id="onboarding-atlas-text-30" Text="Continue without downloading" FontSize="14" FontWeight="750" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Text id="onboarding-download-copy" Text="You can use 9to1 without a model. To set up chat, open Models on Home and choose a model for this device." FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                      <Button id="onboarding-continue" Action="continue-no-model" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Stretch" AccessibleName="Continue to Home without a model">
+                        <Text id="onboarding-atlas-text-30" Text="Continue to Home" FontSize="14" FontWeight="750" TextWrapping="Wrap" TextAlignment="Center" />
                       </Button>
                     </Container>
                     <Text id="onboarding-atlas-text-31" Text="1 · Welcome    2 · Account (optional)    3 · Models (optional)" Margin="0 25 0 0" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />

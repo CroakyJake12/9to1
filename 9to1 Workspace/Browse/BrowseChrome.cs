@@ -51,6 +51,8 @@ public sealed record BrowseTabSnapshot(
     public BrowseEngineKind? SiteEnginePreference { get; init; }
     public BrowserNativePage NativePage { get; init; }
     public string? RestoreGuidance { get; init; }
+    public bool IsPausedPreview { get; init; }
+    public bool NeedsPreviewOptIn { get; init; }
     public string ProfileId { get; init; } = string.Empty;
     public string IconKey { get; init; } = "web";
     public bool IsHome { get; init; }
@@ -1648,6 +1650,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 SiteEnginePreference = tab.Privacy == BrowserTabPrivacy.Standard
                     ? _enginePolicy.ExplicitSiteEngine(tab.Address.WebUri) : null,
                 RestoreGuidance = tab.EngineState == BrowseEngineState.Unsupported && !tab.Address.IsWeb ? tab.RestoreGuidance : null,
+                IsPausedPreview = tab.EngineState == BrowseEngineState.Unsupported && tab.PausedPreview == tab.Address,
+                NeedsPreviewOptIn = RequiresPreview(tab.Address),
                 IsHome = tab.IsHome, CanSaveLocation = tab.Address.IsWeb || CanBookmarkApp(tab), IsPinned = tab.IsPinned, IsCloseable = !tab.IsHome,
                 GroupId = TryGetGroupId(tab.Group, out var groupId) ? groupId : null,
                 GroupName = GroupFor(tab.Group)?.Name ?? string.Empty,
@@ -1900,6 +1904,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         public bool RestoreInProgress { get; set; }
         public bool ExpiredRestoredStacksFile { get; set; }
         public string? RestoreGuidance { get; set; }
+        public AppContentAddress? PausedPreview { get; set; }
         public Task? OriginalDeferredInitialization { get; set; }
         public string IconKey { get; set; } = "web";
         public AppContentOwner? AppOwner { get; set; }

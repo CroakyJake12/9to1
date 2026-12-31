@@ -60,7 +60,7 @@
         <Container id="home-apps-pinned-section" Type="Vertical Stack" CellGap="12" IsVisible="{Binding apps.hasPinned}">
           <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
             <Text Text="PINNED" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
-            <Text Column="1" Text="Drag to reorder" FontSize="12" TextWrapping="Wrap" Margin="0 0 12 0"
+            <Text Column="1" Text="Drag to reorder" IsVisible="{Binding apps.canReorderPins}" FontSize="12" TextWrapping="Wrap" Margin="0 0 12 0"
                   TextAlignment="Right" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container id="home-apps-pinned-grid" Type="Grid" CellGap="13"
@@ -80,7 +80,8 @@
                           Foreground="{Resource CuiTextSoftBrush}" />
                   </Container>
                 </Button>
-                <Container Row="1" Type="Horizontal Stack" HorizontalAlignment="Center" CellGap="4" Margin="0 0 0 5">
+                <Container Row="1" Type="Horizontal Stack" HorizontalAlignment="Center" CellGap="4" Margin="0 0 0 5"
+                           IsVisible="{Binding apps.canReorderPins}">
                   <Button id="home-app-pin-earlier" Action="MoveAppEarlier" AccessibleName="{Binding app.moveEarlierLabel}"
                           Tooltip="{Binding app.moveEarlierLabel}" IsEnabled="{Binding app.canMoveEarlier}"
                           Width="28" Height="28" Padding="7" Chromeless="True">

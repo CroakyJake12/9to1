@@ -443,6 +443,15 @@
             </Container>
           </Container>
         </Container>
+        <Container id="BrowsePreviewCard" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Margin="16" MaxWidth="440" Padding="24" CellGap="12" CornerRadius="18" Background="{Resource CuiPanelBrush}"
+                   BorderColor="{Resource CuiLineBrush}" BorderWidth="1" IsVisible="{Binding ShowPreviewCard}" AccessibleName="{Binding Preview.Title}">
+          <Text Text="{Binding Preview.Title}" FontRole="SectionTitle" FontSize="18" TextWrapping="Wrap" />
+          <Text Text="{Binding Preview.Detail}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Button id="BrowsePreviewAction" Action="9to1.Browse.PreviewAction" Content="{Binding Preview.Action}"
+                  AccessibleName="{Binding Preview.Action}" HorizontalAlignment="Left" MinHeight="36"
+                  Padding="14 7" CornerRadius="12" AccentRole="Primary" />
+        </Container>
         <Container id="BrowseEngineChoice" Type="Vertical Stack" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16" MaxWidth="464" CellGap="18" Padding="28" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="{Resource CuiControlBorderWidth}" CornerRadius="20" AccessibleName="{Binding EngineCardTitle}" IsVisible="{Binding ShowEngineChoice}">
           <Text Text="{Binding EngineCardTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
           <Text Text="{Binding EngineCardMessage}" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

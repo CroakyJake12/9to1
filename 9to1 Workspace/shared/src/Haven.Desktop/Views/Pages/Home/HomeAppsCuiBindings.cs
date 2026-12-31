@@ -469,6 +469,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.hubs" => Presentation.Hubs,
             "apps.pinned" => Presentation.Pinned,
             "apps.hasPinned" => Presentation.HasPinned,
+            "apps.canReorderPins" => Presentation.Pinned.Count > 1 && snapshot.CanEditPins,
             "apps.hasResults" => Presentation.HasApps,
             "apps.hasNoResults" => !Presentation.HasApps,
             "apps.resultCount" => Presentation.CountLabel,

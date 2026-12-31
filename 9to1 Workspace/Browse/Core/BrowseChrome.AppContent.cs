@@ -232,7 +232,8 @@ public sealed partial class BrowseChrome
         tab.CanGoBack = false; tab.CanGoForward = false; tab.IsLoading = false;
         tab.FindQuery = string.Empty; tab.ZoomPercent = 100; tab.HasOriginalCommittedPage = false;
         tab.Status = owner is null ? "This native content is not registered in the current host. Its route is retained." : tab.Title;
-        tab.RestoreGuidance = owner is null && RequiresPreview(address) ? PreviewGuidance : null;
+        tab.PausedPreview = owner is null && RequiresPreview(address) ? address : null;
+        tab.RestoreGuidance = tab.PausedPreview is null ? null : PreviewGuidance;
         if (tab.RestoreGuidance is not null) tab.Status = "Preview apps are off.";
         if (owner is not null) owner.Published = true;
     }

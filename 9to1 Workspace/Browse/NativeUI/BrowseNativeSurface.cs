@@ -1120,7 +1120,7 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         var selected = state.SelectedTab;
         _unavailableCard.IsHitTestVisible = true;
         _unavailableCard.IsVisible = !selectedHasView && selected.NativePage == Haven.Browser.BrowserNativePage.None
-            && !BrowseNativeWorkspace.NeedsEngineCard(selected);
+            && !BrowseNativeWorkspace.NeedsEngineCard(selected) && !_workspace.ShowPreviewCard;
         _unavailableHeading.Text = selected.EngineState == BrowseEngineState.Crashed
             ? "This tab stopped responding"
             : !selected.Address.IsWeb

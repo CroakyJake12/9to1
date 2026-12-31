@@ -23,6 +23,9 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
 {
     public enum TabDropZone { None, SwapBefore, SplitBefore, Group, SplitAfter, SwapAfter, Invalid }
     private static readonly AsyncLocal<CommandInvocation?> LogicalDriver = new();
+    internal bool ShowPreviewCard => IsEmbeddedHost && _snapshot.SelectedTab.IsPausedPreview &&
+        _snapshot.PaneTabIds.Count < 2;
+
     private sealed class CommandInvocation(BrowseNativeWorkspace owner, CommandInvocation? parent)
     {
         public BrowseNativeWorkspace Owner { get; } = owner;
@@ -426,6 +429,12 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 _ => selected.IsLoading ? "Loading…" : selected.Status
             },
             "ShowEngineChoice" => NeedsEngineCard(selected),
+            "ShowPreviewCard" => ShowPreviewCard,
+            "Preview.Title" => selected.NeedsPreviewOptIn ? "Preview apps are off" : "Ready to reopen",
+            "Preview.Detail" => selected.NeedsPreviewOptIn
+                ? "Turn on Preview apps in Apps, then return here to reopen this tab."
+                : "Preview apps are on. You can reopen this tab from its original location.",
+            "Preview.Action" => selected.NeedsPreviewOptIn ? "Open Apps" : "Reopen tab",
             "EngineCardTitle" => EngineCardTitle(selected),
             "EngineCardMessage" => EngineCardMessage(selected),
             "EngineCardFirefox" => EngineCardButton(selected, BrowseEngineKind.Gecko),
@@ -799,6 +808,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.DiscardAddress" => _addressDraft || _addressEditing,
             "9to1.Browse.SiteInformation" => (tab.Address.IsWeb || IsUtility) && !ShowModeSwitcher,
             "9to1.Browse.Home" => IsEmbeddedHost,
+            "9to1.Browse.PreviewAction" => ShowPreviewCard,
             "9to1.Browse.OpenLayout" => CanSearchLocal,
             "9to1.Browse.ToggleTools" or "9to1.Browse.ToggleManagePage" or "9to1.Browse.ToggleStoragePanel" or "9to1.Browse.ToggleWorkspaceTools" or "9to1.Browse.ToggleEngineOptions" or "9to1.Browse.ToggleDiagnostics" or "9to1.Browse.ToggleFindPage" or "9to1.Browse.ToggleTabLayout" or "9to1.Browse.ToggleSplitOptions" or "9to1.Browse.ToggleTabActions" or "9to1.Browse.ToggleTabSearch" => true,
             "9to1.Browse.CloseTabSearch" => _tabSearchOpen,
@@ -1112,6 +1122,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.OpenDownloadsPage":
                     await Operation(() => _chrome.OpenNativePageAsync(BrowserNativePage.Downloads, token)); _addressDraft = false;
                     if (_snapshot.Downloads.IsSupported) await Operation(() => _chrome.RefreshDownloadsAsync(token)); break;
+                case "9to1.Browse.PreviewAction":
+                    if (!ShowPreviewCard || _chrome.State.SelectedTabId != tabId) break;
+                    if (_snapshot.SelectedTab.NeedsPreviewOptIn)
+                        await Operation(() => _chrome.OpenContentAsync(AppContentAddress.Parse("browse://home/apps"), true, tabId, token));
+                    else
+                        await Operation(() => _chrome.ReloadSelectedAppContentAsync(token));
+                    _addressDraft = false;
+                    break;
                 case "9to1.Browse.Home":
                 {
                     var active = _snapshot.SelectedTab;

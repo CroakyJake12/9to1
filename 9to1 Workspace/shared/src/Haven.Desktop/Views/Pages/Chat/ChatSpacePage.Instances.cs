@@ -427,7 +427,7 @@ public sealed partial class ChatSpacePage
             "Id" => member.ParticipantId,
             "Name" => member.Name,
             "Details" => ModelDetails(member),
-            "Editable" => true,
+            "Editable" => AvailableRoutes().Length > 0,
             "Lead" => lead,
             "CanLead" => _mode == ChatConversationMode.Swarm && !lead,
             "LeadName" => $"Make {member.Name} the coordinator",

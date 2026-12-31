@@ -1123,6 +1123,9 @@ public sealed partial class ChatSpacePage
         return (hint, target.Label, target.AccessibleName);
     }
 
+    private bool CanManageAssistantTeams => _teamEditor is not null && !EditingRosterEntry && !_draftDirty &&
+        _draftModels.Count == 0 && (_advancedEditorOpen || _eligibleChoices.Any(choice => !choice.Unavailable));
+
     private bool? IsModeExtensionAvailable(string command) => command switch
     {
         "chat.set-mode" => !_controller.State.Composer.IsSending && !_savingCoordination && !EditingRosterEntry,
@@ -1137,8 +1140,7 @@ public sealed partial class ChatSpacePage
         "chat.send-collaborative" => _controller.State.Conversation is not null &&
             !_controller.State.IsSafetyLocked && _controller.State.Composer.CanSend && IsModeAlignedWithSavedRoster,
         "chat.toggle-roster" => _mode != ChatConversationMode.SingleModel && !EditingRosterEntry,
-        "chat.toggle-advanced-editor" => _mode != ChatConversationMode.SingleModel && _teamEditor is not null &&
-            !_savingCoordination && !_draftDirty && !EditingRosterEntry && _draftModels.Count == 0,
+        "chat.toggle-advanced-editor" => _mode != ChatConversationMode.SingleModel && CanManageAssistantTeams && !_savingCoordination,
         "chat.toggle-participant" or "chat.select-leader" => CanEditModels && _choosingAssistant && _catalogue is not null,
         "chat.save-coordination" => CanSaveDraftSelection,
         "chat.insert-mention" => _mentionSuggestions.Count > 0,
@@ -1157,8 +1159,7 @@ public sealed partial class ChatSpacePage
         var hasRetainedRoster = _coordination is { IsSingleModel: true, Roster.ParticipantIds.Count: > 0 };
         var aligned = IsModeAlignedWithSavedRoster;
         var showSwarmLeader = _mode == ChatConversationMode.Swarm && _leaderMember is not null;
-        var hasEligibleChoices = _eligibleChoices.Count > 0 || _draftModels.Count > 0 ||
-            AvailableRoutes().Length > 0;
+        var hasEligibleChoices = _eligibleChoices.Any(choice => !choice.Unavailable) || AvailableRoutes().Length > 0;
         var showingCatalogueNoticeInSummary = string.IsNullOrWhiteSpace(_modeNotice) &&
             (_controller.State.Conversation is null ? _catalogue is null : _coordination is null) &&
             !string.IsNullOrWhiteSpace(_catalogueNotice);
@@ -1179,6 +1180,7 @@ public sealed partial class ChatSpacePage
                 ? "Each copy has its own context in this chat. You can edit them individually."
                 : "Changing the model starts a new context."
             : _choosingAssistant ? "Choose from your saved assistants."
+            : _advancedEditorOpen ? "Manage teams of saved assistants. Models added in chat stay in that chat."
             : _mode == ChatConversationMode.Swarm
                 ? "Choose a coordinator and one or more workers. Use @name to ask a worker directly."
                 : "Add at least two members. Everyone replies unless you @mention someone.");
@@ -1235,7 +1237,8 @@ public sealed partial class ChatSpacePage
             "Roster.HasMembers" => hasRoster && _catalogueReader is null,
             "Roster.ShowManualAssignmentActions" => showManualAssignmentActions,
             "Roster.IsEmpty" => !hasRoster,
-            "Roster.ShowEmptyHint" => !hasRoster && !hasEligibleChoices && !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
+            "Roster.ShowEmptyHint" => !_advancedEditorOpen && _draftParticipantIds.Count == 0 && !hasEligibleChoices &&
+                !showingCatalogueNoticeInSummary && !string.IsNullOrWhiteSpace(emptyReason),
             "Roster.EmptyHint" => emptyReason,
             "Roster.HasEligibleChoices" => _choosingAssistant,
             "Roster.EligibleChoices" => _eligibleChoices.Where(choice => !choice.IsSelected).ToArray(),
@@ -1257,8 +1260,7 @@ public sealed partial class ChatSpacePage
                 ? (hasUnsavedDraftChanges ? "Saved workers" : "Workers")
                 : (hasUnsavedDraftChanges ? "Saved team peers" : "Team peers"),
             "Roster.Members" => _rosterMembers,
-            "Roster.HasAdvancedEditor" => _teamEditor is not null && !EditingRosterEntry &&
-                !_draftDirty && _draftModels.Count == 0,
+            "Roster.HasAdvancedEditor" => CanManageAssistantTeams,
             "Roster.EditorToggleLabel" => _advancedEditorOpen ? "Back to members" : "Saved teams",
             "Roster.ShowAdvancedEditor" => _teamEditor is not null && _advancedEditorOpen,
             "Mentions.IsOpen" => isCollaborative && _mentionSuggestions.Count > 0,
@@ -1301,7 +1303,9 @@ public sealed partial class ChatSpacePage
         if (_draftParticipantIds.Any(id => DraftName(id) is null))
             return "Remove unavailable participants before saving.";
         if (_draftModels.Any(item => FindRoute(_controller.State, item) is null))
-            return "A model is unavailable. Edit or remove it before saving.";
+            return AvailableRoutes().Length == 0
+                ? "No text model is available. Choose one in Home → Models and reopen this chat."
+                : "A model is unavailable. Edit or remove it before saving.";
         if (_draftParticipantIds.Count < AssistantTeam.MinimumChatMembers)
             return _mode == ChatConversationMode.Swarm
                 ? "A swarm needs a coordinator and at least one worker."
