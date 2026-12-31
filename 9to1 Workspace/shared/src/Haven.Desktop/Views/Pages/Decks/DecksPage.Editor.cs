@@ -6,6 +6,7 @@ using Avalonia.Media;
 using CakeOS.Cui.Runtime;
 using Haven.Core;
 using HavenOS.Apps.Cards;
+using HavenOS.Apps.Cards.HomeIntegration;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
 
@@ -13,15 +14,17 @@ namespace Haven.Desktop.Views.Pages.Decks;
 
 public sealed partial class DecksPage
 {
-    private const string WorkFormat = "9to1.work.block/1";
     private static readonly Regex Cloze = new(@"\{\{c1::([^{}]+)\}\}", RegexOptions.NonBacktracking);
     private static readonly string[] BlockStyles = ["Paragraph", "Heading", "Code", "Equation (LaTeX)", "Cloze"];
 
     private static NotesBlock ReadBlock(CardSide side)
     {
-        if (side.DocumentFormat == WorkFormat)
+        if (side.DocumentFormat == CardHomeProductivityBridge.BundleFormat)
         {
-            var item = side.Document.Deserialize<HomeProductivityObject>() ?? throw new InvalidDataException();
+            var bundle = side.Document.Deserialize<HomeProductivityObjectBundle>();
+            if (bundle is not { FormatVersion: 1, Objects: [{ } item], Styles.Count: 0, AssetReferences.Count: 0 }
+                || bundle.Extensions is { Count: > 0 } || item.Extensions is { Count: > 0 })
+                throw new NotSupportedException("This side needs its original editor.");
             if (item.ObjectType == "math.equation")
             {
                 var data = HomeEquationObjectHandler.ReadCanonical(item.Content, item.ObjectId);
@@ -145,7 +148,10 @@ public sealed partial class DecksPage
                 StyleId = kind switch { NotesBlockKind.Heading => "heading-1", NotesBlockKind.Code => "code", _ => "normal" }
             };
             if (kind == NotesBlockKind.Equation)
+            {
+                edited.StyleId = "";
                 edited.Equation = new NotesEquationData { Source = source, AccessibleAlternative = source[..Math.Min(4096, source.Length)] };
+            }
             else
             {
                 var run = kind == block.Kind && block.Runs.Count == 1 ? block.Runs[0] : WorkTransfer.DefaultCharacter(edited);
@@ -159,11 +165,13 @@ public sealed partial class DecksPage
                 help.Text = "Check the block type and content before applying this side.";
                 return;
             }
-            var side = current ?? new CardSide { Document = default, DocumentFormat = WorkFormat };
-            chosen.TrySetResult(side with
-            {
-                DocumentFormat = WorkFormat, Document = JsonSerializer.SerializeToElement(item), SearchText = source
-            });
+            var accessibility = current?.DocumentFormat == CardHomeProductivityBridge.BundleFormat
+                ? current.Document.Deserialize<HomeProductivityObjectBundle>()!.Accessibility
+                : JsonSerializer.SerializeToElement(new { });
+            var bundle = new HomeProductivityObjectBundle(1, [item], [], [], accessibility,
+                JsonSerializer.SerializeToElement(new { text = source }));
+            var side = CardHomeProductivityBridge.CaptureBundle(bundle, source, current?.FontFamily, current?.BackgroundColor);
+            chosen.TrySetResult(side with { Extensions = current?.Extensions });
         };
         _reader.IsVisible = false;
         AddChild(panel);
