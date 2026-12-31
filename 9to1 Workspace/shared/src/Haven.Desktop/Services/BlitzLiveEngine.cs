@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application;
@@ -47,23 +46,40 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
     }
 
     private Session? _current;
-    private HavenLayoutPreferences<BlitzPreferences>? _settings;
+    private readonly Dictionary<Window, HavenLayoutPreferences<BlitzPreferences>> _owners = [];
+    private Window? ActiveOwner => _owners.Keys.SingleOrDefault(window => window.IsVisible && window.IsActive);
+    private HavenLayoutPreferences<BlitzPreferences>? Settings =>
+        ActiveOwner is { } window ? _owners.GetValueOrDefault(window) : null;
     private long _sequence;
     private bool _busy;
     public string Domain => "blitz-surface";
 
-    internal void Attach(HavenLayoutPreferences<BlitzPreferences> settings)
+    internal void Attach(HavenLayoutPreferences<BlitzPreferences> settings, Window window)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_settings is not null) _settings.Committed -= OnPolicyChanged;
-        Retire();
-        _settings = settings;
+        Detach(window);
+        _owners.Add(window, settings);
         settings.Committed += OnPolicyChanged;
+        window.Closed += OnClosed;
     }
 
-    private void OnPolicyChanged(HavenLayoutPreferences<BlitzPreferences>.Snapshot snapshot)
+    private void OnClosed(object? sender, EventArgs args)
     {
-        if (_current is { } session && session.Policy != snapshot.Value) Retire();
+        if (sender is Window window) Detach(window);
+    }
+
+    private void Detach(Window window)
+    {
+        if (!_owners.Remove(window, out var settings)) return;
+        settings.Committed -= OnPolicyChanged;
+        window.Closed -= OnClosed;
+        if (_current?.Window == window) Retire();
+    }
+
+    private void OnPolicyChanged(HavenLayoutPreferences<BlitzPreferences>.Snapshot _)
+    {
+        if (_current is { } session && session.Policy != _owners.GetValueOrDefault(session.Window)?.Current?.Value)
+            Retire();
     }
 
     public IReadOnlyList<PlatformToolDescriptor> Tools { get; } =
@@ -108,7 +124,8 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             return Ok(call.Name, "Blitz idle", "No active session for this turn.", start);
         if (call.Name == "blitz_stop_session")
         {
-            if (DemandLive(context).Paused) _withdrawnTurn = context.TurnLifetime;
+            var closing = DemandLive(context);
+            if (closing.Paused) DenyRestart(closing);
             Retire();
             return Ok(call.Name, "Blitz session closed", "The annotation was cleared.", start);
         }
@@ -117,23 +134,23 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
         try
         {
             Changed?.Invoke();
-            if (context.TurnLifetime.IsCancellationRequested || _withdrawnTurn == context.TurnLifetime)
+            if (context.TurnLifetime.IsCancellationRequested)
                 throw new UnauthorizedAccessException("The user ended Blitz for this turn.");
-            var store = _settings ?? throw new InvalidOperationException("Blitz is unavailable for this profile.");
+            var store = Settings ?? throw new InvalidOperationException("Blitz is unavailable for this profile.");
             var policy = (await store.ReadAsync(token)).Value;
-            if (store != _settings || policy != store.Current?.Value || policy.Mode == "Off")
+            if (store != Settings || policy != store.Current?.Value || policy.Mode == "Off")
             {
                 Retire();
                 throw new UnauthorizedAccessException("Blitz is off or the active profile changed.");
             }
-            if (context.TurnLifetime.IsCancellationRequested || _withdrawnTurn == context.TurnLifetime)
+            if (context.TurnLifetime.IsCancellationRequested)
                 throw new UnauthorizedAccessException("The user ended Blitz for this turn.");
             if (call.Name == "blitz_start_session")
             {
                 await StartAsync(context, policy, RequiredTextArg(call, "goal").Trim(), token);
                 try
                 {
-                    if (_settings != store || store.Current?.Value != policy)
+                    if (Settings != store || store.Current?.Value != policy)
                         throw new UnauthorizedAccessException("Blitz permissions changed.");
                     await ShowBannerAsync(DemandLive(context), token);
                 }
@@ -189,7 +206,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                     if (policy.Annotations == "Block") throw new UnauthorizedAccessException("Annotations are blocked.");
                     if (policy.Annotations == "Ask" && !await AskAsync(session, token))
                         throw new UnauthorizedAccessException("Annotation declined.");
-                    if (store != _settings || (await store.ReadAsync(token)).Value != policy)
+                    if (store != Settings || (await store.ReadAsync(token)).Value != policy)
                         throw new UnauthorizedAccessException("Blitz permissions changed.");
                     if (session.Reference is { } original) await original.RevalidateAsync(token);
                     DemandFrame(session, target, token);
@@ -243,6 +260,12 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                 annotations = policy.Mode == "On" ? policy.Annotations : "Block", sequence = ++_sequence
             }), start);
         }
+        catch (UnauthorizedAccessException)
+        {
+            if (_current is { } active && active.Turn == context.TurnLifetime && !active.Paused)
+                Retire();
+            throw;
+        }
         finally { _busy = false; Changed?.Invoke(); }
     }
 
@@ -256,8 +279,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             parts.Length == 2 && (!int.TryParse(parts[1], out index) || index < 1) ||
             app == "chat" && index != 1)
             throw new InvalidOperationException("Choose Chat or an attached Work tab.");
-        var window = (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?
-            .Windows.FirstOrDefault(w => w.IsActive && w.IsVisible) ?? throw new InvalidOperationException("No active 9to1 window.");
+        var window = ActiveOwner ?? throw new InvalidOperationException("No active 9to1 window.");
         Control Unique(Func<Control, bool> matches)
         {
             var candidates = window.GetVisualDescendants().OfType<Control>()
@@ -286,7 +308,8 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
             throw new UnauthorizedAccessException("The user paused Blitz. Wait until they resume.");
         token.ThrowIfCancellationRequested();
         if (!context.TurnLifetime.CanBeCanceled || context.TurnLifetime.IsCancellationRequested ||
-            _withdrawnTurn == context.TurnLifetime || _settings?.Current?.Value != policy)
+            _withdrawn.TryGetValue(owner, out var denied) && denied.Token == context.TurnLifetime ||
+            Settings?.Current?.Value != policy)
             throw new UnauthorizedAccessException("The original turn cannot start a session.");
         Retire();
         var started = new Session(context.ConversationId, context.BranchId, owner, surface, window,
@@ -368,8 +391,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
     public void Dispose()
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(Dispose); return; }
-        if (_settings is not null) _settings.Committed -= OnPolicyChanged;
-        _settings = null;
+        foreach (var window in _owners.Keys.ToArray()) Detach(window);
         Retire();
     }
 }
