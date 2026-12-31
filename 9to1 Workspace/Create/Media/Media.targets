@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux')) and ('$(RuntimeIdentifier)' == 'linux-x64' or ('$(RuntimeIdentifier)' == '' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64' and '$(Platform)' != 'arm64' and '$(Platform)' != 'ARM64'))">
+    <CreateMediaRoot>$(MSBuildThisFileDirectory)</CreateMediaRoot>
+    <CreateMediaBuilt>$(CreateMediaRoot)obj/linux-x64/</CreateMediaBuilt>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CreateMediaBuilt)' != ''">
+    <Content Include="$(CreateMediaBuilt)ffmpeg;$(CreateMediaBuilt)ffprobe"
+             Link="tools/create/%(Filename)%(Extension)" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+    <Content Include="$(CreateMediaRoot)FFmpeg/COPYING.LGPLv2.1;$(CreateMediaRoot)FFmpeg/LICENSE.md;$(CreateMediaRoot)FFmpeg/CREDITS;$(CreateMediaRoot)README.md;$(CreateMediaRoot)build_linux.py;$(CreateMediaRoot)linux-x64.sha256;$(CreateMediaBuilt)FFmpeg-9.1.tar.gz;$(CreateMediaRoot)libvpx9.copyright;$(CreateMediaRoot)libmp3lame0.copyright"
+             Link="ThirdPartyNotices/Create/%(Filename)%(Extension)" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+  <Target Name="BuildCreateMediaLinuxX64" BeforeTargets="PrepareForBuild" Condition="'$(CreateMediaBuilt)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="python3 -B &quot;$(CreateMediaRoot)build_linux.py&quot;" />
+  </Target>
+  <Target Name="MatchCreateMediaLinuxX64" AfterTargets="Publish" Condition="'$(CreateMediaBuilt)' != ''">
+    <Exec Command="python3 -B &quot;$(CreateMediaRoot)build_linux.py&quot; --verify &quot;$(PublishDir)&quot;" />
+  </Target>
+</Project>
