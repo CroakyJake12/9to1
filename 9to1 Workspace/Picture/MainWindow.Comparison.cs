@@ -7,10 +7,10 @@ namespace HavenOS.Images;
 public sealed partial class MainWindow
 {
     private sealed class PictureComparisonPublicationFailure(Exception original)
-        : Exception("Picture could not publish its retained comparison sources.", original) { }
+        : Exception("Frame could not publish its retained comparison sources.", original) { }
     private enum PictureComparisonMode { Current, Original, SideBySide }
     private PictureComparisonMode _comparisonMode;
-    private readonly Image _originalComparisonImage = new() { Stretch = Stretch.Uniform };
+    private Image _originalComparisonImage = null!;
     private Bitmap? _originalComparisonBitmap;
     private PictureEditorSession? _originalComparisonSession;
     private CheckBox _sideBySideButton = null!;
@@ -46,7 +46,7 @@ public sealed partial class MainWindow
     private void SelectComparisonMode(PictureComparisonMode mode)
     {
         if (!Enum.IsDefined(mode) || _session is null || _bitmap is null)
-            throw new InvalidOperationException("Open a Picture document to compare its source and current edit.");
+            throw new InvalidOperationException("Open a Frame document to compare its source and current edit.");
         if (mode != PictureComparisonMode.Current) EnsureComparisonOriginal();
         _comparisonMode = mode;
         PublishComparisonViews(); RefreshComparisonControls();
@@ -59,7 +59,7 @@ public sealed partial class MainWindow
     }
     private void EnsureComparisonOriginal()
     {
-        if (_session is null) throw new InvalidOperationException("No Picture document is open.");
+        if (_session is null) throw new InvalidOperationException("No Frame document is open.");
         if (_originalComparisonBitmap is not null && ReferenceEquals(_originalComparisonSession, _session)) return;
         // SAME maintained decoder/hash check. This is retained source-revision pixels,
         // never a replacement document, a history action or a Files write grant.
@@ -120,7 +120,7 @@ public sealed partial class MainWindow
     }
     private void CloseComparisonBitmaps()
     {
-        _originalComparisonImage.Source = null;
+        if (_originalComparisonImage is not null) _originalComparisonImage.Source = null;
         if (_originalComparisonBitmap is { } original)
         { original.Dispose(); _originalComparisonBitmap = null; _originalComparisonSession = null; }
         foreach (var retained in _retainedComparisonBitmaps) retained.Dispose();

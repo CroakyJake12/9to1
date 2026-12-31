@@ -26,6 +26,6 @@ internal sealed class PictureRequiredHome : ICuiSceneReadiness
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult(new CuiSceneAvailability(CuiSceneAvailabilityState.Unavailable,
             "HomeStartupAttachmentUnavailable",
-            "Open Picture from Home to connect its shared Files and editing services. If Home is not installed, install Home before continuing. Your existing images and Picture documents are preserved."));
+            "Open Frame from Home to connect its shared Files and editing services. If Home is not installed, install Home before continuing. Your existing images and Frame documents are preserved."));
     }
 }

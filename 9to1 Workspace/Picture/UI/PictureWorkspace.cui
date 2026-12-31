@@ -10,9 +10,9 @@
     <Action name="SelectVectorNode" command="9to1.Picture.SelectVectorNode" parameter="{Binding node.Target}" />
     <Action name="SelectEdit" command="9to1.Picture.SelectEdit" parameter="{Binding edit.Target}" />
   </Actions>
-  <Page id="PictureEditor" AccessibleName="Picture image editor">
+  <Page id="PictureEditor" AccessibleName="Frame image editor">
     <Container Type="Vertical Stack" VerticalScrolling="True" Margin="18" CellGap="12">
-      <Text FontSize="28" FontRole="PageTitle">Picture</Text>
+      <Text FontSize="28" FontRole="PageTitle">Frame</Text>
       <Text TextWrapping="Wrap">Create, edit and export. Your original stays intact.</Text>
       <Container Type="Grid" ColumnSizes="1fr 1fr" RowSizes="Auto Auto">
         <Button id="NewButton" action="9to1.Picture.New" Margin="0,0,6,6">New</Button>
@@ -40,11 +40,11 @@
         <Container Type="Grid" id="CanvasPanel" VerticalAlignment="Top" Height="{Binding CanvasHeight}" Background="{Resource CuiPanelBrush}" CornerRadius="12" ColumnSizes="{Binding ComparisonColumns}" RowSizes="Auto 1fr">
           <Text id="ComparisonLeftLabel" Text="{Binding ComparisonLeftLabel}" Margin="12,8" Active="{Binding HasComparisonPreview}" />
           <Text id="ComparisonRightLabel" Text="{Binding ComparisonRightLabel}" Margin="12,8" Column="1" Active="{Binding HasSideBySideComparison}" />
-          <Object Type="picture.originalViewport" id="OriginalComparisonImage" Margin="6" AccessibleName="Original image for side-by-side comparison. Use the zoom buttons or drag to pan." Row="1" Active="False" />
-          <Object Type="picture.viewport" id="PreviewImage" Margin="6" AccessibleName="Image preview. The label identifies original or current. Use the zoom buttons or drag to pan." Column="{Binding CurrentPreviewColumn, type=int}" Row="1" Active="False" />
+          <Image Stretch="Uniform" id="OriginalComparisonImage" Margin="6" AccessibleName="Original image for side-by-side comparison. Use the zoom buttons or drag to pan." Row="1" Active="False" />
+          <Image Stretch="Uniform" id="PreviewImage" Margin="6" AccessibleName="Image preview. The label identifies original or current. Use the zoom buttons or drag to pan." Column="{Binding CurrentPreviewColumn, type=int}" Row="1" Active="False" />
           <Container Type="Vertical Stack" id="EmptyState" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center" Row="1">
             <Text FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center">Make room for your next image</Text>
-            <Text TextWrapping="Wrap" TextAlignment="Center">Open a photo or editable Picture document, or start a new canvas.</Text>
+            <Text TextWrapping="Wrap" TextAlignment="Center">Open a photo or editable Frame document, or start a new canvas.</Text>
           </Container>
         </Container>
         <Container Type="Vertical Stack" id="PictureInspector" VerticalAlignment="Top" Margin="{Binding InspectorMargin}" Column="{Binding InspectorColumn, type=int}" Row="{Binding InspectorRow, type=int}" CellGap="8">
@@ -307,7 +307,7 @@
           </Container>
         </Container>
       </Container>
-      <Text id="StatusText" TextWrapping="Wrap" AccessibleName="Picture operation status">Open an image or create a canvas to begin.</Text>
+      <Text id="StatusText" TextWrapping="Wrap" AccessibleName="Frame operation status">Open an image or create a canvas to begin.</Text>
       <Text id="FileNameText" FontWeight="SemiBold" TextWrapping="Wrap">Nothing selected</Text>
       <Text id="MetadataText" TextWrapping="Wrap">—</Text>
       <Button id="InfoButton" action="9to1.Picture.Info" AccessibleName="View image metadata" Interactive="False">Info</Button>
