@@ -147,6 +147,7 @@ public sealed partial class ChatSpacePage
 
     private long _rosterLoadVersion;
     private Func<Guid?, ValueTask>? _hostedSingleModelReturn;
+    internal Action<ChatSpacePage>? RefreshHostedModelLabel { private get; set; }
     internal Func<Task, bool>? OpenModelSetup { private get; set; }
     private bool NeedsModelSetup => OpenModelSetup is not null && !EditingRosterEntry && !_advancedEditorOpen &&
         _mode != ChatConversationMode.SingleModel && !_savingCoordination && !_controller.State.IsLoading &&
@@ -724,7 +725,13 @@ public sealed partial class ChatSpacePage
         finally
         {
             _savingCoordination = false;
-            await Dispatcher.UIThread.InvokeAsync(() => { if (!_work.IsRetiring) _bindings.Refresh(); });
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_work.IsRetiring) return;
+                _bindings.Refresh();
+                if (_hostedNavigation is { IsCurrent: true })
+                    RefreshHostedModelLabel?.Invoke(this);
+            });
         }
     }
 

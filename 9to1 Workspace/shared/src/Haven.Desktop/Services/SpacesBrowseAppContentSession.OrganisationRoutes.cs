@@ -290,6 +290,7 @@ internal sealed partial class SpacesBrowseAppContentSession
                     ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, actualPage) && navigation.IsCurrent &&
                     current.PublishedConversationId == navigation.Observe().ConversationId &&
                     queue(new(_request.TabId, AppContentAddress.Parse("browse://home/models"), OpenInNewTab: true), settlement);
+            actualPage.RefreshHostedModelLabel = RefreshTeamModelLabel;
             actualPage.BindHostedSingleModelReturn(convId => ReturnToSingleModelFromTeamAsync(actualPage, convId));
             actualPage.BindHostedInitialCoordination((saveWithAdmit, scope) =>
                 ExecuteHostedInitialCoordinationAsync(actualPage, saveWithAdmit, scope));
@@ -368,7 +369,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             }
             throw;
         }
-        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
+        finally { EndTeamNavigation(route); }
     }
 
     private ValueTask SwitchModeFromOrdinaryChatAsync(NewChatPage chat, ChatConversationMode mode)

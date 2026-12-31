@@ -40,6 +40,21 @@ internal sealed partial class SpacesBrowseAppContentSession
     private int _teamNavigationDepth;
     private bool TeamNavigationInFlight => Volatile.Read(ref _teamNavigationDepth) > 0;
 
+    private void EndTeamNavigation(TeamNavigationRoute route)
+    {
+        if (Interlocked.Decrement(ref _teamNavigationDepth) == 0)
+            RefreshTeamModelLabel(route.Page);
+    }
+
+    private void RefreshTeamModelLabel(ChatSpacePage page)
+    {
+        // The picker is deliberately unavailable during navigation or a
+        // roster write. Republish only after the same owner can be proved.
+        if (IsPublicationCurrent && ReferenceEquals(_publishedTeamRoute?.Page, page) &&
+            CaptureTeamModelTarget() is { } target && ReferenceEquals(target.Page, page))
+            PublishStateChanged();
+    }
+
     private TeamNavigationRoute? ActiveTeamNavigation(Guid spaceId)
     {
         lock (_gate)
@@ -198,7 +213,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             DemandExactTeamTransition(transition, route, selection, route.Authority, route.Space, committed);
             return transition;
         }
-        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
+        finally { EndTeamNavigation(route); }
     }
 
     private Task<ChatCoordinationSnapshot> ExecuteHostedInitialCoordinationAsync(ChatSpacePage teamPage,
@@ -261,7 +276,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             }
             throw;
         }
-        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
+        finally { EndTeamNavigation(route); }
     });
 
     private async Task<TeamPublishedTransition> ClearTeamChatToEmptyOnUiAsync(TeamNavigationRoute route,
@@ -294,7 +309,7 @@ internal sealed partial class SpacesBrowseAppContentSession
             DemandExactTeamTransition(transition, route, selection, route.Authority, route.Space, null);
             return transition;
         }
-        finally { Interlocked.Decrement(ref _teamNavigationDepth); }
+        finally { EndTeamNavigation(route); }
     }
 
     private async Task PrepareMountedTeamDepartureAsync(CancellationToken token, bool allowUnboundDraft = false)
