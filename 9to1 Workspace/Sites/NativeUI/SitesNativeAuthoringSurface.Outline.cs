@@ -22,7 +22,54 @@ public sealed partial class SitesNativeAuthoringSurface
     private sealed record NativeSelection(SiteNativeAuthoringPage? Observation, SiteProject? Project,
         SitePage? Page, SiteComponent? Component, string? OutlinePath, string Description);
     private readonly record struct TextDraftKey(Guid SiteId, Guid ProjectId, Guid PageId, Guid ComponentId);
-    private sealed record ComponentTextDraft(string Text, string SavedBaseline, long BaselineRevision);
+    private sealed record ComponentTextDraft(string Text, string SavedBaseline, long BaselineRevision)
+    {
+        public string Key { get; } = Guid.NewGuid().ToString("N");
+    }
+
+    private bool _showDrafts;
+    private ComponentTextDraft? _discardConfirmation;
+
+    private void ManageDraft(string action, object? parameter)
+    {
+        var confirmation = _discardConfirmation;
+        _discardConfirmation = null;
+        if (action == "9to1.Sites.Drafts") _showDrafts = !_showDrafts;
+        else if (_showDrafts && parameter is string id &&
+            _textDrafts.FirstOrDefault(item => item.Value.Key == id) is { Value: { } draft, Key: var key })
+        {
+            if (action == "9to1.Sites.OpenDraft")
+            {
+                var project = _page?.Projects.SingleOrDefault(item => item.ProjectId == key.ProjectId && item.SiteId == key.SiteId);
+                var page = project?.Pages.SingleOrDefault(item => item.PageId == key.PageId);
+                if (project is null || page is null)
+                {
+                    _status = "The original page is unavailable. The draft is still in this tab.";
+                }
+                else
+                {
+                    Project = project;
+                    SelectedPage = page;
+                    RebuildOutline();
+                    _selected = _outline.FirstOrDefault(item => item.Component?.ComponentId == key.ComponentId);
+                    if (_selected is null) _unavailableTextTarget = (key, page.Name);
+                    SyncComponentText();
+                    ClearPreview();
+                    _showDrafts = false;
+                }
+            }
+            else if (ReferenceEquals(confirmation, draft))
+            {
+                _textDrafts.Remove(key);
+                if (_unavailableTextTarget?.Key == key) _unavailableTextTarget = null;
+                if (Component?.ComponentId == key.ComponentId || Component is null) SyncComponentText();
+                if (_textDrafts.Count == 0) _showDrafts = false;
+                _status = "Draft discarded. Saved content is unchanged.";
+            }
+            else _discardConfirmation = draft;
+        }
+        Changed();
+    }
 
     private static bool SameSelection(NativeSelection left, NativeSelection right) =>
         ReferenceEquals(left.Observation, right.Observation) && ReferenceEquals(left.Project, right.Project) &&

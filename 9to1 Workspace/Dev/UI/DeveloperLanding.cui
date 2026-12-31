@@ -203,22 +203,22 @@
               <Image Column="2" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" id="landing-icon-11" />
             </Container>
           </Button>
-          <Button id="dev-start-card-extension" Column="{Binding StartExtensionColumn}" Row="{Binding StartExtensionRow}" Action="dev.start.extension" IsEnabled="{Binding StartCanNavigate}" AccessibleName="9to1 Extension" Tooltip="Prepare a 9to1 Extension project" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="{Binding StartActionPadding}" MinHeight="{Binding StartActionMinimum}" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
+          <Button id="dev-start-card-sites" Column="{Binding StartSitesColumn}" Row="{Binding StartSitesRow}" Action="dev.start.sites" IsVisible="{Binding ShowSites}" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Open Sites" Tooltip="Edit pages and responsive layouts" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="{Binding StartActionPadding}" MinHeight="{Binding StartActionMinimum}" CornerRadius="18" Background="{Resource CuiPanelBrush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}">
             <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="13" VerticalAlignment="Center" IsHitTestVisible="False">
               <Container Type="Grid" Width="42" Height="42" CornerRadius="12" Background="{Resource CuiPanel2Brush}">
                 <Image Source="icon:layers" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" id="landing-icon-12" />
               </Container>
               <Container Column="1" Type="Vertical Stack" CellGap="3">
-                <Text Text="9to1 Extension" FontSize="15" FontWeight="750" />
-                <Text Text="Build an extension for an installed target SDK." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Text Text="Sites" FontSize="15" FontWeight="750" />
+                <Text Text="Design a responsive website." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Image Column="2" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" id="landing-icon-13" />
             </Container>
           </Button>
         </Container>
         <Container Type="Vertical Stack" id="dev-extension-unavailable" CellGap="12" Padding="24" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding StartIsExtension}" Role="status">
-          <Text Text="Extension setup is not available in this host" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
-          <Text Text="The connected template catalogue does not expose installed extension SDK targets or compatible contributions. Build cannot validate a new extension here. Existing extension source can still be opened as a project." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="Extension draft" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+          <Text Text="This saved setup needs an extension SDK. You can still open existing source." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           <Button Content="Open existing extension source" Action="dev.start.open" IsEnabled="{Binding StartCanNavigate}" HorizontalAlignment="Left" />
         </Container>
         <Container Type="Grid" ColumnSizes="{Binding StartSetupColumns}" RowSizes="{Binding StartSetupRows}" CellGap="24" IsVisible="{Binding StartShowsFolder}">

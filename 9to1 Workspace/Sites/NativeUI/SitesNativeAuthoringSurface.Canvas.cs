@@ -50,6 +50,16 @@ public sealed partial class SitesNativeAuthoringSurface
     {
         value = path switch
         {
+            "HasDrafts" => _textDrafts.Count > 0,
+            "DraftCount" => $"Unsaved text ({_textDrafts.Count})",
+            "ShowDrafts" => _showDrafts && _textDrafts.Count > 0,
+            "Drafts" => _textDrafts.Select(item => new Dictionary<string, object?>
+            {
+                ["Key"] = item.Value.Key,
+                ["Label"] = item.Value.Text.Length > 100 ? item.Value.Text[..100] + "…" :
+                    item.Value.Text.Length == 0 ? "Empty text" : item.Value.Text,
+                ["Discard"] = ReferenceEquals(_discardConfirmation, item.Value) ? "Confirm discard" : "Discard"
+            }).ToArray(),
             "Name" => _name, "Path" => _path, "Route" => _route, "WidthDraft" => _maximumWidth,
             "ContentDraft" => _text, "Markup" => _html, "HasMarkup" => _html.Length != 0,
             "Columns" => _narrow ? "1fr" : "220 1fr 264",

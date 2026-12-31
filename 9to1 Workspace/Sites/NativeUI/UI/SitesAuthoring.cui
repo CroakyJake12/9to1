@@ -1,5 +1,7 @@
 <Cui id="9to1.Sites.NativeAuthoring" version="1">
   <Actions>
+    <Action name="open-draft" command="9to1.Sites.OpenDraft" parameter="{Binding draft.Key}" />
+    <Action name="discard-draft" command="9to1.Sites.DiscardDraft" parameter="{Binding draft.Key}" />
     <Action name="9to1.Sites.SelectProject" command="9to1.Sites.SelectProject" parameter="{Binding project.Key}" />
     <Action name="9to1.Sites.SelectPage" command="9to1.Sites.SelectPage" parameter="{Binding page.Key}" />
     <Action name="9to1.Sites.SelectComponent" command="9to1.Sites.SelectComponent" parameter="{Binding part.Key}" />
@@ -9,11 +11,24 @@
       <Container Type="Wrap" CellGap="10">
         <Text Text="Sites" FontSize="21" FontWeight="750" VerticalAlignment="Center" />
         <Text Text="{Binding Selection}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Content="{Binding DraftCount}" Action="9to1.Sites.Drafts" IsVisible="{Binding HasDrafts}" Selected="{Binding ShowDrafts}" />
         <Button Content="Refresh" Action="9to1.Sites.Refresh" Interactive="{Binding CanRefresh}" />
         <Button Content="Preview HTML" Action="9to1.Sites.Preview" IsVisible="{Binding CanPreview}" />
       </Container>
       <Container Row="1" Type="Grid" ColumnSizes="{Binding Columns}" RowSizes="{Binding Rows}" CellGap="12">
         <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="14" CellGap="7" Padding="12" VerticalScrolling="True">
+          <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding ShowDrafts}">
+            <Text Text="Save or discard drafts before closing." TextWrapping="Wrap" />
+            <Repeat id="sites-drafts" Source="{Binding Drafts}" As="draft" Key="{Binding draft.Key}">
+              <Container Type="Vertical Stack" CellGap="4" Padding="8" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
+                <Text Text="{Binding draft.Label}" TextWrapping="Wrap" />
+                <Container Type="Wrap" CellGap="6">
+                  <Button Content="Open" Action="open-draft" />
+                  <Button Content="{Binding draft.Discard}" Action="discard-draft" />
+                </Container>
+              </Container>
+            </Repeat>
+          </Container>
           <Text Text="Projects" FontSize="16" FontWeight="700" />
           <Repeat id="sites-projects" Source="{Binding Projects}" As="project" Key="{Binding project.Key}">
             <Button Content="{Binding project.Label}" Action="9to1.Sites.SelectProject" Selected="{Binding project.Selected}" Interactive="{Binding project.Enabled}" HorizontalContentAlignment="Left" SelectionRole="Navigation" />

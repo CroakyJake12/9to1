@@ -13,6 +13,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// views preserves the candidate folder and issued template review; it creates no project or task.</summary>
 public sealed partial class DeveloperSavedProjectsPage
 {
+    internal Func<Task, Task>? OpenSites { get; set; }
     internal Func<Task, Task>? OpenGames { get; set; }
 
     private string _startSurface = "projects";
@@ -96,12 +97,13 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartSidebarPadding" => _startWidth <= 850 ? "11 22 11 16" : "16 25 16 16",
             "StartPagePadding" => _startWidth <= 520 ? "16 18 16 26" : content <= 900 ? "28" : "38 34 38 36",
             "StartTitleSize" => _startWidth <= 520 ? 28d : 34d,
-            "StartActionColumns" => stackActions ? "1fr" : "1fr 1fr 1fr",
-            "StartActionRows" => stackActions ? "Auto Auto Auto" : "Auto",
+            "StartActionColumns" => stackActions ? "1fr" : OpenSites is null ? "1fr 1fr" : "1fr 1fr 1fr",
+            "StartActionRows" => !stackActions ? "Auto" : OpenSites is null ? "Auto Auto" : "Auto Auto Auto",
+            "ShowSites" => OpenSites is not null && _operationLiveTestRoot is null,
             "StartOpenColumn" => stackActions ? 0 : 1,
             "StartOpenRow" => stackActions ? 1 : 0,
-            "StartExtensionColumn" => stackActions ? 0 : 2,
-            "StartExtensionRow" => stackActions ? 2 : 0,
+            "StartSitesColumn" => stackActions ? 0 : 2,
+            "StartSitesRow" => stackActions ? 2 : 0,
             "StartActionPadding" => stackActions ? "14 12" : "18",
             "StartActionMinimum" => stackActions ? 72d : 112d,
             "StartQueryWidth" => Math.Clamp(content - 152, 110, 250),
@@ -238,13 +240,14 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private static bool IsStartCommand(string command) => command is "dev.start.projects" or "dev.start.new" or
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
-        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.games" or "dev.start.open-stacks" or "dev.references.open-stacks";
+        "dev.start.template-filters" or "dev.start.browse-folder" or "dev.start.sites" or "dev.start.games" or "dev.start.open-stacks" or "dev.references.open-stacks";
 
     private bool IsStartActionAvailable(string command) => WorktreeTeam?.Busy != true && !_manualBusy && !_templateBusy && !_startFolderPicking &&
         (_operationLiveTestRoot is null || command is "dev.start.projects" or "dev.start.new" or "dev.start.open" or "dev.start.extension") &&
         (command switch
     {
         "dev.start.games" => OpenGames is not null,
+        "dev.start.sites" => OpenSites is not null,
         "dev.start.details" => MergeProjectItems().Length > 0,
         "dev.references.open-stacks" => _stacksNavigator is not null && MergeProjectItems().OfType<ManualProjectItem>().Any(),
         "dev.start.browse-folder" => TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true,
@@ -253,9 +256,10 @@ public sealed partial class DeveloperSavedProjectsPage
 
     private ValueTask DispatchStartActionAsync(string command, object? parameter, CancellationToken token)
     {
-        if (command == "dev.start.games")
+        if (command is "dev.start.games" or "dev.start.sites")
         {
-            if (!IsStartActionAvailable(command) || OpenGames is not { } launch) return ValueTask.CompletedTask;
+            var launch = command == "dev.start.games" ? OpenGames : OpenSites;
+            if (!IsStartActionAvailable(command) || launch is null) return ValueTask.CompletedTask;
             var current = _generation;
             return new(_work.RunAsync(async original =>
             {

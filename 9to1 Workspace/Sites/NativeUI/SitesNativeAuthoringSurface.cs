@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
+using CakeOS.Cui.Themes;
 using Haven.Application;
 using HavenOS.Apps.Sites.Application;
 using HavenOS.Apps.Sites.Domain;
@@ -42,6 +43,8 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     private string _status = "Opening Sites";
     private string? _responsiveEvidence, _responsiveBreakpoint;
     public new event PropertyChangedEventHandler? PropertyChanged;
+    public CuiThemePreferenceContext? ThemePreference { get; init; }
+    public bool CanClose => !_busy && _pending is null && _textDrafts.Count == 0;
 
     public SitesNativeAuthoringSurface(SiteNativeAuthoringSession session, AuthenticatedResourceActor originalActor,
         ICuiSceneReadiness readiness, CancellationToken hostLifetime)
@@ -66,7 +69,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
         await RequireReadyAsync(linked.Token);
         var page = await _session.ReadAsync(_actor, linked.Token);
         _scene = new CuiSceneHost();
-        var available = await _scene.ShowAsync(new("sites", "Sites", "Authoring", Load(), this, this, _readiness), linked.Token);
+        var available = await _scene.ShowAsync(new("sites", "Sites", "Authoring", Load(), this, this, _readiness) { ThemePreference = this.ThemePreference }, linked.Token);
         if (available.State != CuiSceneAvailabilityState.Ready) throw new UnauthorizedAccessException(available.Message);
         await _session.RevalidateAsync(page, _actor, linked.Token); await RequireReadyAsync(linked.Token);
         _page = page; _view++; RequireAlive(linked.Token); Content = _scene;
@@ -96,6 +99,7 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     private bool Editing => Available && _pending is null && _page is not null;
     public bool? IsActionAvailable(string action) => action switch
     {
+        "9to1.Sites.Drafts" or "9to1.Sites.OpenDraft" or "9to1.Sites.DiscardDraft" => Editing && _textDrafts.Count > 0,
         "9to1.Sites.SelectProject" or "9to1.Sites.SelectPage" or "9to1.Sites.SelectComponent" => Editing,
         "9to1.Sites.MoveUp" => Editing && Position > 0,
         "9to1.Sites.MoveDown" => Editing && Position >= 0 && Position + 1 < SelectedPage!.RootComponentIds.Count,
@@ -156,6 +160,12 @@ public sealed partial class SitesNativeAuthoringSurface : UserControl, IAsyncDis
     }
     public ValueTask DispatchAsync(string action, object? parameter, CancellationToken token = default)
     {
+        if (action is "9to1.Sites.Drafts" or "9to1.Sites.OpenDraft" or "9to1.Sites.DiscardDraft")
+        {
+            token.ThrowIfCancellationRequested();
+            if (Editing) PublishNativeChange(() => ManageDraft(action, parameter));
+            return ValueTask.CompletedTask;
+        }
         if (action is "9to1.Sites.SelectProject" or "9to1.Sites.SelectPage" or "9to1.Sites.SelectComponent")
         {
             token.ThrowIfCancellationRequested();
