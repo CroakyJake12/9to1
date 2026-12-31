@@ -551,19 +551,23 @@ public sealed partial class WriteDocumentEditor
         return ProposeDocumentRangeText(start, end, string.Empty);
     }
 
-    private bool ProposeBackspace()
+    private bool ProposeBackspace(bool byWord)
     {
         var caret = DocumentCaret;
         if (caret.BlockId == Guid.Empty || caret.Offset == 0) return false;
-        return ProposeTextChange(caret.BlockId, caret.Offset - 1, caret.Offset, string.Empty);
+        var block = TextBlocks().FirstOrDefault(candidate => candidate.Id == caret.BlockId);
+        if (block is null) return false;
+        var boundary = DocumentTextEdit.Boundary(EditableText(block), caret.Offset, false, byWord);
+        return ProposeTextChange(caret.BlockId, boundary, caret.Offset, string.Empty);
     }
 
-    private bool ProposeDeleteForward()
+    private bool ProposeDeleteForward(bool byWord)
     {
         var caret = DocumentCaret;
         if (caret.BlockId == Guid.Empty) return false;
         var block = TextBlocks().FirstOrDefault(candidate => candidate.Id == caret.BlockId);
         if (block is null || caret.Offset >= EditableText(block).Length) return false;
-        return ProposeTextChange(caret.BlockId, caret.Offset, caret.Offset + 1, string.Empty);
+        var boundary = DocumentTextEdit.Boundary(EditableText(block), caret.Offset, true, byWord);
+        return ProposeTextChange(caret.BlockId, caret.Offset, boundary, string.Empty);
     }
 }

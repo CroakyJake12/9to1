@@ -231,18 +231,27 @@ internal sealed partial class PresentSlideCanvas
         if (key == HavenKey.Enter && _textEditTarget == PresentTextEditTarget.SlideTitle) { CommitTextEdit(); return true; }
         switch (key)
         {
-            case HavenKey.Left: MoveCaret(-1, modifiers.Shift); return true;
-            case HavenKey.Right: MoveCaret(1, modifiers.Shift); return true;
+            case HavenKey.Left:
+            case HavenKey.Right:
+                var forward = key == HavenKey.Right;
+                if (!modifiers.Shift && TrySelection(out var start, out var end))
+                    SetCaret(forward ? end : start, false);
+                else
+                    SetCaret(DocumentTextEdit.Boundary(_editingText, _textCaret, forward, modifiers.Control), modifiers.Shift);
+                return true;
             case HavenKey.Home: SetCaret(0, modifiers.Shift); return true;
             case HavenKey.End: SetCaret(_editingText.Length, modifiers.Shift); return true;
             case HavenKey.Backspace:
                 if (DeleteSelection()) return true;
                 if (_textCaret <= 0) return true;
-                _editingText = _editingText.Remove(--_textCaret, 1); PreviewText(); return true;
+                var previous = DocumentTextEdit.Boundary(_editingText, _textCaret, false, modifiers.Control);
+                _editingText = _editingText.Remove(previous, _textCaret - previous);
+                _textCaret = previous; PreviewText(); return true;
             case HavenKey.Delete:
                 if (DeleteSelection()) return true;
                 if (_textCaret >= _editingText.Length) return true;
-                _editingText = _editingText.Remove(_textCaret, 1); PreviewText(); return true;
+                var next = DocumentTextEdit.Boundary(_editingText, _textCaret, true, modifiers.Control);
+                _editingText = _editingText.Remove(_textCaret, next - _textCaret); PreviewText(); return true;
             case HavenKey.Enter: return InsertText("\n");
             default: return false;
         }
@@ -298,8 +307,6 @@ internal sealed partial class PresentSlideCanvas
         _textSelectionAnchor = null;
         _textPointerSelecting = false;
     }
-
-    private void MoveCaret(int delta, bool extend) => SetCaret(Math.Clamp(_textCaret + delta, 0, _editingText.Length), extend);
 
     private void SetCaret(int value, bool extend)
     {

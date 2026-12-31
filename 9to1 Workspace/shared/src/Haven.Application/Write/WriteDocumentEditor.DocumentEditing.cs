@@ -139,10 +139,12 @@ public sealed partial class WriteDocumentEditor
         return true;
     }
 
-    public bool BackspaceDocument()
+    public bool BackspaceDocument() => BackspaceDocument(false);
+
+    public bool BackspaceDocument(bool byWord)
     {
         if (Mode == WriteEditingMode.View) return false;
-        if (Mode == WriteEditingMode.Suggest && !HasDocumentSelection) return ProposeBackspace();
+        if (Mode == WriteEditingMode.Suggest && !HasDocumentSelection) return ProposeBackspace(byWord);
         if (HasDocumentSelection) return DeleteDocumentSelection();
         var caret = DocumentCaret;
         var blocks = TextBlocks();
@@ -154,8 +156,9 @@ public sealed partial class WriteDocumentEditor
         {
             Mutate(() =>
             {
-                ReplaceTextPreservingRuns(block, text.Remove(caret.Offset - 1, 1));
-                SetCaretState(new WriteDocumentPosition(block.Id, caret.Offset - 1));
+                var boundary = DocumentTextEdit.Boundary(text, caret.Offset, false, byWord);
+                ReplaceTextPreservingRuns(block, text.Remove(boundary, caret.Offset - boundary));
+                SetCaretState(new WriteDocumentPosition(block.Id, boundary));
             }, "Deleted text");
             return true;
         }
@@ -171,10 +174,12 @@ public sealed partial class WriteDocumentEditor
         return true;
     }
 
-    public bool DeleteForwardDocument()
+    public bool DeleteForwardDocument() => DeleteForwardDocument(false);
+
+    public bool DeleteForwardDocument(bool byWord)
     {
         if (Mode == WriteEditingMode.View) return false;
-        if (Mode == WriteEditingMode.Suggest && !HasDocumentSelection) return ProposeDeleteForward();
+        if (Mode == WriteEditingMode.Suggest && !HasDocumentSelection) return ProposeDeleteForward(byWord);
         if (HasDocumentSelection) return DeleteDocumentSelection();
         var caret = DocumentCaret;
         var blocks = TextBlocks();
@@ -184,7 +189,8 @@ public sealed partial class WriteDocumentEditor
         var text = EditableText(block);
         if (caret.Offset < text.Length)
         {
-            Mutate(() => ReplaceTextPreservingRuns(block, text.Remove(caret.Offset, 1)), "Deleted text");
+            var boundary = DocumentTextEdit.Boundary(text, caret.Offset, true, byWord);
+            Mutate(() => ReplaceTextPreservingRuns(block, text.Remove(caret.Offset, boundary - caret.Offset)), "Deleted text");
             SetCaretState(caret);
             return true;
         }
@@ -199,9 +205,18 @@ public sealed partial class WriteDocumentEditor
         return true;
     }
 
-    public bool MoveDocumentCaret(int delta, bool extendSelection = false)
+    public bool MoveDocumentCaret(int delta, bool extendSelection = false) =>
+        MoveDocumentCaret(delta, extendSelection, false);
+
+    public bool MoveDocumentCaret(int delta, bool extendSelection, bool byWord)
     {
         if (delta == 0) return false;
+        if (!extendSelection && HasDocumentSelection && TryOrderedSelection(out var start, out var end))
+        {
+            var edge = delta < 0 ? start : end;
+            SetDocumentCaret(edge.BlockId, edge.Offset, false);
+            return true;
+        }
         var blocks = TextBlocks();
         if (blocks.Count == 0) return false;
         var caret = DocumentCaret;
@@ -210,14 +225,16 @@ public sealed partial class WriteDocumentEditor
         var next = caret;
         if (delta < 0)
         {
-            if (caret.Offset > 0) next = caret with { Offset = caret.Offset - 1 };
+            if (caret.Offset > 0) next = caret with
+                { Offset = DocumentTextEdit.Boundary(EditableText(blocks[index]), caret.Offset, false, byWord) };
             else if (index > 0) next = new WriteDocumentPosition(blocks[index - 1].Id, EditableText(blocks[index - 1]).Length);
             else return false;
         }
         else
         {
-            var length = EditableText(blocks[index]).Length;
-            if (caret.Offset < length) next = caret with { Offset = caret.Offset + 1 };
+            var value = EditableText(blocks[index]);
+            if (caret.Offset < value.Length) next = caret with
+                { Offset = DocumentTextEdit.Boundary(value, caret.Offset, true, byWord) };
             else if (index < blocks.Count - 1) next = new WriteDocumentPosition(blocks[index + 1].Id, 0);
             else return false;
         }

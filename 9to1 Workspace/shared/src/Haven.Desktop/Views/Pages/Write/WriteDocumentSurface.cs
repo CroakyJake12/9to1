@@ -349,14 +349,14 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }
         switch (key)
         {
-            case HavenKey.Left: if (_editor.MoveDocumentCaret(-1, modifiers.Shift)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
-            case HavenKey.Right: if (_editor.MoveDocumentCaret(1, modifiers.Shift)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
+            case HavenKey.Left: if (_editor.MoveDocumentCaret(-1, modifiers.Shift, modifiers.Control)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
+            case HavenKey.Right: if (_editor.MoveDocumentCaret(1, modifiers.Shift, modifiers.Control)) { SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true; } break;
             case HavenKey.Up: if (MoveVertical(-1, modifiers.Shift)) return true; break;
             case HavenKey.Down: if (MoveVertical(1, modifiers.Shift)) return true; break;
             case HavenKey.Home: _editor.MoveDocumentCaretToBoundary(false, modifiers.Shift); SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true;
             case HavenKey.End: _editor.MoveDocumentCaretToBoundary(true, modifiers.Shift); SelectionChanged?.Invoke(this, EventArgs.Empty); Invalidate(); return true;
-            case HavenKey.Backspace: if (_editor.BackspaceDocument()) { InvalidateDocument(); return true; } break;
-            case HavenKey.Delete: if (_editor.DeleteForwardDocument()) { InvalidateDocument(); return true; } break;
+            case HavenKey.Backspace: if (_editor.BackspaceDocument(modifiers.Control)) { InvalidateDocument(); return true; } break;
+            case HavenKey.Delete: if (_editor.DeleteForwardDocument(modifiers.Control)) { InvalidateDocument(); return true; } break;
             case HavenKey.Enter:
                 if (_editor.InsertDocumentText("\n")) { RefreshAfterEdit(); return true; }
                 if (_suggesting)

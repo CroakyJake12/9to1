@@ -317,28 +317,7 @@ internal sealed partial class WriteDocumentSurface
         }
         if (modifiers.Control && key is not (HavenKey.Left or HavenKey.Right or HavenKey.Home or
             HavenKey.End or HavenKey.Backspace or HavenKey.Delete or HavenKey.Up or HavenKey.Down)) return false;
-        int Boundary(bool forward)
-        {
-            var offsets = System.Globalization.StringInfo.ParseCombiningCharacters(cell.Text);
-            var index = Array.BinarySearch(offsets, _tableCellCaret);
-            var next = index < 0 ? ~index : index;
-            if (forward && index >= 0) next++;
-            if (!forward) next--;
-            if (modifiers.Control)
-            {
-                if (forward)
-                {
-                    while (next < offsets.Length && !char.IsWhiteSpace(cell.Text, offsets[next])) next++;
-                    while (next < offsets.Length && char.IsWhiteSpace(cell.Text, offsets[next])) next++;
-                }
-                else
-                {
-                    while (next > 0 && char.IsWhiteSpace(cell.Text, offsets[next])) next--;
-                    while (next > 0 && !char.IsWhiteSpace(cell.Text, offsets[next - 1])) next--;
-                }
-            }
-            return next < 0 ? 0 : next >= offsets.Length ? cell.Text.Length : offsets[next];
-        }
+        int Boundary(bool forward) => DocumentTextEdit.Boundary(cell.Text, _tableCellCaret, forward, modifiers.Control);
         switch (key)
         {
             case HavenKey.Escape:

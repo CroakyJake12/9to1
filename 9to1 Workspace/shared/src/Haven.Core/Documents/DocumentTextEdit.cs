@@ -9,6 +9,34 @@ public interface IDocumentTextRun
 /// formatting and links outside it. Owners keep their own selection and history.</summary>
 public static class DocumentTextEdit
 {
+    /// <summary>Move over a complete displayed character or to the next word
+    /// boundary. Both editors and table cells store UTF-16 caret offsets.</summary>
+    public static int Boundary(string text, int caret, bool forward, bool word)
+    {
+        caret = Math.Clamp(caret, 0, text.Length);
+        if (forward && caret == text.Length || !forward && caret == 0) return caret;
+        var offsets = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        var index = Array.BinarySearch(offsets, caret);
+        var next = index < 0 ? ~index : index;
+        bool Space(int at) => char.IsWhiteSpace(text, offsets[at]);
+        if (!word)
+        {
+            if (forward && index >= 0) next++;
+            if (!forward) next--;
+        }
+        else if (forward)
+        {
+            while (next < offsets.Length && !Space(next)) next++;
+            while (next < offsets.Length && Space(next)) next++;
+        }
+        else
+        {
+            while (next > 0 && Space(next - 1)) next--;
+            while (next > 0 && !Space(next - 1)) next--;
+        }
+        return next < 0 ? 0 : next >= offsets.Length ? text.Length : offsets[next];
+    }
+
     public static void Replace(IReadOnlyList<IDocumentTextRun> runs, string value)
     {
         if (runs.Count == 0) throw new ArgumentException("A text edit needs a destination run.", nameof(runs));
