@@ -36,7 +36,7 @@ public static class StudioTemplateCatalog
 
         var items = new List<StudioTemplate>
         {
-            new("harness.assistant.v1", 1, "Assistant Harness", "A tested baseline for request, response and approved tools.",
+            new("harness.assistant.v1", 1, "Assistant Harness", "A starting point for instructions, responses and approved tools.",
                 StudioProjectType.Harness, null,
                 JsonSerializer.Serialize(Baseline("Respond clearly to the user's request. Use only explicitly configured, authorised tools. Ask before consequential external actions."), StudioJson.Options), []),
             new("harness.research.v1", 1, "Research Harness", "A source-aware research workflow with explicit review before external actions.",

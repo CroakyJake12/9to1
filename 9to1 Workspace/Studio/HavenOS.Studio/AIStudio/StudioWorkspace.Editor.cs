@@ -10,6 +10,7 @@ public sealed record StudioAgentDestinations(Func<CancellationToken, Task>? Assi
 public sealed partial class StudioCuiBindings
 {
     private StudioTemplate? _preview;
+    private bool _previewSource;
     private ProjectRevision? _revision;
     private string _view = "Configuration", _savedText = "", _savedName = "";
     private bool _confirmDiscard, _reviewAgent, _narrow, _drawer, _collapsed;
@@ -34,15 +35,17 @@ public sealed partial class StudioCuiBindings
         _confirmDiscard = false;
     }
 
+    private static string OwnerLabel(string owner) => owner == "user" ? "You" : owner;
+
     private string EditorSummary()
     {
         if (_project is { } project)
         {
             var saved = project.Version == 0 ? "New draft" : $"Revision {project.Version} · Last saved {project.ModifiedAt.LocalDateTime:g}";
-            return $"{project.ProjectType} · {project.OwnerScope} · {saved}" + (Dirty ? " · Unsaved changes" : "");
+            return $"{project.ProjectType} · {OwnerLabel(project.OwnerScope)} · {saved}" + (Dirty ? " · Unsaved changes" : "");
         }
         if (_resource is { } resource)
-            return $"{resource.Kind} · {resource.OwnerScope} · Revision {resource.Version} · Last saved {resource.ModifiedAt.LocalDateTime:g}"
+            return $"{resource.Kind} · {OwnerLabel(resource.OwnerScope)} · Revision {resource.Version} · Last saved {resource.ModifiedAt.LocalDateTime:g}"
                 + (Dirty ? " · Unsaved changes" : "");
         return _page switch
         {
@@ -50,6 +53,11 @@ public sealed partial class StudioCuiBindings
             "Agents" => "Assistants have a persistent identity. Specialists are reusable roles you can bring to a task.",
             "Templates" => "Inspect a starter definition before making your own copy.",
             "Tools" => "Create a skill, plugin or MCP plugin connection.",
+            "Home" => "Start from a template or return to a saved project.",
+            "Harnesses" => "Edit instructions, review versions and check responses.",
+            "Playground" => "Try a prompt without changing a saved project.",
+            "Replay" => "Review previous runs without running them again.",
+            "Recovery" => "Restore a definition to its original library.",
             _ => "AI Studio"
         };
     }
@@ -98,12 +106,17 @@ public sealed partial class StudioCuiBindings
         var requirements = template.Dependencies.Count == 0 ? "No additional packages" :
             string.Join(", ", template.Dependencies.Select(item => $"{item.Kind} · {item.StableId} ({item.VersionPolicy})"));
         var operation = template.ProjectType == StudioProjectType.Harness ? "Dulche for tests" : "Package review before installation";
-        return $"9to1 · {template.Name} · Version {template.Version}\n{template.Description}\n{requirements} · {operation}\n\n{template.DefinitionJson}";
+        var definition = JsonNode.Parse(template.DefinitionJson);
+        var purpose = definition?[template.ProjectType == StudioProjectType.Harness ? "prompt" : "description"]?.ToString();
+        return $"9to1 · {template.Name} · Version {template.Version}\n{template.Description}\n{requirements} · {operation}\n\n{purpose}";
     }
 
     private object? EditorValue(string path) => path switch
     {
         "Preview" => _preview is not null,
+        "ShowSource" => _previewSource,
+        "SourceLabel" => _previewSource ? "Hide definition" : "View definition",
+        "TemplateSourceText" => _preview?.DefinitionJson ?? "",
         "PreviewText" => _preview is null ? "" : PreviewText(_preview),
         "ConfirmDiscard" => _confirmDiscard, "Dirty" => Dirty, "Saved" => !Dirty,
         "Configuration" or "Logic" or "Versions" => _view == path,
@@ -148,6 +161,7 @@ public sealed partial class StudioCuiBindings
 
     private void PreviewTemplate(string id)
     {
+        _previewSource = false;
         _preview = StudioTemplateCatalog.Find(id) ?? throw new InvalidOperationException("Template unavailable.");
         _page = "Templates";
     }

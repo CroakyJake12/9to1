@@ -84,11 +84,22 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
     {
         value = path switch
         {
-            "Page" => _page, "Title" => _project?.Name ?? _resource?.Name ?? (_page == "Home" ? "Build with Dulche" : _page),
+            "Page" => _page == "Replay" ? "Run history" : _page,
+            "Title" => _project is not null ? (string.IsNullOrWhiteSpace(_name) ? "Untitled project" : _name)
+                : _resource?.Name ?? (_page == "Home" ? "Build with Dulche" : _page == "Replay" ? "Run history" : _page),
+            "AtHome" => _page == "Home", "AtProjects" => _page == "Projects", "AtRecovery" => _page == "Recovery",
+            "AtHarnesses" => _page == "Harnesses", "AtAgents" => _page == "Agents", "AtTools" => _page == "Tools",
+            "AtPlayground" => _page == "Playground", "AtEvaluations" => _page == "Evaluations",
+            "AtTestSuites" => _page == "Test Suites", "AtReplay" => _page == "Replay",
+            "AtEngineCheck" => _page == "Engine self-check", "AtSchemas" => _page == "Schemas",
+            "AtModelRouters" => _page == "Model Routers", "AtGenerativeUi" => _page == "Generative UI",
+            "AtRunProfiles" => _page == "Run Profiles", "AtSpeech" => _page == "Speech",
+            "AtTemplates" => _page == "Templates",
             "Subtitle" => EditorSummary(),
             "Search" => _search, "Name" => _name, "Definition" => _definition, "Description" => _description,
             "Instructions" => _instructions, "Input" => _input, "Rows" => _rows, "RowsEmpty" => _rows.Count == 0,
             "Busy" => _busy, "CanEdit" => !_busy && !_closed && _review == "",
+            "CanDismiss" => !_confirmDiscard && _run is null,
             "NoticeTitle" => _noticeTitle, "Notice" => _notice, "HasNotice" => _notice.Length != 0,
             "ShowHome" => _page == "Home", "ShowProjectEditor" => _project is not null,
             "ShowResourceEditor" => _resource is not null, "ShowResourceCreate" => _resource is null && ResourcePages.ContainsKey(_page),
@@ -133,6 +144,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
             default: return false;
         }
         _reviewAgent = false;
+        _confirmDiscard = false;
         if (path != "Search" && path != "Input") _notice = "";
         Notify();
         return true;
@@ -252,6 +264,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                     _view = "Configuration";
                     break;
                 case "UseTemplate": UseTemplate(); break;
+                case "TemplateSource" when _preview is not null: _previewSource = !_previewSource; break;
                 case "CancelPreview": _preview = null; await LoadPageAsync(cancellationToken); break;
                 case "OpenAssistants" when _destinations?.Assistants is { } assistants: await assistants(cancellationToken); break;
                 case "OpenSpecialists" when _destinations?.Specialists is { } specialists: await specialists(cancellationToken); break;
@@ -359,7 +372,7 @@ public sealed partial class StudioCuiBindings : ICuiWritableBindingContext, ICui
                 if (!Success(result)) return;
                 rows.AddRange(result.Value!.Items.Where(project => project.IsDeleted == (_page == "Recovery"))
                     .Select(project => new StudioCuiRow(project.ProjectId.ToString("D"), project.IsDeleted ? "deleted" : "project", project.Name,
-                    $"{project.ProjectType} · {project.OwnerScope} · Revision {project.Version} · Last saved {project.ModifiedAt.LocalDateTime:g}", project.ProjectId)));
+                    $"{project.ProjectType} · {OwnerLabel(project.OwnerScope)} · Revision {project.Version} · Last saved {project.ModifiedAt.LocalDateTime:g}", project.ProjectId)));
                 cursor = result.Value.NextCursor;
             } while (cursor is not null);
             if (_page == "Recovery")

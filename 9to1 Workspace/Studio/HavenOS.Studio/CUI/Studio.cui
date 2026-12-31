@@ -33,63 +33,64 @@
           <Button Column="1" action="Sidebar" Content="‹" AccessibleName="Collapse sidebar" Tooltip="Collapse sidebar" Width="36" />
         </Container>
         <Container Type="Vertical Stack" Row="1" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False">
-          <Button Content="Home" action="Home" />
-          <Button Content="Projects" action="Projects" />
+          <Button Content="Home" action="Home" Selected="{Binding AtHome}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Projects" action="Projects" Selected="{Binding AtProjects}" HorizontalContentAlignment="Left" Padding="14 8" />
           <Text Text="Build" FontWeight="Bold" Margin="4 12 0 4" />
-          <Button Content="Harnesses" action="Harnesses" />
-          <Button Content="Agents" action="Agents" />
-          <Button Content="Tools" action="Tools" />
+          <Button Content="Harnesses" action="Harnesses" Selected="{Binding AtHarnesses}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Agents" action="Agents" Selected="{Binding AtAgents}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Tools" action="Tools" Selected="{Binding AtTools}" HorizontalContentAlignment="Left" Padding="14 8" />
           <Text Text="Testing" FontWeight="Bold" Margin="4 12 0 4" />
-          <Button Content="Playground" action="Playground" IsVisible="{Binding HasRuntime}" />
-          <Button Content="Evaluations" action="Evaluations" />
-          <Button Content="Test Suites" action="TestSuites" />
-          <Button Content="Run history" action="Replay" IsVisible="{Binding HasRuns}" />
-          <Button Content="Engine self-check" action="EngineCheck" IsVisible="{Binding EngineEnabled}" />
+          <Button Content="Playground" action="Playground" Selected="{Binding AtPlayground}" HorizontalContentAlignment="Left" Padding="14 8" IsVisible="{Binding HasRuntime}" />
+          <Button Content="Evaluations" action="Evaluations" Selected="{Binding AtEvaluations}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Test Suites" action="TestSuites" Selected="{Binding AtTestSuites}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Run history" action="Replay" Selected="{Binding AtReplay}" HorizontalContentAlignment="Left" Padding="14 8" IsVisible="{Binding HasRuns}" />
+          <Button Content="Engine self-check" action="EngineCheck" Selected="{Binding AtEngineCheck}" HorizontalContentAlignment="Left" Padding="14 8" IsVisible="{Binding EngineEnabled}" />
           <Text Text="Resources" FontWeight="Bold" Margin="4 12 0 4" />
-          <Button Content="Schemas" action="Schemas" />
-          <Button Content="Model Routers" action="ModelRouters" />
-          <Button Content="Generative UI" action="GenerativeUi" />
-          <Button Content="Run Profiles" action="RunProfiles" />
-          <Button Content="Text to speech" action="Speech" IsVisible="{Binding SpeechAvailable}" />
+          <Button Content="Schemas" action="Schemas" Selected="{Binding AtSchemas}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Model Routers" action="ModelRouters" Selected="{Binding AtModelRouters}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Generative UI" action="GenerativeUi" Selected="{Binding AtGenerativeUi}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Run Profiles" action="RunProfiles" Selected="{Binding AtRunProfiles}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Text to speech" action="Speech" Selected="{Binding AtSpeech}" HorizontalContentAlignment="Left" Padding="14 8" IsVisible="{Binding SpeechAvailable}" />
           <Text Text="Library" FontWeight="Bold" Margin="4 12 0 4" />
-          <Button Content="Templates" action="Templates" />
-          <Button Content="Recovery" action="Recovery" />
+          <Button Content="Templates" action="Templates" Selected="{Binding AtTemplates}" HorizontalContentAlignment="Left" Padding="14 8" />
+          <Button Content="Recovery" action="Recovery" Selected="{Binding AtRecovery}" HorizontalContentAlignment="Left" Padding="14 8" />
         </Container>
       </Container>
-      <Container Type="Grid" Column="1" RowSizes="Auto 1fr" Padding="16" CellGap="10">
-        <Container Type="Wrap" CellGap="10">
+      <Container Type="Grid" Column="1" RowSizes="Auto Auto 1fr" Padding="16">
+        <Container Type="Wrap" CellGap="10" Margin="0 0 0 12">
           <Button action="Sidebar" Content="AI Studio ›" AccessibleName="Expand AI Studio navigation" IsVisible="{Binding ShowMenu}" />
           <Text Text="{Binding Page}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
           <Button Content="Import" action="Import" />
+          <Container Type="Wrap" CellGap="8" IsVisible="{Binding ShowProjectEditor}">
+            <Button Content="Save draft" Action="SaveProject" Interactive="{Binding Dirty}" AccentRole="Primary" />
+            <Button Content="Validate" Action="ValidateProject" />
+          </Container>
+          <Button Content="Stop" Action="StopRun" IsVisible="{Binding Running}" />
         </Container>
-        <Container Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="16" CellGap="10" Background="{Resource CuiPanelBrush}" CornerRadius="18">
-          <Text text="{Binding Title}" font-size="28" font-weight="Bold" id="studio-text-025" />
-          <Text text="{Binding Subtitle}" text-wrapping="Wrap" margin="0,8,0,20" id="studio-text-026" />
-          <If Condition="{Binding HasNotice}">
-            <Container Type="Vertical Stack" padding="16" margin="0,0,0,18" background="{Resource CuiShellBrush}" id="studio-container-027">
-              <Text text="{Binding NoticeTitle}" font-size="18" font-weight="Bold" id="studio-text-028" />
-              <Text id="studio-notice" text="{Binding Notice}" text-wrapping="Wrap" margin="0,8" />
-              <Button content="Dismiss" action="DismissNotice" horizontal-alignment="Left" id="studio-button-dismissnotice-029" />
-            </Container>
-          </If>
-          <Button Content="Stop" action="StopRun" IsVisible="{Binding Running}" HorizontalAlignment="Left" />
-          <If Condition="{Binding ConfirmDiscard}">
-            <Container Type="Wrap" CellGap="10">
-              <Button Content="Keep editing" action="CancelDiscard" />
-              <Button Content="Discard changes" action="Discard" />
-            </Container>
-          </If>
+        <Container Row="1" Type="Vertical Stack" IsVisible="{Binding HasNotice}" Margin="0 0 0 12" Padding="14" CornerRadius="14" CellGap="8" Background="{Resource CuiPanelBrush}" id="studio-container-027">
+          <Container Type="Wrap" CellGap="8">
+            <Text Text="{Binding NoticeTitle}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center" id="studio-text-028" />
+            <Button Content="Dismiss" Action="DismissNotice" IsVisible="{Binding CanDismiss}" id="studio-button-dismissnotice-029" />
+            <Button Content="Keep editing" Action="CancelDiscard" IsVisible="{Binding ConfirmDiscard}" />
+            <Button Content="Discard changes" Action="Discard" IsVisible="{Binding ConfirmDiscard}" />
+          </Container>
+          <Container Type="Vertical Stack" MaxHeight="164" VerticalScrolling="True" HorizontalScrolling="False">
+            <Text id="studio-notice" Text="{Binding Notice}" TextWrapping="Wrap" Role="status" />
+          </Container>
+        </Container>
+        <Container Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="18" CellGap="0" Background="{Resource CuiPanelBrush}" CornerRadius="18">
+          <Text Text="{Binding Title}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" id="studio-text-025" />
+          <Text Text="{Binding Subtitle}" TextWrapping="Wrap" Margin="0 8 0 20" id="studio-text-026" />
           <If Condition="{Binding ShowSearch}">
-            <Container Type="Grid" ColumnSizes="1fr Auto Auto" margin="0,0,0,16" id="studio-container-030">
+            <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="8" margin="0,0,0,16" id="studio-container-030">
               <Input id="studio-search" Type="Text" Value="{Binding Search, Mode=TwoWay}" placeholder-text="Search projects and templates" accessible-name="Search projects and templates" Interactive="{Binding CanEdit}" />
-              <Button Column="2" content="Clear" action="ClearSearch" IsVisible="{Binding CanClear}" />
-              <Button Column="1" content="Search" action="Refresh" margin="10,0,0,0" Interactive="{Binding CanEdit}" id="studio-button-refresh-031" />
+              <Button Column="2" content="Clear" action="ClearSearch" Interactive="{Binding CanClear}" />
+              <Button Column="1" content="Search" action="Refresh" Interactive="{Binding CanEdit}" id="studio-button-refresh-031" />
             </Container>
           </If>
           <If Condition="{Binding ShowHome}">
             <Container Type="Vertical Stack" id="studio-container-032">
-              <Text text="Create a definition or choose a starting point." text-wrapping="Wrap" id="studio-text-033" />
-              <Container Type="Wrap" margin="0,14" id="studio-container-034">
+              <Container Type="Wrap" CellGap="10" margin="0 0 0 16" id="studio-container-034">
                 <Button content="New Harness" action="CreateHarness" id="studio-button-createharness-035" />
                 <Button IsVisible="{Binding CanCreateAgent}" content="New Agent" action="Agents" id="studio-button-agents-036" />
                 <Button content="New Tool" action="Tools" id="studio-button-tools-037" />
@@ -98,7 +99,7 @@
             </Container>
           </If>
           <If Condition="{Binding ShowToolTypes}">
-            <Container Type="Wrap" margin="0,0,0,16" id="studio-container-039">
+            <Container Type="Wrap" CellGap="10" margin="0,0,0,16" id="studio-container-039">
               <Button content="New Skill" action="CreateSkill" id="studio-button-createskill-040" />
               <Button content="New Plugin" action="CreatePlugin" id="studio-button-createplugin-041" />
               <Button content="New MCP Client" action="CreateMcp" id="studio-button-createmcp-042" />
@@ -156,7 +157,9 @@
               <Container Type="Wrap" CellGap="8">
                 <Button Content="Use template" action="UseTemplate" />
                 <Button Content="Back to templates" action="CancelPreview" />
+                <Button Content="{Binding SourceLabel}" Action="TemplateSource" Selected="{Binding ShowSource}" />
               </Container>
+              <Text id="studio-template-definition" Text="{Binding TemplateSourceText}" TextWrapping="Wrap" IsVisible="{Binding ShowSource}" />
             </Container>
           </If>
           <If Condition="{Binding ShowProjectEditor}">
@@ -228,8 +231,6 @@
                 </Container>
               </If>
               <Container Type="Wrap" CellGap="8">
-                <Button Content="Save draft" action="SaveProject" IsVisible="{Binding Dirty}" />
-                <Button Content="Validate" action="ValidateProject" />
                 <Button Content="Review install" action="ReviewInstall" IsVisible="{Binding CanInstall}" />
                 <Button Content="Duplicate" action="DuplicateProject" IsVisible="{Binding SavedProject}" />
                 <Button Content="Review export" action="ReviewExport" IsVisible="{Binding SavedProject}" />
