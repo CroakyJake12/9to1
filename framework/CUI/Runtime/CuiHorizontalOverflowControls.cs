@@ -83,6 +83,15 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
         RefreshAvailability();
     }
 
+    // Measure overflow against the space available without arrow slots.
+    // Otherwise once arrows appear, their own width can keep them visible
+    // after closing a tab or resizing the viewport.
+    private bool NeedsArrows(double end)
+    {
+        var occupied = Math.Max(0, Host.Bounds.Width - _scroll.Bounds.Width);
+        return _enabled && _owner.IsEffectivelyEnabled && end > occupied + .5;
+    }
+
     /// <summary>Reserve the symmetric overflow gutters before a one-shot reveal measures its target,
     /// so BringIntoView computes the final content viewport rather than the pre-gutter width.</summary>
     internal void ReserveGuttersForReveal()
@@ -90,7 +99,7 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
         var scale = Resource("CuiDisplayScale") is double value ? value : 1;
         var slotWidth = Math.Ceiling((28 + 6) * scale);
         var end = Math.Max(0, _scroll.Extent.Width - _scroll.Viewport.Width);
-        if (_enabled && _owner.IsEffectivelyEnabled && end > .5)
+        if (NeedsArrows(end))
         {
             if (Math.Abs(_leftSlot.MinWidth - slotWidth) > .1) _leftSlot.MinWidth = slotWidth;
             if (Math.Abs(_rightSlot.MinWidth - slotWidth) > .1) _rightSlot.MinWidth = slotWidth;
@@ -127,7 +136,7 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
         var scale = Resource("CuiDisplayScale") is double value ? value : 1;
         var slotWidth = Math.Ceiling((28 + 6) * scale);
         var end = Math.Max(0, _scroll.Extent.Width - _scroll.Viewport.Width);
-        var available = _enabled && _owner.IsEffectivelyEnabled && end > .5;
+        var available = NeedsArrows(end);
         // Reserve symmetric arrow gutters while overflowing so scrolling or BringIntoView
         // never shrinks the viewport mid-pass or jumps horizontally when an arrow toggles.
         var reserved = available ? slotWidth : 0;
