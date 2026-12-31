@@ -67,6 +67,14 @@ public sealed class FlowArtifact
         return WithObjects(objects);
     }
 
+    public FlowArtifact WithCopiedBlocks(Guid? afterObjectId, IReadOnlyList<HomeProductivityObject> copies)
+    {
+        var objects = Content.Objects.ToList();
+        var index = objects.FindIndex(item => item.ObjectId == afterObjectId);
+        objects.InsertRange(index < 0 ? objects.Count : index + 1, copies);
+        return WithObjects(objects);
+    }
+
     public FlowArtifact WithMovedObject(Guid objectId, int destinationIndex)
     {
         var objects = Content.Objects.ToList();
@@ -114,6 +122,8 @@ public sealed class FlowArtifact
         ArgumentNullException.ThrowIfNull(sourceObject);
         var objects = Content.Objects.ToList();
         var index = afterObjectId is { } anchor ? objects.FindIndex(item => item.ObjectId == anchor) : -1;
+        if (objects.Any(item => item.ObjectId == sourceObject.ObjectId))
+            throw new ArgumentException("Choose a distinct source section.", nameof(sourceObject));
         objects.Insert(index >= 0 ? index + 1 : objects.Count, SnapshotObject(sourceObject));
         return WithObjects(objects);
     }
@@ -153,12 +163,14 @@ public sealed class FlowArtifact
         var freshById = freshObjects.ToDictionary(item => item.ObjectId);
         var objects = Content.Objects.Select(current =>
         {
-            if (!freshById.TryGetValue(current.ObjectId, out var fresh)) return current;
+            if (!freshById.TryGetValue(current.ObjectId, out var fresh) ||
+                PlacementPolicy(current.ObjectId) != "Live") return current;
             var extensions = new Dictionary<string, JsonElement>(
                 fresh.Extensions ?? new Dictionary<string, JsonElement>(), StringComparer.Ordinal);
             if (current.Extensions is not null
                 && current.Extensions.TryGetValue("flow.placement", out var placement))
                 extensions["flow.placement"] = placement;
+            RetainCaption(current, extensions);
             return fresh with
             {
                 Layout = current.Layout,
@@ -205,6 +217,8 @@ public sealed class FlowArtifact
         var index = objects.FindIndex(item => item.ObjectId == objectId);
         if (index < 0) throw new ArgumentException("Select an existing Flow object.", nameof(objectId));
         var current = objects[index];
+        if (objects.Any(item => item.ObjectId != objectId && item.ObjectId == freshObject.ObjectId))
+            throw new ArgumentException("Choose a distinct source section.", nameof(freshObject));
         var replacement = SnapshotObject(freshObject);
         if (current.Extensions is not null
             && current.Extensions.TryGetValue("flow.placement", out var placement))
@@ -214,6 +228,7 @@ public sealed class FlowArtifact
             {
                 ["flow.placement"] = placement
             };
+            RetainCaption(current, extensions);
             replacement = replacement with { Extensions = new ReadOnlyDictionary<string, JsonElement>(extensions) };
         }
         objects[index] = replacement;
@@ -251,6 +266,27 @@ public sealed class FlowArtifact
                 builder.Append("<p><small>").Append(Escape(caption)).Append("</small></p>");
         }
         return builder.Append("</body></html>").ToString();
+    }
+
+    private static void RetainCaption(HomeProductivityObject item, Dictionary<string, JsonElement> extensions)
+    {
+        if (item.Extensions?.TryGetValue("flow.caption", out var caption) == true)
+            extensions["flow.caption"] = caption;
+        else extensions.Remove("flow.caption");
+    }
+
+    public FlowArtifact WithRevisionPolicy(Guid objectId, bool live)
+    {
+        var item = Content.Objects.Single(value => value.ObjectId == objectId);
+        var layout = item.Extensions!["flow.placement"];
+        var updated = layout.EnumerateObject().ToDictionary(pair => pair.Name, pair => pair.Value);
+        updated["policy"] = JsonSerializer.SerializeToElement(live ? "Live" : "Pinned");
+        var extensions = new Dictionary<string, JsonElement>(item.Extensions!)
+        {
+            ["flow.placement"] = JsonSerializer.SerializeToElement(updated)
+        };
+        return WithObjects(Content.Objects.Select(value => value.ObjectId == objectId
+            ? value with { Extensions = extensions } : value).ToArray());
     }
 
     public string? PlacementPolicy(Guid objectId)

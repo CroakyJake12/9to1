@@ -22,6 +22,8 @@ public interface IFlowCuiHost
     /// <summary>Host Files/source picker seam: returns the canonical object
     /// for the selected source section, or null when this host has no
     /// authorised source selection. Placement insertion never invents one.</summary>
+    bool CanPickSource => false;
+    bool CanRefreshSource => false;
     Task<HomeProductivityObject?> AcquireSourcePlacementAsync(CancellationToken cancellationToken) =>
         Task.FromResult<HomeProductivityObject?>(null);
     /// <summary>Explicit byte budget for native export serialization;
@@ -48,21 +50,30 @@ public sealed class FlowOriginalCuiHost(
     FlowArtifactByteBudget budget,
     Func<CancellationToken, Task<(HostedItemId FileId, FilesRevisionId Revision, Guid StoreId)?>> selection,
     CancellationToken presentationLifetime,
-    Action<Action> originalSource) : IFlowCuiHost
+    Action<Action> originalSource,
+    Func<CancellationToken, Task<HomeProductivityObject?>>? pick = null,
+    Func<HomeProductivityObject, CancellationToken, Task<HomeProductivityObject?>>? refresh = null) : IFlowCuiHost
 {
+    public bool CanPickSource => pick is not null;
+    public bool CanRefreshSource => refresh is not null;
+    public Task<HomeProductivityObject?> AcquireSourcePlacementAsync(CancellationToken token) =>
+        pick?.Invoke(token) ?? Task.FromResult<HomeProductivityObject?>(null);
+    public Task<HomeProductivityObject?> RefreshSourcePlacementAsync(HomeProductivityObject item, CancellationToken token) =>
+        refresh?.Invoke(item, token) ?? Task.FromResult<HomeProductivityObject?>(null);
+
     public FlowArtifactByteBudget? ExportBudget => budget;
     public async Task<FlowOriginalFileSession> CreateBlankAsync(string title, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(factory);
         return await factory.CreateDraftAsync(FlowArtifact.CreateBlank(title), budget,
-            presentationLifetime, originalSource, cancellationToken).ConfigureAwait(false);
+            presentationLifetime, originalSource, cancellationToken);
     }
 
     public async Task<FlowOriginalFileSession?> OpenSelectedAsync(CancellationToken cancellationToken)
     {
-        if (await selection(cancellationToken).ConfigureAwait(false) is not { } current) return null;
+        if (await selection(cancellationToken) is not { } current) return null;
         return await factory.OpenAsync(current.FileId, current.Revision, current.StoreId, budget,
-            presentationLifetime, originalSource, cancellationToken).ConfigureAwait(false);
+            presentationLifetime, originalSource, cancellationToken);
     }
 }
 
@@ -71,12 +82,9 @@ public sealed record FlowOutlineEntry(Guid ObjectId, string Label, string Kind, 
 /// <summary>
 /// s8.B.e Flow workspace: header/New/Open, outline of the session's owned
 /// objects, paragraph-run selection into the shared Notes editor session,
-/// and the reviewed Create/Save/Reconcile pipeline. Insert/reorder of
-/// owned blocks is not exposed because the session owner has no such
-/// operation yet — the outline honestly lists what exists instead of
-/// simulating composition edits.
+/// and reviewed Files operations.
 /// </summary>
-public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingContext,
+public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingContext,
     ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly SemaphoreSlim _operations = new(1, 1);
@@ -94,26 +102,28 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public string Title => _session?.Artifact.Title ?? "Flow";
     public string Status => _status;
     public string SaveStateLabel => _session is null ? "No Flow open"
-        : _session.FileId is null ? "Unsaved draft" : "Saved in Files";
-    public bool CanNew => !_busy;
-    public bool CanOpen => !_busy;
-    public bool CanSave => !_busy && _session is not null && _session.Editor is not null;
-    public bool CanCreate => !_busy && _session is not null && _session.FileId is null;
+        : _session.PendingIntent is not null ? "Awaiting confirmation"
+        : _session.FileId is null ? "Unsaved draft"
+        : _session.Editor is not null || EditedTitle != Title ? "Editing" : "Stored in Files";
+    public bool CanNew => !_busy && (_session is null || (_session.FileId is not null && CanTransform));
+    public bool CanOpen => CanNew;
+    public bool CanSave => !_busy && _session?.Editor is not null && _session.PendingIntent is null;
+    public bool CanCreate => !_busy && _session is { FileId: null, PendingIntent: null } && EditedTitle == Title;
     public bool CanReconcile => !_busy && _lastIntent is not null;
     public string NewBlockText { get; private set; } = string.Empty;
-    public bool CanInsertBlock => !_busy && _session is not null;
-    public bool CanMoveBlock => !_busy && _session is not null && SelectedOutlineIndex >= 0;
+    public bool CanInsertBlock => Editing && CanTransform;
+    public bool CanMoveBlock => CanInsertBlock && SelectedOutlineIndex >= 0;
     public bool CanMoveBlockUp => CanMoveBlock && SelectedOutlineIndex > 0;
     public bool CanMoveBlockDown => CanMoveBlock && SelectedOutlineIndex < Outline.Count - 1;
-    public bool CanDuplicateBlock => CanMoveBlock;
-    public bool CanInsertPlacement => !_busy && _session is not null;
+    public bool CanDuplicateBlock => CanMoveBlock && SelectedPlacementPolicy is null;
+    public bool CanInsertPlacement => CanInsertBlock && host.CanPickSource;
     public bool CanTogglePlacement => CanMoveBlock && SelectedPlacementPolicy is not null;
     public string? SelectedPlacementPolicy => SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
         && _session is not null
         ? _session.Artifact.PlacementPolicy(Outline[SelectedOutlineIndex].ObjectId) : null;
     public string FindText { get; private set; } = string.Empty;
     public string TransferText { get; private set; } = string.Empty;
-    public bool CanExport => !_busy && _session is not null;
+    public bool CanExport => !_busy && CanTransform && _unavailablePlacements.Count == 0;
     public string FindSummary { get; private set; } = "Find not run yet.";
     public IReadOnlyList<string> PlacementWidthModes => ["Standard", "Full width", "Custom"];
     public int SelectedPlacementWidthIndex { get; private set; }
@@ -124,9 +134,9 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public bool CanApplyPlacementLayout => CanTogglePlacement;
     public string CaptionText { get; private set; } = string.Empty;
     public bool CanSetCaption => CanMoveBlock;
-    public bool CanChangeSource => CanTogglePlacement;
-    public bool CanRefreshPlacements => !_busy && _session is not null
-        && Outline.Any(entry => entry.ObjectId is { } id && _session.Artifact.PlacementPolicy(id) is not null);
+    public bool CanChangeSource => CanTogglePlacement && host.CanPickSource;
+    public bool CanRefreshPlacements => CanInsertBlock && host.CanRefreshSource && _session is not null
+        && Outline.Any(entry => _session.Artifact.PlacementPolicy(entry.ObjectId) == "Live");
     public bool HasSession => _session is not null;
     public HomeProductivityCuiNotesRunSession? ActiveRunSession => _session?.Editor;
     public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact, _unavailablePlacements);
@@ -154,7 +164,12 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         foreach (var item in artifact.Content.Objects)
         {
             var isParagraph = item.ObjectType == "text.paragraph" && item.SchemaVersion == 2;
-            var label = item.ObjectType;
+            var label = item.ObjectType switch
+            {
+                "table" => "Table", "code.block" => "Code", "drawing.ink" => "Ink",
+                "drawing.vector" => "Shape", "text.heading" => HomeNotesSharedObjects.Read(item).PlainText,
+                _ => "Section"
+            };
             if (isParagraph)
             {
                 try
@@ -181,11 +196,25 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         value = path switch
         {
             "Title" => Title,
+            "EditedTitle" => EditedTitle,
+            "Editing" => Editing,
+            "CanView" => Editing && CanTransform,
+            "CanChangeTitle" => Editing && _session is { Editor: null, PendingIntent: null },
+            "Reading" => HasSession && !Editing,
+            "Mode" => Editing ? "Flow · Editing" : "Flow · Reading",
+            "CanRename" => CanRename,
+            "CanUndo" => CanInsertBlock && _undo.Count > 0,
+            "CanRedo" => CanInsertBlock && _redo.Count > 0,
+            "CanEditText" => IsActionAvailable("9to1.Flow.SelectOutline"),
+            "CanCopy" => CanCopy,
+            "CanPaste" => CanInsertBlock && Clipboard is not null,
+            "CanExportNative" => CanExport && host.ExportBudget is not null,
+            "HasTransfer" => TransferText.Length > 0,
             "Status" => Status,
             "SaveStateLabel" => SaveStateLabel,
             "CanNew" => CanNew,
             "CanOpen" => CanOpen,
-            "CanSave" => CanSave,
+            "CanSave" => CanSave || CanCreate,
             "CanCreate" => CanCreate,
             "CanReconcile" => CanReconcile,
             "HasSession" => HasSession,
@@ -215,6 +244,12 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public bool TrySetValue(string path, object? value)
     {
         if (_busy) return false;
+        if (path == "EditedTitle" && Editing && value is string title)
+        {
+            EditedTitle = title;
+            PropertyChanged?.Invoke(this, new(null));
+            return true;
+        }
         if (path == "NewBlockText" && value is string blockText)
         {
             NewBlockText = blockText;
@@ -261,6 +296,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             && index >= 0 && index < Outline.Count)
         {
             SelectedOutlineIndex = index;
+            ReadLayout();
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             return true;
         }
@@ -271,7 +307,14 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     {
         "9to1.Flow.New" => CanNew,
         "9to1.Flow.Open" => CanOpen,
-        "9to1.Flow.SelectOutline" => _session is not null
+        "9to1.Flow.View" => Editing && CanTransform,
+        "9to1.Flow.Edit" => HasSession && !Editing,
+        "9to1.Flow.Rename" => CanRename,
+        "9to1.Flow.Undo" => CanInsertBlock && _undo.Count > 0,
+        "9to1.Flow.Redo" => CanInsertBlock && _redo.Count > 0,
+        "9to1.Flow.Copy" => CanCopy,
+        "9to1.Flow.Paste" => CanInsertBlock && Clipboard is not null,
+        "9to1.Flow.SelectOutline" => CanInsertBlock && SelectedPlacementPolicy is null
             && SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
             && Outline[SelectedOutlineIndex].IsTextParagraphV2,
         "9to1.Flow.Save" => CanSave || CanCreate,
@@ -297,49 +340,67 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     {
         if (parameter is not null || IsActionAvailable(command) != true)
             throw new InvalidOperationException("The requested Flow action is unavailable.");
-        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _operations.WaitAsync(cancellationToken);
         try
         {
+            var before = _session?.Artifact;
             _busy = true;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             try
             {
                 switch (command)
                 {
+                    case "9to1.Flow.View": Editing = false; break;
+                    case "9to1.Flow.Edit": Editing = true; break;
+                    case "9to1.Flow.Copy":
+                    case "9to1.Flow.Paste":
+                        await TransferAsync(command == "9to1.Flow.Copy", cancellationToken);
+                        break;
+                    case "9to1.Flow.Rename":
+                    case "9to1.Flow.Undo":
+                    case "9to1.Flow.Redo":
+                    {
+                        var intent = command == "9to1.Flow.Rename"
+                            ? await _session!.RenameAsync(EditedTitle, cancellationToken)
+                            : await _session!.RestoreAsync((command == "9to1.Flow.Undo" ? _undo : _redo)[^1], cancellationToken);
+                        if (intent is null) _status = "Draft updated.";
+                        else await FinishIntentAsync(intent, "Flow updated.", cancellationToken);
+                        break;
+                    }
                     case "9to1.Flow.New":
                         await ReplaceSessionAsync(
-                            await host.CreateBlankAsync("Untitled Flow", cancellationToken).ConfigureAwait(false),
-                            cancellationToken).ConfigureAwait(false);
-                        _status = "New Flow draft created. Select its paragraph, edit, then Create to save in Files.";
+                            await host.CreateBlankAsync("Untitled Flow", cancellationToken),
+                            cancellationToken);
+                        _status = "New draft. Choose Edit paragraph to start writing.";
                         break;
                     case "9to1.Flow.Open":
                     {
-                        var opened = await host.OpenSelectedAsync(cancellationToken).ConfigureAwait(false);
+                        var opened = await host.OpenSelectedAsync(cancellationToken);
                         if (opened is null)
                         {
                             _status = "No Flow is selected in Files. Select a .9to1flow file, then Open.";
                             break;
                         }
-                        await ReplaceSessionAsync(opened, cancellationToken).ConfigureAwait(false);
+                        await ReplaceSessionAsync(opened, cancellationToken);
                         _status = $"Opened {_session!.Artifact.Title}.";
                         break;
                     }
                     case "9to1.Flow.SelectOutline":
-                        await SelectOutlineAsync(cancellationToken).ConfigureAwait(false);
+                        await SelectOutlineAsync(cancellationToken);
                         break;
                     case "9to1.Flow.Save":
-                        await SaveAsync(cancellationToken).ConfigureAwait(false);
+                        await SaveAsync(cancellationToken);
                         break;
                     case "9to1.Flow.Reconcile":
-                        await ReconcileAsync(cancellationToken).ConfigureAwait(false);
+                        await ReconcileAsync(cancellationToken);
                         break;
                     case "9to1.Flow.InsertParagraph":
                     {
                         var afterId = SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
                             ? Outline[SelectedOutlineIndex].ObjectId : (Guid?)null;
-                        var intent = await _session!.InsertParagraphAfterAsync(afterId, NewBlockText, cancellationToken).ConfigureAwait(false);
-                        if (intent is null) _status = "Paragraph inserted in the draft. Create/Save commits it.";
-                        else await FinishIntentAsync(intent, "Paragraph inserted.", cancellationToken).ConfigureAwait(false);
+                        var intent = await _session!.InsertParagraphAfterAsync(afterId, NewBlockText, cancellationToken);
+                        if (intent is null) _status = "Paragraph inserted in the draft. Save to keep this change.";
+                        else await FinishIntentAsync(intent, "Paragraph inserted.", cancellationToken);
                         break;
                     }
                     case "9to1.Flow.MoveBlockUp":
@@ -347,15 +408,16 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                     {
                         var entry = Outline[SelectedOutlineIndex];
                         var destination = SelectedOutlineIndex + (command.EndsWith("Up", StringComparison.Ordinal) ? -1 : 1);
-                        var intent = await _session!.MoveObjectAsync(entry.ObjectId, destination, cancellationToken).ConfigureAwait(false);
-                        SelectedOutlineIndex = Math.Clamp(destination, 0, Math.Max(0, Outline.Count - 1));
-                        if (intent is null) _status = "Block moved in the draft. Create/Save commits it.";
-                        else await FinishIntentAsync(intent, "Block moved.", cancellationToken).ConfigureAwait(false);
+                        var intent = await _session!.MoveObjectAsync(entry.ObjectId, destination, cancellationToken);
+
+                        if (intent is null) _status = "Block moved in the draft. Save to keep this change.";
+                        else await FinishIntentAsync(intent, "Block moved.", cancellationToken);
+                        SelectedOutlineIndex = Outline.ToList().FindIndex(row => row.ObjectId == entry.ObjectId);
                         break;
                     }
                     case "9to1.Flow.InsertPlacement":
                     {
-                        var sourceObject = await host.AcquireSourcePlacementAsync(cancellationToken).ConfigureAwait(false);
+                        var sourceObject = await host.AcquireSourcePlacementAsync(cancellationToken);
                         if (sourceObject is null)
                         {
                             _status = "No authorised source section is selected in this host. Select one in Files/Data/Write, then insert its reference.";
@@ -369,49 +431,49 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                         };
                         var afterId = SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
                             ? (Guid?)Outline[SelectedOutlineIndex].ObjectId : null;
-                        var insertIntent = await _session!.InsertSourceObjectAsync(stamped, afterId, cancellationToken).ConfigureAwait(false);
+                        var insertIntent = await _session!.InsertSourceObjectAsync(stamped, afterId, cancellationToken);
                         if (insertIntent is null) _status = "Source placement inserted in the draft (Pinned by default).";
-                        else await FinishIntentAsync(insertIntent, "Source placement inserted.", cancellationToken).ConfigureAwait(false);
+                        else await FinishIntentAsync(insertIntent, "Source placement inserted.", cancellationToken);
                         break;
                     }
                     case "9to1.Flow.TogglePlacementPolicy":
                     {
                         var entry = Outline[SelectedOutlineIndex];
                         var makeLive = SelectedPlacementPolicy != "Live";
-                        var intent = await _session!.SetPlacementPolicyAsync(entry.ObjectId, makeLive, cancellationToken).ConfigureAwait(false);
+                        var intent = await _session!.SetPlacementPolicyAsync(entry.ObjectId, makeLive, cancellationToken);
                         if (intent is null) _status = $"Placement policy set to {(makeLive ? "Live" : "Pinned")} in the draft.";
-                        else await FinishIntentAsync(intent, $"Placement policy set to {(makeLive ? "Live" : "Pinned")}.", cancellationToken).ConfigureAwait(false);
+                        else await FinishIntentAsync(intent, $"Placement policy set to {(makeLive ? "Live" : "Pinned")}.", cancellationToken);
                         break;
                     }
                     case "9to1.Flow.Find":
-                        await FindAsync(cancellationToken).ConfigureAwait(false);
+                        Find();
                         break;
                     case "9to1.Flow.ApplyPlacementLayout":
-                        await ApplyPlacementLayoutAsync(cancellationToken).ConfigureAwait(false);
+                        await ApplyPlacementLayoutAsync(cancellationToken);
                         break;
                     case "9to1.Flow.RefreshPlacements":
-                        await RefreshPlacementsAsync(cancellationToken).ConfigureAwait(false);
+                        await RefreshPlacementsAsync(cancellationToken);
                         break;
                     case "9to1.Flow.SetCaption":
                     {
                         var entry = Outline[SelectedOutlineIndex];
-                        var intent = await _session!.SetCaptionAsync(entry.ObjectId, CaptionText, cancellationToken).ConfigureAwait(false);
+                        var intent = await _session!.SetCaptionAsync(entry.ObjectId, CaptionText, cancellationToken);
                         if (intent is null) _status = "Caption updated in the draft.";
-                        else await FinishIntentAsync(intent, "Caption updated.", cancellationToken).ConfigureAwait(false);
+                        else await FinishIntentAsync(intent, "Caption updated.", cancellationToken);
                         break;
                     }
                     case "9to1.Flow.ChangeSource":
                     {
                         var entry = Outline[SelectedOutlineIndex];
-                        var fresh = await host.AcquireSourcePlacementAsync(cancellationToken).ConfigureAwait(false);
+                        var fresh = await host.AcquireSourcePlacementAsync(cancellationToken);
                         if (fresh is null)
                         {
                             _status = "No authorised replacement source is selected in this host.";
                             break;
                         }
-                        var intent = await _session!.ChangeSourceAsync(entry.ObjectId, fresh, cancellationToken).ConfigureAwait(false);
+                        var intent = await _session!.ChangeSourceAsync(entry.ObjectId, fresh, cancellationToken);
                         if (intent is null) _status = "Source changed in the draft; placement policy preserved.";
-                        else await FinishIntentAsync(intent, "Source changed; placement policy preserved.", cancellationToken).ConfigureAwait(false);
+                        else await FinishIntentAsync(intent, "Source changed; placement policy preserved.", cancellationToken);
                         break;
                     }
                     case "9to1.Flow.ExportNative":
@@ -433,49 +495,54 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                     case "9to1.Flow.DuplicateBlock":
                     {
                         var entry = Outline[SelectedOutlineIndex];
-                        var intent = await _session!.DuplicateObjectAsync(entry.ObjectId, cancellationToken).ConfigureAwait(false);
-                        if (intent is null) _status = "Block duplicated in the draft. Create/Save commits it.";
-                        else await FinishIntentAsync(intent, "Block duplicated.", cancellationToken).ConfigureAwait(false);
+                        var intent = await _session!.DuplicateObjectAsync(entry.ObjectId, cancellationToken);
+                        if (intent is null) _status = "Block duplicated in the draft. Save to keep this change.";
+                        else await FinishIntentAsync(intent, "Block duplicated.", cancellationToken);
                         break;
                     }
                 }
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                _status = "Flow action could not complete: " + error.Message;
+                _status = error is UnauthorizedAccessException
+                    ? "Access changed. Check your permissions before continuing."
+                    : "The change could not be completed. Check the selection and try again.";
+            }
+            finally
+            {
+                if (before is not null && command is not ("9to1.Flow.New" or "9to1.Flow.Open"))
+                    ObserveRevision(before, command);
             }
         }
         finally
         {
             _busy = false;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
-            _operations.Release();
+            try { PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null)); }
+            finally { _operations.Release(); }
         }
     }
 
 
     // e.iv.1 Find in Flow: searches owned paragraph text (and other objects'
     // plain content) and jumps to the first match's outline position.
-    private async Task FindAsync(CancellationToken cancellationToken)
+    private void Find()
     {
         var query = FindText.Trim();
         var matches = new List<int>();
-        for (var index = 0; index < Outline.Count; index++)
+        for (var index = 0; index < _session!.Artifact.Content.Objects.Count; index++)
         {
             var item = _session!.Artifact.Content.Objects[index];
-            var text = item.ObjectType == "text.paragraph" && item.SchemaVersion == 2
-                ? HomeNotesSharedObjects.Read(item).PlainText
-                : item.Content.GetRawText();
+            if (_unavailablePlacements.ContainsKey(item.ObjectId) || !WorkTransfer.TextTypes.Contains(item.ObjectType)) continue;
+            var text = WorkTransfer.PlainText(WorkTransfer.ReadNotes(item));
             if (text.Contains(query, StringComparison.OrdinalIgnoreCase)) matches.Add(index);
         }
         FindSummary = matches.Count == 0
-            ? $"No matches for \\u201c{query}\\u201d in this Flow."
-            : $"{matches.Count} match(es) for \\u201c{query}\\u201d; first shown.";
+            ? $"No matches for \u201c{query}\u201d in this Flow."
+            : $"{matches.Count} results for \u201c{query}\u201d; first shown.";
         if (matches.Count > 0)
         {
             SelectedOutlineIndex = matches[0];
-            if (Outline[SelectedOutlineIndex].IsTextParagraphV2)
-                await SelectOutlineAsync(cancellationToken).ConfigureAwait(false);
+            ReadLayout();
         }
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
@@ -502,28 +569,28 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             customWidth = parsedCustom;
         }
         var intent = await _session!.SetPlacementLayoutAsync(entry.ObjectId,
-            PlacementWidthModes[SelectedPlacementWidthIndex], customWidth, before, after, cancellationToken)
-            .ConfigureAwait(false);
+            PlacementWidthModes[SelectedPlacementWidthIndex], customWidth, before, after, cancellationToken);
         if (intent is null) _status = "Placement layout updated in the draft.";
-        else await FinishIntentAsync(intent, "Placement layout updated.", cancellationToken).ConfigureAwait(false);
+        else await FinishIntentAsync(intent, "Placement layout updated.", cancellationToken);
     }
 
 
     private async Task RefreshPlacementsAsync(CancellationToken cancellationToken)
     {
+        _rendered = null;
         var fresh = new List<HomeProductivityObject>();
         var skipped = 0;
         foreach (var item in _session!.Artifact.Content.Objects)
         {
-            if (_session.Artifact.PlacementPolicy(item.ObjectId) is null) continue;
-            var refreshed = await host.RefreshSourcePlacementAsync(item, cancellationToken).ConfigureAwait(false);
-            if (refreshed is null)
+            if (_session.Artifact.PlacementPolicy(item.ObjectId) != "Live") continue;
+            var refreshed = await host.RefreshSourcePlacementAsync(item, cancellationToken);
+            if (refreshed is null || refreshed.ObjectId != item.ObjectId)
             {
                 skipped++;
                 // e.iii.7: keep the placed revision, caption and layout, and
                 // label the outline entry with the host's placeholder reason.
                 var reason = await host.DescribeUnavailablePlacementAsync(item, cancellationToken)
-                    .ConfigureAwait(false) ?? "Source unavailable";
+                     ?? "Source unavailable";
                 _unavailablePlacements[item.ObjectId] = reason;
             }
             else
@@ -534,23 +601,30 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         }
         if (fresh.Count == 0)
         {
-            _status = "No placements refreshed: the host source is unavailable for them. Placed revisions are unchanged.";
+            _status = "No sources available to refresh.";
             return;
         }
-        var intent = await _session.ReplacePlacedObjectsAsync(fresh, cancellationToken).ConfigureAwait(false);
+        var intent = await _session.ReplacePlacedObjectsAsync(fresh, cancellationToken);
         if (intent is null) _status = $"Refreshed {fresh.Count} placement(s) in the draft.";
-        else await FinishIntentAsync(intent, $"Refreshed {fresh.Count} placement(s) ({skipped} unavailable kept pinned).", cancellationToken).ConfigureAwait(false);
+        else await FinishIntentAsync(intent, $"Refreshed {fresh.Count} placement(s) ({skipped} unavailable).", cancellationToken);
     }
 
     private async Task ReplaceSessionAsync(FlowOriginalFileSession session, CancellationToken cancellationToken)
     {
         var previous = _session;
         _session = session;
+        _rendered = null;
         _lastIntent = null;
+        Editing = true;
+        EditedTitle = Title;
+        _undo.Clear();
+        _redo.Clear();
+        TransferText = NewBlockText = FindText = FindSummary = "";
         _unavailablePlacements.Clear();
         SelectedOutlineIndex = Outline.Count > 0 ? 0 : -1;
+        ReadLayout();
         if (previous is not null && !ReferenceEquals(previous, session))
-            await previous.DisposeAsync().ConfigureAwait(false);
+            await previous.DisposeAsync();
         cancellationToken.ThrowIfCancellationRequested();
     }
 
@@ -561,7 +635,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         var paragraph = session.Artifact.Content.Objects.Single(item => item.ObjectId == entry.ObjectId);
         var run = HomeNotesSharedObjects.Read(paragraph).Runs.FirstOrDefault()
             ?? throw new InvalidOperationException("The selected paragraph has no editable run.");
-        await session.SelectRunAsync(entry.ObjectId, run.Id, cancellationToken).ConfigureAwait(false);
+        await session.SelectRunAsync(entry.ObjectId, run.Id, cancellationToken);
         _status = "Editing paragraph in the shared editor. Save commits through Home review.";
         CaptionText = session.Artifact.CaptionOf(entry.ObjectId) ?? string.Empty;
     }
@@ -570,29 +644,35 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     {
         var session = _session!;
         var intent = session.FileId is null
-            ? await session.PrepareCreateAsync(cancellationToken).ConfigureAwait(false)
-            : await session.PrepareSaveAsync(cancellationToken).ConfigureAwait(false);
+            ? await session.PrepareCreateAsync(cancellationToken)
+            : await session.PrepareSaveAsync(cancellationToken);
         await FinishIntentAsync(intent,
-            intent.IsCreate ? "Flow created in Files." : "Flow saved in Files.", cancellationToken).ConfigureAwait(false);
+            intent.IsCreate ? "Flow created in Files." : "Flow saved in Files.", cancellationToken);
     }
 
     private async Task FinishIntentAsync(FlowHomeFileIntent intent, string committedStatus, CancellationToken cancellationToken)
     {
         _lastIntent = intent;
-        await _session!.ReviewAsync(intent, cancellationToken).ConfigureAwait(false);
-        var result = await _session.FinishAsync(intent, cancellationToken).ConfigureAwait(false);
-        _status = result.Outcome == FlowOriginalOperationOutcome.Committed
-            ? committedStatus
-            : $"Flow {(intent.IsCreate ? "create" : "save")} needs reconciliation: {result.Code}. Use Check result.";
+        await _session!.ReviewAsync(intent, cancellationToken);
+        var result = await _session.FinishAsync(intent, cancellationToken);
+        DescribeResult(result, committedStatus);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 
     private async Task ReconcileAsync(CancellationToken cancellationToken)
     {
-        var result = await _session!.ReconcileAsync(_lastIntent!, cancellationToken).ConfigureAwait(false);
-        _status = result.Outcome == FlowOriginalOperationOutcome.Committed
-            ? "Flow result confirmed in Files."
-            : $"Flow result still unresolved: {result.Code}.";
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        var result = await _session!.FinishAsync(_lastIntent!, cancellationToken);
+        DescribeResult(result, "Flow result confirmed in Files.");
+    }
+
+    private void DescribeResult(FlowOriginalOperationResult result, string success)
+    {
+        _lastIntent = _session!.PendingIntent;
+        _status = result.Outcome switch
+        {
+            FlowOriginalOperationOutcome.Rejected => "Change declined. Your original is unchanged.",
+            FlowOriginalOperationOutcome.Committed when _lastIntent is null => success,
+            _ => "Awaiting confirmation from Home. Use Check result to continue."
+        };
     }
 }
