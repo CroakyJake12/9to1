@@ -71,7 +71,13 @@ public sealed partial class AssistantsNativeCuiSurface
         { await DispatchOriginalMiniComputerIdentitySetupAsync(command, binding, generation, token); return; }
         if (command.StartsWith("assistants.mini.import.", StringComparison.Ordinal))
         { await DispatchOriginalMiniComputerImportAsync(command, binding, generation, token); return; }
-        if (command == "assistants.mini.refresh") { await ReadOriginalMiniComputerAsync(binding, generation, token); return; }
+        if (command == "assistants.mini.refresh")
+        {
+            await ReadOriginalMiniComputerAsync(binding, generation, token);
+            if (IsMiniComputerCurrent(binding, generation) && MiniComputerBindings.OriginalView?.CanBrowse != true)
+                await ReadOriginalMiniComputerImportAsync(binding, generation, token);
+            return;
+        }
         PublishSynchronous(() => MiniComputerBindings.SetBusy(true));
         try
         {

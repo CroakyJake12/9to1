@@ -71,7 +71,7 @@ public sealed partial class AssistantMiniComputerSource : ICanonicalMiniComputer
         lease = await source.Read(() => _catalog.AcquireOriginalProtectedReadWithinSourceAsync(current.Actor,
             source.Run, source.Retain, token), value => { if (value is not null) source.OwnAsync(value); lease = value; }).ConfigureAwait(false);
         if (lease is null) return new CatalogRead(null,
-            "Set up the Virtual Computer catalogue in Home to see your saved machines.");
+            "This assistant has no verified catalogue on this device.");
         var permission = await source.Read(() => _ownership.GetVerifiedWithinOriginalSourceAsync(
             CanonicalMiniComputerCatalogOriginalOwner.CatalogResourceKind, lease.OriginalIdentity.StoreId.ToString("D"),
             source.Run, source.Retain, token).AsTask()).ConfigureAwait(false);

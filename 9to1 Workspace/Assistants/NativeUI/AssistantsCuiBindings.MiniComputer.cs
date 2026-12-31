@@ -97,7 +97,7 @@ public sealed partial class AssistantsMiniComputerCuiBindings : ICuiBindingConte
         "assistants.mini.identity.discard" => CanDiscardIdentitySetup,
         "assistants.mini.import.inspect" => _hasOwner && !_busy && !HasUnconfirmedChanges,
         "assistants.mini.import.request" => OriginalImport?.CanRequest == true && !_busy && !HasUnconfirmedChanges,
-        "assistants.mini.import.refresh" => OriginalImport is not null && !_busy && !HasUnconfirmedChanges,
+        "assistants.mini.import.refresh" => OriginalImport?.RequestId is not null && !_busy && !HasUnconfirmedChanges,
         "assistants.mini.import.complete" => OriginalImport?.CanComplete == true && !_busy && !HasUnconfirmedChanges,
         "assistants.mini.import.retry" => OriginalImport?.CanRetryAudit == true && !_busy && !HasUnconfirmedChanges,
         "assistants.mini.back" => !_busy && !HasUnconfirmedChanges,
@@ -127,8 +127,13 @@ public sealed partial class AssistantsMiniComputerCuiBindings : ICuiBindingConte
             Set("CanMiniImport" + item.Item1, IsActionAvailable("assistants.mini.import." + item.Item2) == true);
         foreach (var row in _rows) _publish(() => { if (Current && IsOriginalRow(row)) row.RefreshAvailability(); });
         Set("MiniHeading", OriginalView is null ? "Virtual Computer" : OriginalView.Definition.Configuration.Name + " · Virtual Computer");
-        Set("ShowCatalogueSetup", _hasOwner && (OriginalView?.CanBrowse != true || OriginalIdentitySetup is not null));
-        Set("ShowCatalogueAccess", _hasOwner && (OriginalView?.CanBrowse != true || OriginalImport?.RequestId is not null));
+        var needsSetup = OriginalView?.CanBrowse != true && OriginalImport is { State: "Unavailable" };
+        Set("ShowCatalogueSetup", _hasOwner && (needsSetup || OriginalIdentitySetup is not null));
+        Set("ShowCatalogueAccess", _hasOwner && OriginalImport is { State: not "Unavailable" } access &&
+            (!access.CanBrowse || access.CanRetryAudit || access.RequestId is not null));
+        Set("CanCheckCatalogue", needsSetup && OriginalIdentitySetup is null);
+        Set("HasCatalogueIdentity", OriginalIdentitySetup?.CanRequest == true);
+        Set("HasMachineSelection", OriginalView?.CanBrowse == true);
         Set("CanViewGuest", IsActionAvailable("assistants.mini.console") == true);
         Set("ShowGuestActions", OriginalView?.Selected is not null);
         Set("HasGuestObservation", _result is not null);

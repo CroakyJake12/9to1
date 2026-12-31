@@ -39,7 +39,7 @@ public sealed partial class CanonicalMiniComputerCatalogOriginalOwner : ICanonic
         internal readonly byte[] Bytes = original;
         public AuthenticatedResourceActor Actor { get; } = actor;
         public Guid OperationId { get; } = operation;
-        public string CatalogueName => "Configured Mini Computer catalogue";
+        public string CatalogueName => "Virtual Computer catalogue";
         public string OriginalCatalogSha256 { get; } = Convert.ToHexString(SHA256.HashData(original));
         public string OriginalFileEvidenceSha256 => Stamp.Fingerprint;
         public long OriginalByteLength => Bytes.LongLength;
@@ -83,8 +83,8 @@ public sealed partial class CanonicalMiniComputerCatalogOriginalOwner : ICanonic
         await DemandActor(expectedActor, source, token).ConfigureAwait(false);
         var lease = await AcquireIdentitySetupRead(source, expectedActor, token).ConfigureAwait(false);
         if (lease is null) return new CanonicalMiniComputerCatalogIdentityPreparation(null,
-            "Create the canonical Mini Computer catalogue through its owning setup before reviewing identity initialization. This action does not create a missing catalogue.");
-        IdentityIntent? intent = null; var reason = "The catalogue already has a durable identity. Review its separate Home import.";
+            "No Virtual Computer catalogue was found on this device. Setup can only verify an existing catalogue.");
+        IdentityIntent? intent = null; var reason = "This catalogue is already set up. Review access in Home.";
         try
         {
             if (lease.IdentityOrNull is null)
@@ -100,7 +100,7 @@ public sealed partial class CanonicalMiniComputerCatalogOriginalOwner : ICanonic
                 var stamp = source.Invoke(lease.CaptureIdentitySetupStamp);
                 intent = new(this, expectedActor, operationId, stamp, bytes);
                 lock (_gate) _identityIntents.Add(intent, intent);
-                reason = "Initialize one identity in this existing catalogue. VM records and other fields stay intact. Catalogue import and VM actions require separate Home decisions.";
+                reason = "Add an identity to this catalogue while keeping its saved machines. Home will review access to the machines separately.";
             }
         }
         catch (Exception cause) { source.Remember(cause); }

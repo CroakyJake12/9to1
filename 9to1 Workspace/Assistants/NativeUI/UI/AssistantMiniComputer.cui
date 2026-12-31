@@ -3,26 +3,28 @@
     <Action name="ChooseOriginalVirtualMachine" command="assistants.mini.choose" parameter="{Binding machine}" />
   </Actions>
   <Page id="assistant-mini-computer-page" AccessibleName="Assistant Virtual Computer">
-    <Container Type="Vertical Stack" VerticalScrolling="True" CellGap="12">
-      <Button action="assistants.mini.back" Interactive="{Binding CanMiniBack}">Back to Assistant</Button>
-      <Text Text="{Binding MiniHeading}" FontSize="26" FontWeight="SemiBold" />
-      <Text Text="Your Assistant’s virtual machine" FontSize="18" FontWeight="SemiBold" />
-      <Text Text="{Binding MiniSelected}" AccessibleName="Configured Assistant virtual machine" />
-      <Text Text="{Binding MiniStatus}" TextWrapping="Wrap" />
-      <Text Text="These controls apply only to the guest. Closing this view leaves the guest running." TextWrapping="Wrap" />
-      <Container Type="Vertical Stack" CellGap="8" Active="{Binding ShowCatalogueSetup}">
-        <Text Text="Catalogue identity setup" FontSize="18" FontWeight="SemiBold" />
-        <Text Text="An existing catalogue without an identity needs its own setup decision in Home. This keeps its saved VMs and other data intact." TextWrapping="Wrap" />
-        <Button action="assistants.mini.identity.prepare" Interactive="{Binding CanMiniIdentityPrepare}">Review catalogue identity setup</Button>
-        <Text Text="{Binding MiniIdentityStatus}" TextWrapping="Wrap" />
-        <Container Type="Vertical Stack" CellGap="6" Active="{Binding HasMiniIdentityPreview}">
-          <Text Text="{Binding MiniIdentityCatalogue}" />
-          <Button action="assistants.mini.identity.request" Interactive="{Binding CanMiniIdentityRequest}">Request identity setup in Home</Button>
-          <Button action="assistants.mini.identity.discard" Interactive="{Binding CanMiniIdentityDiscard}">Close identity setup review</Button>
-        </Container>
-        <Text Text="{Binding MiniIdentityRequest}" AccessibleName="Actual catalogue identity setup request" Active="{Binding HasMiniIdentityRequest}" />
+    <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="24" CellGap="16">
+      <Container Type="Wrap" CellGap="8">
+        <Button action="assistants.mini.back" Interactive="{Binding CanMiniBack}">Back to assistant</Button>
+        <Button action="assistants.mini.refresh" Interactive="{Binding CanMiniRefresh}">Refresh</Button>
       </Container>
-      <Container Type="Vertical Stack" CellGap="8" Active="{Binding ShowCatalogueAccess}">
+      <Text Text="{Binding MiniHeading}" FontSize="26" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <Text Text="{Binding MiniStatus}" TextWrapping="Wrap" />
+      <Container Type="Vertical Stack" CellGap="8" Active="{Binding ShowCatalogueSetup}" Padding="18" CornerRadius="16" Background="{Resource CuiPanelBrush}">
+        <Text Text="Catalogue setup" FontRole="SectionTitle" FontWeight="SemiBold" />
+        <Text Text="Check for a saved catalogue before requesting access in Home. This check leaves your machines and files unchanged." TextWrapping="Wrap" />
+        <Button action="assistants.mini.identity.prepare" Active="{Binding CanCheckCatalogue}" HorizontalAlignment="Left" Interactive="{Binding CanMiniIdentityPrepare}">Check for a catalogue</Button>
+        <Container Type="Vertical Stack" CellGap="8" Active="{Binding HasMiniIdentityPreview}">
+          <Text Text="{Binding MiniIdentityStatus}" TextWrapping="Wrap" Role="status" />
+          <Text Text="{Binding MiniIdentityCatalogue}" TextWrapping="Wrap" Active="{Binding HasCatalogueIdentity}" />
+          <Container Type="Wrap" CellGap="8">
+            <Button action="assistants.mini.identity.request" Active="{Binding CanMiniIdentityRequest}" Interactive="{Binding CanMiniIdentityRequest}">Request setup in Home</Button>
+            <Button action="assistants.mini.identity.discard" Interactive="{Binding CanMiniIdentityDiscard}">Close review</Button>
+          </Container>
+        </Container>
+        <Text Text="{Binding MiniIdentityRequest}" AccessibleName="Catalogue setup request" Active="{Binding HasMiniIdentityRequest}" TextWrapping="Wrap" />
+      </Container>
+      <Container Type="Vertical Stack" CellGap="8" Active="{Binding ShowCatalogueAccess}" Padding="18" CornerRadius="16" Background="{Resource CuiPanelBrush}">
         <Text Text="Catalogue access" FontSize="18" FontWeight="SemiBold" />
         <Text Text="{Binding MiniImportStatus}" TextWrapping="Wrap" />
         <Container Type="Wrap" CellGap="8">
@@ -34,15 +36,19 @@
         <Button id="assistant-mini-import-complete" action="assistants.mini.import.complete" Active="{Binding CanMiniImportComplete}" Interactive="{Binding CanMiniImportComplete}">Complete approved catalogue import</Button>
         <Button id="assistant-mini-import-retry" action="assistants.mini.import.retry" Active="{Binding CanMiniImportRetry}" Interactive="{Binding CanMiniImportRetry}">Retry original import audit</Button>
       </Container>
+      <Container Type="Vertical Stack" CellGap="8" Active="{Binding HasMachineSelection}">
+        <Text Text="Your assistant’s virtual computer" FontSize="18" FontWeight="SemiBold" />
+        <Text Text="{Binding MiniSelected}" AccessibleName="Selected virtual computer" TextWrapping="Wrap" />
+        <Text Text="These controls apply only to the guest. Closing this view leaves the guest running." TextWrapping="Wrap" />
+      </Container>
       <Repeat Source="{Binding MiniMachines}" As="machine" Key="{Binding machine.Id}">
-        <Container Type="Vertical Stack" Margin="0,0,0,8" CellGap="4">
+        <Container Type="Vertical Stack" CellGap="6" Padding="14" CornerRadius="16" Background="{Resource CuiPanelBrush}">
           <Text Text="{Binding machine.Name}" FontWeight="SemiBold" />
           <Text Text="{Binding machine.Guest}" />
           <Text Text="{Binding machine.SavedState}" />
-          <Button action="ChooseOriginalVirtualMachine" Interactive="{Binding machine.CanChoose}">Use this VM for this Assistant</Button>
+          <Button action="ChooseOriginalVirtualMachine" HorizontalAlignment="Left" Interactive="{Binding machine.CanChoose}">Use for this assistant</Button>
         </Container>
       </Repeat>
-      <Button action="assistants.mini.refresh" Interactive="{Binding CanMiniRefresh}">Refresh saved VM choices</Button>
       <Container Type="Vertical Stack" CellGap="8" Active="{Binding ShowGuestActions}">
         <Text Text="Inspect and control the selected VM" FontSize="18" FontWeight="SemiBold" />
         <Text Text="Home reviews access separately for each guest action." TextWrapping="Wrap" />
