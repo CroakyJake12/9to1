@@ -104,7 +104,13 @@ public sealed class FlowArtifact
                 ?? throw new InvalidDataException("The Flow paragraph could not be duplicated.");
             copy.Id = Guid.NewGuid();
             foreach (var run in copy.Runs) run.Id = Guid.NewGuid();
-            duplicate = HomeNotesSharedObjects.Project(copy);
+            duplicate = HomeNotesSharedObjects.Project(copy) with
+            {
+                Formatting = source.Formatting,
+                Accessibility = source.Accessibility,
+                Layout = source.Layout,
+                Extensions = source.Extensions
+            };
         }
         else
         {

@@ -8,6 +8,7 @@
       <Text text="{Binding SaveStateLabel}" accessible-name="Flow saving state" />
       <Button id="flow-new" action="9to1.Flow.New" content="New Flow" accessible-name="Create a new Flow draft" IsVisible="{Binding CanNew}" />
       <Button id="flow-open" action="9to1.Flow.Open" content="Open from Files" accessible-name="Open the Flow selected in Files" IsVisible="{Binding CanOpen}" />
+      <Button action="9to1.Flow.Continue" content="Continue editing" IsVisible="{Binding CanContinue}" />
       <Button id="flow-save" action="9to1.Flow.Save" content="Save" accessible-name="Save this Flow through Home review" IsVisible="{Binding CanSave}" />
       <Button id="flow-reconcile" action="9to1.Flow.Reconcile" content="Check result" accessible-name="Reconcile an uncertain Flow save result" IsVisible="{Binding CanReconcile}" />
       <Button action="9to1.Flow.View" content="View" IsVisible="{Binding CanView}" />
@@ -24,6 +25,7 @@
         <Input Type="Select" id="flow-outline" ItemsSource="{Binding OutlineLabels}" SelectedIndex="{Binding SelectedOutlineIndex, mode=TwoWay, type=int}" accessible-name="Choose a Flow paragraph" IsVisible="{Binding HasSession}" />
         <Button id="flow-select" action="9to1.Flow.SelectOutline" content="Edit paragraph" IsVisible="{Binding CanEditText}" accessible-name="Edit the selected paragraph in the shared editor" />
         <Input Type="Text" id="flow-new-block" text="{Binding NewBlockText, Mode=TwoWay}" accessible-name="New paragraph text" PlaceholderText="New paragraph text" IsVisible="{Binding CanInsertBlock}" />
+        <Button action="9to1.Flow.InsertHeading" content="+ Insert heading" IsVisible="{Binding HasParagraph}" />
         <Button id="flow-insert" action="9to1.Flow.InsertParagraph" content="+ Insert paragraph" accessible-name="Insert a paragraph after the selected block" IsVisible="{Binding CanInsertBlock}" />
         <Button id="flow-move-up" action="9to1.Flow.MoveBlockUp" content="Move block up" accessible-name="Move the selected block earlier" IsVisible="{Binding CanMoveBlockUp}" />
         <Button id="flow-move-down" action="9to1.Flow.MoveBlockDown" content="Move block down" accessible-name="Move the selected block later" IsVisible="{Binding CanMoveBlockDown}" />

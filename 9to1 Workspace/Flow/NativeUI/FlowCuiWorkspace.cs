@@ -22,6 +22,9 @@ public interface IFlowCuiHost
     /// <summary>Host Files/source picker seam: returns the canonical object
     /// for the selected source section, or null when this host has no
     /// authorised source selection. Placement insertion never invents one.</summary>
+    // Checked against the active host lease, never against document metadata.
+    bool CanReadSource(HomeProductivityObject item) => false;
+    bool CanExportSource(HomeProductivityObject item) => false;
     bool CanPickSource => false;
     bool CanRefreshSource => false;
     Task<HomeProductivityObject?> AcquireSourcePlacementAsync(CancellationToken cancellationToken) =>
@@ -52,10 +55,14 @@ public sealed class FlowOriginalCuiHost(
     CancellationToken presentationLifetime,
     Action<Action> originalSource,
     Func<CancellationToken, Task<HomeProductivityObject?>>? pick = null,
-    Func<HomeProductivityObject, CancellationToken, Task<HomeProductivityObject?>>? refresh = null) : IFlowCuiHost
+    Func<HomeProductivityObject, CancellationToken, Task<HomeProductivityObject?>>? refresh = null,
+    Func<HomeProductivityObject, bool>? readAccess = null,
+    Func<HomeProductivityObject, bool>? exportAccess = null) : IFlowCuiHost
 {
-    public bool CanPickSource => pick is not null;
-    public bool CanRefreshSource => refresh is not null;
+    public bool CanReadSource(HomeProductivityObject item) => readAccess?.Invoke(item) == true;
+    public bool CanExportSource(HomeProductivityObject item) => CanReadSource(item) && exportAccess?.Invoke(item) == true;
+    public bool CanPickSource => pick is not null && readAccess is not null;
+    public bool CanRefreshSource => refresh is not null && readAccess is not null;
     public Task<HomeProductivityObject?> AcquireSourcePlacementAsync(CancellationToken token) =>
         pick?.Invoke(token) ?? Task.FromResult<HomeProductivityObject?>(null);
     public Task<HomeProductivityObject?> RefreshSourcePlacementAsync(HomeProductivityObject item, CancellationToken token) =>
@@ -107,7 +114,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
         : _session.Editor is not null || EditedTitle != Title ? "Editing" : "Stored in Files";
     public bool CanNew => !_busy && (_session is null || (_session.FileId is not null && CanTransform));
     public bool CanOpen => CanNew;
-    public bool CanSave => !_busy && _session?.Editor is not null && _session.PendingIntent is null;
+    public bool CanSave => !_busy && _session is { Editor: not null, HasRetainedRunDraft: false, PendingIntent: null };
     public bool CanCreate => !_busy && _session is { FileId: null, PendingIntent: null } && EditedTitle == Title;
     public bool CanReconcile => !_busy && _lastIntent is not null;
     public string NewBlockText { get; private set; } = string.Empty;
@@ -115,15 +122,31 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
     public bool CanMoveBlock => CanInsertBlock && SelectedOutlineIndex >= 0;
     public bool CanMoveBlockUp => CanMoveBlock && SelectedOutlineIndex > 0;
     public bool CanMoveBlockDown => CanMoveBlock && SelectedOutlineIndex < Outline.Count - 1;
-    public bool CanDuplicateBlock => CanMoveBlock && SelectedPlacementPolicy is null;
+    public bool CanDuplicateBlock => CanMoveBlock && SelectedPlacementPolicy is null
+        && Outline[SelectedOutlineIndex].IsTextParagraphV2;
     public bool CanInsertPlacement => CanInsertBlock && host.CanPickSource;
-    public bool CanTogglePlacement => CanMoveBlock && SelectedPlacementPolicy is not null;
+    public bool CanTogglePlacement => CanMoveBlock && SelectedPlacementPolicy is not null &&
+        CanRead(_session!.Artifact.Content.Objects[SelectedOutlineIndex]);
     public string? SelectedPlacementPolicy => SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
         && _session is not null
         ? _session.Artifact.PlacementPolicy(Outline[SelectedOutlineIndex].ObjectId) : null;
     public string FindText { get; private set; } = string.Empty;
     public string TransferText { get; private set; } = string.Empty;
-    public bool CanExport => !_busy && CanTransform && _unavailablePlacements.Count == 0;
+    public bool CanExport => !_busy && CanTransform && _session!.Artifact.Content.Objects.All(item =>
+        !IsPlacement(item) || !_unavailablePlacements.ContainsKey(item.ObjectId) && host.CanExportSource(item));
+
+    private static bool IsPlacement(HomeProductivityObject item) => item.Extensions?.ContainsKey("flow.placement") == true;
+    private bool CanRead(HomeProductivityObject item) => !IsPlacement(item) || host.CanReadSource(item);
+
+    /// <summary>The host calls this on the UI thread when a source lease changes.</summary>
+    public void RefreshAccess()
+    {
+        _rendered = null;
+        TransferText = FindSummary = "";
+        if (_busy && _column is { } column)
+            foreach (var child in column.AuthoredChildren.ToArray()) column.RemoveChild(child);
+        PropertyChanged?.Invoke(this, new(null));
+    }
     public string FindSummary { get; private set; } = "Find not run yet.";
     public IReadOnlyList<string> PlacementWidthModes => ["Standard", "Full width", "Custom"];
     public int SelectedPlacementWidthIndex { get; private set; }
@@ -157,35 +180,37 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
         return document;
     }
 
-    private static IReadOnlyList<FlowOutlineEntry> OutlineOf(FlowArtifact artifact,
+    private IReadOnlyList<FlowOutlineEntry> OutlineOf(FlowArtifact artifact,
         IReadOnlyDictionary<Guid, string>? unavailable = null)
     {
         var entries = new List<FlowOutlineEntry>();
         foreach (var item in artifact.Content.Objects)
         {
+            if (!CanRead(item) || unavailable?.ContainsKey(item.ObjectId) == true)
+            {
+                entries.Add(new(item.ObjectId, "Source unavailable", item.ObjectType, false));
+                continue;
+            }
             var isParagraph = item.ObjectType == "text.paragraph" && item.SchemaVersion == 2;
             var label = item.ObjectType switch
             {
                 "table" => "Table", "code.block" => "Code", "drawing.ink" => "Ink",
-                "drawing.vector" => "Shape", "text.heading" => HomeNotesSharedObjects.Read(item).PlainText,
+                "drawing.vector" => "Shape", "text.heading" => "Heading", "math.equation" => "Equation", "media.image" => "Image",
                 _ => "Section"
             };
-            if (isParagraph)
+            if (isParagraph || item.ObjectType == "text.heading" && item.SchemaVersion == 1)
             {
                 try
                 {
                     var block = HomeNotesSharedObjects.Read(item);
                     var text = block.PlainText.Replace('\r', ' ').Replace('\n', ' ').Trim();
-                    label = text.Length == 0 ? "Paragraph (empty)" : text.Length <= 48 ? text : text[..45] + "…";
+                    label = text.Length == 0 ? "Empty block" : text.Length <= 48 ? text : text[..45] + "…";
+                    if (!isParagraph) label = "§ " + label;
                 }
                 catch (Exception) { label = "Paragraph"; }
             }
             var caption = artifact.CaptionOf(item.ObjectId);
             if (!string.IsNullOrWhiteSpace(caption)) label += $" \u00b7 {caption}";
-            // e.iii.7 placeholder: the placed revision and its caption/layout
-            // stay, but the outline names the unavailable source honestly.
-            if (unavailable is not null && unavailable.TryGetValue(item.ObjectId, out var reason))
-                label = $"{reason} \u2014 {label}";
             entries.Add(new FlowOutlineEntry(item.ObjectId, label, item.ObjectType, isParagraph));
         }
         return entries;
@@ -205,11 +230,13 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
             "CanRename" => CanRename,
             "CanUndo" => CanInsertBlock && _undo.Count > 0,
             "CanRedo" => CanInsertBlock && _redo.Count > 0,
+            "CanContinue" => IsActionAvailable("9to1.Flow.Continue"),
+            "HasParagraph" => CanInsertBlock && !string.IsNullOrWhiteSpace(NewBlockText),
             "CanEditText" => IsActionAvailable("9to1.Flow.SelectOutline"),
             "CanCopy" => CanCopy,
             "CanPaste" => CanInsertBlock && Clipboard is not null,
             "CanExportNative" => CanExport && host.ExportBudget is not null,
-            "HasTransfer" => TransferText.Length > 0,
+            "HasTransfer" => CanExport && TransferText.Length > 0,
             "Status" => Status,
             "SaveStateLabel" => SaveStateLabel,
             "CanNew" => CanNew,
@@ -226,7 +253,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
             "CanInsertPlacement" => CanInsertPlacement, "CanTogglePlacement" => CanTogglePlacement,
             "SelectedPlacementPolicy" => SelectedPlacementPolicy ?? "None",
             "FindText" => FindText, "FindSummary" => FindSummary, "CanFind" => CanFind,
-            "TransferText" => TransferText, "CanExport" => CanExport,
+            "TransferText" => CanExport ? TransferText : "", "CanExport" => CanExport,
             "PlacementWidthModes" => PlacementWidthModes,
             "SelectedPlacementWidthIndex" => SelectedPlacementWidthIndex,
             "PlacementSpaceBeforeText" => PlacementSpaceBeforeText,
@@ -307,6 +334,8 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
     {
         "9to1.Flow.New" => CanNew,
         "9to1.Flow.Open" => CanOpen,
+        "9to1.Flow.Continue" => _session is { HasRetainedRunDraft: true, PendingIntent: null },
+        "9to1.Flow.InsertHeading" => CanInsertBlock && !string.IsNullOrWhiteSpace(NewBlockText),
         "9to1.Flow.View" => Editing && CanTransform,
         "9to1.Flow.Edit" => HasSession && !Editing,
         "9to1.Flow.Rename" => CanRename,
@@ -350,6 +379,10 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
             {
                 switch (command)
                 {
+                    case "9to1.Flow.Continue":
+                        await _session!.ContinueRetainedRunAsync(_session.Editor!, cancellationToken);
+                        _status = "Later edits restored. Save to keep them.";
+                        break;
                     case "9to1.Flow.View": Editing = false; break;
                     case "9to1.Flow.Edit": Editing = true; break;
                     case "9to1.Flow.Copy":
@@ -394,13 +427,17 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
                     case "9to1.Flow.Reconcile":
                         await ReconcileAsync(cancellationToken);
                         break;
+                    case "9to1.Flow.InsertHeading":
                     case "9to1.Flow.InsertParagraph":
                     {
                         var afterId = SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
                             ? Outline[SelectedOutlineIndex].ObjectId : (Guid?)null;
-                        var intent = await _session!.InsertParagraphAfterAsync(afterId, NewBlockText, cancellationToken);
-                        if (intent is null) _status = "Paragraph inserted in the draft. Save to keep this change.";
-                        else await FinishIntentAsync(intent, "Paragraph inserted.", cancellationToken);
+                        var intent = command == "9to1.Flow.InsertParagraph"
+                            ? await _session!.InsertParagraphAfterAsync(afterId, NewBlockText, cancellationToken)
+                            : await _session!.PasteAsync(_session.Artifact.RevisionId, afterId,
+                                [WorkTransfer.Project(Haven.Core.NotesBlock.Heading(NewBlockText))], cancellationToken);
+                        if (intent is null) _status = "Block inserted in the draft. Save to keep this change.";
+                        else await FinishIntentAsync(intent, "Block inserted.", cancellationToken);
                         break;
                     }
                     case "9to1.Flow.MoveBlockUp":
@@ -418,7 +455,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
                     case "9to1.Flow.InsertPlacement":
                     {
                         var sourceObject = await host.AcquireSourcePlacementAsync(cancellationToken);
-                        if (sourceObject is null)
+                        if (sourceObject is null || !host.CanReadSource(sourceObject))
                         {
                             _status = "No authorised source section is selected in this host. Select one in Files/Data/Write, then insert its reference.";
                             break;
@@ -466,7 +503,7 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
                     {
                         var entry = Outline[SelectedOutlineIndex];
                         var fresh = await host.AcquireSourcePlacementAsync(cancellationToken);
-                        if (fresh is null)
+                        if (fresh is null || !host.CanReadSource(fresh))
                         {
                             _status = "No authorised replacement source is selected in this host.";
                             break;
@@ -532,8 +569,9 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
         for (var index = 0; index < _session!.Artifact.Content.Objects.Count; index++)
         {
             var item = _session!.Artifact.Content.Objects[index];
-            if (_unavailablePlacements.ContainsKey(item.ObjectId) || !WorkTransfer.TextTypes.Contains(item.ObjectType)) continue;
-            var text = WorkTransfer.PlainText(WorkTransfer.ReadNotes(item));
+            if (!CanRead(item) || _unavailablePlacements.ContainsKey(item.ObjectId) || !WorkTransfer.TextTypes.Contains(item.ObjectType)) continue;
+            if (item.ObjectType == "text.paragraph" && item.SchemaVersion != 2) continue;
+            var text = WorkTransfer.PlainText(HomeNotesSharedObjects.Read(item));
             if (text.Contains(query, StringComparison.OrdinalIgnoreCase)) matches.Add(index);
         }
         FindSummary = matches.Count == 0
@@ -578,13 +616,14 @@ public sealed partial class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBi
     private async Task RefreshPlacementsAsync(CancellationToken cancellationToken)
     {
         _rendered = null;
+        TransferText = FindSummary = "";
         var fresh = new List<HomeProductivityObject>();
         var skipped = 0;
         foreach (var item in _session!.Artifact.Content.Objects)
         {
             if (_session.Artifact.PlacementPolicy(item.ObjectId) != "Live") continue;
             var refreshed = await host.RefreshSourcePlacementAsync(item, cancellationToken);
-            if (refreshed is null || refreshed.ObjectId != item.ObjectId)
+            if (refreshed is null || refreshed.ObjectId != item.ObjectId || !host.CanReadSource(refreshed))
             {
                 skipped++;
                 // e.iii.7: keep the placed revision, caption and layout, and
