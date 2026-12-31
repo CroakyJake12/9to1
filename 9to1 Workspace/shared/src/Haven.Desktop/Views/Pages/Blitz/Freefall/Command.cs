@@ -13,7 +13,7 @@ namespace Haven.Desktop.Services.Freefall;
 // fragments, or a sequence of actions as an executable command.
 internal abstract record Command
 {
-    internal sealed record Observe : Command;
+    internal sealed record Observe(Point? Corner = null, Point? Opposite = null) : Command;
     internal enum Shape { Arrow, Circle, Highlight }
     internal sealed record Mark(Shape Shape, Point Start, Point End, double Radius = 0);
     internal sealed record PointAt(Point? At, string Label, string? Hint = null, string? Answer = null, Mark? Drawing = null) : Command;
@@ -54,6 +54,13 @@ internal abstract record Command
             case "blitz_status" when call.Name == "blitz_status":
                 Only();
                 return new Observe();
+            case "inspect":
+                Only("x", "y", "x2", "y2");
+                var corner = Position("x", "y");
+                var opposite = Position("x2", "y2");
+                if (opposite.X <= corner.X || opposite.Y <= corner.Y)
+                    throw new ArgumentException("Choose the upper left and lower right corners of a region.");
+                return new Observe(corner, opposite);
             case "annotate_surface":
             case "point":
                 var key = call.Name == "annotate_surface" ? "text" : "value";

@@ -87,8 +87,8 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
         new(Def("blitz_start_session", "Start on this Chat or a visible attached Work tab. Begin goal with surface:chat, surface:write, surface:present, surface:canvas, surface:data or surface:boards. Append #2 for the second attachment of that type.",
             new() { ["goal"] = Str("Surface and goal.") }, "goal"), true, RestrictedModelCapability.ComputerUse),
         new(Def("blitz_status", "Observe the current surface and obtain its latest target token.", new()), false, RestrictedModelCapability.ComputerUse),
-        new(Def("blitz_action", "Send one action on the latest target. Coordinates use 0 to 1000 across each axis. Drag or stroke requests a permanent Canvas mark for Home review. Arrow, circle, highlight, step and answer show temporary guidance. Type only fills an empty Chat draft.",
-            new() { ["action"] = Str("observe, point, arrow, circle, highlight, step, answer, annotate_surface, clear, drag, stroke, scroll, zoom, reset_view or type"),
+        new(Def("blitz_action", "Send one action on the latest target. Coordinates use 0 to 1000 across each axis. Inspect maps opposite corners into the live Canvas coordinate system without reading pixels. Drag or stroke requests a permanent Canvas mark for Home review. Arrow, circle, highlight, step and answer show temporary guidance. Type only fills an empty Chat draft.",
+            new() { ["action"] = Str("observe, inspect, point, arrow, circle, highlight, step, answer, annotate_surface, clear, drag, stroke, scroll, zoom, reset_view or type"),
                 ["target"] = Str("Latest target token from Blitz. Required for changes."),
                 ["value"] = Str("Annotation label, practice question or draft text."),
                 ["step"] = Int("Number from 1 to 99 for a temporary numbered step."),
@@ -186,7 +186,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
 
             var action = call.Name == "blitz_start_session" ? new Command.Observe() : Command.Parse(call, session.Surface.Bounds.Size);
             var target = session.Target;
-            if (call.Name == "blitz_action" && (action is not Command.Observe || call.Arguments.ContainsKey("target")) &&
+            if (call.Name == "blitz_action" && (action is not Command.Observe { Corner: null } || call.Arguments.ContainsKey("target")) &&
                 TextArg(call, "target") != target)
                 throw new InvalidOperationException("Observe the current target again before acting.");
             if (policy.Mode != "On" && action is not Command.Observe)
@@ -194,8 +194,16 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
 
             var canvas = session.Surface as CanvasNativeViewport;
             var outcome = "Visible surface";
+            object? region = null;
             switch (action)
             {
+                case Command.Observe { Corner: Point first, Opposite: Point last }:
+                    if (canvas == null) throw new InvalidOperationException("Inspect a region of the attached Canvas.");
+                    if (canvas.ToDocumentPoint(first) is not Point startPoint || canvas.ToDocumentPoint(last) is not Point endPoint)
+                        throw new InvalidOperationException("Choose a region inside the displayed drawing.");
+                    region = new { left = startPoint.X, top = startPoint.Y, right = endPoint.X, bottom = endPoint.Y };
+                    outcome = "Canvas region mapped";
+                    break;
                 case Command.Observe:
                     break;
                 case Command.Clear:
@@ -254,6 +262,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                 attached = session.Owner is NewChatPage chat
                     ? chat.BlitzAttachments.Select(item => item.App).ToArray() : Array.Empty<string>(),
                 canvasNavigation = policy.Mode == "On" && canvas is not null,
+                region, observations = canvas == null ? "layout" : "layout and document coordinates",
                 session.Surface.Bounds.Width, session.Surface.Bounds.Height, zoom = canvas?.ViewZoom,
                 panX = canvas?.ViewPan.X, panY = canvas?.ViewPan.Y, annotationVisible = _annotation is not null,
                 keyboard = policy.Mode == "On" && policy.VirtualKeyboard && session.Surface is NewChatPage,
