@@ -42,9 +42,13 @@ public sealed class JsonStudioProjectStore(string rootPath) : IStudioProjectStor
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            using var writer = new FileStream(_path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
             var document = await ReadDocumentAsync(cancellationToken).ConfigureAwait(false);
             var items = document.Projects.ToList();
             var existing = items.FindIndex(item => item.ProjectId == project.ProjectId);
+            if (project.Version != (existing < 0 ? 1 : items[existing].Version + 1))
+                throw new IOException("This project changed. Reopen it before saving.");
             if (existing < 0) items.Add(project);
             else items[existing] = project;
             await WriteDocumentAsync(new StudioStoreDocument(CurrentSchemaVersion, items), cancellationToken).ConfigureAwait(false);

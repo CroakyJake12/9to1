@@ -13,15 +13,31 @@ public interface IStudioResourceStore
     Task WriteTestRunAsync(TestRun run, CancellationToken cancellationToken);
 }
 
+public interface IStudioResourceRecovery
+{
+    Task<IReadOnlyList<StudioResource>> ListDeletedAsync(CancellationToken token);
+}
+
 public sealed record StudioResourceStoreDocument(int SchemaVersion, IReadOnlyList<StudioResource> Resources,
     IReadOnlyList<EvaluationRun> EvaluationRuns, IReadOnlyList<TestRun> TestRuns);
 
 /// <summary>Durable storage for AI Studio suites, reusable resources and reproducible run records.</summary>
-public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceStore
+public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceStore, IStudioResourceRecovery
 {
     private const int CurrentSchemaVersion = 1;
     private readonly string _path = Path.Combine(Path.GetFullPath(rootPath), "resources.v1.json");
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public async Task<IReadOnlyList<StudioResource>> ListDeletedAsync(CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var document = await ReadAsync(token).ConfigureAwait(false);
+            return document.Resources.Where(item => item.DeletedAt is not null).OrderByDescending(item => item.DeletedAt).ToArray();
+        }
+        finally { _gate.Release(); }
+    }
 
     public async Task<IReadOnlyList<StudioResource>> ListAsync(StudioResourceKind? kind, CancellationToken cancellationToken)
     {
@@ -57,6 +73,8 @@ public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceSt
     {
         var resources = document.Resources.ToList();
         var index = resources.FindIndex(item => item.ResourceId == resource.ResourceId);
+        if (resource.Version != (index < 0 ? 1 : resources[index].Version + 1))
+            throw new IOException("This resource changed. Reopen it before saving.");
         if (index < 0) resources.Add(resource); else resources[index] = resource;
         return document with { Resources = resources };
     }, cancellationToken);
@@ -71,7 +89,12 @@ public sealed class JsonStudioResourceStore(string rootPath) : IStudioResourceSt
         CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { await WriteAsync(mutation(await ReadAsync(cancellationToken).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false); }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            using var writer = new FileStream(_path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            await WriteAsync(mutation(await ReadAsync(cancellationToken).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false);
+        }
         finally { _gate.Release(); }
     }
 

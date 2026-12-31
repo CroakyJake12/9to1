@@ -4,37 +4,34 @@ using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
-using NineToOne.Dulche.Training;
 
 namespace HavenOS.AIStudio;
 
-/// <summary>Native window/file-picker/lifetime adapter. Studio.cui owns all presentation.</summary>
-public sealed class MainWindow : Window, IStudioFileDialogs
+/// <summary>Single 9UI scene owner for both the Haven route and the standalone window.</summary>
+public sealed class StudioSurface : UserControl, IStudioFileDialogs, IAsyncDisposable
 {
     private readonly CuiSceneHost _host = new();
     private readonly StudioCuiBindings _bindings;
     private readonly CancellationTokenSource _view = new();
-    private Task? _closingTask;
-    private bool _closed;
-    private string? _registrationError;
-    public Task Initialization { get; private set; } = Task.CompletedTask;
+    private Task? _initialization, _closingTask;
+    private IStorageProvider Storage => TopLevel.GetTopLevel(this)?.StorageProvider
+        ?? throw new InvalidOperationException("Reopen Studio to choose a file.");
 
-    public MainWindow() : this(CreateDefaultApi()) { }
-    public MainWindow(AIStudioApi api, StudioEngineCheckController? engine = null)
+    public StudioSurface(AIStudioApi api, StudioAgentDestinations? agents = null, StudioSpeech? speech = null) : this((files, publish) => new StudioCuiBindings(api, files, publish, agents, speech)) { }
+
+    internal StudioSurface(Func<IStudioFileDialogs, Action<Action>, StudioCuiBindings> create)
     {
-        Title = "9to1 AI Studio"; Width = 1440; Height = 900; MinWidth = 960; MinHeight = 620;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        _bindings = new(api, engine ?? CreateEngine(), this, publish =>
+        _bindings = create(this, publish =>
         {
-            if (_closingTask is not null) return;
-            Dispatcher.UIThread.Post(() => { if (_closingTask is null) publish(); });
+            if (_closingTask is null) Dispatcher.UIThread.Post(() => { if (_closingTask is null) publish(); });
         });
         Content = _host;
-        Opened += OnOpened;
-        Closing += OnClosing;
+        SizeChanged += (_, size) => _bindings.SetViewportWidth(size.NewSize.Width);
     }
 
-    private static AIStudioApi CreateDefaultApi()
+    public Task OpenAsync() => _initialization ??= InitializeSceneAsync();
+
+    public static AIStudioApi CreateLocalApi()
     {
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "9to1", "AIStudio");
         return new(new JsonStudioProjectStore(path), new UnavailableStudioRuntimeAdapter(),
@@ -43,24 +40,9 @@ public sealed class MainWindow : Window, IStudioFileDialogs
             new UnavailableStudioReplayAdapter());
     }
 
-    private StudioEngineCheckController CreateEngine()
-    {
-        var setup = StudioWorkerRegistration.CreateController();
-        _registrationError = setup.Error;
-        return setup.Controller;
-    }
-
-    private async void OnOpened(object? sender, EventArgs args)
-    {
-        Initialization = InitializeSceneAsync();
-        try { await Initialization; }
-        catch (Exception error)
-        { Console.Error.WriteLine("Studio CUI initialization failed: " + error); Title = "9to1 AI Studio — presentation unavailable"; }
-    }
-
     private async Task InitializeSceneAsync()
     {
-        using var input = typeof(MainWindow).Assembly.GetManifestResourceStream("HavenOS.AIStudio.Studio.cui")
+        using var input = typeof(StudioSurface).Assembly.GetManifestResourceStream("HavenOS.AIStudio.Studio.cui")
             ?? throw new InvalidDataException("Studio CUI resource is missing.");
         using var reader = new StreamReader(input);
         var parser = new CuiRichParser();
@@ -72,42 +54,25 @@ public sealed class MainWindow : Window, IStudioFileDialogs
         var readiness = await _host.ShowAsync(scene, _view.Token);
         if (readiness.State != CuiSceneAvailabilityState.Ready) throw new InvalidOperationException(readiness.Message);
         await _bindings.InitializeAsync(_view.Token);
-        if (_registrationError is not null) _bindings.ReportHostNotice("Self-check unavailable", _registrationError);
     }
 
-    private void OnClosing(object? sender, WindowClosingEventArgs args)
-    {
-        if (_closed) return;
-        args.Cancel = true;
-        if (_closingTask is not null) return;
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _closingTask = CloseSceneAsync(start.Task);
-        start.SetResult();
-    }
+    public ValueTask DisposeAsync() => new(_closingTask ??= DrainAsync());
 
-    private async Task CloseSceneAsync(Task start)
+    private async Task DrainAsync()
     {
-        await start;
-        try
-        {
-            // Retain the engine's cooperative checkpoint grace before ending its transport.
-            await _bindings.DisposeAsync();
-            _view.Cancel();
-            await _host.CloseOriginalAsync();
-            try { await Initialization; }
-            catch (Exception error) { Console.Error.WriteLine("Studio initialization did not settle successfully: " + error.GetType().Name); }
-            _host.Dispose();
-            _view.Dispose();
-            _closed = true;
-            Close();
-        }
-        catch (Exception error)
-        { Console.Error.WriteLine("Studio close/drain failed: " + error); Title = "9to1 AI Studio — close needs attention"; }
+        await Task.Yield();
+        await _bindings.DisposeAsync();
+        _view.Cancel();
+        await _host.CloseOriginalAsync();
+        try { if (_initialization is not null) await _initialization; }
+        catch (Exception error) { Console.Error.WriteLine("Studio initialization stopped: " + error.GetType().Name); }
+        _host.Dispose();
+        _view.Dispose();
     }
 
     public async Task<byte[]?> ImportAsync(CancellationToken cancellationToken)
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Storage.OpenFilePickerAsync(new FilePickerOpenOptions
         { Title = "Open an AI Studio project", AllowMultiple = false, FileTypeFilter = [new("AI Studio project") { Patterns = ["*.json"] }] });
         if (files.Count == 0) return null;
         await using var stream = await files[0].OpenReadAsync();
@@ -124,7 +89,7 @@ public sealed class MainWindow : Window, IStudioFileDialogs
 
     public async Task<bool> ExportAsync(string suggestedName, byte[] bytes, CancellationToken cancellationToken)
     {
-        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var file = await Storage.SaveFilePickerAsync(new FilePickerSaveOptions
         { Title = "Export AI Studio project", SuggestedFileName = suggestedName, DefaultExtension = "json",
           FileTypeChoices = [new("AI Studio project") { Patterns = ["*.json"] }] });
         if (file is null) return false;

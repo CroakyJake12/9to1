@@ -1,0 +1,97 @@
+<Cui id="studio.project" version="1">
+  <Actions>
+    <Action name="OpenItem" command="OpenItem" parameter="{Binding item}" />
+    <Action name="Stage" command="Stage" parameter="{Binding change}" />
+    <Action name="Unstage" command="Unstage" parameter="{Binding change}" />
+  </Actions>
+  <Page>
+    <Container Type="Vertical Stack" Background="{Resource CuiBackgroundBrush}" VerticalScrolling="True" HorizontalScrolling="False" Padding="24" CellGap="16">
+      <Container Type="Wrap" CellGap="10">
+        <Button Content="Projects" action="Back" IsVisible="{Binding CanReturn}" />
+        <Text Text="{Binding ProjectName}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" />
+        <Button Content="Refresh" action="Refresh" />
+        <Button Content="Project settings" action="Settings" IsVisible="{Binding Overview}" />
+      </Container>
+      <Text Text="{Binding Status}" TextWrapping="Wrap" />
+      <If Condition="{Binding Settings}">
+        <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="18" CellGap="12">
+          <Text Text="Project name" />
+          <Input id="project-name" Type="Text" Value="{Binding ProjectNameDraft, Mode=TwoWay}" accessible-name="Project name" />
+          <Text Text="Project context" />
+          <Input id="project-context" Type="Text" Value="{Binding ProjectContextDraft, Mode=TwoWay}" multiline="True" MinHeight="180" accessible-name="Project context" />
+          <Text Text="{Binding ConfigureStatus}" TextWrapping="Wrap" />
+          <Container Type="Wrap" CellGap="8">
+            <Button Content="Save changes" action="Save" />
+            <Button Content="Cancel" action="Cancel" />
+            <Button Content="Draft context from chats" action="Generate" IsVisible="{Binding CanDraft}" />
+            <Button Content="Discuss context in chat" action="Discuss" />
+          </Container>
+        </Container>
+      </If>
+      <If Condition="{Binding Overview}">
+        <Container Type="Wrap" CellGap="8">
+          <Button Content="New project chat" action="NewChat" />
+          <Button Content="Overview" action="Summary" Selected="{Binding Summary}" />
+          <Button Content="Files" action="Files" IsVisible="{Binding HasRoot}" Selected="{Binding Files}" />
+          <Button Content="Chats" action="Chats" IsVisible="{Binding CanChat}" Selected="{Binding Chats}" />
+          <Button Content="Source control" action="Git" IsVisible="{Binding HasRoot}" Selected="{Binding Git}" />
+        </Container>
+        <If Condition="{Binding Summary}">
+          <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="18" CellGap="10">
+            <Text Text="{Binding ProjectContext}" TextWrapping="Wrap" />
+            <Text Text="{Binding Details}" TextWrapping="Wrap" />
+            <If Condition="{Binding HasRoot}">
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="Open editor" action="Editor" />
+                <Button Content="Terminal" action="Terminal" />
+                <Button Content="Start server" action="Server" />
+                <Button Content="Build" action="Build" />
+                <Button Content="Test" action="Test" />
+                <Button Content="Forecast risk" action="Risk" />
+                <Button Content="Review error in chat" action="Review" IsVisible="{Binding HasError}" />
+              </Container>
+              <Text Text="{Binding RiskDetails}" TextWrapping="Wrap" />
+            </If>
+          </Container>
+        </If>
+        <If Condition="{Binding Files}">
+          <Input id="project-search" Type="Text" Value="{Binding Search, Mode=TwoWay}" placeholder-text="Search project files" accessible-name="Search project files" />
+        </If>
+        <If Condition="{Binding Git}">
+          <Text Text="{Binding GitDetail}" TextWrapping="Wrap" />
+          <If Condition="{Binding Repository}">
+            <Container Type="Wrap" CellGap="8">
+              <Button Content="Changes" action="Changes" Selected="{Binding Changes}" />
+              <Button Content="Branches" action="Branches" Selected="{Binding Branches}" />
+              <Button Content="Stashes" action="Stashes" Selected="{Binding Stashes}" />
+              <Button Content="History" action="History" Selected="{Binding History}" />
+            </Container>
+            <If Condition="{Binding Changes}">
+              <Repeat Source="{Binding ChangesList}" As="change" Key="{Binding change.Id}">
+                <Container Type="Wrap" CellGap="10">
+                  <Text Text="{Binding change.Title}" TextWrapping="Wrap" />
+                  <Button Content="Stage" action="Stage" IsVisible="{Binding change.CanStage}" />
+                  <Button Content="Unstage" action="Unstage" IsVisible="{Binding change.CanUnstage}" />
+                </Container>
+              </Repeat>
+              <Text Text="{Binding Diff}" TextWrapping="Wrap" />
+            </If>
+            <If Condition="{Binding Stashes}">
+              <Input id="project-stash" Type="Text" Value="{Binding StashMessage, Mode=TwoWay}" accessible-name="Stash message" placeholder-text="Stash message" />
+              <Button Content="Stash changes" action="Stash" HorizontalAlignment="Left" IsVisible="{Binding CanStash}" />
+            </If>
+            <Text Text="{Binding HistoryText}" TextWrapping="Wrap" IsVisible="{Binding History}" />
+          </If>
+        </If>
+        <Text Text="{Binding Empty}" IsVisible="{Binding IsEmpty}" />
+        <Repeat Source="{Binding Items}" As="item" Key="{Binding item.Id}">
+          <Container Type="Vertical Stack" Padding="12" CellGap="6" Background="{Resource CuiPanelBrush}" CornerRadius="12">
+            <Text Text="{Binding item.Title}" TextWrapping="Wrap" />
+            <Button Content="{Binding item.Action}" action="OpenItem" HorizontalAlignment="Left" />
+          </Container>
+        </Repeat>
+        <Button Content="More files" action="More" HorizontalAlignment="Left" IsVisible="{Binding HasMore}" />
+      </If>
+    </Container>
+  </Page>
+</Cui>

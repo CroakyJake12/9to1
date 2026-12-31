@@ -1,5 +1,8 @@
 <Cui id="app.studio" version="1">
   <Actions>
+    <Action name="Recovery" command="Navigate" parameter="Recovery" />
+    <Action name="Speech" command="Navigate" parameter="Speech" />
+    <Action name="ChooseAudio" command="ChooseAudio" parameter="{Binding audio}" />
     <Action name="Home" command="Navigate" parameter="Home" />
     <Action name="Projects" command="Navigate" parameter="Projects" />
     <Action name="Harnesses" command="Navigate" parameter="Harnesses" />
@@ -15,39 +18,51 @@
     <Action name="RunProfiles" command="Navigate" parameter="Run Profiles" />
     <Action name="Templates" command="Navigate" parameter="Templates" />
     <Action name="EngineCheck" command="Navigate" parameter="Engine self-check" />
+    <Action name="InspectRevision" command="InspectRevision" parameter="{Binding version}" />
+    <Action name="CompareRun" command="CompareRun" parameter="{Binding run}" />
+    <Action name="InspectRun" command="InspectRun" parameter="{Binding run}" />
     <Action name="ChooseRow" command="OpenRow" parameter="{Binding row}" />
     <Action name="ChooseAttempt" command="SelectAttempt" parameter="{Binding attempt}" />
   </Actions>
   <Page>
-    <Container id="studio-shell" Type="Grid" ColumnSizes="240 1fr" background="{Resource CuiBackgroundBrush}">
-      <Container id="studio-navigation" Type="Vertical Stack" padding="18" VerticalScrolling="True" background="{Resource CuiShellBrush}">
-        <Text text="9to1" font-size="16" margin="0,0,0,8" id="studio-text-001" />
-        <Text text="AI Studio" font-size="25" font-weight="Bold" margin="0,0,0,20" id="studio-text-002" />
-        <Button content="Home" action="Home" id="studio-button-home-003" />
-        <Button content="Projects" action="Projects" id="studio-button-projects-004" />
-        <Text text="Build" font-weight="Bold" margin="0,18,0,6" id="studio-text-005" />
-        <Button content="Harnesses" action="Harnesses" id="studio-button-harnesses-006" />
-        <Button content="Agents" action="Agents" id="studio-button-agents-007" />
-        <Button content="Tools" action="Tools" id="studio-button-tools-008" />
-        <Text text="Test and debug" font-weight="Bold" margin="0,18,0,6" id="studio-text-009" />
-        <Button content="Playground" action="Playground" id="studio-button-playground-010" />
-        <Button content="Evaluations" action="Evaluations" id="studio-button-evaluations-011" />
-        <Button content="Test Suites" action="TestSuites" id="studio-button-testsuites-012" />
-        <Button content="Replay" action="Replay" id="studio-button-replay-013" />
-        <Button id="studio-engine-navigation" content="Engine self-check" action="EngineCheck" />
-        <Text text="Resources" font-weight="Bold" margin="0,18,0,6" id="studio-text-014" />
-        <Button content="Schemas" action="Schemas" id="studio-button-schemas-015" />
-        <Button content="Model Routers" action="ModelRouters" id="studio-button-modelrouters-016" />
-        <Button content="Generative UI" action="GenerativeUi" id="studio-button-generativeui-017" />
-        <Button content="Run Profiles" action="RunProfiles" id="studio-button-runprofiles-018" />
-        <Button content="Templates" action="Templates" margin="0,14,0,0" id="studio-button-templates-019" />
-      </Container>
-      <Container Column="1" Type="Grid" RowSizes="Auto 1fr" id="studio-container-020">
-        <Container Type="Grid" ColumnSizes="1fr Auto" padding="24,16" background="{Resource CuiShellBrush}" id="studio-container-021">
-          <Text text="{Binding Page}" font-size="18" vertical-alignment="Center" id="studio-text-022" />
-          <Button Column="1" content="Open / Import" action="Import" Interactive="{Binding CanEdit}" id="studio-button-import-023" />
+    <Container id="studio-shell" Type="Grid" ColumnSizes="{Binding Columns}" RowSizes="1fr" Background="{Resource CuiPageCanvasBrush}">
+      <Button id="studio-dismiss-drawer" ColumnSpan="2" Layer="4" Action="Sidebar" IsVisible="{Binding Drawer}" AccessibleName="Close navigation" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+      <Container id="studio-navigation" Type="Sidebar" Width="270" ColumnSpan="{Binding SidebarSpan}" Layer="5" HorizontalAlignment="Left" IsVisible="{Binding Sidebar}" RowSizes="Auto 1fr" CellGap="12" Role="navigation" AccessibleName="AI Studio navigation">
+        <Container Type="Grid" ColumnSizes="1fr Auto" MinHeight="42">
+          <Text Text="AI Studio" FontSize="19" FontWeight="Bold" VerticalAlignment="Center" />
+          <Button Column="1" action="Sidebar" Content="‹" AccessibleName="Collapse sidebar" Tooltip="Collapse sidebar" Width="36" />
         </Container>
-        <Container Row="1" Type="Vertical Stack" padding="28" VerticalScrolling="True" HorizontalScrolling="False" id="studio-container-024">
+        <Container Type="Vertical Stack" Row="1" CellGap="6" VerticalScrolling="True" HorizontalScrolling="False">
+          <Button Content="Home" action="Home" />
+          <Button Content="Projects" action="Projects" />
+          <Text Text="Build" FontWeight="Bold" Margin="4 12 0 4" />
+          <Button Content="Harnesses" action="Harnesses" />
+          <Button Content="Agents" action="Agents" />
+          <Button Content="Tools" action="Tools" />
+          <Text Text="Testing" FontWeight="Bold" Margin="4 12 0 4" />
+          <Button Content="Playground" action="Playground" IsVisible="{Binding HasRuntime}" />
+          <Button Content="Evaluations" action="Evaluations" />
+          <Button Content="Test Suites" action="TestSuites" />
+          <Button Content="Run history" action="Replay" IsVisible="{Binding HasRuns}" />
+          <Button Content="Engine self-check" action="EngineCheck" IsVisible="{Binding EngineEnabled}" />
+          <Text Text="Resources" FontWeight="Bold" Margin="4 12 0 4" />
+          <Button Content="Schemas" action="Schemas" />
+          <Button Content="Model Routers" action="ModelRouters" />
+          <Button Content="Generative UI" action="GenerativeUi" />
+          <Button Content="Run Profiles" action="RunProfiles" />
+          <Button Content="Text to speech" action="Speech" IsVisible="{Binding SpeechAvailable}" />
+          <Text Text="Library" FontWeight="Bold" Margin="4 12 0 4" />
+          <Button Content="Templates" action="Templates" />
+          <Button Content="Recovery" action="Recovery" />
+        </Container>
+      </Container>
+      <Container Type="Grid" Column="1" RowSizes="Auto 1fr" Padding="16" CellGap="10">
+        <Container Type="Wrap" CellGap="10">
+          <Button action="Sidebar" Content="AI Studio ›" AccessibleName="Expand AI Studio navigation" IsVisible="{Binding ShowMenu}" />
+          <Text Text="{Binding Page}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
+          <Button Content="Import" action="Import" />
+        </Container>
+        <Container Row="1" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="16" CellGap="10" Background="{Resource CuiPanelBrush}" CornerRadius="18">
           <Text text="{Binding Title}" font-size="28" font-weight="Bold" id="studio-text-025" />
           <Text text="{Binding Subtitle}" text-wrapping="Wrap" margin="0,8,0,20" id="studio-text-026" />
           <If Condition="{Binding HasNotice}">
@@ -57,18 +72,26 @@
               <Button content="Dismiss" action="DismissNotice" horizontal-alignment="Left" id="studio-button-dismissnotice-029" />
             </Container>
           </If>
+          <Button Content="Stop" action="StopRun" IsVisible="{Binding Running}" HorizontalAlignment="Left" />
+          <If Condition="{Binding ConfirmDiscard}">
+            <Container Type="Wrap" CellGap="10">
+              <Button Content="Keep editing" action="CancelDiscard" />
+              <Button Content="Discard changes" action="Discard" />
+            </Container>
+          </If>
           <If Condition="{Binding ShowSearch}">
-            <Container Type="Grid" ColumnSizes="1fr Auto" margin="0,0,0,16" id="studio-container-030">
+            <Container Type="Grid" ColumnSizes="1fr Auto Auto" margin="0,0,0,16" id="studio-container-030">
               <Input id="studio-search" Type="Text" Value="{Binding Search, Mode=TwoWay}" placeholder-text="Search projects and templates" accessible-name="Search projects and templates" Interactive="{Binding CanEdit}" />
-              <Button Column="1" content="Search / Refresh" action="Refresh" margin="10,0,0,0" Interactive="{Binding CanEdit}" id="studio-button-refresh-031" />
+              <Button Column="2" content="Clear" action="ClearSearch" IsVisible="{Binding CanClear}" />
+              <Button Column="1" content="Search" action="Refresh" margin="10,0,0,0" Interactive="{Binding CanEdit}" id="studio-button-refresh-031" />
             </Container>
           </If>
           <If Condition="{Binding ShowHome}">
             <Container Type="Vertical Stack" id="studio-container-032">
-              <Text text="Author Harnesses and Tools, edit canonical Agents, and validate them through shared services." text-wrapping="Wrap" id="studio-text-033" />
+              <Text text="Create a definition or choose a starting point." text-wrapping="Wrap" id="studio-text-033" />
               <Container Type="Wrap" margin="0,14" id="studio-container-034">
                 <Button content="New Harness" action="CreateHarness" id="studio-button-createharness-035" />
-                <Button content="New Agent" action="Agents" id="studio-button-agents-036" />
+                <Button IsVisible="{Binding CanCreateAgent}" content="New Agent" action="Agents" id="studio-button-agents-036" />
                 <Button content="New Tool" action="Tools" id="studio-button-tools-037" />
                 <Button content="Starter templates" action="Templates" id="studio-button-templates-038" />
               </Container>
@@ -79,6 +102,18 @@
               <Button content="New Skill" action="CreateSkill" id="studio-button-createskill-040" />
               <Button content="New Plugin" action="CreatePlugin" id="studio-button-createplugin-041" />
               <Button content="New MCP Client" action="CreateMcp" id="studio-button-createmcp-042" />
+            </Container>
+          </If>
+          <If Condition="{Binding Recovery}">
+            <Container Type="Vertical Stack" CellGap="8">
+              <Text Text="No deleted definitions." IsVisible="{Binding RowsEmpty}" />
+              <Repeat Source="{Binding Rows}" As="row" Key="{Binding row.Id}">
+                <Container Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="12" Background="{Resource CuiShellBrush}">
+                  <Text id="recovery-title" Text="{Binding row.Title}" FontWeight="Bold" TextWrapping="Wrap" />
+                  <Text id="recovery-detail" Text="{Binding row.Detail}" TextWrapping="Wrap" />
+                  <Button Content="Restore" action="ChooseRow" HorizontalAlignment="Left" />
+                </Container>
+              </Repeat>
             </Container>
           </If>
           <If Condition="{Binding ShowProjectList}">
@@ -109,50 +144,179 @@
                     <Text text="{Binding row.Title}" font-size="17" id="studio-text-055" />
                     <Text text="{Binding row.Detail}" text-wrapping="Wrap" id="studio-text-056" />
                   </Container>
-                  <Button Column="1" content="Create" action="ChooseRow" id="studio-button-chooserow-057" />
+                  <Button Column="1" content="Preview" action="ChooseRow" id="studio-button-chooserow-057" />
                 </Container>
               </Repeat>
             </Container>
           </If>
-          <If Condition="{Binding ShowProjectEditor}">
-            <Container Type="Vertical Stack" id="studio-container-058">
-              <Text text="Name" id="studio-text-059" />
-              <Input id="studio-project-name" Type="Text" Value="{Binding Name, Mode=TwoWay}" accessible-name="Project name" Interactive="{Binding CanEdit}" margin="0,6,0,14" />
-              <Text text="Inspectable definition" id="studio-text-060" />
-              <Input id="studio-project-definition" Type="Text" Value="{Binding Definition, Mode=TwoWay}" multiline="True" min-height="300" accessible-name="Project definition JSON" Interactive="{Binding CanEdit}" margin="0,6,0,14" />
-              <Text text="Edits are version-checked and retained in history. Saving does not run, install or activate a definition." text-wrapping="Wrap" id="studio-text-061" />
-              <Container Type="Wrap" margin="0,14" id="studio-container-062">
-                <Button content="Save draft" action="SaveProject" id="studio-button-saveproject-063" />
-                <Button content="Validate" action="ValidateProject" id="studio-button-validateproject-064" />
-                <If Condition="{Binding IsHarness}">
-                  <Button content="Preview / Test" action="PreviewProject" id="studio-button-previewproject-065" />
-                </If>
-                <If Condition="{Binding IsTool}">
-                  <Button content="Install" action="InstallTool" id="studio-button-installtool-066" />
-                </If>
-                <Button content="History" action="ProjectHistory" id="studio-button-projecthistory-067" />
-                <Button content="Duplicate" action="DuplicateProject" id="studio-button-duplicateproject-068" />
-                <Button content="Export JSON" action="ExportProject" id="studio-button-exportproject-069" />
-                <Button content="Move to recovery" action="RecoverProject" id="studio-button-recoverproject-070" />
+          <If Condition="{Binding Preview}">
+            <Container Type="Vertical Stack" CellGap="12">
+              <Text Text="Template preview · Read only" FontWeight="Bold" FontSize="18" />
+              <Text Text="{Binding PreviewText}" TextWrapping="Wrap" />
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="Use template" action="UseTemplate" />
+                <Button Content="Back to templates" action="CancelPreview" />
               </Container>
             </Container>
           </If>
+          <If Condition="{Binding ShowProjectEditor}">
+            <Container Type="Vertical Stack" CellGap="14">
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="Configuration" action="Configuration" Selected="{Binding Configuration}" />
+                <Button Content="Logic" action="Logic" Selected="{Binding Logic}" />
+                <Button Content="Versions" action="Versions" Selected="{Binding Versions}" />
+              </Container>
+              <If Condition="{Binding Configuration}">
+                <Container Type="Vertical Stack" CellGap="10">
+                  <Text Text="Name" />
+                  <Input id="studio-project-name" Type="Text" Value="{Binding Name, Mode=TwoWay}" accessible-name="Project name" Interactive="{Binding CanEdit}" />
+                  <If Condition="{Binding Structured}">
+                    <Container Type="Vertical Stack" CellGap="10">
+                      <If Condition="{Binding IsTool}">
+                        <Container Type="Vertical Stack" CellGap="8">
+                          <Text Text="Tool description" />
+                          <Input id="studio-tool-description" Interactive="{Binding CanEdit}" Type="Text" Value="{Binding ToolDescription, Mode=TwoWay}" accessible-name="Tool description" />
+                        </Container>
+                      </If>
+                      <Text Text="Instructions" />
+                      <Input id="studio-instructions" Interactive="{Binding CanEdit}" Type="Text" Value="{Binding DraftInstructions, Mode=TwoWay}" multiline="True" MinHeight="180" accessible-name="Draft instructions" />
+                    </Container>
+                  </If>
+                  <If Condition="{Binding Structured}">
+                    <Container Type="Vertical Stack" CellGap="8">
+                      <If Condition="{Binding IsHarness}">
+                        <Container Type="Vertical Stack" CellGap="8">
+                          <Text Text="Output schema" />
+                          <Input id="studio-output-schema" Type="Text" Value="{Binding OutputSchema, Mode=TwoWay}" multiline="True" MinHeight="96" accessible-name="Output schema JSON" Interactive="{Binding CanEdit}" />
+                        </Container>
+                      </If>
+                      <If Condition="{Binding IsTool}">
+                        <Container Type="Vertical Stack" CellGap="8">
+                          <Text Text="Manifest and typed actions" />
+                          <Input id="studio-manifest" Type="Text" Value="{Binding ToolManifest, Mode=TwoWay}" multiline="True" MinHeight="130" accessible-name="Tool manifest JSON" Interactive="{Binding CanEdit}" />
+                        </Container>
+                      </If>
+                    </Container>
+                  </If>
+                  <Text Text="Capabilities and permissions" FontWeight="Bold" />
+                  <Text Text="{Binding Policy}" TextWrapping="Wrap" />
+                </Container>
+              </If>
+              <If Condition="{Binding Logic}">
+                <Container Type="Vertical Stack" CellGap="8">
+                  <If Condition="{Binding IsHarness}">
+                    <Container Type="Vertical Stack" CellGap="8">
+                      <Text Text="Harness graph" FontWeight="Bold" />
+                      <Input id="studio-graph" Type="Text" Value="{Binding Graph, Mode=TwoWay}" multiline="True" MinHeight="112" accessible-name="Harness graph JSON" Interactive="{Binding CanEdit}" IsVisible="{Binding Structured}" />
+                    </Container>
+                  </If>
+                  <Text Text="Definition source" FontWeight="Bold" />
+                  <Text Text="Edit the same draft. Changes here also appear in Configuration." TextWrapping="Wrap" />
+                  <Input id="studio-project-definition" Type="Text" Value="{Binding Definition, Mode=TwoWay}" multiline="True" MinHeight="300" accessible-name="Project definition JSON" Interactive="{Binding CanEdit}" />
+                </Container>
+              </If>
+              <If Condition="{Binding Versions}">
+                <Container Type="Vertical Stack" CellGap="10">
+                  <Repeat Source="{Binding RevisionRows}" As="version" Key="{Binding version.Id}">
+                    <Container Type="Wrap" CellGap="10">
+                      <Button Content="{Binding version.Title}" action="InspectRevision" />
+                      <Text Text="{Binding version.Detail}" TextWrapping="Wrap" />
+                    </Container>
+                  </Repeat>
+                  <Text Text="{Binding RevisionText}" TextWrapping="Wrap" />
+                  <Button Content="Restore into draft" action="Restore" IsVisible="{Binding CanRestore}" HorizontalAlignment="Left" />
+                </Container>
+              </If>
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="Save draft" action="SaveProject" IsVisible="{Binding Dirty}" />
+                <Button Content="Validate" action="ValidateProject" />
+                <Button Content="Review install" action="ReviewInstall" IsVisible="{Binding CanInstall}" />
+                <Button Content="Duplicate" action="DuplicateProject" IsVisible="{Binding SavedProject}" />
+                <Button Content="Review export" action="ReviewExport" IsVisible="{Binding SavedProject}" />
+                <Button Content="Move to recovery" action="RecoverProject" IsVisible="{Binding SavedProject}" />
+              </Container>
+              <If Condition="{Binding ReviewingPackage}">
+                <Container Type="Vertical Stack" CellGap="10">
+                  <Text Text="{Binding PackageReview}" TextWrapping="Wrap" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button Content="{Binding ApproveLabel}" action="ConfirmPackage" />
+                    <Button id="studio-package-cancel" Content="Cancel" action="CancelReview" />
+                  </Container>
+                </Container>
+              </If>
+              <If Condition="{Binding SavedHarness}">
+                <Container Type="Wrap" CellGap="8">
+                  <Button Content="New evaluation" action="Evaluation" />
+                  <Button Content="New test suite" action="TestSuite" />
+                </Container>
+              </If>
+              <If Condition="{Binding CreatingSuite}">
+                <Container Type="Vertical Stack" CellGap="10">
+                  <Text Text="{Binding SuiteTitle}" FontWeight="Bold" TextWrapping="Wrap" />
+                  <Input id="studio-case-name" Type="Text" Value="{Binding CaseName, Mode=TwoWay}" accessible-name="Suite name" placeholder-text="Suite name" />
+                  <Input id="studio-case-input" Type="Text" Value="{Binding CaseInput, Mode=TwoWay}" multiline="True" MinHeight="80" accessible-name="Case input" placeholder-text="Case input" />
+                  <Input id="studio-case-expected" Type="Text" Value="{Binding Expected, Mode=TwoWay}" multiline="True" MinHeight="80" accessible-name="Expected output" placeholder-text="Expected output" />
+                  <Container Type="Wrap" CellGap="8">
+                    <Button Content="Save suite" action="SaveSuite" />
+                    <Button id="studio-case-cancel" Content="Cancel" action="CancelReview" />
+                  </Container>
+                </Container>
+              </If>
+              <Text Text="Dulche is unavailable. You can still edit and validate the draft." IsVisible="{Binding Offline}" TextWrapping="Wrap" />
+              <If Condition="{Binding CanTest}">
+                <Container Type="Vertical Stack" CellGap="8">
+                  <Text Text="Test saved revision · Live · Shared permissions apply" FontWeight="Bold" TextWrapping="Wrap" />
+                  <Input Type="Text" id="studio-test-prompt" Value="{Binding Input, Mode=TwoWay}" multiline="True" MinHeight="96" accessible-name="Test prompt" />
+                  <Button Content="Run test" action="PreviewProject" HorizontalAlignment="Left" />
+                </Container>
+              </If>
+            </Container>
+          </If>
           <If Condition="{Binding ShowAgents}">
-            <Container Type="Vertical Stack" id="studio-container-071">
-              <Text text="Canonical Den/Dulche Agents remain owned by their shared service. When that service is unregistered this draft is not saved." text-wrapping="Wrap" id="studio-text-072" />
-              <Text text="Name" margin="0,14,0,6" id="studio-text-073" />
-              <Input Type="Text" Value="{Binding Name, Mode=TwoWay}" accessible-name="Agent name" id="studio-input-074" />
-              <Text text="Description" margin="0,14,0,6" id="studio-text-075" />
-              <Input Type="Text" Value="{Binding Description, Mode=TwoWay}" accessible-name="Agent description" id="studio-input-076" />
-              <Text text="Plugins, Skills and knowledge files require canonical capability references. Availability, default model and quick actions require the owning service." text-wrapping="Wrap" margin="0,14" id="studio-text-077" />
-              <Text text="Instructions" id="studio-text-078" />
-              <Input Type="Text" Value="{Binding Instructions, Mode=TwoWay}" multiline="True" min-height="200" accessible-name="Agent instructions" margin="0,6,0,14" id="studio-input-079" />
-              <Button content="Create canonical Agent" action="CreateAgent" horizontal-alignment="Left" id="studio-button-createagent-080" />
+            <Container Type="Vertical Stack" CellGap="12">
+              <Text Text="Agent editing is unavailable in this session." IsVisible="{Binding NoAgents}" TextWrapping="Wrap" />
+              <Container Type="Wrap" CellGap="8">
+                <Button Content="Persistent Assistants" action="OpenAssistants" IsVisible="{Binding HasAssistants}" />
+                <Button Content="Reusable Specialists" action="OpenSpecialists" IsVisible="{Binding HasSpecialists}" />
+              </Container>
+              <If Condition="{Binding AgentBuilder}">
+                <Container Type="Vertical Stack" CellGap="8">
+                  <Text Text="New agent draft" FontWeight="Bold" />
+                  <Input id="studio-agent-name" Type="Text" Value="{Binding Name, Mode=TwoWay}" accessible-name="Agent name" placeholder-text="Name" />
+                  <Input id="studio-agent-description" Type="Text" Value="{Binding Description, Mode=TwoWay}" accessible-name="Agent description" placeholder-text="Description" />
+                  <Input id="studio-agent-instructions" Type="Text" Value="{Binding Instructions, Mode=TwoWay}" multiline="True" MinHeight="160" accessible-name="Agent instructions" placeholder-text="Instructions" />
+                  <Button Content="Review draft" action="ReviewAgent" HorizontalAlignment="Left" />
+                  <If Condition="{Binding ReviewAgent}">
+                    <Container Type="Vertical Stack" CellGap="8">
+                      <Text Text="{Binding AgentSummary}" TextWrapping="Wrap" />
+                      <Button Content="Create agent draft" action="CreateAgent" HorizontalAlignment="Left" />
+                    </Container>
+                  </If>
+                </Container>
+              </If>
+            </Container>
+          </If>
+          <If Condition="{Binding Speech}">
+            <Container Type="Vertical Stack" CellGap="12">
+              <Input Type="Text" id="studio-speech-text" Value="{Binding SpeechText, Mode=TwoWay}" multiline="True" MinHeight="180" accessible-name="Text to speak" Interactive="{Binding CanEdit}" />
+              <Text Text="Voice" FontWeight="Bold" />
+              <Container Type="Wrap" CellGap="8">
+                <Repeat Source="{Binding Voices}" As="audio" Key="{Binding audio.Id}">
+                  <Button id="studio-speech-voice" Content="{Binding audio.Title}" action="ChooseAudio" />
+                </Repeat>
+              </Container>
+              <Text Text="Audio output" FontWeight="Bold" />
+              <Container Type="Wrap" CellGap="8">
+                <Repeat Source="{Binding Outputs}" As="audio" Key="{Binding audio.Id}">
+                  <Button id="studio-speech-device" Content="{Binding audio.Title}" action="ChooseAudio" />
+                </Repeat>
+              </Container>
+              <Button Content="Speak" action="Speak" IsVisible="{Binding CanSpeak}" HorizontalAlignment="Left" />
             </Container>
           </If>
           <If Condition="{Binding ShowPlayground}">
             <Container Type="Vertical Stack" id="studio-container-081">
-              <Text text="Test requests use the canonical Dulche runtime. An unavailable adapter makes no model or tool call." text-wrapping="Wrap" id="studio-text-082" />
+              <Text text="Live test · Shared permissions apply." text-wrapping="Wrap" id="studio-text-082" />
               <Text text="Test instructions" margin="0,14,0,6" id="studio-text-083" />
               <Input Type="Text" Value="{Binding Instructions, Mode=TwoWay}" multiline="True" min-height="100" accessible-name="Playground instructions" id="studio-input-084" />
               <Text text="Input" margin="0,14,0,6" id="studio-text-085" />
@@ -161,16 +325,35 @@
             </Container>
           </If>
           <If Condition="{Binding ShowReplay}">
-            <Text text="The canonical Dulche replay adapter is not registered. No run history or simulated replay result is shown." text-wrapping="Wrap" id="studio-text-088" />
+            <Container Type="Vertical Stack" CellGap="10">
+              <Text Text="Historical runs · This session · Read only" FontWeight="Bold" />
+              <Text Text="{Binding Baseline}" TextWrapping="Wrap" />
+              <Repeat Source="{Binding RunRows}" As="run" Key="{Binding run.Id}">
+                <Container Type="Wrap" CellGap="8">
+                  <Button Content="{Binding run.Title}" action="InspectRun" />
+                  <Button Content="Compare" action="CompareRun" />
+                </Container>
+              </Repeat>
+            </Container>
           </If>
           <If Condition="{Binding ShowResourceCreate}">
             <Container Type="Vertical Stack" id="studio-container-089">
-              <Text text="Versioned local definitions do not imply runtime support." text-wrapping="Wrap" id="studio-text-090" />
-              <Text text="Name" margin="0,14,0,6" id="studio-text-091" />
-              <Input Type="Text" Value="{Binding Name, Mode=TwoWay}" accessible-name="Resource name" id="studio-input-092" />
-              <Text text="Definition JSON" margin="0,14,0,6" id="studio-text-093" />
-              <Input Type="Text" Value="{Binding Definition, Mode=TwoWay}" multiline="True" min-height="240" accessible-name="New resource definition" id="studio-input-094" />
-              <Button content="Create resource" action="CreateResource" horizontal-alignment="Left" margin="0,14" id="studio-button-createresource-095" />
+              <If Condition="{Binding ChooseHarness}">
+                <Container Type="Vertical Stack" CellGap="8">
+                  <Text Text="To create a suite, open the saved harness revision you want to evaluate." TextWrapping="Wrap" />
+                  <Button Content="Choose harness" action="Harnesses" HorizontalAlignment="Left" />
+                </Container>
+              </If>
+              <If Condition="{Binding CreateResourceFromSource}">
+                <Container Type="Vertical Stack" CellGap="8">
+                  <Text text="Save a reusable definition for your projects." text-wrapping="Wrap" id="studio-text-090" />
+                  <Text text="Name" margin="0,14,0,6" id="studio-text-091" />
+                  <Input Type="Text" Value="{Binding Name, Mode=TwoWay}" accessible-name="Resource name" id="studio-input-092" />
+                  <Text text="Definition JSON" margin="0,14,0,6" id="studio-text-093" />
+                  <Input Type="Text" Value="{Binding Definition, Mode=TwoWay}" multiline="True" min-height="240" accessible-name="New resource definition" id="studio-input-094" />
+                  <Button content="Create resource" action="CreateResource" horizontal-alignment="Left" margin="0,14" id="studio-button-createresource-095" />
+                </Container>
+              </If>
               <Text text="Saved resources" font-size="20" margin="0,8" id="studio-text-096" />
               <If Condition="{Binding RowsEmpty}">
                 <Text text="No saved resources yet." id="studio-text-097" />
@@ -192,9 +375,10 @@
               <Input Type="Text" Value="{Binding Name, Mode=TwoWay}" accessible-name="Saved resource name" margin="0,6,0,14" id="studio-input-105" />
               <Text text="Definition JSON" id="studio-text-106" />
               <Input Type="Text" Value="{Binding Definition, Mode=TwoWay}" multiline="True" min-height="300" accessible-name="Saved resource definition" margin="0,6,0,14" id="studio-input-107" />
-              <Text text="Saving retains a revision. Evaluation and test runs require the exact target revision and registered runtime." text-wrapping="Wrap" id="studio-text-108" />
+              <Text text="Runs use the saved revision and your shared permissions." text-wrapping="Wrap" id="studio-text-108" />
               <Container Type="Wrap" margin="0,14" id="studio-container-109">
                 <Button content="Save" action="SaveResource" id="studio-button-saveresource-110" />
+                <Button Content="Recorded runs" action="RecordedRuns" IsVisible="{Binding RecordedRuns}" />
                 <Button content="History" action="ResourceHistory" id="studio-button-resourcehistory-111" />
                 <If Condition="{Binding IsEvaluation}">
                   <Button content="Run evaluation" action="RunEvaluation" id="studio-button-runevaluation-112" />
