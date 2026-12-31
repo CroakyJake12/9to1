@@ -110,6 +110,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     public void SetReadOnly(bool readOnly)
     {
         if (_readOnly == readOnly && _frozen == readOnly && !_suggesting) return;
+        EndObjectGesture();
         _readOnly = readOnly; _frozen = readOnly; _suggesting = false; _pointerSelecting = false;
     }
 
@@ -124,6 +125,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         var frozen = hostReadOnly || mode == WriteEditingMode.View;
         var suggesting = !hostReadOnly && mode == WriteEditingMode.Suggest;
         if (_frozen == frozen && _suggesting == suggesting && _readOnly == (frozen || suggesting)) return;
+        EndObjectGesture();
         _frozen = frozen; _suggesting = suggesting; _readOnly = frozen || suggesting; _pointerSelecting = false;
         Accessibility.Description = frozen
             ? "Document editor, read-only. Select and copy text to read."
@@ -136,7 +138,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     public void SetEditor(WriteDocumentEditor editor)
     {
-        if (!ReferenceEquals(editor, _editor)) { _spellCache.Clear(); _ignoredWords.Clear(); }
+        if (!ReferenceEquals(editor, _editor)) { EndObjectGesture(); _spellCache.Clear(); _ignoredWords.Clear(); }
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
         Accessibility.Description = $"Document editor. {editor.Statistics.Words} words.";
         InvalidateDocument();
@@ -294,6 +296,12 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     private bool KeyDownCore(HavenKey key, HavenInputModifiers modifiers)
     {
         if (_editor is null) return false;
+        if (key == HavenKey.Escape && _objectDragMode != WriteObjectDragMode.None)
+        {
+            EndObjectGesture();
+            Invalidate();
+            return true;
+        }
         if (modifiers.Meta) modifiers = modifiers with { Control = true };
         if (modifiers.Control && !modifiers.Alt)
         {
@@ -453,6 +461,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     {
         _retiring = true;
         _pointerSelecting = false;
+        EndObjectGesture();
     }
 
     public void Draw(HavenDrawingContext context, double opacity)

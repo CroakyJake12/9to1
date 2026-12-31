@@ -23,7 +23,10 @@ internal sealed partial class WriteDocumentSurface
     internal bool TryCaretRect(out HavenRect bounds)
     {
         bounds = default;
-        if (_editor is null) return false;
+        // DocumentCaret falls back to the first paragraph for a non-text
+        // selection. Following that fallback would scroll away from the object.
+        if (_objectDragMode != WriteObjectDragMode.None ||
+            _editor?.SelectedBlock is not { } block || !IsTextBlock(block)) return false;
         var caret = _editor.DocumentCaret;
         var layout = _layouts.FirstOrDefault(b => b.Block.Id == caret.BlockId);
         if (layout?.Paragraph is not { } paragraph) return false;

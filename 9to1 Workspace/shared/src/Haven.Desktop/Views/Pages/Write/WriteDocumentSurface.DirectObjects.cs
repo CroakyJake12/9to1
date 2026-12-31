@@ -15,6 +15,28 @@ internal sealed partial class WriteDocumentSurface
     private WriteObjectDragMode _objectDragMode;
     private HavenPoint _objectDragStart;
     private HavenPoint _objectDragCurrent;
+    private NotesBlock? _dragBlock;
+    private long _dragRevision;
+    private double _dragZoom;
+
+    private void EndObjectGesture()
+    {
+        if (_objectDragMode != WriteObjectDragMode.None)
+            Accessibility.Description = "Document editor. Select text, table cells, images or shapes to edit them directly.";
+        _objectDragMode = WriteObjectDragMode.None;
+        _startVectorTransform = null;
+        _dragBlock = null;
+    }
+
+    public bool PointerCancelled(HavenPointerInput input) => OwnOriginalInput(() =>
+    {
+        var active = _pointerSelecting || _objectDragMode != WriteObjectDragMode.None;
+        _pointerSelecting = false;
+        EndObjectGesture();
+        if (active) Invalidate();
+        return active;
+    });
+
     private double _startMediaWidth;
     private double _startMediaHeight;
     private DocumentVectorTransform? _startVectorTransform;
@@ -171,7 +193,7 @@ internal sealed partial class WriteDocumentSurface
             _tableCellCaret = CaretForCellPoint(tableHit, input.LocalPosition);
             if (input.ClickCount >= 2) SelectCellText(tableHit.Cell, notify: false);
             _pointerSelecting = false;
-            _objectDragMode = WriteObjectDragMode.None;
+            EndObjectGesture();
             Accessibility.Description = $"Editing table cell {tableHit.Row + 1}, {tableHit.Column + 1}. Tab moves between cells.";
             SelectionChanged?.Invoke(this, EventArgs.Empty);
             Invalidate();
@@ -193,8 +215,12 @@ internal sealed partial class WriteDocumentSurface
         _activeTableCellId = null;
         _tableCellSelection = null;
         _pointerSelecting = false;
-        _objectDragStart = input.LocalPosition;
-        _objectDragCurrent = input.LocalPosition;
+        // The toolbar and page layout can change on selection. Only actual
+        // pointer travel in the window should move an object.
+        _objectDragStart = _objectDragCurrent = input.Position;
+        _dragBlock = objectLayout.Block;
+        _dragRevision = _editRevision;
+        _dragZoom = _zoom;
         _objectDragMode = ResizeHandle(DisplayRectLocal(objectLayout)).Contains(input.LocalPosition) ? WriteObjectDragMode.Resize : WriteObjectDragMode.Move;
         if (objectLayout.Block.Media is { } media)
         {
@@ -220,15 +246,23 @@ internal sealed partial class WriteDocumentSurface
     private bool TryPointerMoveSpecial(HavenPointerInput input)
     {
         if (_objectDragMode == WriteObjectDragMode.None || _editor?.SelectedBlock is null) return false;
-        _objectDragCurrent = input.LocalPosition;
+        _objectDragCurrent = input.Position;
         Invalidate();
         return true;
     }
 
     private bool TryPointerReleaseSpecial(HavenPointerInput input)
     {
-        if (_objectDragMode == WriteObjectDragMode.None || _editor?.SelectedBlock is not { } block) return false;
-        _objectDragCurrent = input.LocalPosition;
+        if (_objectDragMode == WriteObjectDragMode.None) return false;
+        _objectDragCurrent = input.Position;
+        if (_editor?.SelectedBlock is not { } block || !ReferenceEquals(_dragBlock, block) ||
+            _editRevision != _dragRevision || _zoom != _dragZoom ||
+            Math.Max(Math.Abs(input.Position.X - _objectDragStart.X), Math.Abs(input.Position.Y - _objectDragStart.Y)) < 2)
+        {
+            EndObjectGesture();
+            Invalidate();
+            return true;
+        }
         var dx = (_objectDragCurrent.X - _objectDragStart.X) / Math.Max(.001, _zoom);
         var dy = (_objectDragCurrent.Y - _objectDragStart.Y) / Math.Max(.001, _zoom);
         var changed = false;
@@ -262,9 +296,7 @@ internal sealed partial class WriteDocumentSurface
             changed = _editor.UpdateSelectedCustomShape(shapeEditor => shapeEditor.SetTransform(next));
         }
 
-        _objectDragMode = WriteObjectDragMode.None;
-        _startVectorTransform = null;
-        Accessibility.Description = "Document editor. Select text, table cells, images or shapes to edit them directly.";
+        EndObjectGesture();
         if (changed) InvalidateDocument(); else Invalidate();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         return true;
