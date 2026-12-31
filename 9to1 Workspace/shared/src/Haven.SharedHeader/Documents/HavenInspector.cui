@@ -157,6 +157,11 @@
             </Container>
           </Container>
           <Container id="inspect-network" Type="Vertical Stack" Padding="16 12" CellGap="8" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding TabNetwork}">
+            <Container id="inspect-network-actions" Type="Wrap" CellGap="6" IsVisible="{Binding LiveNetwork, fallback=false}">
+              <Button id="inspect-pause-network" Action="inspect.network.pause" Content="{Binding NetworkToggle}" />
+              <Button id="inspect-clear-network" Action="inspect.network.clear" Content="Clear" />
+              <Button id="inspect-errors-network" Action="inspect.network.errors" Content="{Binding NetworkFilter}" />
+            </Container>
             <Text Text="{Binding Timings}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
             <Text Text="{Binding Resources}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
           </Container>

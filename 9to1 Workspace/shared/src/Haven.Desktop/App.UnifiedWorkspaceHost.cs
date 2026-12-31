@@ -709,6 +709,8 @@ public sealed partial class App
                 {
                     FontLibrary = _fontLibrary,
                     ToolbarPreferences = toolbar,
+                    BrowserOwner = () => IsCurrent && request.Privacy == BrowserTabPrivacy.Standard &&
+                        request.ProfileId == _actor?.ProfileId && _workspace is { IsReady: true } ? _chrome : null,
                     KeyboardPreferences = keyboard,
                     ReadKeyboardAutomations = ReadKeyboardAutomationsAsync,
                     ConversationPreferences = conversationLayout,

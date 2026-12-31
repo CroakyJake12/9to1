@@ -331,7 +331,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             ? "Choose an engine for this private tab." : "Choose your default browser engine.";
     }
 
-    public bool EngineAvailable => _engineFactory?.IsSupported == true;
+    public bool EngineAvailable => _engineFactory?.IsSupported == true || HasAttachedBrowserRuntime;
     public string EngineUnsupportedReason => _engineFactory is null
         ? "Interactive browsing is unavailable because no native browser engine is registered."
         : _engineFactory.UnsupportedReason;
@@ -959,34 +959,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         return Publish();
     }
 
-    public async Task<BrowseChromeSnapshot> SetPermissionAsync(
+    public Task<BrowseChromeSnapshot> SetPermissionAsync(
         BrowserSitePermissionKind kind,
         BrowserSitePermissionDecision decision,
-        CancellationToken cancellationToken = default)
-    {
-        ThrowIfCannotAccept();
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
-        if (!Enum.IsDefined(decision)) throw new ArgumentOutOfRangeException(nameof(decision));
-        var tab = SelectedRuntime();
-        EnsureWebAddress(tab.Address);
-        if (tab.Privacy == BrowserTabPrivacy.Private)
-        {
-            var key = PrivatePermissionKey(tab.Address.WebUri!, kind);
-            lock (tab.PrivatePermissions)
-            {
-                if (decision == BrowserSitePermissionDecision.Ask) tab.PrivatePermissions.Remove(key);
-                else tab.PrivatePermissions[key] = decision;
-            }
-            _status = $"Private {kind} permission set to {decision} for {tab.Address.Authority} in this tab only.";
-        }
-        else
-        {
-            await PermissionStoreFor(tab.ProfileId).SetDecisionAsync(tab.Address.WebUri!, kind, decision, cancellationToken).ConfigureAwait(false);
-            _status = $"{kind} permission set to {decision} for {tab.Address.Authority}.";
-        }
-        return Publish();
-    }
+        CancellationToken cancellationToken = default) =>
+        SetCurrentOriginPermissionAsync(kind, decision, cancellationToken);
 
     public Task<BrowserPopupAssessment> HandlePopupAsync(Uri requestedAddress, CancellationToken cancellationToken = default) =>
         RetainContentTransition(() => HandlePopupCoreAsync(requestedAddress, cancellationToken), cancellationToken);
@@ -1433,8 +1410,9 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         Task<IBrowseEngineTab> actual;
         try
         {
-            actual = _engineFactory.CreateAsync(
-                new BrowseEngineTabRequest(tab.Id, tab.Privacy, profile, address, engine), cancellationToken);
+            var request = PrepareEngineRequest(
+                new BrowseEngineTabRequest(tab.Id, tab.Privacy, profile, address, engine), tab.ProfileId);
+            actual = _engineFactory.CreateAsync(request, cancellationToken);
         }
         catch (Exception syncFailure)
         {
@@ -1596,6 +1574,10 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     private Task SaveTabProjectionAsync(IReadOnlyList<BrowserTabState> tabs, Guid? selectedTabId,
         IReadOnlyList<BrowseClosedTabProjection> closedTabs, CancellationToken token)
     {
+        // Both the standalone store and the native session owner must see
+        // the same redacted tab, including entries retained for reopening.
+        tabs = tabs.Select(tab => tab.ForPersistence()).ToArray();
+        closedTabs = closedTabs.Select(row => row with { Tab = row.Tab.ForPersistence() }).ToArray();
         var original = _tabSessionPersistence is null
             ? _data.SaveSessionTabsAsync(tabs, closedTabs.Select(item =>
                 new BrowserClosedTabState(item.Tab, item.Index, item.EngineOverride?.ToString())), token)
