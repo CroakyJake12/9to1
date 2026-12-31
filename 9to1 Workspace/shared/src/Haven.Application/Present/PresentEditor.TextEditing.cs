@@ -32,11 +32,18 @@ public sealed partial class PresentEditor
         var value = text ?? string.Empty;
         if (string.Equals(element.Text, value, StringComparison.Ordinal)) return false;
         BeginLiveTextEdit();
-        element.Text = value;
-        // Range formatting is bound to exact text offsets; editing the text
-        // collapses runs to the element style (cancel restores via history).
-        element.TextRuns = [];
+        EditText(element, value);
         return true;
+    }
+
+    private static void EditText(PresentElement element, string value)
+    {
+        if (element.TextRuns.Count > 0)
+        {
+            DocumentTextEdit.Replace(element.TextRuns, value);
+            element.TextRuns.RemoveAll(run => run.Text.Length == 0);
+        }
+        element.Text = value;
     }
 
     public bool PreviewTableCell(Guid slideId, Guid elementId, int row, int column, string text)

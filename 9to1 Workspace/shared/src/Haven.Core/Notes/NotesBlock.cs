@@ -132,7 +132,7 @@ public sealed class NotesBlock
 /// <summary>
 /// A rich text run within a block.
 /// </summary>
-public sealed class NotesTextRun
+public sealed class NotesTextRun : IDocumentTextRun
 {
     /// <summary>
     /// Gets or sets the run id.
