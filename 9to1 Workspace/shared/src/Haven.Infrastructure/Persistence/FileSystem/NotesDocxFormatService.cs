@@ -27,6 +27,8 @@ internal static partial class NotesDocxFormatService
         var body = xml.Root?.Element(W + "body") ?? throw new InvalidDataException("The DOCX package does not contain a Word document body.");
 
         var document = NotesDocument.Create(Path.GetFileNameWithoutExtension(path));
+        Haven.Application.WriteDocumentViewMapping.Apply(document, Haven.Application.WriteDocumentView.Pages);
+        NormalizeInlinePageBreaks(body, cancellationToken);
         var section = document.Sections[0];
         var page = section.Pages[0];
         page.Blocks.Clear();
@@ -35,6 +37,7 @@ internal static partial class NotesDocxFormatService
         // including when other items in that sequence happen to be plain.
         var richLists = body.Elements(W + "p")
             .Where(p => p.Element(W + "hyperlink") != null || p.Element(W + "pPr")?.Element(W + "pStyle") != null ||
+                On(p.Element(W + "pPr")?.Element(W + "pageBreakBefore")) ||
                 p.Elements(W + "r").Elements(W + "rPr").Any(props => props.Element(W + "b") != null ||
                     props.Element(W + "i") != null || props.Element(W + "u") != null))
             .Select(p => Val(p.Element(W + "pPr")?.Element(W + "numPr")?.Element(W + "numId")))
@@ -125,11 +128,12 @@ internal static partial class NotesDocxFormatService
                 var checklist = ParseChecklist(plain);
                 if (checklist is not null)
                 {
-                    if (activeChecklist is null)
+                    if (activeChecklist is null || On(paragraphProperties?.Element(W + "pageBreakBefore")))
                     {
                         activeChecklist = new NotesBlock
                         {
                             Kind = NotesBlockKind.List,
+                            Paragraph = ReadParagraphFormat(paragraphProperties),
                             Order = page.Blocks.Count,
                             List = new NotesListData { Kind = NotesListKind.Checklist }
                         };
