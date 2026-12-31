@@ -121,6 +121,35 @@ public static partial class CanvasSharedInkStrokeFactory
     {
         var captured = Snapshot(engine, new(context, layerId, "render", sources));
         var objects = captured.Bundles.SelectMany(bundle => engine.ParseBundle(bundle.GetRawText()).Objects).ToArray();
+        return PaintGroup(layerId, objects, prepareOverlay, 2048);
+    }
+
+    /// <summary>Render an already opened document layer using the same bounded
+    /// donor path as Home bundles. No owner, model or file is opened here.</summary>
+    public static CanvasSharedInkScene RenderGroup(IReadOnlyList<CanvasInkStroke> strokes, int edge = 1024)
+    {
+        if (strokes is not { Count: >= 1 and <= MaximumObjects } || strokes[0] is not { } first ||
+            first.LayerId == Guid.Empty || edge is < 1 or > 2048)
+            throw new InvalidDataException("Choose a drawing with visible strokes.");
+        var remaining = MaximumSamples;
+        var objects = new HomeProductivityObject[strokes.Count];
+        for (var i = 0; i < objects.Length; i++)
+        {
+            var stroke = strokes[i];
+            if (stroke is null || stroke.LayerId != first.LayerId || stroke.PathGeometry is not null ||
+                stroke.Transform != new CanvasTransform() || stroke.Samples is not { Count: > 0 } ||
+                stroke.Samples.Count > remaining || stroke.Samples.Any(sample => sample is null ||
+                    Math.Abs(sample.X) > 100_000 || Math.Abs(sample.Y) > 100_000))
+                throw new InvalidDataException("The drawing exceeds the supported area.");
+            remaining -= stroke.Samples.Count;
+            objects[i] = Handler.Create(stroke.StrokeId, JsonSerializer.SerializeToElement(stroke));
+        }
+        return PaintGroup(first.LayerId, objects, null, edge);
+    }
+
+    private static CanvasSharedInkScene PaintGroup(Guid layerId, HomeProductivityObject[] objects,
+        Action<IReadOnlyList<RnotePointerSample>, CanvasRnoteInkStyle>? prepareOverlay, int edge)
+    {
         if (objects.Length > MaximumObjects || objects.Select(value => value.ObjectId).Distinct().Count() != objects.Length)
             throw new InvalidDataException("The shared scene exceeds its object bound or repeats an object identity.");
         var sampleCount = 0;
@@ -141,7 +170,7 @@ public static partial class CanvasSharedInkStrokeFactory
         // to any user artifact. Both the donor and raster/materializer must work before pen is enabled.
         if (objects.Length == 0) native.DrawStroke([new(1, 1, .5), new(2, 2, .5)]);
         using var durable = RnoteCanvasEngine.Open(native.Save());
-        var frame = durable.Paint(2048, inkOnly: true);
+        var frame = durable.Paint(edge, inkOnly: true);
         if (frame.Width > 100_000 || frame.Height > 100_000)
             throw new InvalidDataException("The drawing is too large for this layer.");
         var pixels = frame.Raster;
