@@ -92,7 +92,7 @@ internal sealed partial class WaveGenerator
         Present();
         var session = await _store.AddAsync(_session, title, info, samples, overlay, _life.Token);
         await ShowAsync(session, session.Project.Tracks[^1].TrackId, _life.Token);
-        Status("Track saved. Use Play to hear the mix.");
+        Status(_canPlay ? "Track saved. Use Play to hear the mix." : "Track saved. Export the mix to listen.");
     }
 
     private async Task EditAsync(string action, object? parameter, CancellationToken token)

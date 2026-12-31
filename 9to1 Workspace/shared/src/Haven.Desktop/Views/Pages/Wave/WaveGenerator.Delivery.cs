@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Haven.Desktop.Views.Pages.Create;
-using Haven.Infrastructure.Media;
+using PcmWaveformReader = Haven.Infrastructure.Media.PcmWaveformReader;
 using HavenOS.Apps.Wave;
 
 namespace Haven.Desktop.Views.Pages.Wave;
@@ -101,9 +101,11 @@ internal sealed partial class WaveGenerator
         var picker = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (picker?.CanSave != true) throw new InvalidOperationException("This device has no save picker.");
         using var folder = await picker.TryGetWellKnownFolderAsync(WellKnownFolder.Music);
+        using var fallback = Directory.Exists(folder?.TryGetLocalPath()) ? null :
+            await picker.TryGetFolderFromPathAsync(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         using var file = await picker.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Export Wave mix", SuggestedStartLocation = folder, DefaultExtension = extension,
+            Title = "Export Wave mix", SuggestedStartLocation = fallback ?? folder, DefaultExtension = extension,
             SuggestedFileName = $"Wave-{project.ProjectId.ToString("N")[..8]}-v{project.Revision}.{extension}",
             FileTypeChoices = [new FilePickerFileType(extension.ToUpperInvariant() + " audio") { Patterns = ["*." + extension] }]
         });

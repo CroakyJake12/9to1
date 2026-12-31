@@ -15,7 +15,8 @@ internal sealed class CreateMediaEncoder(ILocalMediaToolLocator tools)
         var path = locator.FindExecutable(name);
         if (path is null || !Path.IsPathFullyQualified(path)) return null;
         var root = Path.Combine(AppContext.BaseDirectory, "tools");
-        if (Path.GetDirectoryName(path) != root || new FileInfo(path).LinkTarget is not null) return null;
+        if (Path.GetDirectoryName(path) != root || new DirectoryInfo(root).LinkTarget is not null ||
+            new FileInfo(path) is not { Exists: true, LinkTarget: null, Length: > 0 }) return null;
         return path;
     }
 
@@ -113,10 +114,13 @@ internal sealed class CreateMediaEncoder(ILocalMediaToolLocator tools)
         var start = new ProcessStartInfo(tool)
         {
             CreateNoWindow = true, UseShellExecute = false,
+            StandardInputEncoding = new System.Text.UTF8Encoding(false),
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         foreach (var arg in args) start.ArgumentList.Add(arg);
         start.Environment.Remove("FFREPORT");
+        start.Environment.Remove("DISPLAY");
+        start.Environment.Remove("WAYLAND_DISPLAY");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(write is null ? TimeSpan.FromSeconds(6) : TimeSpan.FromMinutes(4));
         using var process = Process.Start(start) ?? throw new IOException("The media service could not start.");
