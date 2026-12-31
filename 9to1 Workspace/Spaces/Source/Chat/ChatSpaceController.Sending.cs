@@ -612,7 +612,17 @@ public sealed partial class ChatSpaceController
                         {
                             var messages = current.Messages.Select(message =>
                                 message.IsStreaming ? queue.Overlay.GetValueOrDefault(message.Id) ?? message : message).ToList();
-                            messages.AddRange(queue.Overlay.Values.Where(message => !current.Messages.Any(existing => existing.Id == message.Id)));
+                            // Refresh can restore a completed sibling while
+                            // an earlier interrupted row has no storage entry.
+                            // Insert missing rows ahead of their next sibling,
+                            // preserving every persisted row and its order.
+                            var insertAt = messages.Count;
+                            foreach (var pendingRow in queue.Overlay.Values.Reverse())
+                            {
+                                var present = messages.FindLastIndex(row => row.Id == pendingRow.Id);
+                                if (present >= 0) insertAt = present;
+                                else messages.Insert(insertAt, pendingRow);
+                            }
                             state = state with { Conversation = current with { Messages = messages } };
                         }
                     }
