@@ -6,6 +6,11 @@ The [maintained source](fork/README.md) covers brush and shape composition,
 repeatable texture and bitmap PDF page borders. The engine, managed wrapper
 and public header also support transparent selections via cake_canvas_render_ink.
 The full document entry point and ABI 3 structures are unchanged.
+The 31 December bridge uses the same locked image 0.25.10 decoder as the
+engine to inspect PNG and JPEG dimensions before allocating pixels. No new
+codec revision is required. The native inputs also support self-contained
+vector drawings, PDF page backgrounds, a bounded BGRA frame and native PDF
+export. Canvas uses the current Rnote sheet geometry for these operations.
 
 ## Linux x64 desktop · 26 December 2026
 

@@ -79,10 +79,33 @@ public sealed class RnoteCanvasEngine : IDisposable
         throw new InvalidOperationException($"Canvas could not load these pages. Import status {status}.");
     }
 
+    private static RnoteCanvasEngine ImportPicture(byte[] bytes, string format)
+    {
+        if (bytes.Length is 0 or > 24 * 1024 * 1024) throw new InvalidDataException("Choose a picture up to 24 MB.");
+        var data = bytes.ToArray();
+        if (format == "svg")
+        {
+            try { CanvasSvgRasterizer.ValidateVectorDocument(data); }
+            catch (NotSupportedException ex)
+            {
+                throw new InvalidDataException("Choose a self-contained SVG without scripts, stylesheets or linked images.", ex);
+            }
+        }
+        VerifyAbi();
+        var kind = format switch { "png" => 1u, "svg" => 3u, _ => 2u };
+        var status = Native.ImportPicture(data, (nuint)data.Length, kind, out var handle);
+        if (status == 0 && handle != IntPtr.Zero) return new RnoteCanvasEngine(handle);
+        if (status == -4 && handle == IntPtr.Zero)
+            throw new InvalidDataException("The picture could not be read. Check its format and dimensions.");
+        throw new InvalidOperationException($"The picture could not be opened. Import status {status}.");
+    }
+
     // Only external import uses a recoverable donor-refusal result. Saved-document Open,
     // direct engine callers and every unrelated native operation keep their existing faults.
     internal static RnoteCanvasEngine ImportDrawingSource(byte[] bytes, string format, double dpi)
     {
+        if (format is "png" or "jpg" or "jpeg" or "svg")
+            return ImportPicture(bytes, format);
         if (format is not ("rnote" or "xopp"))
             throw new NotSupportedException($"Rnote import does not support '{format}'.");
         var captured = CaptureCompressedPayload(bytes);
@@ -370,6 +393,24 @@ public sealed class RnoteCanvasEngine : IDisposable
         }
     }
 
+    public byte[] ExportPdf()
+    {
+        lock (_gate)
+        {
+            EnsureOpen();
+            var buffer = new NativeBuffer();
+            try
+            {
+                Check(Native.ExportPdf(_handle, out buffer), "export PDF");
+                var pdf = Copy(buffer.Data, buffer.Length);
+                if (!pdf.AsSpan().StartsWith("%PDF-"u8))
+                    throw new InvalidDataException("The drawing engine returned an invalid PDF.");
+                return pdf;
+            }
+            finally { Native.ReleaseBuffer(ref buffer); }
+        }
+    }
+
     public CanvasPaintFrame Paint(int edge, bool inkOnly = false)
     {
         if (edge is < 1 or > 4096) throw new ArgumentOutOfRangeException(nameof(edge));
@@ -488,6 +529,10 @@ public sealed class RnoteCanvasEngine : IDisposable
         [DllImport(Library, EntryPoint = "cake_canvas_engine_new", CallingConvention = CallingConvention.Cdecl)] internal static extern IntPtr New();
         [DllImport(Library, EntryPoint = "cake_canvas_engine_free", CallingConvention = CallingConvention.Cdecl)] internal static extern void Free(IntPtr handle);
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_rnote", CallingConvention = CallingConvention.Cdecl)] internal static extern int Open(byte[] bytes, nuint length, out IntPtr handle);
+        [DllImport(Library, EntryPoint = "cake_canvas_engine_from_picture", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ImportPicture(byte[] bytes, nuint length, uint kind, out IntPtr handle);
+        [DllImport(Library, EntryPoint = "cake_canvas_export_pdf", CallingConvention = CallingConvention.Cdecl)]
+        internal static extern int ExportPdf(EngineHandle handle, out NativeBuffer buffer);
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_pdf", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int ImportPdf(byte[] bytes, nuint length, uint first, uint last, uint borders, uint color, out IntPtr handle);
         [DllImport(Library, EntryPoint = "cake_canvas_engine_from_xopp", CallingConvention = CallingConvention.Cdecl)] internal static extern int ImportXopp(byte[] bytes, nuint length, double dpi, out IntPtr handle);

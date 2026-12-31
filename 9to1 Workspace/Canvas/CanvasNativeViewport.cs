@@ -89,7 +89,9 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             var before = await _originalWork.ObserveOriginalAsync(_readiness.CheckAsync(operation.Token).AsTask());
             if (before.State != CuiSceneAvailabilityState.Ready) { Clear(before.Message); return false; }
             var snapshot = _document.Identity;
-            var output = await _originalWork.ObserveOriginalAsync(Task.Run(() => _document.Paint(2048), operation.Token));
+            var edge = _document.CompatibilityReport.SourceFormat is "pdf" or "png" or "jpg" or "jpeg" or "svg" or "rnote" or "xopp"
+                ? 4096 : 2048;
+            var output = await _originalWork.ObserveOriginalAsync(Task.Run(() => _document.Paint(edge), operation.Token));
             operation.Token.ThrowIfCancellationRequested();
             var after = await _originalWork.ObserveOriginalAsync(_readiness.CheckAsync(operation.Token).AsTask());
             operation.Token.ThrowIfCancellationRequested();

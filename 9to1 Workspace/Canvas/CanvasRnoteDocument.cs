@@ -89,6 +89,16 @@ public sealed class CanvasRnoteDocument : IDisposable
         var normalized = format.TrimStart('.').ToLowerInvariant();
         var engine = RnoteCanvasEngine.ImportDrawingSource(source, normalized, xoppDpi);
         var artifact = CanvasArtifact.Create(name);
+        if (normalized is "png" or "jpg" or "jpeg" or "svg")
+        {
+            var picture = new CanvasImportCompatibilityReport(normalized, [
+                new(artifact.ArtifactId.ToString(), "Picture", CanvasCompatibilityDisposition.Translated,
+                    normalized == "svg"
+                        ? "The drawing stays vector-based. Fonts may change. You can draw over it as a single picture."
+                        : "Your picture becomes a background image. You can draw over it in Canvas.")
+            ]);
+            return new CanvasRnoteDocument(artifact, engine, picture);
+        }
         // Imported donor entities remain fully editable by Rnote. Per-entity
         // mapping into shared Canvas IDs is an explicit integration gate.
         var report = new CanvasImportCompatibilityReport(normalized, [

@@ -58,7 +58,7 @@ public static class CanvasSvgRasterizer
         finally { Native.g_object_unref(handle); }
     }
 
-    private static void ValidateVectorDocument(byte[] svg)
+    internal static void ValidateVectorDocument(byte[] svg)
     {
         if (svg.Length is 0 or > MaximumSvgBytes) throw new InvalidDataException("The Canvas vector frame exceeds supported limits.");
         try
