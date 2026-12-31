@@ -101,13 +101,9 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
                 return false;
             }
             var raster = output.Raster;
-            var bitmap = new WriteableBitmap(new(raster.Width, raster.Height), new(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            var bitmap = CreateBitmap(raster);
             try
             {
-                using (var buffer = bitmap.Lock())
-                    for (var row = 0; row < raster.Height; row++)
-                        Marshal.Copy(raster.PremultipliedBgra, row * raster.Stride,
-                            IntPtr.Add(buffer.Address, row * buffer.RowBytes), raster.Width * 4);
                 if (_document.Identity != snapshot)
                 {
                     bitmap.Dispose();
@@ -135,6 +131,20 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             return false;
         }
         finally { _gate.Release(); }
+    }
+
+    private static WriteableBitmap CreateBitmap(CanvasRasterFrame raster)
+    {
+        var bitmap = new WriteableBitmap(new(raster.Width, raster.Height), new(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        try
+        {
+            using (var buffer = bitmap.Lock())
+                for (var row = 0; row < raster.Height; row++)
+                    Marshal.Copy(raster.PremultipliedBgra, row * raster.Stride,
+                        IntPtr.Add(buffer.Address, row * buffer.RowBytes), raster.Width * 4);
+            return bitmap;
+        }
+        catch { bitmap.Dispose(); throw; }
     }
 
     public Point? ToDocumentPoint(Point viewportPosition)
@@ -276,6 +286,7 @@ public partial class CanvasNativeViewport : UserControl, IDisposable
             var errors = new List<Exception>();
             try { _lifetime.Cancel(); } catch (Exception error) { errors.Add(error); }
             try { Clear("Canvas viewport closed."); } catch (Exception error) { errors.Add(error); }
+            try { InkDraft.ReleasePaint(); } catch (Exception error) { errors.Add(error); }
             try { Aids.Dispose(); } catch (Exception error) { errors.Add(error); }
             try { _selectionBrushBinding.Dispose(); } catch (Exception error) { errors.Add(error); }
             try { _lifetime.Dispose(); } catch (Exception error) { errors.Add(error); }

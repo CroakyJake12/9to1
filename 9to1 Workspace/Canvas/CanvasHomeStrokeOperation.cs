@@ -83,6 +83,20 @@ public sealed class CanvasStrokeBatch
         : Strokes.All(stroke => stroke.Style.IsShape) ? $"{Count} shapes"
         : Strokes.Any(stroke => stroke.Style.IsShape) ? $"{Count} drawing items" : $"{Count} strokes";
 
+    /// <summary>Paint only the frozen draft. This creates no Files revision or mutation grant.</summary>
+    public CanvasPaintFrame PaintDraft(int edge, CancellationToken cancellationToken)
+    {
+        using var ink = RnoteCanvasEngine.Create();
+        foreach (var stroke in Strokes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ink.DrawStroke(stroke.Samples, stroke.Style);
+        }
+        using var durable = RnoteCanvasEngine.Open(ink.Save());
+        cancellationToken.ThrowIfCancellationRequested();
+        return durable.Paint(edge, inkOnly: true);
+    }
+
     public static CanvasStrokeBatch Capture(IEnumerable<CanvasStrokeWriteIntent> edits)
     {
         ArgumentNullException.ThrowIfNull(edits);
