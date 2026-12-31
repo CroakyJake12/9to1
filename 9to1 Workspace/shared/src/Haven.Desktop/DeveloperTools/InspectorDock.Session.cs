@@ -66,9 +66,9 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly InspectionGuide _guide = new();
     private readonly CuiViewModel _view = new();
-    private readonly TextBox _filter = Field(128), _query = Field(256), _property = Field(48),
-        _markup = Field(16000), _value = Field(2000), _presetName = Field(56), _note = Field(4000);
-    private static TextBox Field(int length) => new() { MaxLength = length, IsUndoEnabled = false };
+    // References to the canonical Input controls produced by HavenInspector.cui.
+    private TextBox _filter = null!, _query = null!, _property = null!, _markup = null!,
+        _value = null!, _presetName = null!, _note = null!;
     private CuiControlLoader? _loader;
     private Control? _root;
     private InspectorTarget? _target;
@@ -105,6 +105,43 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         _locate = locate; _retains = retains; _authorise = authorise; _library = library;
         _frameChanged = frameChanged; _notify = notify; _draft = draft;
         _work = new(() => Task.CompletedTask, CleanUpAsync);
+        _window.SizeChanged += WindowResized;
+        _overlay.AddChild(_guide);
+        BindPointers();
+    }
+
+    private void BindInputs(Control root)
+    {
+        // Closed panes remain in the authored tree, even though 9UI removes
+        // their cells from the active visual layout.
+        static IEnumerable<TextBox> Inputs(Control control)
+        {
+            if (control is TextBox input) { yield return input; yield break; }
+            IEnumerable<Control> children = control switch
+            {
+                CuiContainerControl container => container.AuthoredChildren,
+                Panel panel => panel.Children,
+                Decorator { Child: Control child } => [child],
+                ContentControl { Content: Control child } => [child],
+                _ => []
+            };
+            foreach (var nested in children.SelectMany(Inputs)) yield return nested;
+        }
+        var fields = Inputs(root).ToArray();
+        TextBox Field(string id, int length)
+        {
+            var input = fields.Single(field => field.Name == "inspect-" + id);
+            input.MaxLength = length;
+            input.IsUndoEnabled = false;
+            return input;
+        }
+        _filter = Field("filter", 128);
+        _query = Field("query", 256);
+        _property = Field("property", 48);
+        _value = Field("value", 2000);
+        _markup = Field("markup", 16000);
+        _note = Field("note", 4000);
+        _presetName = Field("name", 56);
         _presetName.TextChanged += (_, _) =>
         {
             if (!_overwrite) return;
@@ -119,9 +156,6 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         };
         _query.KeyDown += (_, args) => Enter(args, "inspect.query");
         _value.KeyDown += (_, args) => Enter(args, "inspect.apply");
-        _window.SizeChanged += WindowResized;
-        _overlay.AddChild(_guide);
-        BindPointers();
     }
 
     private void Enter(KeyEventArgs args, string command)
@@ -147,12 +181,10 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
             loader.SetThemePreferenceContext(_theme);
             loader.SetBindingContext(_view);
             loader.SetActionDispatcher(this);
-            foreach (var (id, field) in new[] { ("filter", _filter), ("query", _query), ("property", _property),
-                ("value", _value), ("markup", _markup), ("note", _note), ("name", _presetName) })
-                loader.BindAuthoredControl("inspect-" + id, _ => field);
             var built = loader.TryLoad(HavenSharedHeaderDocuments.LoadInspector());
             if (built.Root is null || built.Diagnostics.Any(d => d.Severity == CakeOS.Cui.Language.CuiDiagnosticSeverity.Error))
                 throw new InvalidDataException("The inspector document could not open.");
+            BindInputs(built.Root);
             _root = built.Root;
             _root.AddHandler(InputElement.KeyDownEvent, OnTreeKey, RoutingStrategies.Tunnel);
             _root.SizeChanged += PanelResized;
@@ -308,7 +340,8 @@ internal sealed partial class InspectorDock : ICuiActionDispatcher, ICuiActionAv
         _refreshing = true;
         try
         {
-            foreach (var field in new[] { _query, _filter, _note, _property, _value, _markup, _presetName }) field.Text = "";
+            if (_loader != null)
+                foreach (var field in new[] { _query, _filter, _note, _property, _value, _markup, _presetName }) field.Text = "";
             ResetPaintSelection();
             Update();
             _frameChanged();
