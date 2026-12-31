@@ -14,6 +14,7 @@ internal sealed class TerminalScreen : IAsyncDisposable
     private readonly ITerminalInteractiveSession _session;
     private readonly Func<bool> _allowed;
     private readonly Action _changed;
+    private readonly Action _sessionChanged;
     private readonly Action<string> _report;
     private readonly CancellationTokenSource _stop;
     private readonly Channel<byte[]> _input = Channel.CreateBounded<byte[]>(256);
@@ -40,11 +41,12 @@ internal sealed class TerminalScreen : IAsyncDisposable
     public string[] HistoryLines => _lines.Skip(Math.Max(0, _lines.Count - _offset)).Take(Rows).ToArray();
 
     public TerminalScreen(ITerminalInteractiveSession session, CancellationToken revocation, Func<bool> allowed,
-        Action changed, Action<string> report)
+        Action changed, Action sessionChanged, Action<string> report)
     {
         _session = session;
         _allowed = allowed;
         _changed = changed;
+        _sessionChanged = sessionChanged;
         _report = report;
         _retain = Retain;
         _handle = nine_open(_retain);
@@ -67,7 +69,7 @@ internal sealed class TerminalScreen : IAsyncDisposable
     }
 
     private void StateChanged(object? sender, TerminalSessionMetadata metadata) =>
-        Dispatcher.UIThread.Post(() => { if (!_closed) _changed(); });
+        Dispatcher.UIThread.Post(() => { if (!_closed) _sessionChanged(); });
 
     private void Receive(object? sender, TerminalSessionOutput output)
     {
@@ -113,7 +115,12 @@ internal sealed class TerminalScreen : IAsyncDisposable
     {
         _offset = Math.Clamp(_offset + delta, 0, _lines.Count);
         _changed();
+        _report(ScrollStatus);
     }
+
+    public string ScrollStatus => _offset > 0
+        ? _offset == 1 ? "1 line back" : $"{_offset} lines back"
+        : Live ? "Latest output · Ctrl+C interrupts the foreground process." : "Shell closed · Scrollback is still available.";
 
     public void Clear()
     {
@@ -131,7 +138,7 @@ internal sealed class TerminalScreen : IAsyncDisposable
             if (!lines[^offset].Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
             _offset = offset;
             _changed();
-            _report($"Match on the first visible line · {offset} lines back");
+            _report($"Match on the first visible line · {ScrollStatus}");
             return;
         }
         _report("No match in retained scrollback.");

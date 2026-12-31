@@ -158,6 +158,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
     {
         _active.ClearSelection();
         _active.Screen?.Clear();
+        if (_active.Screen is not null) Report("Scrollback cleared.");
     }
 
     private void UpdateClipboard()
@@ -272,13 +273,13 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
                 session.Metadata.ShellProfileId != profile.Id || session.Metadata.IsElevated ||
                 session.Mode != TerminalSessionMode.Command || session.Environment.Kind != TerminalEnvironmentKind.LocalHost)
                 throw new UnauthorizedAccessException();
-            var screen = new TerminalScreen(session, _access.Revocation, () => Allowed, Changed, Report);
+            var screen = new TerminalScreen(session, _access.Revocation, () => Allowed, Changed, SessionChanged, Report);
             session = null;
             _number++;
             _tabs.Add(screen);
             if (split && _primary.Screen is not null) _active = _secondary;
             _active.Screen = screen;
-            Report("Local shell · Ctrl+C interrupts the foreground process.");
+            Report("Ctrl+C interrupts the foreground process. End live sessions before closing Terminal.");
         }
         catch (OperationCanceledException) { Report("Opening cancelled."); }
         catch (UnauthorizedAccessException) { Report("Local shell access was not authorised."); }
@@ -300,6 +301,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
     {
         if (pane.Screen is null || _active == pane) return;
         _active = pane;
+        Report(pane.Screen.ScrollStatus);
         Refresh();
     }
 
@@ -310,6 +312,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         if (_primary.Screen == screen) _active = _primary;
         else if (_secondary.Screen == screen) _active = _secondary;
         else _active.Screen = screen;
+        Report(screen.ScrollStatus);
         Refresh();
         FocusCommandLine();
     }
@@ -341,7 +344,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         _primary.Screen = next ?? _tabs.LastOrDefault();
         _active = _primary;
         Track(screen.DisposeAsync().AsTask());
-        Report("");
+        Report(_active.Screen?.ScrollStatus ?? "");
         Refresh();
         FocusCommandLine();
     }
@@ -351,6 +354,14 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         if (!_closed) _state.Set("Status", message);
     }
 
+    private void SessionChanged()
+    {
+        if (_closed) return;
+        Changed();
+        // An inactive pane can finish without the focused shell changing state.
+        Refresh();
+    }
+
     private void Changed()
     {
         if (_closed) return;
@@ -358,7 +369,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         _secondary.InvalidateFrame();
         if (_active.Screen is { Live: false } && Equals(_state.Get("Live"), true))
         {
-            Report("The shell disconnected. Scrollback remains available.");
+            Report("Shell closed · Scrollback is still available.");
             Refresh();
         }
     }
@@ -379,6 +390,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         var canStart = _available && _starting is null && _tabs.Count < 12 && _launch is null && _review is null;
         var profiles = canStart ? _access!.Profiles : Array.Empty<TerminalShellProfile>();
         _state.Set("Guidance", _starting is not null ? "Waiting for local access…" :
+            _permission != _prefs.CommandPermission ? "Command permissions changed. Reopen Terminal to start a new session." :
             profiles.Count == 0 ? "Interactive shells need local control and command permission." :
             "Choose a shell to start on this computer. Closing a session ends its shell.");
         _state.Set("Profiles", profiles.OrderByDescending(p => p.Id == _access?.PreferredProfileId)
@@ -393,7 +405,7 @@ public sealed class TerminalWorkspacePage : CuiContainerControl, IAsyncDisposabl
         _state.Set("Starting", _starting is not null);
         _state.Set("Split", split);
         _state.Set("Columns", split ? "1fr 1fr" : "1fr 0");
-        _state.Set("CanSplit", canStart && selected && !split);
+        _state.Set("CanSplit", canStart && _active.Screen?.Live == true && !split);
         _state.Set("Live", _active.Screen?.Live == true);
         UpdateClipboard();
     }
