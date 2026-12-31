@@ -68,6 +68,10 @@ internal sealed partial class PresentSlideCanvas
     {
         var hovered = localPosition is { } point && !HasDirectGesture && !IsTextEditing && _insertionPreset is null
             ? HitElement(point)?.Id : null;
+        if (hovered is { } hoverId && _slide?.Elements.FirstOrDefault(e => e.Id == hoverId)
+            is { Kind: PresentElementKind.Text, Role: PresentElementRoles.Body } body &&
+            string.IsNullOrWhiteSpace(body.Text) && string.IsNullOrWhiteSpace(body.Style.FillColor) &&
+            string.IsNullOrWhiteSpace(body.Style.StrokeColor)) hovered = null;
         if (_hoveredElementId == hovered) return;
         _hoveredElementId = hovered; InvalidateInteraction();
     }

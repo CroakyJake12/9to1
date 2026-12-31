@@ -87,7 +87,7 @@ internal sealed partial class PresentHavenScene : IDisposable
 
         InspectorPane = new Container { Name = "Present.Inspector.Pane", Layout = HavenLayout.Vertical };
         InspectorPane.SetValue(HavenProperties.Column, 2);
-        InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(270));
+        InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(InspectorWidth));
         InspectorPane.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         InspectorPane.SetValue(HavenProperties.Responsive, true);
         InspectorPane.SetValue(HavenProperties.Background, "SurfaceRaised");

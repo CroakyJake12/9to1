@@ -8,6 +8,9 @@ namespace Haven.Desktop.Views.Pages.Present;
 
 internal sealed partial class PresentHavenScene
 {
+    private const int InspectorWidth = 306;
+    private HavenButton _editStructured = null!;
+    private PresentElementKind? _structuredKind;
     private HavenButton _askSlide = null!;
     private HavenButton _fileMenu = null!;
     private HavenButton _insert = null!;
@@ -80,6 +83,7 @@ internal sealed partial class PresentHavenScene
 
         ContextPill.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         ContextPill.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        _editStructured = ActionButton("Present.Selected.Edit", "", ButtonVariant.Ghost, () => SetInspectorVisible(true));
         _typeSize = ActionButton("Present.Text.Size", "", ButtonVariant.Ghost, () => ShowSizeMenu(_typeSize));
         _textAlignment = ActionButton("Present.Text.Alignment", "", ButtonVariant.Ghost, () => ShowAlignmentMenu(_textAlignment));
         _underline = ActionButton("Present.Text.Underline", "", ButtonVariant.Ghost, () => UnderlineRequested?.Invoke(this, EventArgs.Empty));
@@ -94,7 +98,7 @@ internal sealed partial class PresentHavenScene
         ConfigureCommand(_shapeFillButton, "", "Shape fill", "Fill");
         ConfigureCommand(_shapeOutlineButton, "", "Shape outline", "Outline");
         ConfigureCommand(_shapeEditPointsButton, "", "Edit vector points", "Edit points");
-        foreach (var command in new[] { _typeSize, _contextBoldButton, _contextItalicButton, _underline, _textAlignment,
+        foreach (var command in new[] { _editStructured, _typeSize, _contextBoldButton, _contextItalicButton, _underline, _textAlignment,
             _shapeFillButton, _shapeOutlineButton, _shapeEditPointsButton, _contextArrangeButton, _contextCopyButton, _contextDeleteButton })
             ContextPill.Add(command);
 
@@ -169,7 +173,7 @@ internal sealed partial class PresentHavenScene
     {
         if (_askSlide is null) return;
         var stage = _barWidth - (!_narrowLayout && _slideRailVisible ? 216 : 0)
-            - (!_narrowLayout && _inspectorVisible ? 270 : 0);
+            - (!_narrowLayout && _inspectorVisible ? InspectorWidth : 0);
         var compact = stage < 860;
         var label = compact ? "" : "Slide assistant";
         if (_askSlide.Content != label)
@@ -215,6 +219,8 @@ internal sealed partial class PresentHavenScene
     private void UpdateOmnibarSelection(PresentElement? single, int count)
     {
         _selectionCount = count;
+        _structuredKind = single is { Locked: false, Kind: PresentElementKind.Table or PresentElementKind.Chart }
+            ? single.Kind : null;
         _shapeSelection = single is { Kind: PresentElementKind.Shape, Locked: false };
         _textSelection = single is { Kind: PresentElementKind.Text, Locked: false };
         if (_textSelection)
@@ -245,6 +251,15 @@ internal sealed partial class PresentHavenScene
             return true;
         }
 
+        var labelledEdit = _structuredKind is not null && Take(126);
+        var structured = labelledEdit || _structuredKind is not null && Take(37);
+        if (structured)
+        {
+            var table = _structuredKind == PresentElementKind.Table;
+            var title = table ? "Edit table" : "Edit chart";
+            ConfigureCommand(_editStructured, table ? "table" : "chart", title, labelledEdit ? title : "");
+        }
+        SetContextVisibility(_editStructured, structured);
         var formatting = _textSelection && Take(110);
         var shapes = _shapeSelection && Take(212);
         var arrange = !empty && Take(37);
@@ -260,7 +275,7 @@ internal sealed partial class PresentHavenScene
         SetContextVisibility(_contextArrangeButton, arrange);
         SetContextVisibility(_contextCopyButton, arrange && Take(37));
         SetContextVisibility(_contextDeleteButton, arrange && Take(37));
-        SetContextVisibility(ContextPill, formatting || shapes || arrange);
+        SetContextVisibility(ContextPill, structured || formatting || shapes || arrange);
         SetContextVisibility(_newSlide, empty && Take(37));
         SetContextVisibility(_newText, empty && Take(37));
         SetContextVisibility(_newImage, empty && Take(37));
