@@ -86,6 +86,7 @@ public sealed partial class PresentPage
         _route.CanvasVectorHandleMoveRequested += OnCanvasVectorHandleMoveRequested;
         _route.CanvasTitleTextPreviewRequested += OnCanvasTitleTextPreviewRequested;
         _route.CanvasElementTextPreviewRequested += OnCanvasElementTextPreviewRequested;
+        _route.SlideCanvas.TableCellPreviewRequested += OnTableCellPreview;
         _route.CanvasTextEditCommitRequested += OnCanvasTextEditCommitRequested;
         _route.CanvasTextEditCancelRequested += OnCanvasTextEditCancelRequested;
         InitializeDesignPlayback();
@@ -806,6 +807,18 @@ public sealed partial class PresentPage
             PublishOriginalPresentSource(() => _route.SetStatus("Editing text on slide · Ctrl+Enter or Esc to commit"));
     });
 
+    private void OnTableCellPreview(Guid elementId, int row, int column, string value) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || !_editor.PreviewTableCell(_editor.Selection.SlideId, elementId, row, column, value)) return;
+        ++_editGeneration;
+        _dirty = true;
+        PublishOriginalPresentSource(() =>
+        {
+            _route.UpdateTextEdit(true, false);
+            _route.SetStatus("Enter to finish editing the cell · Tab for the next cell · Esc to cancel");
+        });
+    });
+
     private void OnCanvasTextEditCommitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         _editor?.CommitLiveTextEdit();
@@ -918,6 +931,7 @@ public sealed partial class PresentPage
         _route.CanvasVectorHandleMoveRequested -= OnCanvasVectorHandleMoveRequested;
         _route.CanvasTitleTextPreviewRequested -= OnCanvasTitleTextPreviewRequested;
         _route.CanvasElementTextPreviewRequested -= OnCanvasElementTextPreviewRequested;
+        _route.SlideCanvas.TableCellPreviewRequested -= OnTableCellPreview;
         _route.CanvasTextEditCommitRequested -= OnCanvasTextEditCommitRequested;
         _route.CanvasTextEditCancelRequested -= OnCanvasTextEditCancelRequested;
         DisposeDesignPlayback();

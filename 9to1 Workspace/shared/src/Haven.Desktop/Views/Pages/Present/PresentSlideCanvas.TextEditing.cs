@@ -4,7 +4,7 @@ using Haven.UI;
 
 namespace Haven.Desktop.Views.Pages.Present;
 
-internal enum PresentTextEditTarget { None = 0, SlideTitle = 1, Element = 2 }
+internal enum PresentTextEditTarget { None = 0, SlideTitle = 1, Element = 2, TableCell = 3 }
 
 internal sealed partial class PresentSlideCanvas
 {
@@ -38,7 +38,7 @@ internal sealed partial class PresentSlideCanvas
     }
 
     public bool IsTextEditing => _textEditTarget != PresentTextEditTarget.None;
-    internal object TextEditContext => (_textEditTarget, _textEditElementId, _editingText, _textCaret, _textSelectionAnchor);
+    internal object TextEditContext => (_textEditTarget, _textEditElementId, _editingText, _textCaret, _textSelectionAnchor, _cellRow, _cellColumn);
     public string SelectedText
     {
         get
@@ -76,7 +76,7 @@ internal sealed partial class PresentSlideCanvas
     private bool TryHandleTextPointerPress(HavenPointerInput input)
     {
         if (!IsTextEditing || !TryEditingRect(out var rect, out var rotation)) return false;
-        var point = rotation == 0 ? input.LocalPosition : InverseRotatePoint(input.LocalPosition, rect, rotation);
+        var point = rotation == 0 ? input.LocalPosition : InverseRotatePoint(input.LocalPosition, EditingOwnerBounds(rect), rotation);
         if (!rect.Contains(point)) return false;
         var next = CaretFromPoint(rect, point);
         if (!input.Modifiers.HasFlag(HavenKeyModifiers.Shift)) _textSelectionAnchor = next;
@@ -90,7 +90,7 @@ internal sealed partial class PresentSlideCanvas
     private bool MoveTextPointer(HavenPointerInput input)
     {
         if (!_textPointerSelecting || !IsTextEditing || !TryEditingRect(out var rect, out var rotation)) return false;
-        var point = rotation == 0 ? input.LocalPosition : InverseRotatePoint(input.LocalPosition, rect, rotation);
+        var point = rotation == 0 ? input.LocalPosition : InverseRotatePoint(input.LocalPosition, EditingOwnerBounds(rect), rotation);
         _textSelectionAnchor ??= _textCaret;
         _textCaret = CaretFromPoint(rect, point);
         InvalidateInteraction();
@@ -203,6 +203,9 @@ internal sealed partial class PresentSlideCanvas
                 MoveSelectionRequested?.Invoke(dx, dy, modifiers.Alt);
                 return true;
             }
+            if (key == HavenKey.Enter && _slide is not null && _selectedIds.Count == 1 &&
+                _slide.Elements.FirstOrDefault(element => _selectedIds.Contains(element.Id)) is { Kind: PresentElementKind.Table, Locked: false } table)
+                return BeginCellEdit(table, null);
             if (key == HavenKey.Enter && _slide is not null && _selectedIds.Count == 1
                 && _slide.Elements.FirstOrDefault(element => _selectedIds.Contains(element.Id)) is { Kind: PresentElementKind.Text or PresentElementKind.Shape, Locked: false } text)
             {
@@ -215,6 +218,12 @@ internal sealed partial class PresentSlideCanvas
         if (modifiers.Control && key == HavenKey.A)
         {
             _textSelectionAnchor = 0; _textCaret = _editingText.Length; InvalidateInteraction(); return true;
+        }
+        if (_textEditTarget == PresentTextEditTarget.TableCell)
+        {
+            if (key == HavenKey.Escape) { CancelTextEdit(); return true; }
+            if (key == HavenKey.Tab) return StepTableCell(modifiers.Shift ? -1 : 1);
+            if (key == HavenKey.Enter && !modifiers.Shift) { CommitTextEdit(); return true; }
         }
         if (key == HavenKey.Escape) { CommitTextEdit(); return true; }
         if (modifiers.Control && key == HavenKey.Enter) { CommitTextEdit(); return true; }
@@ -272,7 +281,9 @@ internal sealed partial class PresentSlideCanvas
 
     private void PreviewText()
     {
-        if (_textEditTarget == PresentTextEditTarget.SlideTitle) TitleTextPreviewRequested?.Invoke(_editingText);
+        if (_textEditTarget == PresentTextEditTarget.TableCell && _textEditElementId is { } tableId)
+            TableCellPreviewRequested?.Invoke(tableId, _cellRow, _cellColumn, _editingText);
+        else if (_textEditTarget == PresentTextEditTarget.SlideTitle) TitleTextPreviewRequested?.Invoke(_editingText);
         else if (_textEditTarget == PresentTextEditTarget.Element && _textEditElementId is { } id) ElementTextPreviewRequested?.Invoke(id, _editingText);
         InvalidateInteraction();
     }
@@ -316,6 +327,14 @@ internal sealed partial class PresentSlideCanvas
     {
         rotation = 0;
         if (_textEditTarget == PresentTextEditTarget.SlideTitle) { rect = TitleRect(SlideRectLocal()); return true; }
+        if (_textEditTarget == PresentTextEditTarget.TableCell &&
+            _slide?.Elements.FirstOrDefault(item => item.Id == _textEditElementId) is { Kind: PresentElementKind.Table } table &&
+            CurrentCell(table) is { } cell)
+        {
+            rect = CellBounds(ElementRect(table, SlideRectLocal(), false), cell);
+            rotation = table.RotationDegrees;
+            return true;
+        }
         if (_textEditTarget == PresentTextEditTarget.Element && _slide?.Elements.FirstOrDefault(element => element.Id == _textEditElementId) is { } element)
         {
             rect = ElementRect(element, SlideRectLocal(), false); rotation = element.RotationDegrees; return true;
@@ -402,6 +421,12 @@ internal sealed partial class PresentSlideCanvas
         var documentHeight = (_document?.SlideSize.HeightInches ?? 7.5) * 96;
         var scale = SlideRectLocal().Height / documentHeight;
         var element = _slide?.Elements.FirstOrDefault(value => value.Id == _textEditElementId);
+        if (_textEditTarget == PresentTextEditTarget.TableCell && element is not null && CurrentCell(element) is { } cell)
+        {
+            var shaped = Work.WorkTableRenderer.Shape(cell, Math.Max(.001, scale));
+            var origin = Work.WorkTableRenderer.Origin(cell, rect, shaped, scale);
+            return shaped.HitTest(new HavenPoint(point.X - origin.X, point.Y - origin.Y));
+        }
         var layout = _textEditTarget == PresentTextEditTarget.Element && element is not null
             ? ElementTextDescriptor(element, rect, _editingText, scale)
             : TextDescriptor(rect, _editingText, _document?.Theme.HeadingFontFamily ?? "Segoe UI",

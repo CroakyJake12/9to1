@@ -198,7 +198,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     public void PrepareContext(HavenPoint local)
     {
         if (IsTextEditing && TryEditingRect(out var rect, out var rotation)
-            && rect.Contains(InverseRotatePoint(local, rect, rotation))) return;
+            && rect.Contains(InverseRotatePoint(local, EditingOwnerBounds(rect), rotation))) return;
         CommitTextEdit(); ResetDirectGesture();
         var hit = HitElement(local);
         if (hit is null) SelectionSetRequested?.Invoke(Array.Empty<Guid>());
@@ -293,6 +293,17 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 ConnectorTargetRequested?.Invoke(connectorSource, hit.Id);
                 InvalidateInteraction();
                 return true;
+            }
+            if (input.ClickCount == 2 && hit.Kind == PresentElementKind.Table && !hit.Locked &&
+                !input.Modifiers.HasFlag(HavenKeyModifiers.Shift))
+            {
+                if (_selectedIds.Count != 1 || !_selectedIds.Contains(hit.Id))
+                {
+                    _selectedIds.Clear();
+                    _selectedIds.Add(hit.Id);
+                    SelectionSetRequested?.Invoke(_selectedIds.ToArray());
+                }
+                return BeginCellEdit(hit, input.LocalPosition);
             }
             if (input.ClickCount == 2 && hit.Kind == PresentElementKind.Group && _enteredGroupId != hit.Id)
             {
@@ -515,7 +526,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 DrawEditableElementText(context, element, rect, opacity);
                 break;
             case PresentElementKind.Table:
-                DrawTable(context, element.ReadTable(), rect, opacity * element.Opacity);
+                DrawTable(context, element, rect, opacity * element.Opacity);
                 break;
             case PresentElementKind.Chart:
                 DrawChart(context, element.ReadChart(), rect, opacity * element.Opacity);

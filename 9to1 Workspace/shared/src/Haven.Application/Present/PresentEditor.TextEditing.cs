@@ -39,6 +39,21 @@ public sealed partial class PresentEditor
         return true;
     }
 
+    public bool PreviewTableCell(Guid slideId, Guid elementId, int row, int column, string text)
+    {
+        var owner = RequireSlide(slideId).Elements.SingleOrDefault(item => item.Id == elementId);
+        if (owner is not { Kind: PresentElementKind.Table, Locked: false } || slideId != Selection.SlideId ||
+            Selection.ElementIds.Count != 1 || !Selection.ElementIds.Contains(elementId)) return false;
+        var table = owner.ReadTable();
+        if (row < 0 || column < 0 || row >= table.Rows || column >= table.Columns) return false;
+        var current = table.GetCell(row, column);
+        if (current.Text == text) return false;
+        BeginLiveTextEdit();
+        current.Text = text;
+        owner.WriteTable(table);
+        return true;
+    }
+
     public bool CommitLiveTextEdit()
     {
         if (_liveTextEditBefore is null) return false;

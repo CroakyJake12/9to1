@@ -13,41 +13,6 @@ internal sealed partial class PresentSlideCanvas
     private HavenBrush DocumentBackground => Brush(_document?.Theme.Colors.Background, "#FFFFFF");
     private HavenBrush DocumentForeground => Brush(_document?.Theme.Colors.Foreground, "#1F1F1F");
 
-    private void DrawTable(HavenDrawingContext context, PresentTable table, HavenRect rect, double opacity)
-    {
-        context.Add(new HavenPushClipCommand(rect));
-        context.Add(new HavenFillRoundedRectCommand(rect, DocumentBackground, 0, opacity));
-        var pen = new HavenPen(DocumentForeground, .75);
-        var cellWidth = rect.Width / table.Columns;
-        var cellHeight = rect.Height / table.Rows;
-        var inset = Math.Min(5, Math.Min(cellWidth, cellHeight) * .12);
-        for (var row = 0; row < table.Rows; row++)
-        for (var column = 0; column < table.Columns; column++)
-        {
-            var cell = table.GetCell(row, column);
-            var bounds = new HavenRect(rect.X + column * cellWidth, rect.Y + row * cellHeight, cellWidth, cellHeight);
-            if (!string.IsNullOrWhiteSpace(cell.FillColor))
-                context.Add(new HavenFillRoundedRectCommand(bounds, Brush(cell.FillColor, _document?.Theme.Colors.Background ?? "#FFFFFF"), 0, opacity));
-            if (string.IsNullOrEmpty(cell.Text)) continue;
-            var textRect = new HavenRect(bounds.X + inset, bounds.Y + inset, Math.Max(.01, bounds.Width - inset * 2), Math.Max(.01, bounds.Height - inset * 2));
-            context.Add(new HavenPushClipCommand(bounds));
-            StructuredText(context, cell.Text, textRect, Math.Min(18, cellHeight * .3), table.HeaderRow && row == 0 ? 700 : 400, opacity, ellipsis: false);
-            context.Add(new HavenPopClipCommand(bounds));
-        }
-        for (var column = 1; column < table.Columns; column++)
-        {
-            var x = rect.X + cellWidth * column;
-            context.Add(new HavenLineCommand(new(x, rect.Y), new(x, rect.Bottom), pen, opacity));
-        }
-        for (var row = 1; row < table.Rows; row++)
-        {
-            var y = rect.Y + cellHeight * row;
-            context.Add(new HavenLineCommand(new(rect.X, y), new(rect.Right, y), pen, opacity));
-        }
-        context.Add(new HavenStrokeRoundedRectCommand(rect, pen, 0, opacity));
-        context.Add(new HavenPopClipCommand(rect));
-    }
-
     private void DrawChart(HavenDrawingContext context, PresentChart chart, HavenRect rect, double opacity)
     {
         if (rect.Width <= 0 || rect.Height <= 0) return;
