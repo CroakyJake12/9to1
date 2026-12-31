@@ -405,7 +405,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         await SendVoidAsync("Page.bringToFront", null, CancellationToken.None).ConfigureAwait(false);
         if (!OriginalSelectionCurrent(generation, target, session)) return;
         if (Interlocked.Increment(ref _activationDiagnostics) <= 16)
-            EmitDiagnostic($"Chromium selected target activated selection={generation} target={target} session={session}");
+            EmitDiagnostic($"Chromium selected tab activated selection={generation}");
         RequestSettledCapture();
     }
 
@@ -992,10 +992,10 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             {
                 if (!retirement && _popupObservationReports >= MaxPopupObservationReports) return;
                 if (!retirement) ++_popupObservationReports;
-                // Only the existing original session/target IDs plus fixed counters.
+                // Only fixed counters. No session or target identifiers.
                 // URL array order: missing, empty, blank, web scheme, other, malformed,
                 // oversize. Web scheme is a category, NOT a policy approval.
-                line = $"Chromium popup observation reason={reason} ownerTarget={_targetId ?? "-"} ownerSession={_sessionId ?? "-"} " +
+                line = $"Chromium popup observation reason={reason} " +
                     $"pageIntent={_popupIntent} rootCreatedDeliveries={_popupRootCreated} rootMalformed={_popupRootMalformed} rootSelf={_popupRootSelf} " +
                     $"rootNoOpenerPage={_popupNoOpenerPage} rootNoOpenerOther={_popupNoOpenerOther} rootForeignOpener={_popupForeignOpener} " +
                     $"rootExactOpener={_popupExactOpener} exactPage={_popupExactPage} exactOtherType={_popupExactOtherType} exactMissingType={_popupExactMissingType} " +
@@ -1131,7 +1131,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if (!_firstFrameReported)
         {
             _firstFrameReported = true;
-            EmitDiagnostic($"first frame accepted bytes={data.GetString()!.Length} frames={frames}");
+            EmitDiagnostic($"first frame received frames={frames}");
         }
         bool offered = false, duplicate = false;
         try
@@ -1279,7 +1279,7 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         if (reason != "retirement" && Interlocked.Increment(ref _frameSummaryReports) > 24) return;
         var surface = _view as ChromiumEngineSurface;
         var published = surface?.LatestChromiumPublication;
-        EmitDiagnostic($"Chromium frame summary reason={reason} target={scope.Target} session={scope.Session} " +
+        EmitDiagnostic($"Chromium frame summary reason={reason} " +
             $"document={scope.Document} presentation={scope.Presentation} arrived={Interlocked.Read(ref _framesAccepted)} " +
             $"offered={Interlocked.Read(ref _streamOffered)} rejected={Interlocked.Read(ref _streamRejected)} " +
             $"duplicate={Interlocked.Read(ref _streamDuplicate)} acked={Interlocked.Read(ref _streamAcknowledged)} " +
@@ -1799,11 +1799,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         // including Page.navigate (which calls SendCommandAsync directly), so the next
         // native run sees begin/ok for the exact pending candidate. Diagnostics are
         // bounded (init-only) and payload-free (method/session/target/stage only).
-        EmitInitCommand("begin", method, _sessionId);
+        EmitInitCommand("begin", method);
         try
         {
             var result = await _connection.SendAsync(_sessionId, method, parameters, cancellationToken).ConfigureAwait(false);
-            EmitInitCommand("ok", method, _sessionId);
+            EmitInitCommand("ok", method);
             return result;
         }
         catch (ChromiumCdpException original) { throw Enrich(original, method, _sessionId!); }
@@ -1821,11 +1821,11 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
         // Browser-level commands have no page session; they still carry target and
         // stage provenance so a failure is observable in context. Covered by the
         // same bounded begin/ok instrumentation.
-        EmitInitCommand("begin", method, null);
+        EmitInitCommand("begin", method);
         try
         {
             var result = await _connection.SendAsync(null, method, parameters, cancellationToken).ConfigureAwait(false);
-            EmitInitCommand("ok", method, null);
+            EmitInitCommand("ok", method);
             return result;
         }
         catch (ChromiumCdpException original) { throw Enrich(original, method, sessionId: null); }
@@ -1844,28 +1844,26 @@ internal sealed partial class ChromiumEngineTab : IBrowseNativeEngineTab, IBrows
             Stage = _stage
         };
         // Guaranteed bounded payload-free diagnostic: the failing CDP method plus
-        // owned session/target/lifetime-stage IDs, written directly to Console.Error
+        // lifetime stage, written directly to Console.Error
         // (Trace may have no listeners in ordinary Release Linux). No raw original
         // message, URL, request params, cookie/profile/user text, or personal data.
         // A logging failure must never replace the original CDP failure, so it is
         // caught and ignored while the original fault is always rethrown.
-        SafeWriteDiagnostic(method, sessionId, _targetId, _stage, _retiring);
+        SafeWriteDiagnostic(method, _stage, _retiring);
         return enriched;
     }
 
-    private void SafeWriteDiagnostic(string method, string? sessionId, string? targetId, string stage, bool retiring)
+    private void SafeWriteDiagnostic(string method, string stage, bool retiring)
     {
         EmitDiagnostic(string.Format(
-            "Chromium CDP command failed: method={0} session={1} target={2} stage={3} retiring={4}",
-            method, sessionId ?? "-", targetId ?? "-", stage, retiring));
+            "Chromium command failed: method={0} stage={1} retiring={2}", method, stage, retiring));
     }
 
-    private void EmitInitCommand(string kind, string method, string? sessionId)
+    private void EmitInitCommand(string kind, string method)
     {
         if (!_instrumentInit) return;
         EmitDiagnostic(string.Format(
-            "init cmd {0} method={1} session={2} target={3} stage={4}",
-            kind, method, sessionId ?? "-", _targetId ?? "-", _stage));
+            "init cmd {0} method={1} stage={2}", kind, method, _stage));
     }
 
     private Task QueueInputAsync(Func<Task> action)

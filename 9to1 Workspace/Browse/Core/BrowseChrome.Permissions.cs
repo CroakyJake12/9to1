@@ -129,11 +129,13 @@ public sealed partial class BrowseChrome
                     await store.SetDecisionAsync(address, kind, value, CancellationToken.None).ConfigureAwait(false);
                     return;
                 }
+                var permissions = privateTab?.PrivatePermissions ??
+                    throw new InvalidOperationException("The private tab is no longer available.");
                 var key = PrivatePermissionKey(address, kind);
-                lock (privateTab!.PrivatePermissions)
+                lock (permissions)
                 {
-                    if (value == BrowserSitePermissionDecision.Ask) privateTab.PrivatePermissions.Remove(key);
-                    else privateTab.PrivatePermissions[key] = value;
+                    if (value == BrowserSitePermissionDecision.Ask) permissions.Remove(key);
+                    else permissions[key] = value;
                 }
             }
             token.ThrowIfCancellationRequested();
