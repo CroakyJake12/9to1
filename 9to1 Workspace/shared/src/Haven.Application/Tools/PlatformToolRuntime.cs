@@ -40,6 +40,19 @@ internal sealed class ChatCommandGroup(CancellationToken lifetime) : IAsyncDispo
     }
 }
 
+/// <summary>Interactive input and observation end on successful completion as
+/// well as cancellation. Background commands retain their original lifetime.</summary>
+internal sealed class InteractiveToolLifetime(CancellationToken parent) : IDisposable
+{
+    private readonly CancellationTokenSource _source = CancellationTokenSource.CreateLinkedTokenSource(parent);
+    internal CancellationToken Token => _source.Token;
+    public void Dispose()
+    {
+        try { _source.Cancel(); }
+        finally { _source.Dispose(); }
+    }
+}
+
 /// <summary>Issued by the live loop. The register can only disclose the effective offer,
 /// and nested invocations return to the same owner for independent admission.</summary>
 public sealed class PlatformToolInvocation
@@ -47,7 +60,8 @@ public sealed class PlatformToolInvocation
     internal PlatformToolInvocation(Guid conversation, Guid branch, IReadOnlyList<OllamaToolDefinition> offered,
         Func<OllamaToolCall, CancellationToken, ChatActionDeadline?, Task<WorkspaceToolResult>> nested,
         Action<string>? progress = null, CancellationToken turnLifetime = default,
-        ChatCommandGroup? commands = null, ChatActionDeadline? deadline = null)
+        ChatCommandGroup? commands = null, ChatActionDeadline? deadline = null,
+        CancellationToken interactionLifetime = default)
     {
         if (conversation == Guid.Empty || branch == Guid.Empty) throw new InvalidOperationException("No selected chat branch.");
         ConversationId = conversation;
@@ -58,6 +72,7 @@ public sealed class PlatformToolInvocation
         InvokeNestedAsync = (call, token) => nested(call, token, deadline);
         Progress = progress;
         TurnLifetime = turnLifetime;
+        InteractionLifetime = interactionLifetime;
         Commands = commands;
     }
     public Guid ConversationId { get; }
@@ -68,8 +83,9 @@ public sealed class PlatformToolInvocation
     internal ChatActionDeadline? Deadline { get; }
     internal Func<OllamaToolCall, CancellationToken, ChatActionDeadline?, Task<WorkspaceToolResult>> Nested { get; }
     internal Action<string>? Progress { get; }
-    /// <summary>The issuing turn's cancellation signal. It conveys no execution permission.</summary>
-    public CancellationToken TurnLifetime { get; }
+    internal CancellationToken TurnLifetime { get; }
+    /// <summary>Bound to the current reply or participant. This signal conveys no access.</summary>
+    public CancellationToken InteractionLifetime { get; }
     internal ChatCommandGroup? Commands { get; }
 }
 

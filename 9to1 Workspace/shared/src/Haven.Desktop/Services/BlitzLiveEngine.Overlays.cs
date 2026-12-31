@@ -30,11 +30,19 @@ internal sealed partial class BlitzLiveEngine
     {
         _bannerBinding = new(BannerTitle(session), action =>
         {
-            if (action == "blitz.stop" && _current == session) Dispatcher.UIThread.Post(() =>
+            var requested = action switch
             {
-                if (_current == session) ControlSession(session.Id, "blitz.takeover");
+                "blitz.stop" => "blitz.takeover",
+                "blitz.toggle" when !_busy => session.Paused ? "blitz.resume" : "blitz.pause",
+                _ => null
+            };
+            if (requested is null || _current != session) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_current == session) ControlSession(session.Id, requested);
             });
         });
+        _bannerBinding.SetControls(session.Paused, !_busy);
         _banner = await MountAsync(session, session.Target, Banner, _bannerBinding, null, token);
     }
 
@@ -111,7 +119,9 @@ internal sealed partial class BlitzLiveEngine
             VerticalAlignment = markup == Ask ? VerticalAlignment.Center : VerticalAlignment.Top,
             MaxWidth = Math.Min(360, Math.Max(1, surface.Bounds.Width - 16)),
             MaxHeight = Math.Max(1, surface.Bounds.Height - 16),
-            Margin = markup == Feedback || markup == AnswerCard ? new Thickness(8, 64, 8, 8) : new Thickness(8)
+            Margin = markup == Banner && surface is (NewChatPage or ChatSpacePage)
+                ? new Thickness(8, 58, 8, 8)
+                : markup == Feedback || markup == AnswerCard ? new Thickness(8, 64, 8, 8) : new Thickness(8)
         };
         if (markup == Markup)
         {
@@ -159,7 +169,17 @@ internal sealed partial class BlitzLiveEngine
     private sealed class Binding(string text, Action<string>? onAction, string? hint = null, string? answer = null, IImage? image = null)
         : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
     {
-        private bool _hintVisible, _answerVisible;
+        private bool _hintVisible, _answerVisible, _paused, _canToggle;
+
+        internal void SetControls(bool? paused, bool available)
+        {
+            _paused = paused == true;
+            _canToggle = available && paused.HasValue;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ToggleLabel)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("CanToggle"));
+        }
+
+        private string ToggleLabel => _paused ? "Resume" : "Pause";
         public event PropertyChangedEventHandler? PropertyChanged;
         internal void SetTitle(string title)
         {
@@ -172,6 +192,8 @@ internal sealed partial class BlitzLiveEngine
             value = path switch
             {
                 "Feedback" => text,
+                "ToggleLabel" => ToggleLabel,
+                "CanToggle" => _canToggle,
                 "Mark" => image,
                 "HasHint" => hint != null,
                 "Hint" => _hintVisible ? hint ?? "" : "",
@@ -198,10 +220,14 @@ internal sealed partial class BlitzLiveEngine
 
     private const string Banner = """
         <Cui id="blitz.banner" version="1">
-          <Actions><Action name="Stop" command="blitz.stop" /></Actions>
+          <Actions>
+            <Action name="Toggle" command="blitz.toggle" />
+            <Action name="Stop" command="blitz.stop" />
+          </Actions>
           <Page id="blitz-status" AccessibleName="Active Blitz session">
             <Container Type="Wrap" Background="{Resource CuiPanelBrush}" Padding="10 6" CornerRadius="12" CellGap="8">
               <Text Text="{Binding Feedback}" VerticalAlignment="Center" FontWeight="650" />
+              <Button Content="{Binding ToggleLabel}" action="Toggle" Interactive="{Binding CanToggle}" MinHeight="34" Padding="10 4" />
               <Button Content="Stop" action="Stop" MinHeight="34" Padding="10 4" />
             </Container>
           </Page>

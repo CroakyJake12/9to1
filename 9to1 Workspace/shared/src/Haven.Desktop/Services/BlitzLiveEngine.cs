@@ -120,7 +120,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
     {
         token.ThrowIfCancellationRequested();
         if (_current is { } previous && !StillVisible(previous)) Retire();
-        if (call.Name == "blitz_status" && (_current is null || _current.Turn != context.TurnLifetime))
+        if (call.Name == "blitz_status" && (_current is null || _current.Turn != context.InteractionLifetime))
             return Ok(call.Name, "Blitz idle", "No active session for this turn.", start);
         if (call.Name == "blitz_stop_session")
         {
@@ -133,8 +133,9 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
         _busy = true;
         try
         {
+            _bannerBinding?.SetControls(_current?.Paused, false);
             Changed?.Invoke();
-            if (context.TurnLifetime.IsCancellationRequested)
+            if (context.InteractionLifetime.IsCancellationRequested)
                 throw new UnauthorizedAccessException("The user ended Blitz for this turn.");
             var store = Settings ?? throw new InvalidOperationException("Blitz is unavailable for this profile.");
             var policy = await ReadPolicyAsync(store, token);
@@ -143,7 +144,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                 Retire();
                 throw new UnauthorizedAccessException("Blitz is off or the active profile changed.");
             }
-            if (context.TurnLifetime.IsCancellationRequested)
+            if (context.InteractionLifetime.IsCancellationRequested)
                 throw new UnauthorizedAccessException("The user ended Blitz for this turn.");
             if (call.Name == "blitz_start_session")
             {
@@ -269,7 +270,12 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
                 annotations = policy.Mode == "On" ? policy.Annotations : "Block", sequence = ++_sequence
             }), start);
         }
-        finally { _busy = false; Changed?.Invoke(); }
+        finally
+        {
+            _busy = false;
+            _bannerBinding?.SetControls(_current?.Paused, true);
+            Changed?.Invoke();
+        }
     }
 
     private async Task<BlitzPreferences> ReadPolicyAsync(HavenLayoutPreferences<BlitzPreferences> store, CancellationToken token)
@@ -328,13 +334,13 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
         if (_current is not null && DemandLive(context, switching: true).Paused)
             throw new UnauthorizedAccessException("The user paused Blitz. Wait until they resume.");
         token.ThrowIfCancellationRequested();
-        if (!context.TurnLifetime.CanBeCanceled || context.TurnLifetime.IsCancellationRequested ||
-            _withdrawn.TryGetValue(owner, out var denied) && denied.Token == context.TurnLifetime ||
+        if (!context.InteractionLifetime.CanBeCanceled || context.InteractionLifetime.IsCancellationRequested ||
+            _withdrawn.TryGetValue(owner, out var denied) && denied.Token == context.InteractionLifetime ||
             Settings?.Current?.Value != policy)
             throw new UnauthorizedAccessException("The original turn cannot start a session.");
         Retire();
         var started = new Session(context.ConversationId, context.BranchId, owner, surface, window,
-            app, policy, new(), reference, context.TurnLifetime);
+            app, policy, new(), reference, context.InteractionLifetime);
         _current = started;
         _turnRegistration = started.Turn.Register(() => Dispatcher.UIThread.Post(() =>
         {
@@ -365,7 +371,7 @@ internal sealed partial class BlitzLiveEngine(DulcheRitzProvider ritz) : IPlatfo
     {
         if (_current is { } prior && !StillVisible(prior)) Retire();
         if (_current is not { } session || session.Branch != context.BranchId || session.Conversation != context.ConversationId ||
-            !switching && session.Turn != context.TurnLifetime)
+            !switching && session.Turn != context.InteractionLifetime)
             throw new InvalidOperationException("Start Blitz on the visible surface of this branch first.");
         return session;
     }

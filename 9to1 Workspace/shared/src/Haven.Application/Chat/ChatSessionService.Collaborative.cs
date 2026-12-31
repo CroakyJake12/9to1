@@ -236,6 +236,7 @@ public sealed partial class ChatSessionService
             token = timeout.Token;
             await team!.ValidateAsync(token).ConfigureAwait(false);
         }
+        using var interactive = new InteractiveToolLifetime(token);
         await using var execution = team is null ? null : new ChatExecutionTracker(ChatExecutionStage.SelectingCapabilities);
         var rate = new ChatGenerationRate();
         var updates = visible && team is { Turn.Progress: not null } && execution is not null
@@ -566,7 +567,7 @@ public sealed partial class ChatSessionService
                                 publish(inner.Activity);
                                 return inner;
                             }, ChatToolRound.Preview(call, invocationId, approval.Basis,
-                                visible ? publish : null), token, team.Commands, parentDeadline ?? participantDeadline),
+                                visible ? publish : null), token, team.Commands, parentDeadline ?? participantDeadline, interactive.Token),
                             execToken).ConfigureAwait(false),
                     ToolRuntimeKind.Plugin when pluginTools is not null => await ExecutePluginAsync(),
                     _ => Fail(toolContext.Plan?.GetUnavailableReason(call.Name) ?? "Tool unavailable."),

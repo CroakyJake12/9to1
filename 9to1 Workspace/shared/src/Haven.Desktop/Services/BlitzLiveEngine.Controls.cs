@@ -57,6 +57,7 @@ internal sealed partial class BlitzLiveEngine
             default: return;
         }
         _bannerBinding?.SetTitle(BannerTitle(session));
+        _bannerBinding?.SetControls(session.Paused, !_busy);
         Changed?.Invoke();
     }
 }
