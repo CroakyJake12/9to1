@@ -41,12 +41,16 @@ public sealed partial class ChatComposerBindings
     private sealed record TemporarySaveDecision(object Ticket, Func<bool> Current, Func<Task> Save);
     private TemporarySaveDecision? _temporaryDecision;
 
-    internal void ReviewTemporarySave(Func<bool> current, Func<Task> save)
+    internal object? TemporarySaveTicket => _temporaryDecision?.Ticket;
+
+    internal object? ReviewTemporarySave(Func<bool> current, Func<Task> save)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_source.IsSafetyLocked || _documentDecision is not null || !current()) return;
-        _temporaryDecision = new(new object(), current, save);
+        if (_source.IsSafetyLocked || _documentDecision is not null || !current()) return null;
+        var ticket = new object();
+        _temporaryDecision = new(ticket, current, save);
         Refresh();
+        return ticket;
     }
 
     private ValueTask AnswerTemporarySave(bool accept, object? ticket)
@@ -58,8 +62,9 @@ public sealed partial class ChatComposerBindings
         // second click, a new draft or a different chat cannot reuse it.
         _temporaryDecision = null;
         Refresh();
-        return accept && !_source.IsSafetyLocked && decision.Current()
-            ? new ValueTask(decision.Save()) : ValueTask.CompletedTask;
+        if (_source.IsSafetyLocked || !decision.Current()) return ValueTask.CompletedTask;
+        if (accept) return new ValueTask(decision.Save());
+        return _focusDraft?.Invoke() ?? ValueTask.CompletedTask;
     }
     private long _conversationOptionGeneration;
     private long _activeConversationOption;

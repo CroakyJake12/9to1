@@ -1768,6 +1768,30 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         }
     }
 
+    internal void ReviewTemporarySave(Func<bool> current, Func<Task> save)
+    {
+        if (_bindings.ReviewTemporarySave(current, save) is not { } ticket) return;
+        // The Options popup is retiring. Give the safe action first focus
+        // only while this same chat and this exact review are still current.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing || !IsEffectivelyVisible || !this.IsAttachedToVisualTree() ||
+                !ReferenceEquals(ticket, _bindings.TemporarySaveTicket) || !current() ||
+                _bindings.Source.IsAttachOpen || _linkPopup is not null) return;
+            this.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
+                AutomationProperties.GetAutomationId(button) == "temporary-cancel")?.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || e.Key != Key.Escape || _closing || _bindings.Source.IsAttachOpen ||
+            _linkPopup is not null || _bindings.TemporarySaveTicket is not { } ticket) return;
+        e.Handled = true;
+        _ = _bindings.DispatchAsync("composer.cancel-temporary-save", ticket);
+    }
+
     private async ValueTask FocusComposerInputAsync()
     {
         var identity = _bindings.Source.ActionIdentity;

@@ -31,6 +31,7 @@ internal sealed partial class ChatConversationHeaderBindings : ICuiWritableBindi
     private bool _retired, _narrow = true, _compactModeWidth = true, _showLatest;
     private bool _modeSwitcherAvailable, _canSwitchMode = true;
     private bool _temporary;
+    internal bool IsTemporary => _temporary;
     private bool ShowModeSwitcher => _modeSwitcherAvailable && !_temporary;
     private double _toolsClearance = 132d;
     private ChatConversationMode _conversationMode = ChatConversationMode.SingleModel;

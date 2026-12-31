@@ -93,8 +93,12 @@ internal sealed partial class ChatHavenScene
         _headerBindings.Refresh();
     }
 
-    internal void SetConversationHeader(object context, string? title, string? model, bool temporary = false) =>
+    internal void SetConversationHeader(object context, string? title, string? model, bool temporary = false)
+    {
+        var changed = _headerBindings.IsTemporary != temporary;
         _headerBindings.UpdateConversation(context, temporary ? "Temporary chat" : title, model, temporary);
+        if (changed) RefreshMessageActionAvailability();
+    }
 
     internal void SetConversationSummaries(IReadOnlyList<ConversationContextEntry> entries) =>
         _headerBindings.SetSummaries(entries);

@@ -1516,11 +1516,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 unpublished != _unpublishedFreshChat.ContainsKey(id))) return;
             if (!isTemporary && (started || _startedTemporaryLifecycle.ContainsKey(id)))
             {
-                _scene.ComposerView.Bindings.ReviewTemporarySave(
+                _scene.ComposerView.ReviewTemporarySave(
                     () => !_disposed && !_originalWork.IsRetiring && _conversation.IsTemporary &&
                         _conversation.Id == id && _originalPresentationGeneration == generation &&
                         Volatile.Read(ref _originalComposerRevision) == revision && !IsSending && !HasAdmittedOriginalSend(),
-                    () => RunChatOriginalAsync(() => SaveTemporaryOriginalAsync(id, generation)));
+                    () => RunChatOriginalAsync(() => SaveTemporaryOriginalAsync(id, generation, revision)));
                 return;
             }
             if (unpublished && !_unpublishedFreshChat.TryUpdate(id,
@@ -1558,7 +1558,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
     private bool HasTransientFileOrApp() => _taskAttachments.Files.Count > 0 ||
         _taskAttachments.Snapshot().ExplicitAppIds.Count > 0 || _appReferences.Count > 0;
 
-    private async Task SaveTemporaryOriginalAsync(Guid id, long generation)
+    private async Task SaveTemporaryOriginalAsync(Guid id, long generation, long revision)
     {
         if (_conversation.Id != id || _originalPresentationGeneration != generation || !_conversation.IsTemporary ||
             IsSending || HasAdmittedOriginalSend()) return;
@@ -1576,6 +1576,11 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             await AwaitChatOriginalAsync(InvokeOriginalChatUiAsync(() =>
             {
                 if (_conversation.Id != id || _originalPresentationGeneration != generation || !_conversation.IsTemporary || IsSending) return;
+                if (revision != Volatile.Read(ref _originalComposerRevision))
+                {
+                    SetProjectionStatus("The draft changed. Review it before saving this temporary chat.");
+                    return;
+                }
                 if (_temporaryAttachmentUse.ContainsKey(id) || _pendingAttachmentIds.Count != 0 ||
                     _persistedAttachments.Count != 0 || _attachedImages.Count != 0 ||
                     _attachedContext.Count != 0 || HasTransientFileOrApp())

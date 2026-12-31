@@ -46,6 +46,8 @@ internal sealed partial class ChatHavenScene
     private bool CanRequestMessageAction(Guid messageId, ChatMessageAction action)
     {
         if (_disposed || !_presentedMessages.TryGetValue(messageId, out var message)) return false;
+        if (_headerBindings.IsTemporary && action is ChatMessageAction.Edit or ChatMessageAction.Branch or
+            ChatMessageAction.Regenerate or ChatMessageAction.Sources) return false;
         return action switch
         {
             ChatMessageAction.Copy => !string.IsNullOrWhiteSpace(message.Content),
@@ -65,7 +67,7 @@ internal sealed partial class ChatHavenScene
         if (request.Action == ChatTranscriptAction.ChooseModel)
         {
             // Selection is navigation only. A later, explicit Retry still follows the full send gate.
-            if (!_disposed && !_modelAvailable && !_safetyLocked && !_isSending &&
+            if (!_disposed && !_modelAvailable && !_safetyLocked && !_isSending && !_headerBindings.IsTemporary &&
                 _presentedMessages.TryGetValue(request.MessageId, out var row) &&
                 row.Role == MessageRole.Assistant && !row.IsStreaming)
                 ManageLocalModelsRequested?.Invoke(this, EventArgs.Empty);

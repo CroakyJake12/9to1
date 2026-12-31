@@ -927,13 +927,13 @@ internal sealed partial class ChatHavenScene : IDisposable
                 tools,
                 hasGenerated,
                 ShowCopy: true, CanCopy: CanRequestMessageAction(id, ChatMessageAction.Copy),
-                ShowEdit: message.Role == MessageRole.User, CanEdit: CanRequestMessageAction(id, ChatMessageAction.Edit),
+                ShowEdit: !_headerBindings.IsTemporary && message.Role == MessageRole.User, CanEdit: CanRequestMessageAction(id, ChatMessageAction.Edit),
                 ShowReadAloud: isAssistant && _hasSpeechOutput && !message.IsStreaming,
                 CanReadAloud: CanRequestMessageAction(id, ChatMessageAction.ReadAloud),
                 ReadAloudTooltip: _readingId == id ? "Stop reading" : "Read aloud",
-                ShowRegenerate: isAssistant && _modelAvailable, CanRegenerate: CanRequestMessageAction(id, ChatMessageAction.Regenerate),
-                ShowBranch: message.Role is MessageRole.User or MessageRole.Assistant, CanBranch: CanRequestMessageAction(id, ChatMessageAction.Branch),
-                ShowSources: true, CanSources: CanRequestMessageAction(id, ChatMessageAction.Sources),
+                ShowRegenerate: !_headerBindings.IsTemporary && isAssistant && _modelAvailable, CanRegenerate: CanRequestMessageAction(id, ChatMessageAction.Regenerate),
+                ShowBranch: !_headerBindings.IsTemporary && message.Role is (MessageRole.User or MessageRole.Assistant), CanBranch: CanRequestMessageAction(id, ChatMessageAction.Branch),
+                ShowSources: !_headerBindings.IsTemporary, CanSources: CanRequestMessageAction(id, ChatMessageAction.Sources),
                 ShowDelete: message.Role == MessageRole.User, CanDelete: CanRequestMessageAction(id, ChatMessageAction.Delete),
                 ShowForget: false, CanForget: false)
             {
@@ -941,7 +941,7 @@ internal sealed partial class ChatHavenScene : IDisposable
                 InlineChips = message.InlineChips,
                 ActivityStatus = message.TerminalStatus,
                 ReadingAloud = _readingId == id,
-                OfferModelChoice = isAssistant && !message.IsStreaming && !_modelAvailable &&
+                OfferModelChoice = !_headerBindings.IsTemporary && isAssistant && !message.IsStreaming && !_modelAvailable &&
                     !_safetyLocked && !_isSending && ManageLocalModelsRequested is not null,
                 AssistantUpdates = isAssistant && message.ProgressOwner is { } source &&
                     message.Progress.Updates is { } updates &&
