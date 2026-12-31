@@ -55,6 +55,13 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
 
     public bool HasNativeBinding(string authority) => _bindings.ContainsKey(authority) && !PreviewRequired(authority);
 
+    public bool RecognizesTypedRequest(BrowseAppContentRequest request) => Match(request) is not null;
+
+    private NativeAppContentRegistration? Match(BrowseAppContentRequest request) =>
+        request.Privacy == BrowserTabPrivacy.Standard && !PreviewRequired(request.Address.Authority) &&
+        _bindings.TryGetValue(request.Address.Authority, out var binding) &&
+        (binding.RecognizesRequest is null || binding.RecognizesRequest(request)) ? binding : null;
+
     internal bool HasImplementation(ModeDefinition app) => app.IsEnabled && !PreviewRequired(app.Key.ToLowerInvariant())
         && _bindings.TryGetValue(app.Key.ToLowerInvariant(), out var binding)
         && IsCurrentApp(app, binding);
@@ -160,9 +167,7 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         if (request.TabId == Guid.Empty || request.Address.Namespace != AppContentNamespace.NativeApp
             || string.IsNullOrWhiteSpace(request.ProfileId))
             throw new UnauthorizedAccessException("A native app requires an original tab and Home profile context.");
-        if (PreviewRequired(request.Address.Authority) ||
-            !_bindings.TryGetValue(request.Address.Authority, out var binding) ||
-            binding.RecognizesRequest is { } recognizes && !recognizes(request))
+        if (Match(request) is not { } binding)
             throw new NativeAppContentAdmissionRefusal(request, this);
         return new RegisteredSession(this, request, binding);
     }

@@ -2372,10 +2372,20 @@ public sealed partial class App
             }
         }
 
-        private static async void ObserveKeyboardSource(Task actual)
+        private async void ObserveKeyboardSource(Task actual)
         {
             try { await actual; }
-            catch (Exception failure) { System.Diagnostics.Trace.TraceError("Unified Browse retained keyboard failure: {0}", failure); }
+            catch (Exception failure)
+            {
+                // Browse checks the exact witnessed admission, its task lineage and
+                // every fault. A refused action stays in its diagnostic history.
+                if (failure is BrowseNativeAdmissionRefusal && _chrome?.TryRetireAdmissionSource(actual) == true)
+                {
+                    lock (_gate) _sources.Remove(actual);
+                    return;
+                }
+                System.Diagnostics.Trace.TraceError("Unified Browse retained keyboard failure: {0}", failure);
+            }
         }
 
         private Task Track(Task actual) { lock (_gate) _sources.Add(actual); return actual; }

@@ -24,6 +24,10 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     private Func<AuthenticatedResourceActor, WorkspaceAction, Guid?, ILocalWorkspaceContent>? PlannerPage { get; init; }
     private Func<BrowseAppContentRequest, OriginalWorkspaceTab.CreatePage>? NativePage { get; init; }
 
+    private static bool IsRoot(BrowseAppContentRequest request) =>
+        request.Privacy == BrowserTabPrivacy.Standard &&
+        request.Address.Namespace == AppContentNamespace.NativeApp && request.Address.ResourceSegments.Count == 0;
+
     internal static NativeAppContentRegistration Native(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken app, CancellationToken host, string key, string title, HavenAppRouteKind kind,
         Func<BrowseAppContentRequest, OriginalWorkspaceTab.CreatePage> open)
@@ -32,9 +36,7 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
         return new(mode.Id, mode.Key, kind,
             new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = title }) { NativePage = open })
         {
-            RecognizesRequest = request => request.Privacy == BrowserTabPrivacy.Standard &&
-                request.Address.Namespace == AppContentNamespace.NativeApp && request.Address.Authority == key &&
-                request.Address.ResourceSegments.Count == 0
+            RecognizesRequest = request => IsRoot(request) && request.Address.Authority == key
         };
     }
 
@@ -65,7 +67,8 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     {
         var mode = BuiltInModeSeed.Modes.Single(item => item.Key == key);
         return new(mode.Id, mode.Key, kind,
-            new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = title }) { LocalPage = open });
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode with { Name = title }) { LocalPage = open })
+            { RecognizesRequest = IsRoot };
     }
 
     private ModelWorkspaceAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
@@ -86,7 +89,7 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     {
         var mode = BuiltInModeSeed.Modes.Single(item => item.Key == "train");
         return new(mode.Id, mode.Key, HavenAppRouteKind.Training,
-            new ModelWorkspaceAppContentFactory(services, home, app, host, mode));
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode)) { RecognizesRequest = IsRoot };
     }
 
     internal static NativeAppContentRegistration Voice(IServiceProvider services, HomeNativeWindowsComposition home,
@@ -94,7 +97,7 @@ internal sealed class ModelWorkspaceAppContentFactory : IBrowseAppContentFactory
     {
         var mode = BuiltInModeSeed.Modes.Single(item => item.Key == "vision");
         return new(mode.Id, mode.Key, HavenAppRouteKind.Vision,
-            new ModelWorkspaceAppContentFactory(services, home, app, host, mode));
+            new ModelWorkspaceAppContentFactory(services, home, app, host, mode)) { RecognizesRequest = IsRoot };
     }
 
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)

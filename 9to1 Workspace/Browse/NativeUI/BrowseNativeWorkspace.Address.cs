@@ -152,6 +152,8 @@ public sealed partial class BrowseNativeWorkspace
             {
                 if (_chrome.RecognizesTypedLocation(route!, out var needsPreview)) return null;
                 if (needsPreview) return BrowseChrome.PreviewAppMessage;
+                if (route!.Namespace == AppContentNamespace.NativeApp && _snapshot.SelectedTab.Privacy != BrowserTabPrivacy.Standard)
+                    return "Open 9to1 apps in a standard tab.";
             }
             return "This 9to1 address is invalid or cannot be opened here.";
         }

@@ -679,6 +679,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             if (!AppContentAddress.TryParse(value, out var reserved) || reserved!.Namespace == AppContentNamespace.Cui ||
                 reserved.Namespace == AppContentNamespace.Browse && !IsOwnedCanvas(reserved) && !BrowserNativePages.TryResolve(reserved.Value, out _))
             { _status = BrowseInternalNavigation.UnavailableMessage; return Task.FromResult(Publish()); }
+            if (!RecognizesTypedLocation(reserved, out var needsPreview))
+            {
+                _status = needsPreview ? PreviewAppMessage : BrowseInternalNavigation.UnavailableMessage;
+                return Task.FromResult(Publish());
+            }
             return OpenContentAsync(reserved, openInNewTab: false, cancellationToken: cancellationToken);
         }
         var web = BrowserSessionService.NormaliseAddress(value);
@@ -699,8 +704,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         var target = AppContentRouteMigration.Canonicalize(address);
         if (target.Namespace == AppContentNamespace.NativeApp)
         {
-            if (_appContentFactory?.HasNativeBinding(target.Authority) == true) return true;
-            needsPreview = RequiresPreview(target) && RequireTab(_selectedTabId).Privacy == BrowserTabPrivacy.Standard;
+            var tab = RequireTab(_selectedTabId);
+            if (tab.Privacy != BrowserTabPrivacy.Standard) return false;
+            if (_appContentFactory?.RecognizesTypedRequest(new BrowseAppContentRequest(
+                tab.Id, target, tab.ProfileId, tab.Privacy)) == true) return true;
+            needsPreview = RequiresPreview(target);
             return false;
         }
         if (target.Namespace == AppContentNamespace.Browse && IsOwnedCanvas(target) &&
