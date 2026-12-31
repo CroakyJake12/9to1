@@ -370,6 +370,16 @@ public sealed partial class StackEngine
         return CreateCommitCoreAsync(observation.DomainId, message, actor, null, observation, cancellationToken);
     }
 
+    /// <summary>The staged set uses the same receipt and conflict, root and freeze checks as a full commit.
+    /// Snapshot the selection before entering any asynchronous admission or persistence path.</summary>
+    public Task<StackRevision> CreateObservedSelectionCommitAsync(StackPersistedSourceObservation observation,
+        string message, StackActor actor, IReadOnlyCollection<string> selectedPaths, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(selectedPaths);
+        return CreateCommitCoreAsync(observation.DomainId, message, actor, selectedPaths.ToArray(), observation, cancellationToken);
+    }
+
     private async Task<StackRevision> CreateCommitCoreAsync(Guid domainId, string message, StackActor actor,
         IReadOnlyCollection<string>? changeSelection, StackPersistedSourceObservation? observation, CancellationToken cancellationToken)
     {
@@ -406,6 +416,7 @@ public sealed partial class StackEngine
 
                 EnsureMutationNotFrozen(state, domain, change);
                 EnsureRootEditable(state, domain, path);
+                if (change.RenameTo is { } destination) EnsureRootEditable(state, domain, destination);
             }
 
             foreach (string path in selected)

@@ -14,7 +14,7 @@ public sealed class StackOwnedReadOnlyScene
 {
     private readonly StackCuiWorkspace _workspace;
     private readonly CuiSceneHost _host;
-    private readonly Border _root;
+    private readonly CuiMaterialBorder _root;
     private readonly CancellationTokenSource _authority;
     private readonly CancellationTokenRegistration _revocation;
     private readonly TaskCompletionSource _constructed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -52,7 +52,7 @@ public sealed class StackOwnedReadOnlyScene
 
         var registry = StackNativeIcons.CreateRegistry();
         _host = new CuiSceneHost(registry);
-        _root = new Border { Child = _host };
+        _root = new CuiMaterialBorder { Child = _host };
         var readiness = new StackReadiness(_workspace.OriginalInitialization, originalHomeReadiness);
         var scene = StackNativeSurface.CreateScene(_workspace, readiness, document) with
         { ThemePreference = interfaceTheme, ControlRegistry = registry };

@@ -47,6 +47,11 @@ public sealed class StackPersistedSourceObservation
 public sealed record StackPersistedDomainInfo(Guid Id, string Name, StackDomainKind Kind, Guid? ParentId,
     bool IsActive, bool HasWorkingChanges);
 
+/// <summary>Read-only source metadata from the same observed manifest. No physical repository access.</summary>
+public sealed record StackLinkSummary(string Branch, string Commit, long LinkedSequence, bool MatchesHead);
+public sealed record StackHistorySummary(long Sequence, DateTimeOffset CreatedAt, string Message, int PathCount);
+public sealed record StackFreezeSummary(string? Path, DateTimeOffset? ExpiresAt);
+
 /// <summary>One detached, receipt-bound workspace observation. Reading this never reconciles or activates a domain.</summary>
 public sealed class StackPersistedWorkspaceObservation
 {
@@ -63,6 +68,10 @@ public sealed class StackPersistedWorkspaceObservation
         _proposals = proposals;
     }
 
+    public IReadOnlyList<string> ProtectedPaths { get; internal init; } = [];
+    public StackLinkSummary? PhysicalLink { get; internal init; }
+    public IReadOnlyList<StackHistorySummary> RecentRevisions { get; internal init; } = [];
+    public IReadOnlyList<StackFreezeSummary> ActiveFreezes { get; internal init; } = [];
     public StackPersistedSourceObservation Source { get; }
     public StackProjectSummary Summary { get; }
     public IReadOnlyList<StackPersistedDomainInfo> Domains { get; }
@@ -126,8 +135,22 @@ public sealed partial class StackEngine
                 var proposals = state.ConflictProposals.Where(proposal => unresolved.Contains(proposal.ConflictId) &&
                     proposal.State == StackConflictProposalState.PendingReview)
                     .OrderBy(proposal => proposal.CreatedAt).ThenBy(proposal => proposal.Id).ToArray();
+                var link = state.PhysicalBuildWorktreeLinks?.SingleOrDefault(item => item.StackBranchId == domain.Id && item.IsValidForProject(state.ProjectId));
                 return new StackPersistedWorkspaceObservation(source, summary, domains, ToSnapshot(domain),
-                    DescribeDomainChanges(domain, source.Tree.Files), conflicts, proposals);
+                    DescribeDomainChanges(domain, source.Tree.Files), conflicts, proposals)
+                {
+                    ProtectedPaths = Array.AsReadOnly(state.Roots.Where(root => root.IsActive &&
+                        IsDescendantOrSelf(state, domain.Id, root.OwnerDomainId))
+                        .SelectMany(root => root.Paths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()),
+                    PhysicalLink = link is null ? null : new(link.FullGitReference["refs/heads/".Length..],
+                        link.GitCommitObjectId, link.StackRevisionSequence, source.RevisionId == link.StackRevisionId),
+                    RecentRevisions = Array.AsReadOnly(state.Revisions.Where(item => item.DomainId == domain.Id)
+                        .OrderByDescending(item => item.Sequence).Take(20)
+                        .Select(item => new StackHistorySummary(item.Sequence, item.CreatedAt, item.Message, item.ChangedPaths.Count)).ToArray()),
+                    ActiveFreezes = Array.AsReadOnly(state.Freezes.Where(item => item.State == StackFreezeState.Active &&
+                        item.DescendantDomainIds.Contains(domain.Id))
+                        .Select(item => new StackFreezeSummary(item.TargetPath, item.ExpiresAt)).ToArray())
+                };
             }, cancellationToken);
 
     private async Task<T> ObservePersistedAsync<T>(Guid? expectedProjectId, Guid? preferredDomainId,

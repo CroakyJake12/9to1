@@ -142,7 +142,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         var changes = preview.Paths.Select(path => $"{path.Kind}: {path.Path}" +
             (path.RenameTo is { } next ? " → " + next : "") +
             (path.ReviewFlags.Count == 0 ? "" : " · " + string.Join("; ", path.ReviewFlags)));
-        return $"{preview.SourceName} ({preview.SourceRevisionId:D}) → {preview.TargetName} ({preview.TargetRevisionId:D})" +
+        return $"{preview.SourceName} → {preview.TargetName}" +
             $" · {preview.TotalCommittedChanges} committed changes · {preview.ExcludedWorkingChanges} uncommitted changes excluded." +
             (preview.TotalCommittedChanges > preview.Paths.Count ? " Showing the first 100 changes." : "") +
             " Comparison only. No merge or push occurred." + Environment.NewLine + string.Join(Environment.NewLine, changes);
@@ -151,6 +151,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
     public bool TryGetValue(string path, out object? value)
     {
         if (_borrowedAuthority.IsCancellationRequested) { value = null; return true; }
+        if (TryGetReviewValue(path, out value)) return true;
         if (TryGetConflictValue(path, out value)) return true;
         if (_fields.TryGetValue(path, out var field)) { value = field; return true; }
         value = path switch
@@ -169,35 +170,38 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             "Conflicts" => _tab is null ? "" : $"{_tab.Conflicts.Count(c => !c.IsResolved)} unresolved conflicts",
             "SourceDescription" => _diff?.Description ?? "Select a file to view its effective source and owned changes.",
             "IsBorrowedReadOnly" => _registeredProjectId.HasValue,
-            "ShowsAuthoring" => !_registeredProjectId.HasValue,
+            "ShowsAuthoring" => CanContribute,
             "CanSetActiveDomain" => IsActionAvailable("9to1.Stacks.SetActive"),
             "CanRenameDomain" => IsActionAvailable("9to1.Stacks.RenameDomain"),
             "CanNewTextFile" => IsActionAvailable("9to1.Stacks.NewTextFile"),
             "CanOfferBuildRead" => HasBuildReadableSource,
             "CanOpenInBuild" => IsActionAvailable("9to1.Stacks.OpenInBuild"),
             "HasSelectedSource" => _tab?.SelectedPath is not null,
+            "ShowEditor" => CanEditSelection,
             "HasDraft" => HasDraft, "CanEditText" => CanEditText, "CanApply" => IsActionAvailable("9to1.Stacks.ApplyText"),
-            "CanEditSourcePath" => !_busy && !IsRetiring && _registeredProjectId is null &&
+            "CanEditSourcePath" => !_busy && !IsRetiring && CanEditSelection &&
                 _tab is { SelectedPath: null } sourceTab && sourceTab.Source.Actor.Can(StackCapability.Contribute),
             "CanCreateDomain" => IsActionAvailable("9to1.Stacks.CreateDomain"), "CanCommit" => IsActionAvailable("9to1.Stacks.Commit"),
             "CanNavigate" => !_busy && !IsRetiring && !HasDraft,
             "DomainPages" => _tab?.Domains.Count > PageSize,
             "FilePages" => _filteredCount > PageSize,
-            "DiffPages" => _diff?.Lines.Count > PageSize,
+            "DiffPages" => _displayLines.Count > PageSize,
             "HasDiff" => _tab?.SelectedPath != null && _diff?.Lines.Count > 0,
-            "ShowSourceText" => _registeredProjectId.HasValue && _tab?.SelectedPath != null,
+            "ShowSourceText" => !CanEditSelection && _tab?.SelectedPath != null,
             "HasParent" => _tab?.Domain?.ParentId != null,
-            "HasActions" => !_registeredProjectId.HasValue || _tab?.Domain?.ParentId != null,
+            "HasActions" => CanContribute && _tab?.Domain?.WorkingChanges.Count > 0 || _tab?.Domain?.ParentId != null,
             "HasComparison" => _promotion != null,
             "DomainPageLabel" => $"Domains · page {(_tab?.DomainPage ?? 0) + 1}",
-            "FilePageLabel" => $"Files · page {(_tab?.FilePage ?? 0) + 1}",
-            "DiffPageLabel" => $"Diff · page {(_tab?.DiffPage ?? 0) + 1}", _ => null
+            "FilePageLabel" => $"{_filteredCount} files · page {(_tab?.FilePage ?? 0) + 1}",
+            "DiffPageLabel" => $"Page {(_tab?.DiffPage ?? 0) + 1} of {Math.Max(1, (_displayLines.Count + PageSize - 1) / PageSize)}", _ => null
         };
         return value is not null;
     }
     private bool HasBuildReadableSource => _openSelectedInBuild is not null && _diff?.IsText == true &&
         _tab is { Observation: { } observed, SelectedPath: { } path } && observed.ContainsEffectiveFile(path);
-    private bool CanEditText => !_busy && !IsRetiring && _tab?.Source.Actor.Can(StackCapability.Contribute) == true && _diff?.IsText == true;
+    private bool CanEditSelection => CanContribute && _diff?.IsText == true &&
+        (_tab?.SelectedPath is not { } path || !ProtectedPath(path));
+    private bool CanEditText => !_busy && !IsRetiring && CanEditSelection;
     public bool TrySetValue(string path, object? value)
     {
         if (_busy || IsRetiring || _failed || value is not string text || !_fields.ContainsKey(path)) return false;
@@ -220,6 +224,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         if (_registeredProjectId.HasValue && command is not (
             "9to1.Stacks.Home" or "9to1.Stacks.About" or "9to1.Stacks.OpenProject" or "9to1.Stacks.SelectDomain" or
             "9to1.Stacks.Back" or "9to1.Stacks.Forward" or "9to1.Stacks.Refresh" or "9to1.Stacks.SelectFile" or "9to1.Stacks.OpenInBuild" or
+            "9to1.Stacks.FilterChanges" or "9to1.Stacks.FilterDiff" or "9to1.Stacks.History" or
             "9to1.Stacks.PreviewPromotion" or "9to1.Stacks.PreviousDomains" or "9to1.Stacks.NextDomains" or
             "9to1.Stacks.PreviousFiles" or "9to1.Stacks.NextFiles" or "9to1.Stacks.PreviousDiff" or "9to1.Stacks.NextDiff" or
             "9to1.Stacks.ConflictShow" or "9to1.Stacks.ConflictClose" or "9to1.Stacks.ConflictPrevious" or "9to1.Stacks.ConflictNext")) return false;
@@ -243,13 +248,20 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             "9to1.Stacks.DiscardDraft" => HasDraft,
             "9to1.Stacks.PreviewPromotion" => !HasDraft && _tab?.Domain is { ParentId: not null, IsDeleted: false } &&
                 _tab.Source.Actor.Can(StackCapability.ViewSource),
-            "9to1.Stacks.Commit" => !string.IsNullOrWhiteSpace(_fields["CommitMessage"]) && !HasDraft && _tab?.Source.Actor.Can(StackCapability.Contribute) == true && _tab.Domain?.WorkingChanges.Count > 0 && !_tab.Conflicts.Any(c => !c.IsResolved),
+            "9to1.Stacks.History" => _tab is not null && _observed?.RecentRevisions.Count > 0,
+            "9to1.Stacks.FilterChanges" => _tab is not null,
+            "9to1.Stacks.FilterDiff" => _tab is not null && _added + _removed > 0,
+            "9to1.Stacks.StageFile" => CanContribute && !HasDraft && WorkingFile is { } selected && Eligible(selected),
+            "9to1.Stacks.StageAll" => CanContribute && !HasDraft &&
+                _tab?.Domain?.WorkingChanges.Any(item => !_staged.Contains(item.Path) && Eligible(item)) == true,
+            "9to1.Stacks.UnstageAll" => CanContribute && _staged.Count > 0,
+            "9to1.Stacks.Commit" => _staged.Count > 0 && !string.IsNullOrWhiteSpace(_fields["CommitMessage"]) && !HasDraft && _tab?.Source.Actor.Can(StackCapability.Contribute) == true && _tab.Domain?.WorkingChanges.Count > 0 && !_tab.Conflicts.Any(c => !c.IsResolved),
             "9to1.Stacks.PreviousDomains" => _tab?.DomainPage > 0,
             "9to1.Stacks.NextDomains" => _tab is not null && (_tab.DomainPage + 1) * PageSize < _tab.Domains.Count,
             "9to1.Stacks.PreviousFiles" => _tab?.FilePage > 0,
             "9to1.Stacks.NextFiles" => _tab is not null && (_tab.FilePage + 1) * PageSize < FilteredFiles().Count,
             "9to1.Stacks.PreviousDiff" => _tab?.DiffPage > 0,
-            "9to1.Stacks.NextDiff" => _tab is not null && (_tab.DiffPage + 1) * PageSize < (_diff?.Lines.Count ?? 0),
+            "9to1.Stacks.NextDiff" => _tab is not null && (_tab.DiffPage + 1) * PageSize < _displayLines.Count,
             _ => false
         };
     }
@@ -259,7 +271,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         {
             var path = StackPath.Normalize(_fields["SourcePath"]);
             if (_tab?.SelectedPath is null && (_tab?.Tree?.Files.ContainsKey(path) == true || _tab?.Domain?.BaseTree.GetValueOrDefault(path) is not null)) return false;
-            return StackNativeSourceDiff.CanEncode(_fields["SourceText"]);
+            return !ProtectedPath(path) && StackNativeSourceDiff.CanEncode(_fields["SourceText"]);
         }
         catch (StackFailureException failure) when (failure.Code == StackFailureCode.InvalidPath) { return false; }
         catch (ArgumentException) when (string.IsNullOrWhiteSpace(_fields["SourcePath"])) { return false; }
@@ -282,8 +294,15 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         ClearConflictReview();
         switch (command)
         {
-            case "9to1.Stacks.Home": _tab = null; _homePage = "Projects"; ClearSource(); break;
-            case "9to1.Stacks.About": _tab = null; _homePage = "About"; ClearSource(); break;
+            case "9to1.Stacks.Home":
+            case "9to1.Stacks.About":
+                _tab = null;
+                _observed = null;
+                _staged.Clear();
+                _showHistory = false;
+                _homePage = command == "9to1.Stacks.Home" ? "Projects" : "About";
+                ClearSource();
+                break;
             case "9to1.Stacks.OpenProject":
                 var project = DemandRow<ProjectTarget>(parameter);
                 await RefreshAsync(project.Tab, token); break;
@@ -298,7 +317,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
             case "9to1.Stacks.SelectFile":
                 var file = DemandRow<FileTarget>(parameter); SelectFile(file.Path); break;
             case "9to1.Stacks.NewTextFile":
-                ClearSource(); _diff = StackNativeSourceDiff.Read(null, new StackResource([])); _fields["SourcePath"] = ""; break;
+                ClearSource(); _diff = StackNativeSourceDiff.Read(null, new StackResource([])); UpdateDiff(); _fields["SourcePath"] = ""; break;
             case "9to1.Stacks.ApplyText":
                 var path = StackPath.Normalize(_fields["SourcePath"]);
                 var content = StackNativeSourceDiff.Encode(_fields["SourceText"]);
@@ -327,9 +346,27 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
                 if (!IsRetiring && ReferenceEquals(_tab, comparing) && ReferenceEquals(comparing.Domain, comparedDomain))
                     _promotion = preview;
                 break;
+            case "9to1.Stacks.History": _showHistory = !_showHistory; break;
+            case "9to1.Stacks.FilterChanges":
+                _onlyChanges = !_onlyChanges;
+                _tab!.FilePage = 0;
+                break;
+            case "9to1.Stacks.FilterDiff":
+                _onlyDiff = !_onlyDiff;
+                UpdateDiff();
+                break;
+            case "9to1.Stacks.StageFile":
+                var selectedPath = WorkingFile!.Path;
+                if (!_staged.Remove(selectedPath)) _staged.Add(selectedPath);
+                break;
+            case "9to1.Stacks.StageAll":
+                _staged.UnionWith(_tab!.Domain!.WorkingChanges.Where(Eligible).Select(item => item.Path));
+                break;
+            case "9to1.Stacks.UnstageAll": _staged.Clear(); break;
             case "9to1.Stacks.Commit":
                 var commit = _tab!;
-                var revision = await SourceAsync(() => commit.Source.Engine.CreateObservedCommitAsync(commit.Observation!, _fields["CommitMessage"], commit.Source.Actor, cancellationToken: token));
+                var revision = await SourceAsync(() => commit.Source.Engine.CreateObservedSelectionCommitAsync(commit.Observation!,
+                    _fields["CommitMessage"], commit.Source.Actor, _staged.ToArray(), token));
                 await RefreshAsync(commit, token); _fields["CommitMessage"] = ""; _status = $"Committed · revision {revision.Sequence}."; break;
             case "9to1.Stacks.PreviousDomains": _tab!.DomainPage--; break;
             case "9to1.Stacks.NextDomains": _tab!.DomainPage++; break;
@@ -372,6 +409,15 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         var conflicts = observed.Conflicts;
         var proposals = observed.PendingProposals;
         if (tab.Domain?.Id != domain.Id || requestedDomain is not null) tab.SelectedPath = null;
+        if (_observed?.Source.DomainId != domain.Id || !ReferenceEquals(_tab, tab))
+        {
+            _fields["CommitMessage"] = "";
+            _fields["DomainName"] = "";
+            _onlyChanges = false;
+            _showHistory = false;
+        }
+        _staged.Clear();
+        _observed = observed;
         _tab = tab;
         _promotion = null;
         ClearConflictReview();
@@ -384,13 +430,13 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         if (tab.SelectedPath is { } path && (tree.Files.ContainsKey(path) || domain.BaseTree.ContainsKey(path))) SelectFile(path);
         else ClearSource();
         _status = observed.Source.ParentDiffers
-            ? "Persisted source loaded. Parent differs from this base; browsing has not reconciled upstream changes."
+            ? "The parent has changed. These files still reflect the previous base."
             : _registeredProjectId.HasValue ? "Select a file to compare its source." : "Project loaded.";
     }
     private void ClearSource()
     {
         if (_tab is not null) { _tab.SelectedPath = null; _tab.DiffPage = 0; }
-        _diff = null; _fields["SourcePath"] = ""; _fields["SourceText"] = _loadedText = "";
+        _diff = null; UpdateDiff(); _fields["SourcePath"] = ""; _fields["SourceText"] = _loadedText = "";
     }
     private void SelectFile(string path)
     {
@@ -398,6 +444,7 @@ public sealed partial class StackCuiWorkspace : ICuiWritableBindingContext, ICui
         _status = path;
         tab.Domain!.BaseTree.TryGetValue(path, out var before); tab.Tree!.Files.TryGetValue(path, out var current);
         _diff = StackNativeSourceDiff.Read(before, current);
+        UpdateDiff();
         _fields["SourcePath"] = path; _fields["SourceText"] = _loadedText = _diff.CurrentText ?? "";
     }
 }

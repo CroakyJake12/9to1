@@ -30,7 +30,7 @@
             </Container>
           </Button>
           <Repeat Source="{Binding Tabs}" As="tab" Key="{Binding tab.Key}">
-            <Button Action="OpenTab" AccessibleName="{Binding tab.Label}" MinHeight="34" Padding="13 6" CornerRadius="17" FontSize="13" FontWeight="650">
+            <Button Selected="{Binding tab.Selected}" SelectionRole="Navigation" Action="OpenTab" AccessibleName="{Binding tab.Label}" MinHeight="34" Padding="13 6" CornerRadius="17" FontSize="13" FontWeight="650">
               <Container Type="Horizontal Stack" CellGap="7" IsHitTestVisible="False">
                 <Image Source="icon:folder" Width="14" Height="14" VerticalAlignment="Center" id="stacks-icon-3" />
                 <Text Text="{Binding tab.Label}" FontSize="13" FontWeight="650" VerticalAlignment="Center" />
@@ -100,7 +100,7 @@
           <Container Type="Vertical Stack" CellGap="5">
             <Text Text="{Binding DomainLabel}" FontSize="17" FontWeight="750" TextWrapping="Wrap" />
             <Text name="StacksActiveDomain" Text="{Binding ActiveDomainLabel}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-            <Button name="StacksSetActive" Action="9to1.Stacks.SetActive" Content="Set selected domain active" IsVisible="{Binding ShowsAuthoring}" Interactive="{Binding CanSetActiveDomain}" MinHeight="34" Padding="13 6" CornerRadius="17" HorizontalAlignment="Left" />
+            <Button name="StacksSetActive" Action="9to1.Stacks.SetActive" Content="Set selected domain active" IsVisible="{Binding CanChooseDomain}" Interactive="{Binding CanSetActiveDomain}" MinHeight="34" Padding="13 6" CornerRadius="17" HorizontalAlignment="Left" />
             <Text Text="Read-only project" IsVisible="{Binding IsBorrowedReadOnly}" FontSize="12" FontWeight="650" Foreground="{Resource CuiAccentTextForegroundBrush}" />
           </Container>
           <Container Type="Vertical Stack" CellGap="5" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
@@ -115,7 +115,7 @@
             <Container MaxHeight="220" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
               <Container Type="Vertical Stack" CellGap="3">
                 <Repeat Source="{Binding Domains}" As="domain" Key="{Binding domain.Key}">
-                  <Button Action="SelectDomain" AccessibleName="{Binding domain.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="{Binding domain.HierarchyMargin}">
+                  <Button Selected="{Binding domain.Selected}" SelectionRole="Navigation" Action="SelectDomain" AccessibleName="{Binding domain.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="{Binding domain.HierarchyMargin}">
                     <Text Text="{Binding domain.Label}" FontSize="12" FontWeight="600" TextTrimming="CharacterEllipsis" />
                   </Button>
                 </Repeat>
@@ -127,23 +127,28 @@
             </Container>
           </Container>
 
-          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ShowsAuthoring}">
+          <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ManageDomains}">
             <Text Text="DOMAIN ACTIONS" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
             <Input name="StacksDomainName" AccessibleName="Domain name" PlaceholderText="New or renamed domain name" Type="Text" Value="{Binding DomainName, mode=TwoWay}" MinHeight="36" />
             <Container Type="Wrap" CellGap="6">
-              <Button name="StacksCreateDomain" Action="9to1.Stacks.CreateDomain" Content="Create child domain" Interactive="{Binding CanCreateDomain}" MinHeight="34" Padding="12 6" CornerRadius="17" />
-              <Button name="StacksRenameDomain" Action="9to1.Stacks.RenameDomain" Content="Rename selected" Interactive="{Binding CanRenameDomain}" MinHeight="34" Padding="12 6" CornerRadius="17" />
+              <Button name="StacksCreateDomain" IsVisible="{Binding CanAddChild}" Action="9to1.Stacks.CreateDomain" Content="Create child domain" Interactive="{Binding CanCreateDomain}" MinHeight="34" Padding="12 6" CornerRadius="17" />
+              <Button name="StacksRenameDomain" IsVisible="{Binding CanRename}" Action="9to1.Stacks.RenameDomain" Content="Rename selected" Interactive="{Binding CanRenameDomain}" MinHeight="34" Padding="12 6" CornerRadius="17" />
             </Container>
           </Container>
 
           <Container Type="Vertical Stack" CellGap="6">
             <Text Text="FILES" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
             <Input name="StacksFileFilter" PlaceholderText="Filter source paths" AccessibleName="Filter source paths" Type="Text" Value="{Binding FileFilter, mode=TwoWay}" MinHeight="36" />
+            <Container Type="Wrap" CellGap="6">
+              <Button Action="9to1.Stacks.FilterChanges" Content="Changes only" Selected="{Binding OnlyChanges}" />
+              <Button name="StacksNewTextFile" Action="9to1.Stacks.NewTextFile" Content="New text file" IsVisible="{Binding ShowsAuthoring}" Interactive="{Binding CanNewTextFile}" />
+            </Container>
+            <Text Text="No matching files" IsVisible="{Binding NoFiles}" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="{Binding FilePageLabel}" IsVisible="{Binding FilePages}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
             <Container MaxHeight="260" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
               <Container Type="Vertical Stack" CellGap="3">
                 <Repeat Source="{Binding Files}" As="file" Key="{Binding file.Key}">
-                  <Button Action="SelectFile" AccessibleName="{Binding file.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                  <Button Selected="{Binding file.Selected}" SelectionRole="Navigation" Action="SelectFile" AccessibleName="{Binding file.Label}" MinHeight="34" Padding="10 6" CornerRadius="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                     <Text Text="{Binding file.Label}" FontSize="12" TextTrimming="CharacterEllipsis" />
                   </Button>
                 </Repeat>
@@ -152,7 +157,6 @@
             <Container IsVisible="{Binding FilePages}" Type="Wrap" CellGap="6">
               <Button Action="9to1.Stacks.PreviousFiles" Content="Previous" AccessibleName="Previous files" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
               <Button Action="9to1.Stacks.NextFiles" Content="Next" AccessibleName="Next files" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
-              <Button name="StacksNewTextFile" Action="9to1.Stacks.NewTextFile" Content="New text file" IsVisible="{Binding ShowsAuthoring}" Interactive="{Binding CanNewTextFile}" MinHeight="32" Padding="11 5" FontSize="12" CornerRadius="16" />
             </Container>
           </Container>
         </Container>
@@ -184,15 +188,27 @@
           </Container>
           <Container Type="Vertical Stack" IsVisible="{Binding NoProjects}" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" MaxWidth="620" HorizontalAlignment="Left">
             <Text Text="No authorised projects are connected" FontSize="16" FontWeight="750" />
-            <Text Text="Select a registered project folder in Files and choose Open in Stacks. Stacks only opens source that the original Files owner has admitted." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Select a registered project folder in Files and choose Open in Stacks. Access follows the permissions on the selected folder." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Container Type="Vertical Stack" IsVisible="{Binding IsAboutPage}" CellGap="8" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" MaxWidth="680" HorizontalAlignment="Left">
             <Text Text="How Stacks keeps work safe" FontSize="16" FontWeight="750" />
-            <Text Text="Each project keeps one source and one revision. A working change is not a commit; a commit is not a merge; and nothing is pushed. Accepting a conflict without merging records the proposed resolution as a working change for later use. Accept and Merge commits only to the selected development domain. Reading a source, saving a working change and merging remain separate decisions." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Save working changes, then stage the files you want in the next commit. Refreshing the project clears the stage selection. Accept without Merging saves a resolution as a working change. Accept and Merge commits it to this domain. Neither action pushes to a remote." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
         </Container>
 
         <Container Type="Vertical Stack" CellGap="14" IsVisible="{Binding IsProject}">
+          <Container Type="Vertical Stack" CellGap="7" Padding="14" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+            <Container Type="Wrap" CellGap="8">
+              <Text Text="{Binding Ancestry}" FontWeight="750" FontSize="17" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Action="9to1.Stacks.History" Content="Recent commits" Selected="{Binding ShowHistory}" IsVisible="{Binding HasHistory}" />
+            </Container>
+            <Text Text="{Binding Worktree}" TextWrapping="Wrap" IsVisible="{Binding HasWorktree}" />
+            <Text Text="{Binding Boundaries}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding Unresolved}" TextWrapping="Wrap" />
+            <Container Type="Vertical Stack" VerticalScrolling="True" MaxHeight="200" IsVisible="{Binding ShowHistory}">
+              <Text Text="{Binding History}" FontSize="13" TextWrapping="Wrap" />
+            </Container>
+          </Container>
           <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding HasConflictReview}" Background="{Resource CuiPanelBrush}" CornerRadius="16" Padding="16" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" AccessibleName="Conflict review">
             <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10">
               <Container Type="Grid" Width="34" Height="34" CornerRadius="10" Background="{Resource CuiAccentSoftBrush}">
@@ -238,9 +254,9 @@
               </Container>
             </Container>
             <Container Type="Wrap" CellGap="8" IsVisible="{Binding ShowsAuthoring}">
-              <Button name="StacksRejectConflict" Action="RejectConflict" Content="Reject" Interactive="{Binding CanRejectConflictProposal}" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Reject proposal and retain the original source" />
-              <Button name="StacksAcceptConflict" Action="AcceptConflict" Content="Accept without Merging" Interactive="{Binding CanAcceptConflictProposal}" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Accept proposal as a working change without merging" />
-              <Button name="StacksMergeConflict" Action="MergeConflict" Content="Accept and Merge" Interactive="{Binding CanAcceptConflictProposal}" MinHeight="34" Padding="14 6" CornerRadius="17" AccentRole="Primary" AccessibleName="Accept proposal and merge into the selected domain" />
+              <Button name="StacksRejectConflict" IsVisible="{Binding CanRejectConflictProposal}" Action="RejectConflict" Content="Reject" Interactive="{Binding CanRejectConflictProposal}" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Reject proposal and retain the original source" />
+              <Button name="StacksAcceptConflict" IsVisible="{Binding CanAcceptConflictProposal}" Action="AcceptConflict" Content="Accept without Merging" Interactive="{Binding CanAcceptConflictProposal}" MinHeight="34" Padding="14 6" CornerRadius="17" AccessibleName="Accept proposal as a working change without merging" />
+              <Button name="StacksMergeConflict" IsVisible="{Binding CanAcceptConflictProposal}" Action="MergeConflict" Content="Accept and Merge" Interactive="{Binding CanAcceptConflictProposal}" MinHeight="34" Padding="14 6" CornerRadius="17" AccentRole="Primary" AccessibleName="Accept proposal and merge into the selected domain" />
             </Container>
             <Button name="StacksCloseConflict" Action="9to1.Stacks.ConflictClose" Content="Close review" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" />
           </Container>
@@ -271,8 +287,9 @@
               <Text Text="New file path" FontSize="12" FontWeight="700" />
               <Input name="StacksSourcePath" accessible-name="Source path" PlaceholderText="For example notes/new-file.txt" Type="Text" Value="{Binding SourcePath, mode=TwoWay}" Interactive="{Binding CanEditSourcePath}" MinHeight="36" />
             </Container>
-            <Input IsVisible="{Binding ShowsAuthoring}" name="StacksSourceEditor" min-height="220" accessible-name="Effective source text" PlaceholderText="Select a file or create a new text file" Type="Text" Value="{Binding SourceText, mode=TwoWay}" Multiline="True" FontFamily="monospace" FontSize="13" Interactive="{Binding CanEditText}" />
-            <Container Type="Wrap" CellGap="8" IsVisible="{Binding ShowsAuthoring}">
+            <Button Action="9to1.Stacks.StageFile" Content="{Binding StageFileLabel}" IsVisible="{Binding CanStageFile}" HorizontalAlignment="Left" />
+            <Input IsVisible="{Binding ShowEditor}" name="StacksSourceEditor" min-height="220" accessible-name="Effective source text" PlaceholderText="Select a file or create a new text file" Type="Text" Value="{Binding SourceText, mode=TwoWay}" Multiline="True" FontFamily="monospace" FontSize="13" Interactive="{Binding CanEditText}" />
+            <Container Type="Wrap" CellGap="8" IsVisible="{Binding ShowEditor}">
               <Button name="StacksApplyText" Action="9to1.Stacks.ApplyText" Content="Save working change" Interactive="{Binding CanApply}" AccentRole="Primary" MinHeight="34" Padding="14 6" CornerRadius="17" />
               <Button name="StacksDiscardDraft" Action="9to1.Stacks.DiscardDraft" Content="Discard pending text" Interactive="{Binding HasDraft}" MinHeight="34" Padding="14 6" CornerRadius="17" />
             </Container>
@@ -288,6 +305,10 @@
                 <Text Text="Line changes between the inherited base and the effective source." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Text Column="1" Text="{Binding DiffPageLabel}" IsVisible="{Binding DiffPages}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+            </Container>
+            <Container Type="Wrap" CellGap="8">
+              <Text Text="{Binding DiffSummary}" FontWeight="650" VerticalAlignment="Center" />
+              <Button Action="9to1.Stacks.FilterDiff" Content="Changed lines only" IsVisible="{Binding HasChangedLines}" Selected="{Binding OnlyDiff}" />
             </Container>
             <Container Type="Grid" ColumnSizes="44 1fr 44 1fr" CellGap="8" Padding="10 6" Background="{Resource CuiPanel2Brush}" CornerRadius="10">
               <Container Type="Vertical Stack" ColumnSpan="2">
@@ -321,11 +342,17 @@
             <Container IsVisible="{Binding HasComparison}" Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
               <Text Text="{Binding PromotionSummary}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" AccessibleName="Read-only source and parent revision comparison" />
             </Container>
-            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding ShowsAuthoring}" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
-              <Text Text="Commit working changes" FontSize="13" FontWeight="700" />
-              <Text Text="Records saved working changes in this domain." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container Type="Vertical Stack" CellGap="7" IsVisible="{Binding HasWork}" Padding="12" Background="{Resource CuiPanel2Brush}" CornerRadius="12">
+              <Text Text="{Binding StageSummary}" FontSize="14" FontWeight="700" />
+              <Container Type="Wrap" CellGap="6">
+                <Button Content="Stage all eligible changes" Action="9to1.Stacks.StageAll" IsVisible="{Binding CanStageAll}" />
+                <Button Content="Unstage all" Action="9to1.Stacks.UnstageAll" IsVisible="{Binding HasStage}" />
+              </Container>
+              <Container Type="Vertical Stack" VerticalScrolling="True" MaxHeight="180" IsVisible="{Binding HasStage}">
+                <Text Text="{Binding StageList}" TextWrapping="Wrap" />
+              </Container>
               <Input name="StacksCommitMessage" AccessibleName="Commit message" PlaceholderText="Describe this change" Type="Text" Value="{Binding CommitMessage, mode=TwoWay}" MinHeight="36" />
-              <Button name="StacksCommit" Action="9to1.Stacks.Commit" Content="Commit working changes" Interactive="{Binding CanCommit}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" AccentRole="Primary" />
+              <Button name="StacksCommit" Action="9to1.Stacks.Commit" Content="Commit staged changes" IsVisible="{Binding HasStage}" Interactive="{Binding CanCommit}" HorizontalAlignment="Left" MinHeight="34" Padding="14 6" CornerRadius="17" AccentRole="Primary" />
             </Container>
           </Container>
         </Container>
