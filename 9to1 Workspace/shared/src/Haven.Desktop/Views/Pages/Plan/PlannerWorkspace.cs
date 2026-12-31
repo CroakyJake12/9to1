@@ -93,7 +93,7 @@ internal sealed partial class PlannerWorkspace : UserControl, ILocalWorkspaceCon
             "hasOptions ordinary showClock showEnd showTimes showName nameEnabled saveVisible removeVisible removeEnabled hasReadOnlyDetails hasTaskListFilter allowNewTask").Split(' ')) Set(key, false);
         Set("links", Array.Empty<Row>());
         Set("priorities", Enum.GetNames<PlannerPriority>());
-        Set("repeats", new[] { "Never", "Daily", "Weekly", "Monthly", "Yearly" });
+        PlannerEventScheduleEditor.Load(_vm, null, null);
         Set("jumpDate", Iso(_day));
         Set("calendarName", "");
         Set("addingCalendar", false);

@@ -75,6 +75,7 @@
     <Compile Include="HomeNativeApprovalDecisionContinuationTests.cs" />
     <Compile Include="TaskObservationAuthorizationTests.cs" />
     <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
+    <Compile Include="PlannerEventScheduleTests.cs" />
     <Compile Include="HavenUiAppearanceTests.cs;HavenStartupExperiencePolicyTests.cs" />
     <Compile Include="StrataLoopbackProviderSettingsTests.cs;OpenCodeGoProviderSettingsTests.cs" />
     <Compile Include="HomeLibraryDestinationTests.cs;DeveloperManualDraftRecoveryTests.cs;DeveloperTaskDraftRecoveryContractTests.cs" />

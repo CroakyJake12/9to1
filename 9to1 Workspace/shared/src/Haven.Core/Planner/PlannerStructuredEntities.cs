@@ -129,11 +129,12 @@ public static class PlannerScheduleProgressCalculator
             throw new ArgumentException("Schedule items cannot overlap because a schedule has only one current item at a time.", nameof(scheduleItems));
         var currentIndex = Array.FindIndex(items, item => item.StartsAt <= now && now < item.EndsAt);
         if (currentIndex < 0)
-            return new(null, null, items.FirstOrDefault(item => item.StartsAt > now), TimeSpan.Zero, TimeSpan.Zero, 0m, 0m);
+            return new(items.LastOrDefault(item => item.EndsAt <= now), null, items.FirstOrDefault(item => item.StartsAt > now),
+                TimeSpan.Zero, TimeSpan.Zero, 0m, 0m);
         var current = items[currentIndex];
         var elapsed = now - current.StartsAt;
         var duration = current.EndsAt - current.StartsAt;
-        var elapsedFraction = Math.Clamp((decimal)(elapsed.Ticks / (double)duration.Ticks), 0m, 1m);
+        var elapsedFraction = (decimal)elapsed.Ticks / duration.Ticks;
         return new(
             currentIndex > 0 ? items[currentIndex - 1] : null,
             current,

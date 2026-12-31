@@ -487,6 +487,245 @@ public sealed class PlannerRepositoryTests : IDisposable
         Assert.Equal(first.AddDays(14), occurrence.StartsAt);
     }
 
+    private static PlannerEvent Series(DateTimeOffset first, string rule, string zone = "UTC") =>
+        new(Guid.NewGuid(), PlannerDefaults.LocalCalendarId, "Review", "", "", first, first.AddHours(1),
+            false, rule, first.AddMinutes(-15), false, null, null, first, first, TimeZoneId: zone);
+
+    [Fact]
+    public async Task GeneratedReminderProjectionResolvesOnlyAgainstTheSavedSeries()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var first = new DateTimeOffset(2026, 3, 28, 9, 0, 0, TimeSpan.Zero);
+        var series = Series(first, "FREQ=DAILY;COUNT=2", "Europe/London");
+        await repository.UpsertEventAsync(series, token);
+        var reopened = new PlannerRepository(database);
+        var projected = Assert.Single(await reopened.GetEventsAsync(first.AddHours(20), first.AddDays(3), null, token));
+        Assert.Equal(first.AddHours(23), projected.StartsAt);
+        Assert.Equal(projected.StartsAt.AddMinutes(-15), projected.ReminderAt);
+        Assert.True(PlannerEventOperations.IsProjectionOf(projected, series));
+        Assert.False(PlannerEventOperations.IsProjectionOf(projected with { ReminderAt = series.ReminderAt }, series));
+        Assert.Equal(series, await reopened.GetEventAsync(series.Id, token));
+    }
+
+    [Fact]
+    public async Task WholeSeriesMoveTracksTheRequestedOrdinalAndRefusesAChangedWeekday()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var first = new DateTimeOffset(1995, 1, 2, 9, 0, 0, TimeSpan.Zero);
+        var series = Series(first, "FREQ=DAILY") with { ReminderAt = null };
+        await repository.UpsertEventAsync(series, token);
+        var calendar = Assert.Single(await repository.GetCalendarsAsync(false, token));
+        var start = first.AddDays(11_000);
+        var projected = Assert.Single(await repository.GetEventsAsync(start, start.AddDays(1), calendar.Id, token));
+        var moved = await PlannerEventOperations.MoveSeriesAsync(repository, new(series, calendar), projected,
+            DateOnly.FromDateTime(start.AddDays(2).Date), TimeZoneInfo.Utc, PlannerEventCalendarPolicy.LocalOnly, token);
+        Assert.Equal(first.AddDays(2), moved.StartsAt);
+        Assert.Equal(series.Id, moved.Id);
+        Assert.Equal(moved, await new PlannerRepository(database).GetEventAsync(series.Id, token));
+
+        var weekly = series with { RecurrenceRule = "FREQ=WEEKLY;BYDAY=MO,WE" };
+        await repository.UpsertEventAsync(weekly, token);
+        var wednesday = Assert.Single(await repository.GetEventsAsync(first.AddDays(1), first.AddDays(3), null, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PlannerEventOperations.MoveSeriesAsync(repository,
+            new(weekly, calendar), wednesday, DateOnly.FromDateTime(first.AddDays(3).Date), TimeZoneInfo.Utc,
+            PlannerEventCalendarPolicy.LocalOnly, token));
+        Assert.Equal(weekly, await new PlannerRepository(database).GetEventAsync(series.Id, token));
+    }
+
+    [Fact]
+    public async Task CalendarRangeSkipsOldCyclesAndPreservesOvernightOverlapAndExactBoundaries()
+    {
+        var token = CancellationToken.None;
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var first = new DateTimeOffset(1985, 1, 7, 23, 30, 0, TimeSpan.Zero);
+        var series = Series(first, "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE");
+        await repository.UpsertEventAsync(series, token);
+        var monday = first.AddDays(14 * 6_000);
+        var rows = await repository.GetEventsAsync(monday.AddMinutes(30), monday.AddDays(14), null, token);
+        Assert.Equal([monday, monday.AddDays(2)], rows.Select(row => row.StartsAt));
+        Assert.All(rows, row => Assert.Equal(series.Id, row.Id));
+        Assert.Empty(await repository.GetEventsAsync(monday.AddHours(1), monday.AddDays(2), null, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            repository.GetEventsAsync(first, monday, null, token));
+        Assert.Equal(series, await repository.GetEventAsync(series.Id, token));
+    }
+
+    [Fact]
+    public async Task CalendarEndConditionsCountOnlyValidDatesAndKeepTheOriginalClock()
+    {
+        var token = CancellationToken.None;
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var first = new DateTimeOffset(2026, 1, 31, 9, 0, 0, TimeSpan.Zero);
+        var series = Series(first, "FREQ=MONTHLY;COUNT=3");
+        await repository.UpsertEventAsync(series, token);
+        var rows = await repository.GetEventsAsync(first, first.AddYears(1), null, token);
+        Assert.Equal([first, first.AddMonths(2), first.AddMonths(4)], rows.Select(row => row.StartsAt));
+        var leap = new DateTimeOffset(2024, 2, 29, 9, 0, 0, TimeSpan.Zero);
+        Assert.Equal(leap.AddYears(4), PlannerRecurrence.GetNextOccurrence(leap, "FREQ=YEARLY"));
+
+        var gap = new DateTimeOffset(2026, 3, 28, 1, 30, 0, TimeSpan.Zero);
+        series = Series(gap, "FREQ=DAILY;COUNT=2", "Europe/London") with { Id = series.Id };
+        await repository.UpsertEventAsync(series, token);
+        rows = await repository.GetEventsAsync(gap, gap.AddDays(7), null, token);
+        Assert.Equal([gap, gap.AddHours(47)], rows.Select(row => row.StartsAt));
+
+        var fall = new DateTimeOffset(2026, 10, 24, 0, 30, 0, TimeSpan.Zero);
+        Assert.Equal(fall.AddDays(1), PlannerRecurrence.GetNextOccurrence(fall, "FREQ=DAILY", "Europe/London"));
+        var late = new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero);
+        foreach (var until in new[] { "20260703", "20260702T233000Z" })
+        {
+            series = Series(late, $"FREQ=DAILY;UNTIL={until}", "Europe/London") with { Id = series.Id };
+            await repository.UpsertEventAsync(series, token);
+            rows = await repository.GetEventsAsync(late, late.AddDays(7), null, token);
+            Assert.Equal([late, late.AddDays(1)], rows.Select(row => row.StartsAt));
+        }
+    }
+
+    [Fact]
+    public void RepeatEditorPreservesEndConditionsAndPreviewsOnlySelectedWeeks()
+    {
+        var parsed = PlannerRecurrence.Parse("freq=weekly;Interval=2;byday=FR,mo;count=5");
+        Assert.Equal([0, 4], parsed.Weekdays);
+        Assert.False(parsed.HasAdditionalFields);
+        var rule = PlannerRecurrence.Format(parsed);
+        Assert.Equal("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;COUNT=5", rule);
+        var monday = new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero);
+        var preview = PlannerRecurrence.GetOccurrenceStarts(monday, rule, "UTC", monday,
+            DateTimeOffset.MaxValue, CancellationToken.None).Take(4);
+        Assert.Equal([monday, monday.AddDays(4), monday.AddDays(14), monday.AddDays(18)], preview);
+        Assert.Equal("FREQ=DAILY;UNTIL=20260131",
+            PlannerRecurrence.Format(PlannerRecurrence.Parse("FREQ=DAILY;UNTIL=20260131")));
+        Assert.Equal("FREQ=DAILY;UNTIL=20260131T090000Z",
+            PlannerRecurrence.Format(PlannerRecurrence.Parse("FREQ=DAILY;UNTIL=20260131T090000Z")));
+        Assert.Throws<FormatException>(() => PlannerRecurrence.Parse("FREQ=WEEKLY;BYDAY=MO,mo"));
+        Assert.Throws<FormatException>(() => PlannerRecurrence.Format(parsed with { Weekdays = [2, 2] }));
+        var custom = PlannerRecurrence.Parse("FREQ=DAILY;X-CUSTOM=keep");
+        Assert.True(custom.HasAdditionalFields);
+        Assert.Throws<FormatException>(() => PlannerRecurrence.Format(custom));
+    }
+
+    [Fact]
+    public async Task ACalendarDateWithNoMidnightStillHasAnAllDayOccurrence()
+    {
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(default);
+        var first = new DateTimeOffset(2026, 9, 5, 4, 0, 0, TimeSpan.Zero);
+        var series = Series(first, "FREQ=DAILY;COUNT=3", "America/Santiago") with
+            { IsAllDay = true, EndsAt = first.AddDays(1) };
+        await repository.UpsertEventAsync(series, default);
+        var rows = await repository.GetEventsAsync(first.AddDays(1), first.AddDays(5), null, default);
+        Assert.Equal([first.AddDays(1), first.AddHours(47)], rows.Select(row => row.StartsAt));
+        Assert.Equal(rows[1].StartsAt, rows[0].EndsAt);
+        Assert.Equal(TimeSpan.FromHours(23), rows[0].EndsAt - rows[0].StartsAt);
+        Assert.Equal(TimeSpan.FromHours(24), rows[1].EndsAt - rows[1].StartsAt);
+    }
+
+    [Fact]
+    public async Task AllDayRecurrenceKeepsSourceCalendarDatesAcrossBothClockChanges()
+    {
+        var token = CancellationToken.None;
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var first = new DateTimeOffset(2026, 3, 28, 0, 0, 0, TimeSpan.Zero);
+        var item = Series(first, "FREQ=DAILY", "Europe/London") with { IsAllDay = true, EndsAt = first.AddDays(1) };
+        await repository.UpsertEventAsync(item, token);
+        var spring = Assert.Single(await repository.GetEventsAsync(first.AddDays(1), first.AddHours(47), null, token));
+        Assert.Equal(TimeSpan.FromHours(23), spring.EndsAt - spring.StartsAt);
+        var october = new DateTimeOffset(2026, 10, 24, 23, 0, 0, TimeSpan.Zero);
+        var autumn = Assert.Single(await repository.GetEventsAsync(october, october.AddHours(25), null, token));
+        Assert.Equal(TimeSpan.FromHours(25), autumn.EndsAt - autumn.StartsAt);
+    }
+
+    [Fact]
+    public async Task ReminderRecoveryUsesOnlyTheLatestDueOccurrenceAndReopensItsReceipt()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var first = new DateTimeOffset(2026, 3, 26, 9, 0, 0, TimeSpan.Zero);
+        var item = Series(first, "FREQ=DAILY;COUNT=5", "Europe/London");
+        await repository.UpsertEventAsync(item, token);
+        var initial = Assert.Single(await repository.GetDueRemindersAsync(first, 5, token));
+        await repository.MarkReminderDeliveredAsync(initial, first, token);
+        var fourth = first.AddDays(3).AddHours(-1);
+        var due = fourth.AddMinutes(-15);
+        var task = NewTask(PlannerDefaults.PersonalCollectionId, "Check notes", first)
+            with { DueAt = fourth, ReminderAt = due.AddMinutes(-1) };
+        await repository.UpsertTaskAsync(task, token);
+        Assert.Equal(task.Id, Assert.Single(await repository.GetDueRemindersAsync(due, 1, token)).EntityId);
+        var reminders = await repository.GetDueRemindersAsync(due, 10, token);
+        Assert.Equal(2, reminders.Count);
+        Assert.Equal(new PlannerReminder(PlannerReminderKind.Event, item.Id, item.Title, due, fourth), reminders[1]);
+        foreach (var reminder in reminders) await repository.MarkReminderDeliveredAsync(reminder, due, token);
+        var reopened = new PlannerRepository(database);
+        Assert.Empty(await reopened.GetDueRemindersAsync(fourth, 10, token));
+        Assert.Empty(await reopened.GetDueRemindersAsync(due.AddDays(1).AddTicks(-1), 10, token));
+        var last = Assert.Single(await reopened.GetDueRemindersAsync(due.AddDays(1), 10, token));
+        Assert.Equal(fourth.AddDays(1), last.OccurrenceAt);
+        Assert.Empty(await reopened.GetDueRemindersAsync(fourth.AddDays(2), 10, token));
+        await reopened.DeleteEventAsync(item.Id, fourth.AddDays(1), token);
+        Assert.Empty(await reopened.GetDueRemindersAsync(fourth.AddDays(1), 10, token));
+    }
+
+    [Fact]
+    public async Task CompletingACountedTaskPersistsTheRemainingCountAndTerminatesExactlyOnce()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var due = new DateTimeOffset(2026, 3, 28, 9, 0, 0, TimeSpan.Zero);
+        var item = NewTask(PlannerDefaults.PersonalCollectionId, "Check notes", due) with
+        {
+            DueAt = due, StartsAt = due.AddMinutes(-30), ReminderAt = due.AddMinutes(-45), TimeZoneId = "Europe/London",
+            RecurrenceRule = "FREQ=DAILY;count = 2;X-LEGACY=opaque=value"
+        };
+        await repository.UpsertTaskAsync(item, token);
+        await repository.CompleteTaskAsync(item.Id, due, token);
+        var reopened = new PlannerRepository(database);
+        await reopened.CompleteTaskAsync(item.Id, due, token);
+        var next = Assert.IsType<PlannerTask>(await reopened.GetTaskAsync(item.Id, token));
+        Assert.Equal("FREQ=DAILY;COUNT=1;X-LEGACY=opaque=value", next.RecurrenceRule);
+        Assert.Equal(due.AddHours(23), next.DueAt);
+        Assert.Equal(next.DueAt?.AddMinutes(-30), next.StartsAt);
+        Assert.Equal(next.DueAt?.AddMinutes(-45), next.ReminderAt);
+        await reopened.CompleteTaskAsync(item.Id, next.DueAt!.Value, token);
+        await reopened.CompleteTaskAsync(item.Id, next.DueAt.Value.AddMinutes(1), token);
+        var final = Assert.IsType<PlannerTask>(await repository.GetTaskAsync(item.Id, token));
+        Assert.Equal(PlannerTaskStatus.Completed, final.Status);
+        Assert.Equal(next.DueAt, final.CompletedAt);
+        Assert.Equal(2, (await repository.GetCompletionHistoryAsync(item.Id, token)).Count);
+    }
+
+    [Fact]
+    public async Task InvalidEndOrWeekdayAndCancellationLeaveTheSavedSeriesUnchanged()
+    {
+        var token = CancellationToken.None;
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(token);
+        var first = new DateTimeOffset(2026, 1, 5, 8, 30, 0, TimeSpan.Zero);
+        var series = Series(first, "FREQ=DAILY");
+        await repository.UpsertEventAsync(series, token);
+        foreach (var suffix in new[] { "COUNT=0", "COUNT=1;UNTIL=20260106", "COUNT=2;count=3",
+                     "UNTIL=20260104", "UNTIL=20260230", "BYDAY=", "BYDAY=MO,,FR", "FREQ=DAILY" })
+            await Assert.ThrowsAsync<FormatException>(() => repository.UpsertEventAsync(
+                series with { RecurrenceRule = "FREQ=WEEKLY;" + suffix }, token));
+        using var cancellation = new CancellationTokenSource();
+        using var starts = PlannerRecurrence.GetOccurrenceStarts(first, "FREQ=DAILY", "UTC", first,
+            first.AddYears(50), cancellation.Token).GetEnumerator();
+        Assert.True(starts.MoveNext());
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => starts.MoveNext());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            repository.UpsertEventAsync(series with { Title = "Changed" }, cancellation.Token));
+        Assert.Equal(series, await new PlannerRepository(database).GetEventAsync(series.Id, token));
+    }
+
     /// <summary>
     /// Performs the due reminder is returned only until marked delivered step owned by this component.
     /// </summary>
@@ -688,6 +927,69 @@ public sealed class PlannerRepositoryTests : IDisposable
         Assert.DoesNotContain(System.Text.Encoding.UTF8.GetBytes("access-token"), bytes);
         await store.DeleteAsync(accountId, CancellationToken.None);
         Assert.Null(await store.GetAsync(accountId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task PersistedScheduleRetainsReferencesAndReportsGapsWithoutCompletingWork()
+    {
+        var (database, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(default);
+        var start = new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero);
+        var task = NewTask(PlannerDefaults.WorkCollectionId, "Prepare", start) with { StartsAt = start, EstimatedMinutes = 30 };
+        var meeting = Series(start.AddHours(1), "FREQ=WEEKLY");
+        await repository.UpsertTaskAsync(task, default);
+        await repository.UpsertEventAsync(meeting, default);
+        var first = new PlannerScheduleItem(Guid.NewGuid(), task.Title, start, start.AddMinutes(30),
+            null, null, null, [], PlannerTaskId: task.Id);
+        var second = new PlannerScheduleItem(Guid.NewGuid(), meeting.Title, meeting.StartsAt, meeting.EndsAt,
+            null, null, null, [], EventId: meeting.Id);
+        var schedule = new PlannerSchedule(Guid.NewGuid(), "Monday", "UTC", null, null,
+            [first.ScheduleItemId, second.ScheduleItemId], [], 1, start, start);
+        var service = new PlannerStructuredEntityService(repository);
+        await service.SaveScheduleAsync(schedule, [second, first], null);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SaveScheduleAsync(schedule,
+            [first, second with { StartsAt = first.EndsAt.AddTicks(-1) }], 1));
+        var reopened = new PlannerStructuredEntityService(new PlannerRepository(database));
+        var saved = Assert.IsType<PlannerScheduleAggregate>(await reopened.GetScheduleAsync(schedule.ScheduleId));
+        Assert.Equal(1, saved.Schedule.Revision);
+        var gap = PlannerScheduleProgressCalculator.Calculate(saved.Items, first.EndsAt);
+        Assert.Null(gap.Current);
+        Assert.Equal(task.Id, gap.Previous?.PlannerTaskId);
+        Assert.Equal(meeting.Id, gap.Next?.EventId);
+        var active = PlannerScheduleProgressCalculator.Calculate(saved.Items, second.StartsAt.AddMinutes(20));
+        Assert.Equal(meeting.Id, active.Current?.EventId);
+        Assert.Equal(1m / 3m, active.PercentageElapsed);
+        Assert.Equal(TimeSpan.FromMinutes(40), active.Remaining);
+        var after = PlannerScheduleProgressCalculator.Calculate(saved.Items, second.EndsAt);
+        Assert.Equal(meeting.Id, after.Previous?.EventId);
+        Assert.Null(after.Current);
+        Assert.Null(after.Next);
+        Assert.Equal(task, await repository.GetTaskAsync(task.Id, default));
+        Assert.Empty(await repository.GetCompletionHistoryAsync(task.Id, default));
+    }
+
+    [Fact]
+    public async Task DueDatesDoNotExtendTodaysScheduleAndOvernightProgressUsesOnlyTodaysPortion()
+    {
+        var (_, repository) = await CreateAsync();
+        await repository.EnsureDefaultsAsync(default);
+        var day = new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero);
+        var due = NewTask(PlannerDefaults.WorkCollectionId, "Review", day.AddDays(-2)) with
+        { DueAt = day.AddHours(12), StartsAt = day.AddDays(-1), EstimatedMinutes = 30 };
+        await repository.UpsertTaskAsync(due, default);
+        var service = new PlannerDayService(repository);
+        var snapshot = await service.GetDayAsync(day, day, "UTC", default);
+        Assert.Equal(due.Id, Assert.Single(snapshot.Items).EntityId);
+        Assert.Null(snapshot.ScheduleStart);
+        Assert.Null(snapshot.ScheduleEnd);
+        var shift = Series(day.AddHours(-1), "FREQ=WEEKLY") with { EndsAt = day.AddHours(1) };
+        await repository.UpsertEventAsync(shift, default);
+        snapshot = await service.GetDayAsync(day, day.AddMinutes(15), "UTC", default);
+        Assert.Equal(day, snapshot.ScheduleStart);
+        Assert.Equal(day.AddHours(1), snapshot.ScheduleEnd);
+        Assert.Equal(0.25d, snapshot.Progress);
+        Assert.Equal(shift.Id, snapshot.CurrentItem?.EntityId);
+        Assert.Equal(shift.StartsAt, snapshot.CurrentItem?.StartsAt);
     }
 
     /// <summary>
@@ -1145,10 +1447,15 @@ public sealed class PlannerRepositoryTests : IDisposable
 
         var provider = new CalendarSyncProvider(new CalendarProviderConfiguration(CalendarProviderKind.Google, null,
             new Uri("http://127.0.0.1/callback"), []));
+        Assert.False(provider.IsConfigured);
+        Assert.Equal("Google sign-in is unavailable on this device.", provider.ConfigurationStatus);
         var result = await provider.ConnectAsync(CancellationToken.None);
         Assert.False(result.Succeeded);
         Assert.Equal(CalendarSyncStatus.NotConfigured, result.Status);
-        Assert.Contains("not configured", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(provider.ConfigurationStatus, result.Message);
+        var start = DateTimeOffset.UtcNow;
+        var sync = await provider.SyncAsync(new(Guid.NewGuid(), true, start, start.AddDays(1)), CancellationToken.None);
+        Assert.Equal(new CalendarSyncResult(false, CalendarSyncStatus.NotConfigured, 0, 0, 0, 0, provider.ConfigurationStatus), sync);
     }
 
     private async Task<(SqliteDatabase Database, PlannerRepository Repository)> CreateAsync()

@@ -505,8 +505,11 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             var item = ReadEvent(reader);
-            if (string.IsNullOrWhiteSpace(item.RecurrenceRule)) result.Add(item);
-            else result.AddRange(ExpandRecurringEvent(item, rangeStart, rangeEnd));
+            if (string.IsNullOrWhiteSpace(item.RecurrenceRule))
+            {
+                if (item.EndsAt > rangeStart) result.Add(item);
+            }
+            else result.AddRange(ExpandRecurringEvent(item, rangeStart, rangeEnd, cancellationToken));
         }
         return result.OrderBy(item => item.StartsAt).ThenBy(item => item.EndsAt).ToArray();
     }
@@ -790,9 +793,10 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
             SELECT $eventKind AS entity_kind,id AS entity_id,title,reminder_at,starts_at AS occurrence_at
               FROM planner_events event
              WHERE deleted_at IS NULL AND reminder_at IS NOT NULL AND reminder_at <= $now
+               AND (recurrence_rule IS NULL OR trim(recurrence_rule) = '')
                AND NOT EXISTS(SELECT 1 FROM planner_reminder_deliveries delivery
                     WHERE delivery.entity_kind=$eventKind AND delivery.entity_id=event.id AND delivery.occurrence_at=event.starts_at)
-            ORDER BY reminder_at
+            ORDER BY reminder_at,entity_kind,entity_id
             LIMIT $limit;
             """;
         command.Parameters.AddWithValue("$taskKind", (int)PlannerReminderKind.Task);
@@ -802,10 +806,49 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         command.Parameters.AddWithValue("$cancelled", (int)PlannerTaskStatus.Cancelled);
         command.Parameters.AddWithValue("$limit", limit);
         var result = new List<PlannerReminder>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            result.Add(new((PlannerReminderKind)reader.Int32("entity_kind"), reader.Guid("entity_id"), reader.String("title"), reader.DateTimeOffset("reminder_at"), reader.DateTimeOffset("occurrence_at")));
-        return result;
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                result.Add(new((PlannerReminderKind)reader.Int32("entity_kind"), reader.Guid("entity_id"), reader.String("title"), reader.DateTimeOffset("reminder_at"), reader.DateTimeOffset("occurrence_at")));
+
+        // A series has one row, but delivery receipts are per occurrence. On
+        // recovery consider only the latest due start, never the missed backlog.
+        await using var recurring = connection.CreateCommand();
+        recurring.CommandText = """
+            SELECT * FROM planner_events
+            WHERE deleted_at IS NULL AND reminder_at IS NOT NULL AND reminder_at <= $now
+              AND recurrence_rule IS NOT NULL AND trim(recurrence_rule) <> '';
+            """;
+        recurring.Parameters.AddWithValue("$now", Timestamp(now));
+        await using var delivered = connection.CreateCommand();
+        delivered.CommandText = """
+            SELECT EXISTS(SELECT 1 FROM planner_reminder_deliveries
+                WHERE entity_kind=$eventKind AND entity_id=$id AND occurrence_at=$occurrence);
+            """;
+        delivered.Parameters.AddWithValue("$eventKind", (int)PlannerReminderKind.Event);
+        var id = delivered.Parameters.Add("$id", SqliteType.Text);
+        var at = delivered.Parameters.Add("$occurrence", SqliteType.Text);
+        await using (var reader = await recurring.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var series = ReadEvent(reader);
+                var through = series.StartsAt.UtcTicks + (now - series.ReminderAt!.Value).Ticks;
+                var latest = PlannerRecurrence.LatestOccurrence(series.StartsAt, series.RecurrenceRule!, series.TimeZoneId,
+                    new DateTimeOffset(Math.Min(through, DateTimeOffset.MaxValue.Ticks), TimeSpan.Zero), cancellationToken, series.IsAllDay);
+                if (latest is not { } start) continue;
+                var occurrence = ProjectOccurrence(series, start);
+                var reminder = occurrence.ReminderAt!.Value;
+                if (reminder < occurrence.EndsAt && occurrence.EndsAt <= now) continue;
+                id.Value = series.Id.ToString();
+                at.Value = Timestamp(start);
+                if (Convert.ToInt32(await delivered.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture) != 0)
+                    continue;
+                result.Add(new(PlannerReminderKind.Event, series.Id, series.Title, reminder, start));
+            }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return result.OrderBy(item => item.ReminderAt).ThenBy(item => item.Kind)
+            .ThenBy(item => item.EntityId).Take(limit).ToArray();
     }
 
     /// <summary>
@@ -1527,8 +1570,8 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         if (task.StartsAt is not null && task.DueAt is not null && task.DueAt < task.StartsAt) throw new ArgumentException("Task due time cannot be before its start.", nameof(task));
         using var tags = JsonDocument.Parse(string.IsNullOrWhiteSpace(task.TagsJson) ? "[]" : task.TagsJson);
         if (tags.RootElement.ValueKind != JsonValueKind.Array) throw new ArgumentException("Task tags must be a JSON array.", nameof(task));
-        PlannerRecurrence.Validate(task.RecurrenceRule);
         _ = ResolveTimeZone(task.TimeZoneId);
+        PlannerRecurrence.Validate(task.RecurrenceRule, task.DueAt ?? task.StartsAt, task.TimeZoneId);
     }
 
     /// <summary>
@@ -1539,34 +1582,45 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         if (plannerEvent.Id == Guid.Empty || plannerEvent.CalendarId == Guid.Empty) throw new ArgumentException("Event and calendar IDs are required.", nameof(plannerEvent));
         if (string.IsNullOrWhiteSpace(plannerEvent.Title)) throw new ArgumentException("Event title is required.", nameof(plannerEvent));
         if (plannerEvent.EndsAt <= plannerEvent.StartsAt) throw new ArgumentException("An event must end after it starts.", nameof(plannerEvent));
-        PlannerRecurrence.Validate(plannerEvent.RecurrenceRule);
         _ = ResolveTimeZone(plannerEvent.TimeZoneId);
+        PlannerRecurrence.Validate(plannerEvent.RecurrenceRule, plannerEvent.StartsAt, plannerEvent.TimeZoneId);
     }
 
-    /// <summary>
-    /// Performs the expand recurring event step owned by this component.
-    /// </summary>
-    private static IEnumerable<PlannerEvent> ExpandRecurringEvent(PlannerEvent item, DateTimeOffset rangeStart, DateTimeOffset rangeEnd)
+    private static IEnumerable<PlannerEvent> ExpandRecurringEvent(PlannerEvent item, DateTimeOffset rangeStart,
+        DateTimeOffset rangeEnd, CancellationToken token)
     {
-        var duration = item.EndsAt - item.StartsAt;
-        // All-day spans count calendar dates. The first day of the series
-        // may have 23 or 25 hours, unlike a later occurrence.
-        var zone = item.IsAllDay ? ResolveTimeZone(item.TimeZoneId) : null;
-        var dates = zone is null ? 0 : Math.Max(1, (TimeZoneInfo.ConvertTime(item.EndsAt, zone).Date -
-            TimeZoneInfo.ConvertTime(item.StartsAt, zone).Date).Days);
-        var occurrence = item.StartsAt;
-        for (var iteration = 0; iteration < 10_000 && occurrence < rangeEnd; iteration++)
+        // Look back far enough to include a multi-day occurrence that began
+        // before the requested range, including offset changes at either end.
+        var fromTicks = rangeStart.UtcTicks - (item.EndsAt - item.StartsAt).Ticks -
+            (item.IsAllDay ? TimeSpan.FromDays(2).Ticks : 0);
+        var from = new DateTimeOffset(Math.Max(0, fromTicks), TimeSpan.Zero);
+        var returned = 0;
+        foreach (var start in PlannerRecurrence.GetOccurrenceStarts(item.StartsAt, item.RecurrenceRule!, item.TimeZoneId,
+                     from, rangeEnd.ToUniversalTime().AddTicks(-1), token, item.IsAllDay))
         {
-            var occurrenceEnd = occurrence + duration;
-            if (zone is not null)
-            {
-                var lastDate = TimeZoneInfo.ConvertTime(occurrence, zone).Date.AddDays(dates - 1).AddHours(12);
-                occurrenceEnd = PlannerDayTimeline.GetDayBounds(new DateTimeOffset(lastDate, zone.GetUtcOffset(lastDate)), zone.Id).End;
-            }
-            if (occurrenceEnd > rangeStart) yield return item with { StartsAt = occurrence, EndsAt = occurrenceEnd };
-            occurrence = PlannerRecurrence.GetNextOccurrence(occurrence, item.RecurrenceRule, item.TimeZoneId)
-                         ?? throw new InvalidOperationException("A recurring event did not produce its next occurrence.");
+            var occurrence = ProjectOccurrence(item, start);
+            if (occurrence.EndsAt <= rangeStart) continue;
+            if (++returned > 10_000)
+                throw new InvalidOperationException("This series has more than 10,000 events in the selected range. Choose a shorter period.");
+            yield return occurrence;
         }
+    }
+
+    private static PlannerEvent ProjectOccurrence(PlannerEvent series, DateTimeOffset start)
+    {
+        if (start == series.StartsAt) return series;
+        DateTimeOffset end;
+        if (series.IsAllDay)
+        {
+            // An all-day span counts source calendar dates, even on 23/25-hour days.
+            var zone = ResolveTimeZone(series.TimeZoneId);
+            var dates = Math.Max(1, (TimeZoneInfo.ConvertTime(series.EndsAt, zone).Date -
+                TimeZoneInfo.ConvertTime(series.StartsAt, zone).Date).Days);
+            var firstDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(start, zone).DateTime);
+            end = PlannerDayTimeline.StartOfDay(firstDate.AddDays(dates), zone);
+        }
+        else end = start + (series.EndsAt - series.StartsAt);
+        return series with { StartsAt = start, EndsAt = end, ReminderAt = series.ReminderAt + (start - series.StartsAt) };
     }
 
     /// <summary>
@@ -1666,7 +1720,7 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
         }
 
         var occurrence = task.DueAt ?? task.StartsAt ?? completedAt;
-        var next = PlannerRecurrence.GetNextOccurrence(occurrence, task.RecurrenceRule, task.TimeZoneId);
+        var (next, remainingRule) = PlannerRecurrence.AdvanceTask(occurrence, task.RecurrenceRule, task.TimeZoneId);
         PlannerTask updated;
         if (next is null) updated = task with { Status = PlannerTaskStatus.Completed, CompletedAt = completedAt, UpdatedAt = completedAt };
         else
@@ -1678,6 +1732,7 @@ public sealed class PlannerRepository(ISqliteConnectionFactory factory) : IPlann
                 Status = PlannerTaskStatus.Planned,
                 StartsAt = startDelta is null ? null : next.Value - startDelta.Value,
                 DueAt = task.DueAt is null ? null : next,
+                RecurrenceRule = remainingRule,
                 ReminderAt = reminderDelta is null ? null : next.Value - reminderDelta.Value,
                 CompletedAt = null,
                 UpdatedAt = completedAt

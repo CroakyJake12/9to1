@@ -18,7 +18,6 @@ internal sealed partial class PlannerWorkspace
     private PlannerTaskTarget? _taskTarget;
     private PlannerCollection[] _editorTaskCollections = [];
     private bool _scheduled, _allDay;
-    private static readonly string?[] Rules = [null, "FREQ=DAILY", "FREQ=WEEKLY", "FREQ=MONTHLY", "FREQ=YEARLY"];
     private static InvalidOperationException Changed() =>
         new("This item changed or was removed. Cancel this draft and refresh Planner before editing it again.");
 
@@ -164,8 +163,8 @@ internal sealed partial class PlannerWorkspace
         var writable = Writable;
         if (writable.Length == 0) throw new InvalidOperationException("No editable local calendar is available.");
         var repeating = !string.IsNullOrEmpty(item?.RecurrenceRule);
-        var index = Array.IndexOf(Rules, item?.RecurrenceRule);
-        if (index < 0 || repeating && item?.TimeZoneId != Zone.Id)
+        var pattern = repeating ? PlannerRecurrence.Parse(item!.RecurrenceRule!) : null;
+        if (pattern?.HasAdditionalFields == true || repeating && item?.TimeZoneId != Zone.Id)
             throw new InvalidOperationException("This series uses custom dates or a different timezone. Its original schedule has been preserved.");
         var source = item is null ? null : writable.SingleOrDefault(calendar => calendar.Id == item.CalendarId);
         if (item is not null && source is null) throw Changed();
@@ -185,7 +184,7 @@ internal sealed partial class PlannerWorkspace
             (item is not null && item.TimeZoneId != Zone.Id ? " · Original timezone " + item.TimeZoneId : ""));
         Set("writable", writable.Select(c => c.Name + (c.IsVisible ? "" : " · hidden")).ToArray());
         Set("calendarIndex", Math.Max(0, Array.FindIndex(writable, c => c.Id == (item?.CalendarId ?? _selectedCalendar ?? PlannerDefaults.LocalCalendarId))));
-        Set("repeatIndex", index);
+        PlannerEventScheduleEditor.Load(_vm, pattern, item?.StartsAt - item?.ReminderAt);
         Set("date", Iso(DateOnly.FromDateTime(start))); Set("start", start.ToString("HH:mm"));
         Set("endDate", Iso(last)); Set("end", end.ToString("HH:mm"));
         Set("location", item?.Location ?? ""); Set("notes", item?.Notes ?? "");
@@ -213,10 +212,10 @@ internal sealed partial class PlannerWorkspace
         // task deadlines use the display clock, without changing the series timezone.
         var allDayZone = _allDay && _event is { } existing
             ? TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(existing.TimeZoneId) ? "UTC" : existing.TimeZoneId) : Zone;
-        var from = _allDay ? PlannerScheduleTimes.AtLocal(ParseDate(Field("date")), TimeOnly.MinValue, allDayZone)
+        var from = _allDay ? PlannerDayTimeline.StartOfDay(ParseDate(Field("date")), allDayZone)
             : Local(Field("date"), Field("start"));
         var to = _editor == "Task" ? from.AddMinutes(Duration()!.Value) :
-            _allDay ? PlannerScheduleTimes.AtLocal(ParseDate(Field("endDate")).AddDays(1), TimeOnly.MinValue, allDayZone) :
+            _allDay ? PlannerDayTimeline.StartOfDay(ParseDate(Field("endDate")).AddDays(1), allDayZone) :
             Local(Field("endDate"), Field("end"));
         if (to <= from) throw new FormatException("End must be after start. Check the dates and times.");
         return (from, to);
@@ -229,8 +228,19 @@ internal sealed partial class PlannerWorkspace
             var (start, end) = Interval();
             var label = _allDay ? $"All day · {Field("date")} through {Field("endDate")} inclusive" :
                 $"{start.ToLocalTime():ddd d MMM HH:mm} – {end.ToLocalTime():ddd d MMM HH:mm} · {Zone.Id}";
-            if (_editor == "Event" && Index("repeatIndex") is > 0 and < 5)
-                label += $" · Next {PlannerRecurrence.GetNextOccurrence(start, Rules[Index("repeatIndex")], Zone.Id)?.ToLocalTime():d MMM}";
+            if (_editor == "Event")
+            {
+                if (PlannerEventScheduleEditor.Rule(_vm, start, Zone.Id) is { } rule)
+                {
+                    var dates = PlannerRecurrence.GetOccurrenceStarts(start, rule, Zone.Id, start,
+                            DateTimeOffset.MaxValue, _lifetime.Token, _allDay)
+                        .Skip(1).Take(3).Select(value => value.ToLocalTime().ToString(
+                            _allDay ? "ddd d MMM yyyy" : "ddd d MMM HH:mm zzz")).ToArray();
+                    label += dates.Length == 0 ? " · No later occurrences" : " · Next " + string.Join(", ", dates);
+                }
+                if (PlannerEventScheduleEditor.Reminder(_vm, start, _event?.StartsAt - _event?.ReminderAt) is { } reminder)
+                    label += $" · Planner reminder {reminder.ToLocalTime():ddd d MMM HH:mm:ss zzz}";
+            }
             Set("preview", label);
         }
         catch (Exception e) when (e is FormatException or ArgumentException) { Set("preview", e.Message); }
@@ -250,8 +260,11 @@ internal sealed partial class PlannerWorkspace
     {
         if (_setting || !Editing || _busy) return;
         if (args.PropertyName is "name" or "date" or "start" or "endDate" or "end" or "minutes" or "notes" or "due" or
-            "dueTime" or "location" or "priority" or "calendarIndex" or "listIndex" or "repeatIndex")
+            "dueTime" or "location" or "priority" or "calendarIndex" or "listIndex" ||
+            PlannerEventScheduleEditor.IsField(args.PropertyName))
         {
+            if (_editor == "Event" && args.PropertyName is "repeatIndex" or "repeatEndIndex" or "reminderIndex")
+                PlannerEventScheduleEditor.UpdateVisibility(_vm);
             _changed = true;
             Notice("");
             if (_confirm) Confirm(false);
@@ -372,10 +385,11 @@ internal sealed partial class PlannerWorkspace
         var (start, end) = Interval();
         if (_editorCalendars.ElementAtOrDefault(Index("calendarIndex")) is not { } calendar)
             throw new InvalidOperationException("Select a current, editable local calendar.");
-        if (Index("repeatIndex") is < 0 or > 4) throw new InvalidOperationException("Choose whether to repeat this event.");
         if (_event is not null && _eventTarget is null) throw Changed();
         var draft = new PlannerEventDraft(title, Field("notes"), Field("location"), start, end, _allDay,
-            Rules[Index("repeatIndex")], _event?.ReminderAt + (start - _event?.StartsAt), _event?.TimeZoneId ?? Zone.Id);
+            PlannerEventScheduleEditor.Rule(_vm, start, Zone.Id),
+            PlannerEventScheduleEditor.Reminder(_vm, start, _event?.StartsAt - _event?.ReminderAt),
+            _event?.TimeZoneId ?? Zone.Id);
         await PlannerEventOperations.SaveAsync(_store, _eventTarget, calendar, draft,
             PlannerEventCalendarPolicy.LocalOnly, token);
         _day = DateOf(start);

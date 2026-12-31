@@ -50,8 +50,8 @@ public static class PlannerDayTimeline
     public static (DateTimeOffset Start, DateTimeOffset End) GetDayBounds(DateTimeOffset day, string? timeZoneId)
     {
         var zone = ResolveTimeZone(timeZoneId);
-        var localDate = TimeZoneInfo.ConvertTime(day, zone).Date;
-        return (InZone(localDate, zone), InZone(localDate.AddDays(1), zone));
+        var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(day, zone).DateTime);
+        return (StartOfDay(localDate, zone), StartOfDay(localDate.AddDays(1), zone));
     }
 
     public static PlannerDaySnapshot Build(
@@ -76,23 +76,27 @@ public static class PlannerDayTimeline
             .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var active = items
-            .Where(item => item.IsActionable && item.IsTimed && item.StartsAt <= now && now < item.EndsAt)
+        // A task can be due today even though its allocated work ended on a
+        // previous day. Keep the due row without counting that old time slot.
+        var scheduled = items.Where(item => !item.IsAllDay && !item.IsCancelled && item.StartsAt < dayEnd
+            && (item.StartsAt >= dayStart || item.EndsAt > dayStart)).ToArray();
+        var active = scheduled
+            .Where(item => dayStart <= now && now < dayEnd && item.IsActionable && item.IsTimed &&
+                           item.StartsAt <= now && now < item.EndsAt)
             .OrderBy(item => item.EndsAt)
             .ThenBy(item => item.StartsAt)
             .ToArray();
         var current = active.FirstOrDefault();
-        var next = items
-            .Where(item => item.IsActionable && !item.IsAllDay && item.StartsAt > now)
+        var next = scheduled
+            .Where(item => item.IsActionable && item.StartsAt > now)
             .OrderBy(item => item.StartsAt)
             .ThenBy(item => item.EndsAt ?? item.StartsAt)
             .FirstOrDefault();
 
-        var scheduled = items
-            .Where(item => !item.IsAllDay && item.StartsAt is not null && !item.IsCancelled)
-            .ToArray();
-        var scheduleStart = scheduled.Length == 0 ? null : scheduled.Min(item => item.StartsAt);
-        var scheduleEnd = scheduled.Length == 0 ? null : scheduled.Max(item => item.EndsAt ?? item.StartsAt);
+        var scheduleStart = scheduled.Min(item => item.StartsAt);
+        var scheduleEnd = scheduled.Max(item => item.EndsAt ?? item.StartsAt);
+        if (scheduleStart < dayStart) scheduleStart = dayStart;
+        if (scheduleEnd > dayEnd) scheduleEnd = dayEnd;
         var progress = CalculateProgress(now, scheduleStart, scheduleEnd);
 
         return new(dayStart, dayEnd, now, items, active, current, next, scheduleStart, scheduleEnd, progress);
@@ -155,9 +159,13 @@ public static class PlannerDayTimeline
         catch (InvalidTimeZoneException) { throw new FormatException($"Invalid time zone '{id}'."); }
     }
 
-    private static DateTimeOffset InZone(DateTime local, TimeZoneInfo zone)
+    /// <summary>Some source calendar dates have no midnight. Use the first
+    /// valid minute of that date, or the next boundary for a skipped date.</summary>
+    public static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone)
     {
-        if (zone.IsInvalidTime(local)) local = local.AddHours(1);
+        ArgumentNullException.ThrowIfNull(zone);
+        var local = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        while (zone.IsInvalidTime(local)) local = local.AddMinutes(1);
         var offset = zone.GetUtcOffset(local);
         if (zone.IsAmbiguousTime(local)) offset = zone.GetAmbiguousTimeOffsets(local).Max();
         return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), offset);
