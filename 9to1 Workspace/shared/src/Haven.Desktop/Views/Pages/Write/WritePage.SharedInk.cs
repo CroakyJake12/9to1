@@ -257,10 +257,13 @@ public sealed partial class WritePage
                             () => pageLayer ? CommitPageInkAsync(editor, id, request, token) : CommitInkAsync(editor, id, request, token))))
                         { EraserEnabled = true, EraseMode = _sharedInkEraseMode, LivePreview = true, TransparentPage = pageLayer, IsHitTestVisible = false };
                     AutomationProperties.SetName(input, "Shared drawing. Pen, highlighter or eraser with mouse, pen or touch. Undo restores the previous drawing.");
-                    if (!pageLayer) input.AddHandler(PointerPressedEvent, (_, _) => OwnOriginalSceneCallback(() =>
+                    if (!pageLayer) input.AddHandler(PointerPressedEvent, (_, press) => OwnOriginalSceneCallback(() =>
                     {
-                        if (!CanEditSharedInk || !ReferenceEquals(editor, _route.SharedInkEditor)) return;
+                        if (!CanEditSharedInk || !ReferenceEquals(editor, _route.SharedInkEditor) ||
+                            !press.GetCurrentPoint(input).Properties.IsLeftButtonPressed) return;
+                        if (_route.IsEditingInk(id)) return;
                         _route.SelectSharedInk(id);
+                        if (press.Pointer.Type == PointerType.Mouse) input.SelectOnThisPress();
                     }), RoutingStrategies.Tunnel);
                     input.Changed += (_, _) => OwnOriginalSceneCallback(() =>
                     {

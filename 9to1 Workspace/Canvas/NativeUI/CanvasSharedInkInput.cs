@@ -284,8 +284,17 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         return true;
     }
 
+    private bool _selectOnPress;
+    private Point? _selectionOrigin;
+
+    /// <summary>The owner can select an embedded drawing on a mouse click.
+    /// Moving the same pointer beyond the click threshold still draws.</summary>
+    public void SelectOnThisPress() => _selectOnPress = true;
+
     private void Pressed(object? sender, PointerPressedEventArgs args)
     {
+        var select = _selectOnPress;
+        _selectOnPress = false;
         if (!CanDraw || _disposed || _retiring || _submitting || _pointer is not null || _shown is null || !IsEffectivelyEnabled || !IsHitTestVisible) return;
         try
         {
@@ -295,6 +304,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
             if ((!point.Properties.IsLeftButtonPressed && !point.Properties.IsEraser) || point.Properties.IsEraser && !EraserEnabled) return;
             _captured = _shown; _capturedStyle = _style; _capturedErase = EraserEnabled && (EraseMode || point.Properties.IsEraser);
             _capturedView = CurrentView(); _pointer = args.Pointer; _samples.Clear();
+            _selectionOrigin = select ? point.Position : null;
             if (!Add(point.Position, point.Properties, args.Pointer.Type)) return;
             Focus(); args.Pointer.Capture(this); args.PreventGestureRecognition(); args.Handled = true;
         }
@@ -308,7 +318,11 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         {
             if (_captured is null || !Current(_captured) || _pointer != args.Pointer || !IsEffectivelyEnabled || !IsHitTestVisible) { CancelCapture(); return; }
             foreach (var point in args.GetIntermediatePoints(this))
+            {
+                if (_selectionOrigin is { } start && (point.Position - start).Length > 3)
+                    _selectionOrigin = null;
                 if (!Add(point.Position, point.Properties, args.Pointer.Type)) return;
+            }
             args.Handled = true;
         }
         catch (Exception error) { LastError = error; CancelCapture(); Clear("Drawing input is unavailable: " + error.Message); }
@@ -317,6 +331,12 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
     private void Released(object? sender, PointerReleasedEventArgs args)
     {
         if (_pointer != args.Pointer || _disposed || _retiring || _submitting) return;
+        if (_selectionOrigin is { } start && (args.GetPosition(this) - start).Length <= 3)
+        {
+            args.Handled = true;
+            CancelCapture();
+            return;
+        }
         var completed = new TaskCompletionSource<ReleaseCompletion>(TaskCreationOptions.RunContinuationsAsynchronously);
         var original = _submission = SubmitAfterPublicationAsync(completed.Task);
         // Publish this same control-owned callback before synchronous owner/native preparation
@@ -448,6 +468,7 @@ public sealed class CanvasSharedInkInput : Control, IDisposable
         finally
         {
             if (LivePreview && _samples.Count != 0) InvalidateVisual();
+            _selectionOrigin = null;
             _samples.Clear(); _captured = null; _capturedStyle = null; _capturedView = null; _capturedErase = false;
         }
     }
