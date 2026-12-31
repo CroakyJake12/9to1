@@ -29,10 +29,10 @@ public sealed partial class AssistantMiniComputerSource
         var current = await source.Read(() => membership.ValidateOriginalWithinSourceAsync(binding,
             source.Run, source.Retain, token)).ConfigureAwait(false);
         if (!current.Definition.Configuration.Enabled || current.Definition.Configuration.Archived)
-            return "Enable this current Assistant before reviewing its Mini Computer catalogue.";
+            return "Enable this assistant to review its virtual computers.";
         var lease = await source.Read(() => _catalog.AcquireOriginalProtectedReadWithinSourceAsync(current.Actor,
             source.Run, source.Retain, token), value => { if (value is not null) source.OwnAsync(value); }).ConfigureAwait(false);
-        if (lease is null) return "The configured Mini Computer catalogue needs explicit owning setup before Home import. Opening this view does not create an identity or VM.";
+        if (lease is null) return "Set up the catalogue in Home before importing it. Opening this page creates no virtual computers.";
         var final = await source.Read(() => membership.ValidateOriginalWithinSourceAsync(binding,
             source.Run, source.Retain, token)).ConfigureAwait(false);
         if (final.Actor != current.Actor) throw new UnauthorizedAccessException("The current Home actor changed while inspecting catalogue identity.");

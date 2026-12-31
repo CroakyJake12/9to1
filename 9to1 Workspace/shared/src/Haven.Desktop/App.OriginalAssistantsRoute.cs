@@ -123,7 +123,7 @@ public sealed partial class App
                     actual.OriginalMemoryManagement, actual.OriginalMemoryManagement is null
                         ? "The original local Assistant memory source is not configured." : null,
                     actual.OriginalMiniComputerManagement, actual.OriginalMiniComputerManagement is null
-                        ? "The original protected Mini Computer catalogue and operation source are not configured." : null,
+                        ? "Virtual Computer is unavailable for this assistant." : null,
                     actual.OriginalGeneratedUiHost, selectedIdentity)));
             DemandCurrent();
         });

@@ -80,7 +80,7 @@ public sealed partial class AssistantsNativeCuiSurface : UserControl, IDisposabl
         _migration = migration; _developmentRoute = developmentRoute;
         _memoryManagement = memoryManagement; _ucmlFilePicker = ucmlFilePicker;
         _miniComputerManagement = miniComputerManagement;
-        _miniComputerUnavailableReason = miniComputerUnavailableReason ?? "The actual Mini Computer catalogue and separate Home VM operation source are not yet configured.";
+        _miniComputerUnavailableReason = miniComputerUnavailableReason ?? "Virtual Computer is unavailable for this assistant.";
         _memoryUnavailableReason = memoryUnavailableReason ?? "Scoped Assistant memory requires its actual Home store import and configured memory owner.";
         _migrationUnavailableReason = migrationUnavailableReason ?? "Review and import your existing saved Agents through Home before migration.";
         using var physical = EnterPhysical();

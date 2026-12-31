@@ -71,14 +71,14 @@ public sealed partial class AssistantMiniComputerSource : ICanonicalMiniComputer
         lease = await source.Read(() => _catalog.AcquireOriginalProtectedReadWithinSourceAsync(current.Actor,
             source.Run, source.Retain, token), value => { if (value is not null) source.OwnAsync(value); lease = value; }).ConfigureAwait(false);
         if (lease is null) return new CatalogRead(null,
-            "The actual Mini Computer catalogue needs explicit owning setup. No catalogue, VM or identity was created by opening this view.");
+            "Set up the Virtual Computer catalogue in Home to see your saved machines.");
         var permission = await source.Read(() => _ownership.GetVerifiedWithinOriginalSourceAsync(
             CanonicalMiniComputerCatalogOriginalOwner.CatalogResourceKind, lease.OriginalIdentity.StoreId.ToString("D"),
             source.Run, source.Retain, token).AsTask()).ConfigureAwait(false);
         if (!Matches(permission, current.Actor, lease.OriginalIdentity) ||
             !await source.Read(() => _ownership.IsCurrentWithinOriginalSourceAsync(permission!, current.Actor,
                 source.Run, source.Retain, token).AsTask()).ConfigureAwait(false))
-            return new CatalogRead(null, "Review and import this exact Mini Computer catalogue through Home before its VM records can be shown.");
+            return new CatalogRead(null, "Review and import this Virtual Computer catalogue through Home to see your machines.");
         var catalog = await source.Read(() => _engine.ReadOriginalCatalogWithinSourceAsync(lease,
             source.Run, source.Retain, token)).ConfigureAwait(false);
         var final = await source.Read(() => membership.ValidateOriginalWithinSourceAsync(binding,

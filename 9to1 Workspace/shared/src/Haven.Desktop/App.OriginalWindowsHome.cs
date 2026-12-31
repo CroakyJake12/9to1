@@ -32,7 +32,7 @@ public sealed partial class App
             var notesEvidence = new NotesLocalStoreEvidenceProvider(notes);
             var spacesSettings = PrepareOriginalSpacesSettingsComposition(collection, paths);
             var spacesEvidence = new SpacesLocalStoreEvidenceProvider(spacesSettings);
-            PrepareOriginalAssistantMiniComputerConfiguration(paths);
+            PrepareOriginalAssistantMiniComputerConfiguration(paths, collection);
             var principal = new OperatingSystemPrincipalSource();
             var ordinary = RetainOriginalAssistantConversationProcess();
             var rootClient = RetainOriginalHomeRootClient(original);

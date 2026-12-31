@@ -147,7 +147,7 @@
               <Button id="open-assistant-dev" Active="{Binding CanOpenDevelopment}" action="assistants.development.open" Margin="0,0,8,8" Interactive="{Binding CanOpenDevelopment}">Open current Task in Dev</Button>
               <Button action="assistants.work.refresh" Margin="0,0,8,8" Interactive="{Binding CanRefreshWork}">Current work</Button>
               <Button action="assistants.proactivity.configure" Active="{Binding CanConfigureProactivity}" Margin="0,0,8,8" Interactive="{Binding CanConfigureProactivity}">Check-ins</Button>
-              <Button action="assistants.computer.open" Margin="0,0,8,8" Interactive="{Binding CanOpenMiniComputer}">Mini Computer</Button>
+              <Button action="assistants.computer.open" Margin="0,0,8,8" Active="{Binding CanOpenMiniComputer}" Interactive="{Binding CanOpenMiniComputer}">Virtual Computer</Button>
             </Container>
             <Container id="build-tools" Type="Vertical Stack" Active="{Binding BuildCheckOpen}" Padding="14" CornerRadius="16" CellGap="10" Background="{Resource CuiPanelBrush}">
               <Text Text="Workforce checkpoint" FontSize="15" FontWeight="750" />

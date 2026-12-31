@@ -17,6 +17,8 @@ public sealed partial class App
     private JsonProviderIdentityMapStore? _actualAssistantMiniComputerIdentityMap;
     private LocalVirtualDiskLocationProvider? _actualAssistantMiniComputerDiskLocations;
     private VirtualBoxCliProvider? _actualAssistantMiniComputerProvider;
+    private QemuKvmProvider? _actualQemuProvider;
+    private IQemuSupervisor? _originalQemuSupervisor;
     private VirtualisationProviderRegistry? _actualAssistantMiniComputerRegistry;
     private DenyWithoutHomeAuthorization? _actualAssistantMiniComputerLegacyAuthorization;
     private MiniComputerEngine? _actualAssistantMiniComputerEngine;
@@ -31,7 +33,7 @@ public sealed partial class App
     private HomeMiniComputerCatalogIdentityActionPolicySource? _actualAssistantMiniComputerIdentityPolicy;
     private Task? _actualAssistantMiniComputerDrain;
 
-    private void PrepareOriginalAssistantMiniComputerConfiguration(IAppPaths samePaths)
+    private void PrepareOriginalAssistantMiniComputerConfiguration(IAppPaths samePaths, IServiceCollection services)
     {
         if (_actualAssistantMiniComputerEngine is not null)
             throw new InvalidOperationException("Retain the SAME actual configured Mini Computer engine.");
@@ -42,7 +44,17 @@ public sealed partial class App
         _actualAssistantMiniComputerDiskLocations = new(Path.Combine(samePaths.DataDirectory, "MiniComputer", "Disks"));
         _actualAssistantMiniComputerProvider = VirtualBoxCliProvider.CreateOriginalDeferred(
             _actualAssistantMiniComputerIdentityMap, _actualAssistantMiniComputerDiskLocations);
-        _actualAssistantMiniComputerRegistry = new([_actualAssistantMiniComputerProvider], VirtualBoxCliProvider.DefaultProviderID);
+        // Accept only a preconfigured supervisor instance from the platform owner.
+        // Discovery of an executable or device does not establish process custody.
+        var providers = new List<IVirtualisationProvider> { _actualAssistantMiniComputerProvider };
+        if (OperatingSystem.IsLinux() && services.SingleOrDefault(item => !item.IsKeyedService &&
+                item.ServiceType == typeof(IQemuSupervisor))?.ImplementationInstance is IQemuSupervisor supervisor)
+        {
+            _originalQemuSupervisor = supervisor;
+            _actualQemuProvider = new QemuKvmProvider(supervisor);
+            providers.Add(_actualQemuProvider);
+        }
+        _actualAssistantMiniComputerRegistry = new(providers, VirtualBoxCliProvider.DefaultProviderID);
         _actualAssistantMiniComputerLegacyAuthorization = new();
         _actualAssistantMiniComputerEngine = new(_actualAssistantMiniComputerRegistry,
             _actualAssistantMiniComputerStore, _actualAssistantMiniComputerLegacyAuthorization);
@@ -82,7 +94,7 @@ public sealed partial class App
         {
             original.DemandPublication();
             Type[] owned = [typeof(MiniComputerEngine), typeof(IMiniComputerCatalogStore), typeof(JsonMiniComputerCatalogStore),
-                typeof(IVirtualisationProviderRegistry), typeof(VirtualisationProviderRegistry), typeof(VirtualBoxCliProvider),
+                typeof(IVirtualisationProviderRegistry), typeof(VirtualisationProviderRegistry), typeof(VirtualBoxCliProvider), typeof(QemuKvmProvider),
                 typeof(CanonicalMiniComputerCatalogOriginalOwner), typeof(AssistantMiniComputerSource),
                 typeof(ICanonicalMiniComputerOperationSource), typeof(HomeCanonicalMiniComputerOperationSource),
                 typeof(ICanonicalMiniComputerHomeOperationSource), typeof(ICanonicalMiniComputerCatalogIdentitySource),
@@ -94,6 +106,7 @@ public sealed partial class App
             var catalog = _actualAssistantMiniComputerCatalog ?? throw new InvalidOperationException("No actual protected Mini Computer catalogue evidence.");
             collection.AddSingleton(store); collection.AddSingleton<IMiniComputerCatalogStore>(store);
             collection.AddSingleton(_actualAssistantMiniComputerProvider!);
+            if (_actualQemuProvider is { } qemu) collection.AddSingleton(qemu);
             collection.AddSingleton(_actualAssistantMiniComputerRegistry!);
             collection.AddSingleton<IVirtualisationProviderRegistry>(_actualAssistantMiniComputerRegistry!);
             collection.AddSingleton(engine); collection.AddSingleton(catalog);
@@ -156,6 +169,10 @@ public sealed partial class App
             !ReferenceEquals(provider.GetRequiredService<IMiniComputerCatalogStore>(), store) ||
             !ReferenceEquals(provider.GetRequiredService<CanonicalMiniComputerCatalogOriginalOwner>(), catalog) ||
             !ReferenceEquals(provider.GetRequiredService<VirtualBoxCliProvider>(), actualProvider) ||
+            !ReferenceEquals(_actualAssistantMiniComputerRegistry?.Find(QemuKvmProvider.Identity), _actualQemuProvider) ||
+            (_actualQemuProvider is { } qemu && (qemu.OriginalClose is not null ||
+                !ReferenceEquals(provider.GetRequiredService<QemuKvmProvider>(), qemu) ||
+                !ReferenceEquals(provider.GetRequiredService<IQemuSupervisor>(), _originalQemuSupervisor))) ||
             !ReferenceEquals(provider.GetRequiredService<IVirtualisationProviderRegistry>(), _actualAssistantMiniComputerRegistry) ||
             !ReferenceEquals(engine.OriginalProviderRegistry, _actualAssistantMiniComputerRegistry) ||
             !ReferenceEquals(engine.OriginalCatalogStore, store) ||
@@ -219,6 +236,7 @@ public sealed partial class App
         _actualAssistantMiniComputerImports?.DemandExternalOriginalRetirementJoin();
         _actualAssistantMiniComputerCatalog?.DemandExternalOriginalRetirementJoin();
         _actualAssistantMiniComputerProvider?.DemandExternalOriginalRetirementJoin();
+        _actualQemuProvider?.DemandExternalOriginalRetirementJoin();
     }
 
     private Task JoinOriginalAssistantMiniComputerAfterBorrowersAsync()
@@ -283,6 +301,7 @@ public sealed partial class App
         if (_actualAssistantMiniComputerImports is { } imports) await Join(imports.CloseAndDrainAsync);
         if (_actualAssistantMiniComputerCatalog is { } catalog) await Join(catalog.CloseAndDrainOriginalAsync);
         if (_actualAssistantMiniComputerProvider is { } provider) await Join(provider.CloseAndDrainOriginalAsync);
+        if (_actualQemuProvider is { } qemu) await Join(qemu.CloseAndDrainOriginalAsync);
         // Closing view/application handles NEVER requests VM stop, shutdown or power off.
     }
 }

@@ -13,7 +13,7 @@ public sealed class AssistantMiniComputerIdentitySetupPreview
     internal ICanonicalMiniComputerCatalogIdentityIntent? Intent { get; }
     public bool CanRequest => Intent is not null;
     public string Reason { get; }
-    public string CatalogueName => Intent?.CatalogueName ?? "Configured Mini Computer catalogue";
+    public string CatalogueName => Intent?.CatalogueName ?? "Virtual Computer catalogue";
     public long? OriginalByteLength => Intent?.OriginalByteLength;
 }
 public sealed record AssistantMiniComputerIdentitySetupResult(bool Applied, string Reason);

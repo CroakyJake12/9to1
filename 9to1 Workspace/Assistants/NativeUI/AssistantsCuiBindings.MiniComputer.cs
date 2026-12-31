@@ -64,7 +64,7 @@ public sealed partial class AssistantsMiniComputerCuiBindings : ICuiBindingConte
     internal void SetError(string reason) { _error = reason; Refresh(); }
     internal void SetPreview(AssistantMiniComputerOperationPreparation value)
     { OriginalPreview = value.Preview; _originalOperation = null; _originalOperationPreview = null; _result = null; _request = ""; _status = value.Reason; Refresh(); }
-    internal void BeginOperation() { _pending = true; _status = "Waiting for the separate Home approval for this exact VM action."; Refresh(); }
+    internal void BeginOperation() { _pending = true; _status = "Waiting for Home to review this action."; Refresh(); }
     internal void Observe(AssistantMiniComputerPendingObservation value) { _request = value.RequestId ?? ""; _status = value.Reason; Refresh(); }
     internal void SetResult(AssistantMiniComputerOperationResult value)
     { _pending = false; _result = value; _status = value.Reason; Refresh(); }
@@ -123,10 +123,14 @@ public sealed partial class AssistantsMiniComputerCuiBindings : ICuiBindingConte
         foreach (var item in new[] { ("Inspect", "inspect"), ("Request", "request"), ("Refresh", "refresh"), ("Complete", "complete"), ("Retry", "retry") })
             Set("CanMiniImport" + item.Item1, IsActionAvailable("assistants.mini.import." + item.Item2) == true);
         foreach (var row in _rows) _publish(() => { if (Current && IsOriginalRow(row)) row.RefreshAvailability(); });
-        Set("MiniHeading", OriginalView is null ? "Mini Computer" : OriginalView.Definition.Configuration.Name + " · Mini Computer");
+        Set("MiniHeading", OriginalView is null ? "Virtual Computer" : OriginalView.Definition.Configuration.Name + " · Virtual Computer");
+        Set("ShowCatalogueSetup", _hasOwner && (OriginalView?.CanBrowse != true || OriginalIdentitySetup is not null));
+        Set("ShowCatalogueAccess", _hasOwner && (OriginalView?.CanBrowse != true || OriginalImport?.RequestId is not null));
+        Set("ShowGuestActions", OriginalView?.Selected is not null);
+        Set("HasGuestObservation", _result is not null);
         Set("MiniStatus", _hasOwner ? _status : _unavailable); Set("MiniError", _error); Set("HasMiniError", _error.Length != 0);
         Set("MiniMachines", _rows); Set("HasMiniMachines", _rows.Count != 0);
-        Set("MiniSelected", OriginalView?.Selected?.Name ?? "No permitted VM is selected.");
+        Set("MiniSelected", OriginalView?.Selected?.Name ?? "No virtual computer selected.");
         Set("MiniPreview", OriginalPreview is null ? "" : OriginalPreview.Action + " · " + OriginalPreview.VirtualMachineName);
         Set("HasMiniPreview", OriginalPreview is not null); Set("MiniRequest", _request); Set("HasMiniRequest", _request.Length != 0);
         Set("MiniObservedState", _result?.State ?? "Not observed in this view");

@@ -13,7 +13,7 @@ public sealed partial class AssistantMiniComputerSource
         var current = await source.Read(() => membership.ValidateOriginalWithinSourceAsync(binding,
             source.Run, source.Retain, token)).ConfigureAwait(false);
         if (!current.Definition.Configuration.Enabled || current.Definition.Configuration.Archived)
-            return new CanonicalMiniComputerCatalogIdentityPreparation(null, "Enable this current Assistant before reviewing Mini Computer setup.");
+            return new CanonicalMiniComputerCatalogIdentityPreparation(null, "Enable this assistant to review Virtual Computer setup.");
         var prepared = await source.Read(() => _catalog.PrepareOriginalIdentitySetupWithinSourceAsync(current.Actor,
             operationId, source.Run, source.Retain, token)).ConfigureAwait(false);
         var after = await source.Read(() => membership.ValidateOriginalWithinSourceAsync(binding,
