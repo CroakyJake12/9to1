@@ -80,6 +80,9 @@ internal static partial class NotesDocxFormatService
                     section.Title = title;
                     continue;
                 }
+                if (paragraphStyle == "WriteTableGap" && boundary is null && ParagraphText(element).Length == 0 &&
+                    page.Blocks.LastOrDefault()?.Kind == NotesBlockKind.Table && element.NextNode is XElement next &&
+                    next.Name == W + "tbl") continue;
                 if (paragraphStyle == "WriteSectionBreak" && boundary is not null && ParagraphText(element).Length == 0) continue;
                 var numPr = element.Element(W + "pPr")?.Element(W + "numPr");
                 var numId = Val(numPr?.Element(W + "numId"));
@@ -389,7 +392,15 @@ internal static partial class NotesDocxFormatService
         switch (block.Kind)
         {
             case NotesBlockKind.List when block.List is not null: WriteList(body, block.List, context); break;
-            case NotesBlockKind.Table when block.Table is not null: body.Add(WriteTable(block.Table, setup)); break;
+            case NotesBlockKind.Table when block.Table is not null:
+                // Adjacent Word tables with matching widths otherwise become one
+                // logical table on import into Writer. Keep each edit target distinct.
+                if (body.LastNode is XElement last && last.Name == W + "tbl")
+                    body.Add(new XElement(W + "p", new XElement(W + "pPr",
+                        new XElement(W + "pStyle", A("val", "WriteTableGap")),
+                        new XElement(W + "spacing", A("before", 0), A("after", 0), A("line", 90), A("lineRule", "exact")))));
+                body.Add(WriteTable(block.Table, setup));
+                break;
             case NotesBlockKind.Divider: body.Add(WritePlainParagraph("────────────────────────", null, new NotesParagraphFormat(), context)); break;
             case NotesBlockKind.Equation when block.Equation is not null: body.Add(WritePlainParagraph(block.Equation.Source, null, block.Paragraph, context)); break;
             case NotesBlockKind.Image or NotesBlockKind.Audio or NotesBlockKind.Video when block.Media is not null: body.Add(WritePlainParagraph($"{block.Kind}: {block.Media.AltText} {block.Media.Caption}".Trim(), null, block.Paragraph, context)); break;
@@ -519,6 +530,7 @@ internal static partial class NotesDocxFormatService
             Style("Heading5", "heading 5", "Normal", 16, true), Style("Heading6", "heading 6", "Normal", 14, true),
             Style("WriteSectionTitle", "Section title", "Heading1", 22, true),
             Style("WriteSectionBreak", "Section break", "Normal"),
+            Style("WriteTableGap", "WriteTableGap", "Normal", 4),
             Style("Quote", "Quote", "Normal", italic: true), Style("Code", "Code", "Normal", 13, font: "Cascadia Mono")));
     }
 
