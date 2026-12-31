@@ -329,6 +329,7 @@ public sealed class AssistantTeamStore(IAppPaths paths, ISqliteConnectionFactory
     private static async Task<AssistantTeam> SaveAsync(SqliteConnection db, SqliteTransaction tx,
         AssistantTeam requested, Stored? prior, bool single, CancellationToken token)
     {
+        if (!single && requested.ConversationId is not null) requested.DemandChatMembers();
         if (prior is not null && requested.ModelInstances.Any(next => prior.Team.ModelInstances.Any(previous =>
                 previous.Id == next.Id && previous.Model != next.Model)))
             throw new InvalidOperationException("Choose a new model instance to start a separate context.");

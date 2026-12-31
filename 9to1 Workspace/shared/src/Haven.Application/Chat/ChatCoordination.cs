@@ -31,6 +31,7 @@ public sealed record ChatCoordinationSnapshot(
             team.AssistantAssistantVisibility != collaboration.AssistantAssistantVisibility ||
             !team.ParticipantIds.SequenceEqual(collaboration.Participants.Select(person => person.ParticipantId), StringComparer.Ordinal))
             throw new InvalidOperationException("Choose and save the participants and mode on this branch before sending.");
+        team.DemandChatMembers();
         return team;
     }
 }

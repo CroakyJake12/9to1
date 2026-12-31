@@ -108,6 +108,7 @@ public sealed partial class ChatSpaceController
         ArgumentNullException.ThrowIfNull(roster);
         _ = Coordination;
         var validated = roster.Validate();
+        validated.DemandChatMembers();
         if (validated.ConversationId is not null)
             throw new ArgumentException("An unbound roster is required to start a new coordinated chat.", nameof(roster));
         NavigationReceipt targetExpected;

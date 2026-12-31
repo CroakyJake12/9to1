@@ -26,6 +26,18 @@ public sealed record AssistantTeam(
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<ChatModelInstance> ModelInstances { get; init; } = [];
 
+    // Older conversations and reusable Assistant drafts may contain one member.
+    // Keep them readable, but never present or admit them as collaborative work.
+    public const int MinimumChatMembers = 2;
+
+    public void DemandChatMembers()
+    {
+        if (ParticipantIds.Count < MinimumChatMembers)
+            throw new InvalidOperationException(CoordinationMode == CollaborativeCoordinationMode.DesignatedLeader
+                ? "A swarm needs a coordinator and at least one worker."
+                : "Add at least two members to start a team.");
+    }
+
     /// <summary>Creates a validated, normalized team. Revision and timestamps are assigned by
     /// the store on save; until then they remain 0/default.</summary>
     public static AssistantTeam Create(string name, IEnumerable<string> participantIds,

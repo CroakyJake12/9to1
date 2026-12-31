@@ -152,7 +152,8 @@ public sealed partial class ChatSpacePage
     private bool IsModeAlignedWithSavedRoster =>
         _mode == ChatConversationMode.SingleModel ||
         (_coordination is { IsSingleModel: false, Roster: not null } &&
-         _activeRoster is { Participants.Count: > 0 } &&
+         _activeRoster is { Participants.Count: >= AssistantTeam.MinimumChatMembers } active &&
+         active.Participants.Count == _coordination.Roster.ParticipantIds.Count &&
          _persistedMode == _mode);
 
     private bool CanSaveDraftSelection
@@ -167,7 +168,7 @@ public sealed partial class ChatSpacePage
             if (_mode == ChatConversationMode.SingleModel ||
                 _draftModels.Any(item => FindRoute(_controller.State, item) is null)) return false;
             if (!_draftDirty && IsModeAlignedWithSavedRoster) return false;
-            if (_draftParticipantIds.Count == 0 || EditingRosterEntry) return false;
+            if (_draftParticipantIds.Count < AssistantTeam.MinimumChatMembers || EditingRosterEntry) return false;
             var eligible = EligibleParticipantIds();
             if (_draftParticipantIds.Any(id => !eligible.Contains(id))) return false;
             if (_mode == ChatConversationMode.Swarm)
@@ -590,24 +591,7 @@ public sealed partial class ChatSpacePage
         if (_savingCoordination || _catalogueReader is null) return;
         var mode = _mode;
         if (mode == ChatConversationMode.SingleModel) return;
-        if (_draftParticipantIds.Count == 0)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                _modeNotice = "Add a model or select an assistant before saving.";
-                _bindings.Refresh();
-            });
-            return;
-        }
-        if (mode == ChatConversationMode.Swarm && string.IsNullOrWhiteSpace(_draftLeaderId))
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                _modeNotice = "Choose an eligible lead coordinator for Swarm mode before saving.";
-                _bindings.Refresh();
-            });
-            return;
-        }
+        if (!CanSaveDraftSelection) return;
         var selectedIds = _draftParticipantIds.Distinct(StringComparer.Ordinal).ToArray();
         var instances = _draftModels.ToArray();
         var selectedLeader = mode == ChatConversationMode.Swarm ? _draftLeaderId : null;
@@ -976,7 +960,9 @@ public sealed partial class ChatSpacePage
             _catalogue is not null)
         {
             var eligible = EligibleParticipantIds();
-            var participantsValid = existing.ParticipantIds.All(eligible.Contains);
+            var participantsValid = existing.ParticipantIds.Count >= AssistantTeam.MinimumChatMembers &&
+                existing.ParticipantIds.All(eligible.Contains) &&
+                existing.ModelInstances.All(instance => FindRoute(_controller.State, instance) is not null);
             var canAutoCommitTeam = target == ChatConversationMode.Team && participantsValid;
             var canAutoCommitSwarm = target == ChatConversationMode.Swarm &&
                                      participantsValid &&
@@ -1237,7 +1223,7 @@ public sealed partial class ChatSpacePage
             "Roster.HasEligibleChoices" => _choosingAssistant,
             "Roster.EligibleChoices" => _eligibleChoices.Where(choice => !choice.IsSelected).ToArray(),
             "Roster.ShowSaveButton" => isCollaborative && !_advancedEditorOpen && !EditingRosterEntry &&
-                _catalogueReader is not null && (_draftDirty || !aligned && _draftParticipantIds.Count > 0),
+                _catalogueReader is not null && (CanSaveDraftSelection || _savingCoordination),
             "Roster.CanSaveDraft" => CanSaveDraftSelection,
             "Roster.SaveLabel" => _mode == ChatConversationMode.Swarm ? "Save swarm" : "Save team",
             "Roster.SaveAccessibleName" => _mode == ChatConversationMode.Swarm
@@ -1271,6 +1257,8 @@ public sealed partial class ChatSpacePage
         var modelHint = _controller.State.Models.Count == 0
             ? "Choose an available model or connect a provider before sending."
             : string.Empty;
+        if (_draftDirty)
+            return ("Review your changes", "Save or discard your changes before sending a message.", modelHint, "Review members");
         if (!hasRoster || !aligned)
         {
             var title = _mode == ChatConversationMode.Swarm ? "Finish Swarm setup" : "Finish Team setup";
@@ -1282,9 +1270,7 @@ public sealed partial class ChatSpacePage
         if (_mode == ChatConversationMode.Swarm && _leaderMember is not null)
         {
             var count = _rosterMembers.Count;
-            var body = count == 0
-                ? $"Messages go to {_leaderMember.DisplayName}. Add workers in the roster."
-                : $"{_leaderMember.DisplayName} coordinates {count} worker{(count == 1 ? "" : "s")}. Use @name to reach one directly.";
+            var body = $"{_leaderMember.DisplayName} coordinates {count} worker{(count == 1 ? "" : "s")}. Use @name to reach one directly.";
             return ("Swarm ready", body, modelHint, "Manage members");
         }
         return ("Team ready", "Messages reach the whole team. Use @name to address individual participants.",
@@ -1293,11 +1279,16 @@ public sealed partial class ChatSpacePage
 
     private string BuildDraftSelectionSummary()
     {
-        if (_savingCoordination || _draftParticipantIds.Count == 0) return string.Empty;
+        if (_savingCoordination || _advancedEditorOpen) return string.Empty;
+        if (_draftParticipantIds.Count == 0 && !_draftDirty) return string.Empty;
         if (_draftParticipantIds.Any(id => DraftName(id) is null))
             return "A saved participant is unavailable. Review the roster before sending.";
         if (_draftModels.Any(item => FindRoute(_controller.State, item) is null))
             return "A model is unavailable. Edit or remove it before saving.";
+        if (_draftParticipantIds.Count < AssistantTeam.MinimumChatMembers)
+            return _mode == ChatConversationMode.Swarm
+                ? "A swarm needs a coordinator and at least one worker."
+                : "Add at least two members to start a team.";
         return _mode == ChatConversationMode.Swarm && DraftName(_draftLeaderId) is null
             ? "Choose a coordinator to save this swarm." : string.Empty;
     }
