@@ -97,6 +97,7 @@ public sealed partial class PresentPage
         ArgumentNullException.ThrowIfNull(document);
         DetachSharedInkOwner();
         if (_editor is not null) _editor.Changed -= OnEditorChanged;
+        _cellDraft = null;
         _editor = new PresentEditor(document);
         _slideIndex = Math.Clamp(_slideIndex, 0, document.Slides.Count - 1);
         if (_slideIndex > 0) _editor.SelectSlide(document.Slides[_slideIndex].Id);
@@ -807,10 +808,16 @@ public sealed partial class PresentPage
             PublishOriginalPresentSource(() => _route.SetStatus("Editing text on slide · Ctrl+Enter or Esc to commit"));
     });
 
+    private sealed record CellDraft(PresentEditor Owner, bool WasDirty, DateTimeOffset UpdatedAt, long Generation);
+    private CellDraft? _cellDraft;
+
     private void OnTableCellPreview(Guid elementId, int row, int column, string value) => RunOriginalPresentEvent(() =>
     {
-        if (_editor is null || !_editor.PreviewTableCell(_editor.Selection.SlideId, elementId, row, column, value)) return;
-        ++_editGeneration;
+        if (_editor is not { } editor) return;
+        var initial = _cellDraft is { } draft && draft.Owner == editor && draft.Generation == _editGeneration
+            ? draft : new CellDraft(editor, _dirty, editor.Document.UpdatedAt, _editGeneration);
+        if (!editor.PreviewTableCell(editor.Selection.SlideId, elementId, row, column, value)) return;
+        _cellDraft = initial with { Generation = ++_editGeneration };
         _dirty = true;
         PublishOriginalPresentSource(() =>
         {
@@ -821,12 +828,35 @@ public sealed partial class PresentPage
 
     private void OnCanvasTextEditCommitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        _editor?.CommitLiveTextEdit();
+        FinishPreview(cancel: false);
     });
     private void OnCanvasTextEditCancelRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        _editor?.CancelLiveTextEdit();
+        FinishPreview(cancel: true);
     });
+
+    private void FinishPreview(bool cancel)
+    {
+        var initial = _cellDraft;
+        _cellDraft = null;
+        if (_editor is not { } editor) return;
+        var generation = _editGeneration;
+        var settled = cancel ? editor.CancelLiveTextEdit() : editor.CommitLiveTextEdit();
+        if (initial is null || initial.Owner != editor || initial.Generation != generation) return;
+        // Cancelling restores a snapshot and raises Changed. Do not mark an unchanged
+        // deck as a fresh unsaved edit, or clear an unrelated pending change.
+        if (cancel && settled && _editGeneration == generation + 1 ||
+            !cancel && !settled && _editGeneration == generation)
+        {
+            editor.Document.UpdatedAt = initial.UpdatedAt;
+            _dirty = initial.WasDirty;
+        }
+        PublishOriginalPresentSource(() =>
+        {
+            RefreshSaveIndicator();
+            _route.SetStatus(cancel ? "Cell edit cancelled." : "");
+        });
+    }
 
     internal Task<bool> ImportFromPathAsync(string sourcePath, CancellationToken cancellationToken = default) => RunOriginalPresentAsync(async () =>
     {

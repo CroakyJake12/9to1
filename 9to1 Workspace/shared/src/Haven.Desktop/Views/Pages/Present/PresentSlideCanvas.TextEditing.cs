@@ -38,6 +38,7 @@ internal sealed partial class PresentSlideCanvas
     }
 
     public bool IsTextEditing => _textEditTarget != PresentTextEditTarget.None;
+    internal bool IsCellEditing => _textEditTarget == PresentTextEditTarget.TableCell;
     internal object TextEditContext => (_textEditTarget, _textEditElementId, _editingText, _textCaret, _textSelectionAnchor, _cellRow, _cellColumn);
     public string SelectedText
     {

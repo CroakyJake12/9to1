@@ -165,8 +165,9 @@ internal sealed partial class PresentHavenScene : IDisposable
             _notesSlideNumber = slideIndex + 1;
             UpdatePositionText();
             UpdateNotesHeading();
-            var rich = slide.Elements.Count(element => element.Kind != PresentElementKind.Text);
-            RichContentText.Content = rich == 0 ? "All slide content in this view is directly editable." : $"{rich} richer 9to1 element{(rich == 1 ? string.Empty : "s")} preserved in this slide.";
+            var count = slide.Elements.Count(element => element.Kind != PresentElementKind.Text ||
+                !string.IsNullOrWhiteSpace(element.Text));
+            RichContentText.Content = count == 1 ? "1 object on this slide" : $"{count} objects on this slide";
         }
         finally { _suppressChanges = false; }
     }

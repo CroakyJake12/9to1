@@ -146,6 +146,7 @@ public sealed partial class PresentPage : UserControl, IDisposable
         if (Volatile.Read(ref _saveRunning) != 0) { _route.SetSaveState("saving"); return; }
         if (_lastSaveFailure is not null) { _route.SetSaveState("failed", "Try Save again or save a copy"); return; }
         if (document.Recovery.RecoveredFromBackup) { _route.SetSaveState("recovered"); return; }
+        if (_cellDraft is not null) { _route.SetSaveState("unsaved", "Finish editing the cell to save"); return; }
         if (_dirty) { _route.SetSaveState("unsaved", "Autosave is on"); return; }
         if (document.Version < 1) { _route.SetSaveState("unsaved"); return; }
         var saved = _lastSavedAt ?? document.UpdatedAt;
@@ -189,6 +190,9 @@ public sealed partial class PresentPage : UserControl, IDisposable
     public Task<bool> SaveAsync(string reason = "Manual save", CancellationToken cancellationToken = default) => RunOriginalPresentAsync(async () =>
     {
         if (_disposed) return false;
+        // Timer saves defer while a table edit can still be cancelled. Explicit
+        // Save, close and navigation settle the live editor before taking a snapshot.
+        if (_route.SlideCanvas.IsCellEditing) _route.SlideCanvas.CommitTextEdit();
         if (Document is not { } document || (!_dirty && !document.Recovery.RecoveredFromBackup)) return true;
         if (Interlocked.Exchange(ref _saveRunning, 1) != 0) return false;
         PublishOriginalPresentSource(() => RefreshSaveIndicator());
@@ -277,7 +281,8 @@ public sealed partial class PresentPage : UserControl, IDisposable
     });
     private void OnAutosaveTick(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
     {
-        if (!_disposed && _dirty && !_busy && Document is not null) await SaveAsync("Autosave");
+        if (!_disposed && _dirty && !_busy && Document is not null &&
+            !_route.SlideCanvas.IsCellEditing) await SaveAsync("Autosave");
     });
     private void OnNewDeckRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
     {

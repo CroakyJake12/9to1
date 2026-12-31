@@ -176,7 +176,8 @@ internal sealed partial class PresentHavenScene
         inspectorTitle.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         inspectorHeader.Add(inspectorTitle);
         InspectorCloseButton = ActionButton("Present.Inspector.Close", "X", ButtonVariant.Ghost, () => SetInspectorVisible(false));
-        InspectorCloseButton.Accessibility.AccessibleName = "Close inspector";
+        DocumentOmnibar.ConfigureCommand(InspectorCloseButton, "close", "Close properties");
+        InspectorCloseButton.SetValue(HavenProperties.Padding, HavenThickness.Zero);
         InspectorCloseButton.SetValue(HavenProperties.Column, 1);
         InspectorCloseButton.SetValue(HavenProperties.Width, HavenLength.Px(32));
         InspectorCloseButton.SetValue(HavenProperties.Height, HavenLength.Px(32));
