@@ -757,27 +757,27 @@
           </Button>
           <Container id="BrowseDiagnosticsSection" Type="Vertical Stack" CellGap="4" Padding="8 2 4 6" IsVisible="{Binding DiagnosticsOpen}">
             <Container Type="Grid" ColumnSizes="14 1fr" IsVisible="{Binding ShowAutomationNote}">
-              <Text Text="•" FontSize="13" />
+              <Text id="BrowseDiagnosticAutomationNoteMarker" Text="•" FontSize="13" />
               <Text Column="1" Text="{Binding AutomationNote}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Grid" ColumnSizes="14 1fr">
-              <Text Text="•" FontSize="13" />
+              <Text id="BrowseDiagnosticSecurityMarker" Text="•" FontSize="13" />
               <Text Column="1" Text="{Binding Security}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Grid" ColumnSizes="14 1fr">
-              <Text Text="•" FontSize="13" />
+              <Text id="BrowseDiagnosticProfileMarker" Text="•" FontSize="13" />
               <Text Column="1" Text="{Binding Profile}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Grid" ColumnSizes="14 1fr">
-              <Text Text="•" FontSize="13" />
+              <Text id="BrowseDiagnosticStatusMarker" Text="•" FontSize="13" />
               <Text Column="1" Text="{Binding Status}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Grid" ColumnSizes="14 1fr" IsVisible="{Binding ShowEngineStatus}">
-              <Text Text="•" FontSize="13" />
+              <Text id="BrowseDiagnosticEngineStatusMarker" Text="•" FontSize="13" />
               <Text Column="1" Text="{Binding EngineStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
             <Container Type="Grid" ColumnSizes="14 1fr" IsVisible="{Binding ShowPopupInfo}">
-              <Text Text="•" FontSize="13" />
+              <Text id="BrowseDiagnosticPopupStatusMarker" Text="•" FontSize="13" />
               <Text Column="1" Text="{Binding PopupStatus}" FontSize="12" Color="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
             </Container>
           </Container>
