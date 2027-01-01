@@ -12,7 +12,11 @@ public sealed class Ed25519IssuerReader(IApprovedIssuerKeysSource keys,TimeProvi
   ct.ThrowIfCancellationRequested();
   if(raw.Length is <1 or >16384||!policy.AllowedAlgorithms.SetEquals(new[]{"EdDSA"}))return null;
   var snapshot=await NineToOne.Accounts.Native.NativeCakeErrors.Await(keys.ReadAsync(policy.Issuer,ct).AsTask()).ConfigureAwait(false);ct.ThrowIfCancellationRequested();
-  if(snapshot is null||snapshot.Issuer!=policy.Issuer||snapshot.FreshUntil<=clock.GetUtcNow()||snapshot.JwksJson.Length>65536)return null;
+  // The bounded source also returns no keys when discovery is offline. Refuse
+  // verification without treating an unavailable issuer as a rejected credential.
+  if(snapshot is null || snapshot.FreshUntil<=clock.GetUtcNow())
+   throw new IOException("Account verification keys are unavailable.");
+  if(snapshot.Issuer!=policy.Issuer||snapshot.JwksJson.Length>65536)return null;
   try
   {
    var parts=raw.Split('.');if(parts.Length!=3)return null;

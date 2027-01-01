@@ -122,6 +122,15 @@ public sealed class CloudflaredNativeCakeAccessCredentialSource : INativeCakeAcc
         if (_capacitySealed) throw _capacityRefusal;
     }
 
+    // Called under _sync for work already admitted. Close publishes _closing
+    // before its asynchronous cancellation callbacks run. Both sides of that
+    // interval cancel existing work. Only a new request sees a disposed owner.
+    private void ThrowIfOwnerClosing()
+    {
+        _stop.Token.ThrowIfCancellationRequested();
+        if (_closing) throw new OperationCanceledException("Access request cancelled by the owner.", _stop.Token);
+    }
+
     private async Task<string?> WaitOriginalAsync(Task gate, Task original, CancellationToken caller, Waiter record)
     {
         await gate.ConfigureAwait(false);
@@ -135,7 +144,7 @@ public sealed class CloudflaredNativeCakeAccessCredentialSource : INativeCakeAcc
             caller.ThrowIfCancellationRequested();
             lock (_sync)
             {
-                if (_closing) throw _closedRefusal;
+                ThrowIfOwnerClosing();
                 if (_clock.GetUtcNow() >= _credentialExpiresAt)
                 { _credential = null; throw _expiredRefusal; }
                 result = _credential ?? throw new IOException("Access helper returned no usable credential.");
@@ -183,8 +192,7 @@ public sealed class CloudflaredNativeCakeAccessCredentialSource : INativeCakeAcc
                 var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expiration);
                 lock (_sync)
                 {
-                    _stop.Token.ThrowIfCancellationRequested();
-                    if (_closing) throw _closedRefusal;
+                    ThrowIfOwnerClosing();
                     if (expiresAt <= _clock.GetUtcNow()) throw _expiredRefusal;
                     _credentialExpiresAt = expiresAt;
                     _credential = value;
@@ -217,8 +225,8 @@ public sealed class CloudflaredNativeCakeAccessCredentialSource : INativeCakeAcc
         Command record;
         lock (_sync)
         {
-            DemandAdmission();
-            _stop.Token.ThrowIfCancellationRequested();
+            ThrowIfOwnerClosing();
+            if (_capacitySealed) throw _capacityRefusal;
             record = new Command();
             _commands.Add(record); // Partial acquisition record precedes every host callback.
         }
@@ -231,8 +239,7 @@ public sealed class CloudflaredNativeCakeAccessCredentialSource : INativeCakeAcc
                 record.Child = _host.Create(_executable, arguments);
                 lock (_sync)
                 {
-                    _stop.Token.ThrowIfCancellationRequested();
-                    if (_closing) throw _closedRefusal;
+                    ThrowIfOwnerClosing();
                     record.NoChild = false; // Start may acquire a native child even if it throws.
                     if (!record.Child.Start())
                     { record.NoChild = true; throw new IOException("Access helper did not start."); }

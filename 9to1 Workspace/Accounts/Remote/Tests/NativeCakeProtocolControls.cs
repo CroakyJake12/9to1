@@ -23,6 +23,15 @@ internal static class Program
         {
             ("EdDSA_pair_real_loopback_PKCE_and_canonical_current", ValidPairAsync),
             ("canonical_profile_and_sessions_envelopes", EnvelopesAsync),
+            ("configured_client_without_a_session_makes_no_requests", SignedOutAsync),
+            ("profile_drafts_are_checked_before_contacting_the_issuer", InvalidDraftsAsync),
+            ("offline_reads_hide_account_until_current_is_checked", OfflineAsync),
+            ("late_account_reply_does_not_restore_a_failed_check", LateCurrentAsync),
+            ("unavailable_issuer_fails_closed_then_rechecks", UnavailableIssuerAsync),
+            ("invalid_current_cannot_establish_an_account", InvalidCurrentAsync),
+            ("invalid_profile_and_inactive_sessions_hide_private_data", InvalidDetailsAsync),
+            ("expiry_while_checking_current_cannot_establish_an_account", DelayedCurrentAsync),
+            ("signout_without_receipt_is_not_retried", SignOutUnknownAsync),
             ("memory_expiry_refuses_before_API", ExpiryAsync),
             ("server_revocation_clears_memory", RevokedAsync),
             ("server_permission_denial_is_not_login_success", DeniedAsync),
@@ -95,6 +104,148 @@ internal static class Program
         Check.Equal(1, actualSessions.Length);
         Check.Equal(rig.SessionId, actualSessions[0].SessionID);
         Check.Equal(rig.Account, actualSessions[0].AccountID);
+    });
+
+    private static Task SignedOutAsync() => WithRigAsync(async rig =>
+    {
+        Check.True(rig.Session.IsAvailable);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+        Check.Equal(ApiFailure.InvalidToken, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        Check.Equal(ApiFailure.InvalidToken, (await rig.Track(rig.Session.ProfileAsync(rig.Token))).Failure);
+        Check.Equal(ApiFailure.InvalidToken, (await rig.Track(rig.Session.SessionsAsync(rig.Token))).Failure);
+        Check.Equal(ApiFailure.InvalidToken, (await rig.Track(rig.Session.SignOutAsync(rig.Token))).Failure);
+        Check.Equal(0, rig.CurrentCount + rig.ExchangeCount + rig.MutationCount + rig.Browser.Requests);
+    });
+
+    private static Task InvalidDraftsAsync() => WithRigAsync(async rig =>
+    {
+        foreach (var draft in new[]
+        {
+            "{}", """{"name":"First","name":"Last"}""", """{"username":null}""",
+            """{"username":"no spaces"}""", """{"name":" "}""", """{"job":false}""",
+            """{"icon":"http://images.invalid/avatar"}""", """{"icon":"https://user@images.invalid/avatar"}""",
+            JsonSerializer.Serialize(new { pronouns = new string('a', 61) })
+        })
+        {
+            using var body = JsonDocument.Parse(draft);
+            var refused = await rig.Track(rig.Api.UpdateProfileAsync("", 7, body.RootElement, rig.Token));
+            Check.Equal(ApiFailure.InvalidInput, refused.Failure);
+        }
+        var valid = JsonSerializer.SerializeToElement(new { username = "Test_1", job = (string?)null });
+        var unsigned = await rig.Track(rig.Api.UpdateProfileAsync("", 7, valid, rig.Token));
+        Check.Equal(ApiFailure.InvalidToken, unsigned.Failure);
+        Check.Equal(0, rig.ExchangeCount + rig.MutationCount + rig.Browser.Requests);
+    });
+
+    private static Task OfflineAsync() => WithRigAsync(async rig =>
+    {
+        var original = await rig.Track(rig.Session.SignInAsync(rig.Token));
+        rig.CurrentStatus = HttpStatusCode.ServiceUnavailable;
+        var unavailable = await rig.Track(rig.Session.CurrentAsync(rig.Token));
+        Check.Equal(ApiFailure.Unavailable, unavailable.Failure);
+        Check.True(unavailable.Value is null);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+        Check.Equal(ApiFailure.Unavailable, (await rig.Track(rig.Session.ProfileAsync(rig.Token))).Failure);
+        Check.Equal(ApiFailure.Unavailable, (await rig.Track(rig.Session.RevokeOtherSessionsAsync(rig.Token))).Failure);
+        Check.Equal(0, rig.MutationCount);
+        rig.CurrentStatus = HttpStatusCode.OK;
+        rig.ReadReply = path => path == "/api/account/current" ?
+            Rig.Json(new { accountId = rig.Account, displayName = "Updated name" }) : null;
+        Check.Equal(ApiFailure.None, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        Check.True(rig.Session.TryGetCurrentSnapshot(out var refreshed));
+        Check.Equal(original with { DisplayName = "Updated name" }, refreshed);
+        Check.Equal(1, rig.ExchangeCount);
+        Check.Equal(1, rig.Browser.Requests);
+    });
+
+    private static Task LateCurrentAsync() => WithRigAsync(async rig =>
+    {
+        await rig.Track(rig.Session.SignInAsync(rig.Token));
+        var acquired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Release(() => reply.TrySetCanceled());
+        rig.CurrentReply = (_, _) => { acquired.TrySetResult(); return reply.Task; };
+        var pending = rig.Track(rig.Session.CurrentAsync(rig.Token));
+        await acquired.Task.WaitAsync(rig.Token);
+        rig.CurrentReply = null;
+        rig.CurrentStatus = HttpStatusCode.ServiceUnavailable;
+        Check.Equal(ApiFailure.Unavailable, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        reply.SetResult(Rig.Json(new { accountId = rig.Account, displayName = "Stale name" }));
+        Check.Equal(ApiFailure.Unavailable, (await pending).Failure);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+    });
+
+    private static Task UnavailableIssuerAsync() => WithRigAsync(async rig =>
+    {
+        await rig.Track(rig.Session.SignInAsync(rig.Token));
+        rig.Keys.Available = false;
+        var result = await rig.Track(rig.Session.CurrentAsync(rig.Token));
+        Check.Equal(ApiFailure.Unavailable, result.Failure);
+        Check.Equal(1, rig.CurrentCount);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+        rig.Keys.Available = true;
+        Check.Equal(ApiFailure.None, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        Check.True(rig.Session.TryGetCurrentSnapshot(out _));
+        Check.Equal(2, rig.CurrentCount);
+    });
+
+    private static Task InvalidCurrentAsync() => WithRigAsync(async rig =>
+    {
+        rig.ReadReply = _ => Rig.Json(new { accountId = rig.Account, displayName = "   " });
+        await rig.ExpectRefusalAsync(rig.Track(rig.Session.SignInAsync(rig.Token)));
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+    });
+
+    private static Task InvalidDetailsAsync() => WithRigAsync(async rig =>
+    {
+        await rig.Track(rig.Session.SignInAsync(rig.Token));
+        rig.ReadReply = path => path switch
+        {
+            "/api/account/profile" => Rig.Json(new { profile = new {
+                accountId = rig.Account, name = "Owner", username = "owner", revision = 0 } }),
+            "/api/account/sessions" => Rig.Json(new { sessions = new[] { new {
+                accountId = rig.Account, sessionId = rig.SessionId, deviceName = "Desktop",
+                createdAt = rig.Clock.Now.AddHours(-1), expiresAt = rig.Clock.Now } } }),
+            _ => null
+        };
+        Check.Equal(ApiFailure.InvalidResponse, (await rig.Track(rig.Session.ProfileAsync(rig.Token))).Failure);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+        Check.Equal(ApiFailure.None, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        Check.Equal(ApiFailure.InvalidResponse, (await rig.Track(rig.Session.SessionsAsync(rig.Token))).Failure);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+        Check.Equal(ApiFailure.None, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        rig.ReadReply = _ => Rig.Json(new { sessions = Array.Empty<object>() });
+        Check.Equal(ApiFailure.InvalidResponse, (await rig.Track(rig.Session.SessionsAsync(rig.Token))).Failure);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+        rig.ReadReply = _ => Rig.Json(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["accountId"] = rig.Account.ToString("D"), ["displayName"] = "One", ["DisplayName"] = "Two"
+        });
+        Check.Equal(ApiFailure.InvalidResponse, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+    });
+
+    private static Task DelayedCurrentAsync() => WithRigAsync(async rig =>
+    {
+        rig.ReadReply = _ =>
+        {
+            rig.Clock.Now = rig.Clock.Now.AddMinutes(6);
+            return Rig.Json(new { accountId = rig.Account, displayName = "Delayed" });
+        };
+        await rig.ExpectRefusalAsync(rig.Track(rig.Session.SignInAsync(rig.Token)));
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+    });
+
+    private static Task SignOutUnknownAsync() => WithRigAsync(async rig =>
+    {
+        await rig.Track(rig.Session.SignInAsync(rig.Token));
+        rig.MutationReply = (_, _) => throw new HttpRequestException("Disconnected before receipt");
+        var result = await rig.Track(rig.Session.SignOutAsync(rig.Token));
+        Check.Equal(ApiFailure.CompletionUnknown, result.Failure);
+        Check.True(result.Value is null);
+        Check.False(rig.Session.TryGetCurrentSnapshot(out _));
+        Check.Equal(ApiFailure.InvalidToken, (await rig.Track(rig.Session.CurrentAsync(rig.Token))).Failure);
+        Check.Equal(1, rig.MutationCount);
     });
 
     private static Task ExpiryAsync() => WithRigAsync(async rig =>
@@ -293,6 +444,9 @@ internal static class Program
     {
         var session = new NativeCakeAccountSession(Rig.CreateOptions());
         Check.False(session.IsAvailable);
+        Check.False(session.TryGetCurrentSnapshot(out _));
+        Check.Equal(ApiFailure.Unavailable, (await session.CurrentAsync(default)).Failure);
+        Check.Equal(ApiFailure.Unavailable, (await session.SignOutAsync(default)).Failure);
         Check.Throws<InvalidOperationException>(() => { session.SignInAsync(CancellationToken.None); });
         var original = session.CloseAndDrainAsync();
         Check.Same(original, session.CloseAndDrainAsync());
@@ -346,13 +500,15 @@ internal sealed class Rig
     internal readonly Guid SessionId = Guid.Parse("7be0d553-cbb9-4d92-b098-3c4a630ba00b");
     internal readonly FixedClock Clock = new();
     internal readonly Browser Browser;
+    internal readonly FixtureKeys Keys;
     internal readonly NativeCakeClientOptions Options = CreateOptions();
     internal readonly NativeCakeAccountSession Session;
     internal string Mutation = "";
     internal HttpStatusCode CurrentStatus = HttpStatusCode.OK;
     internal HttpStatusCode ExchangeStatus = HttpStatusCode.OK;
     internal int ExchangeCount, CurrentCount, MutationCount;
-    internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? DiscoveryReply, MutationReply;
+    internal Func<string, HttpResponseMessage?>? ReadReply;
+    internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? DiscoveryReply, CurrentReply, MutationReply;
     private readonly Ed25519PrivateKeyParameters privateKey = new(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray(), 0);
     private readonly Ed25519PrivateKeyParameters otherKey = new(Enumerable.Range(33, 32).Select(i => (byte)i).ToArray(), 0);
     private readonly CancellationTokenSource deadline = new(TimeSpan.FromSeconds(20));
@@ -362,6 +518,7 @@ internal sealed class Rig
     private readonly HashSet<Exception> expected = new(ReferenceEqualityComparer.Instance);
     private readonly HttpClient http;
     private readonly WorkerAccountApiClient api;
+    internal WorkerAccountApiClient Api => api;
     internal CancellationToken Token => deadline.Token;
 
     internal static NativeCakeClientOptions CreateOptions() => new(Issuer, ClientId, "native", "none",
@@ -371,8 +528,8 @@ internal sealed class Rig
     internal Rig()
     {
         Browser = new Browser();
-        var keys = new FixtureKeys(Issuer, JsonSerializer.Serialize(new { keys = new[] { new { kty = "OKP", crv = "Ed25519", kid = "synthetic-ed25519", alg = "EdDSA", use = "sig", x = Program.Encode(privateKey.GeneratePublicKey().GetEncoded()) } } }), Clock);
-        var reader = new Ed25519IssuerReader(keys, Clock);
+        Keys = new FixtureKeys(Issuer, JsonSerializer.Serialize(new { keys = new[] { new { kty = "OKP", crv = "Ed25519", kid = "synthetic-ed25519", alg = "EdDSA", use = "sig", x = Program.Encode(privateKey.GeneratePublicKey().GetEncoded()) } } }), Clock);
+        var reader = new Ed25519IssuerReader(Keys, Clock);
         var policy = new TokenPolicy(Issuer, Origin, TokenPurpose.ApiAccessToken, null,
             NativeCakeClientOptions.Scopes.Where(scope => scope.StartsWith("cake:", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal), new HashSet<string> { "EdDSA" });
         api = new WorkerAccountApiClient(new Uri(Origin), new OidcResourceConsumer(reader, false), policy, Clock, new DelegateHandler(RespondAsync));
@@ -463,9 +620,11 @@ internal sealed class Rig
         var authorization = request.Headers.Authorization ?? throw new InvalidOperationException("Missing CAKE bearer");
         Check.Equal("Bearer", authorization.Scheme);
         Check.Equal(Jwt(false), authorization.Parameter);
+        if (request.Method == HttpMethod.Get && ReadReply?.Invoke(path) is { } reply) return reply;
         if (path == "/api/account/current")
         {
             CurrentCount++;
+            if (CurrentReply is { } held) return await held(request, ct);
             if (CurrentStatus != HttpStatusCode.OK) return new HttpResponseMessage(CurrentStatus);
             return Json(new { accountId = Account.ToString("D"), displayName = "Synthetic owner" });
         }
@@ -521,7 +680,7 @@ internal sealed class Rig
         return data + "." + Program.Encode(signer.GenerateSignature());
     }
 
-    private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK)
+    internal static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK)
     { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
 }
 
@@ -572,8 +731,9 @@ internal sealed class FixedClock : TimeProvider
 }
 internal sealed class FixtureKeys(string issuer, string json, FixedClock clock) : IApprovedIssuerKeysSource
 {
+    internal bool Available = true;
     public ValueTask<ApprovedIssuerKeys?> ReadAsync(string exactIssuer, CancellationToken ct)
-    { ct.ThrowIfCancellationRequested(); return ValueTask.FromResult<ApprovedIssuerKeys?>(exactIssuer == issuer ? new(issuer, json, clock.Now.AddMinutes(1)) : null); }
+    { ct.ThrowIfCancellationRequested(); return ValueTask.FromResult<ApprovedIssuerKeys?>(Available && exactIssuer == issuer ? new(issuer, json, clock.Now.AddMinutes(1)) : null); }
 }
 internal sealed class HeldKeys(Task<ApprovedIssuerKeys?> original) : IApprovedIssuerKeysSource
 {
